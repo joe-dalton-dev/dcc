@@ -1,0 +1,790 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Party Tracker stage 1: screen mockups</title>
+<meta name="claude:search" content="Static phone-screen mockups of a party tracker for the Dungeon Crawler Carl tabletop RPG, shown for approval before it is built. Covers the party list, crawler status with a 10-slot health bar, the dice roll sheet, damage and healing, editing and saving, and the roll log. Styled as a red, black and gold game-show interface, with requirement tags and open questions.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bungee&family=Barlow:wght@400;600;700&family=Barlow+Condensed:wght@600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE everyday game-night tool with a TV game-show wink (same as Crawler Intake)
+   IDEA the contestant's handheld during the live broadcast: red band on top, the Health Bar as the hero, one tap to roll
+   COLOUR broadcast red band, white or maroon-black ground, gold for selections, black/gold slanted label chips from the printed sheet
+   TYPE Bungee display + Barlow text, Barlow Condensed for numbers in tight spots
+   LAYOUT laptop: notes column + phone frames side by side; phone: everything stacked */
+:root{color-scheme:light dark;--bg:light-dark(#fff,#150b0f);--ink:light-dark(#1a1214,#f7eef0);--mut:light-dark(#6b5a5f,#bda8af);--pan:light-dark(#f7f1f2,#21141a);--line:light-dark(#e4d6d9,#3c2731);--red:#d4163c;--deep:light-dark(#a80f2e,#8c0c26);--gold:#ffc929;--gink:#2a1d00;--page:light-dark(#efe5e8,#0b0508);--blk:#141414;--grn:light-dark(#1b8a47,#2fb866);--yel:#f2b705;--hred:light-dark(#c8102e,#e8294f);--ok:light-dark(#e3f5ea,#12301f);--bad:light-dark(#fde6ea,#3a0f19)}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--page);color:var(--ink);font:16px/1.5 Barlow,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3,h4{font-family:Bungee,Impact,sans-serif;font-weight:400;line-height:1.08;letter-spacing:-.01em;margin:0;text-wrap:balance}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+p{margin:0}
+
+/* page chrome */
+.top{background:var(--red);color:#fff;padding:clamp(22px,3.5vw,44px) max(3vw,14px) 0}
+.top .in,.main{max-width:1240px;margin:0 auto}
+.top h1{font-size:clamp(28px,5vw,48px)}
+.top p{margin:8px 0 16px;max-width:66ch;font-size:17px}
+.kick{display:inline-block;font:400 13px/1 Bungee,sans-serif;background:var(--blk);color:var(--gold);padding:5px 16px 5px 8px;clip-path:polygon(0 0,100% 0,calc(100% - 9px) 100%,0 100%);margin-bottom:10px}
+.toc{display:flex;flex-wrap:wrap;gap:4px}
+.toc a{color:#fff;text-decoration:none;font-weight:700;padding:11px 14px;border-radius:10px 10px 0 0;background:var(--deep);min-height:44px;font-size:15px}
+.toc a:first-child{background:var(--page);color:var(--ink)}
+.main{padding:24px max(3vw,14px) 60px;display:grid;gap:48px}
+.sec{display:grid;grid-template-columns:250px minmax(0,1fr);gap:24px;align-items:start}
+.side{position:sticky;top:16px;display:grid;gap:10px}
+.side .no{font:400 44px/1 Bungee,sans-serif;color:var(--red)}
+.side h2{font-size:24px}
+.side ul{margin:0;padding-left:18px;font-size:15px;display:grid;gap:6px}
+.side .math{background:var(--bg);border:2px solid var(--line);border-radius:12px;padding:10px 12px;font-size:14px}
+.side .math b{font-family:'Barlow Condensed',Barlow,sans-serif;font-size:15px}
+.frames{display:flex;flex-wrap:wrap;gap:30px 24px;align-items:flex-start}
+.fw{width:min(390px,100%);display:grid;gap:8px}
+.cap{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-weight:700;font-size:15px}
+.cap>span:first-child{margin-right:4px}
+
+/* requirement callouts: the sheet's slanted label chip */
+.rq{display:inline-flex;align-items:center;font:400 11px/1 Bungee,sans-serif;color:var(--gold);background:var(--blk);padding:4px 12px 4px 6px;clip-path:polygon(0 0,100% 0,calc(100% - 7px) 100%,0 100%);white-space:nowrap;vertical-align:middle;letter-spacing:.02em}
+.rq.q{background:var(--red);color:#fff}
+@media (prefers-color-scheme:dark){.rq{background:#000;box-shadow:inset 0 0 0 1px #6b5200}}
+
+/* phone frame */
+.ph{width:100%;background:var(--bg);border:2px solid var(--ink);border-radius:26px;overflow:hidden;box-shadow:5px 5px 0 var(--ink);font-size:15px}
+.ah{background:var(--red);color:#fff;padding:12px 14px 12px;display:grid;gap:6px}
+.ah.ink{background:var(--blk);color:#fff}
+.ah .r1{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.ah h3{font-size:22px}
+.ah small{font-size:14px;opacity:.92}
+.sv{font-size:13px;font-weight:700;background:rgba(0,0,0,.25);padding:3px 9px;border-radius:999px;white-space:nowrap}
+.pc{padding:14px;display:grid;gap:14px}
+.tb{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));border-top:2px solid var(--line);background:var(--pan)}
+.tb span{min-height:52px;display:grid;place-items:center;font-size:13px;font-weight:700;color:var(--mut);text-align:center;line-height:1.1;padding:4px 2px}
+.tb span.on{color:var(--ink);box-shadow:inset 0 4px 0 var(--red)}
+.tb span i{display:block;font:400 15px/1 Bungee,sans-serif;font-style:normal}
+.grab{width:46px;height:5px;border-radius:3px;background:rgba(255,255,255,.5);margin:0 auto 2px}
+
+/* building blocks */
+.h4{display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:space-between}
+.h4 h4{font-size:15px}
+.h4 .rqs{display:flex;gap:4px;flex-wrap:wrap}
+.card{border:2px solid var(--line);border-radius:14px;background:var(--pan);padding:12px;display:grid;gap:10px}
+.card.gold{border-color:light-dark(var(--gink),var(--gold));background:color-mix(in srgb,var(--gold) 28%,var(--bg))}
+.card.warn{border-color:var(--red);background:var(--bad)}
+.card.ok{border-color:var(--grn);background:var(--ok)}
+.btn{min-height:44px;padding:9px 14px;border-radius:10px;border:2px solid var(--ink);background:var(--bg);font-weight:700;font-size:15px;line-height:1.15;display:inline-flex;align-items:center;justify-content:center;gap:6px;text-align:center}
+.btn.pri{background:var(--ink);color:var(--bg)}
+.btn.gold{background:var(--gold);color:var(--gink);border-color:var(--gink)}
+.btn.red{background:var(--red);color:#fff;border-color:var(--red)}
+.btn.ghost{border-style:dashed}
+.btn[disabled],.btn.dis{opacity:.42;cursor:not-allowed}
+.btn small{font-weight:600;font-size:12px;opacity:.85;display:block}
+.btn.col{flex-direction:column;gap:0}
+.row{display:flex;flex-wrap:wrap;gap:8px}
+.g2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.g3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.mut{color:var(--mut)}
+.sm{font-size:13px}
+.num{font-family:'Barlow Condensed',Barlow,sans-serif;font-weight:700;font-variant-numeric:tabular-nums}
+.fld{display:grid;gap:4px}
+.fld label,.lbl{font-weight:700;font-size:14px}
+.inp{min-height:44px;font-size:16px;padding:9px 12px;border:2px solid var(--line);border-radius:10px;background:var(--bg);width:100%}
+.inp.ta{min-height:76px;font-family:'Barlow Condensed',Barlow,sans-serif;word-break:break-all;line-height:1.3}
+.inp.err{border-color:var(--red)}
+.inp.ph0{color:var(--mut)}
+.msg{font-size:14px;padding:8px 10px;border-radius:10px;border-left:5px solid var(--red);background:var(--bad)}
+.msg.okm{border-left-color:var(--grn);background:var(--ok)}
+/* segmented control */
+.seg{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);border:2px solid var(--ink);border-radius:12px;overflow:hidden}
+.seg span{min-height:44px;display:grid;place-items:center;font-weight:700;font-size:14px;text-align:center;line-height:1.1;padding:4px;border-left:2px solid var(--ink);background:var(--bg)}
+.seg span:first-child{border-left:0}
+.seg span.on{background:var(--gold);color:var(--gink)}
+.seg span small{display:block;font-weight:600;font-size:11px}
+/* stepper */
+.stp{display:grid;grid-template-columns:44px minmax(0,1fr) 44px;align-items:center;border:2px solid var(--ink);border-radius:10px;overflow:hidden;background:var(--bg)}
+.stp b{text-align:center;font:400 18px/1 Bungee,sans-serif}
+.stp span{height:44px;display:grid;place-items:center;font-size:22px;font-weight:700;background:var(--pan)}
+.stp span:first-child{border-right:2px solid var(--ink)}.stp span:last-child{border-left:2px solid var(--ink)}
+/* toggles */
+.tg{min-height:44px;border:2px solid var(--ink);border-radius:10px;display:flex;align-items:center;gap:10px;padding:6px 12px;font-weight:700;font-size:14px;background:var(--bg)}
+.tg::before{content:"";width:22px;height:22px;border:2px solid currentColor;border-radius:6px;flex:none}
+.tg.on{background:var(--gold);color:var(--gink);border-color:var(--gink)}
+.tg.on::before{background:var(--gink);box-shadow:inset 0 0 0 3px var(--gold)}
+/* chips */
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.ch{font-size:13px;font-weight:700;padding:3px 9px;border-radius:999px;border:1.5px solid var(--line);background:var(--bg);white-space:nowrap}
+.ch.rm{border-color:var(--red);color:var(--hred)}
+.ch.ai{border-color:var(--gink);background:var(--gold);color:var(--gink)}
+.ch.ty{border-style:dashed}
+/* Health Bar */
+.hb{display:grid;grid-template-columns:repeat(10,minmax(0,1fr));gap:3px}
+.hb span{height:50px;border:2px solid var(--ink);border-radius:6px;display:grid;align-content:center;justify-items:center;line-height:1;gap:3px;font-family:'Barlow Condensed',Barlow,sans-serif}
+.hb b{font-size:18px}
+.hb i{font-style:normal;font-size:11px;font-weight:600}
+.hb.g span.on{background:var(--grn);color:#fff}
+.hb.y span.on{background:var(--yel);color:var(--gink)}
+.hb.r span.on{background:var(--hred);color:#fff}
+.hb span.off{border-style:dashed;border-color:var(--line);color:var(--mut);background:repeating-linear-gradient(135deg,transparent 0 5px,var(--line) 5px 6px)}
+.hbl{display:flex;justify-content:space-between;gap:8px;align-items:baseline;flex-wrap:wrap}
+.hbl .big{font:400 26px/1 Bungee,sans-serif}
+.band{font-size:12px;font-weight:700;padding:2px 8px;border-radius:999px;text-transform:uppercase;letter-spacing:.04em}
+.band.y{background:var(--yel);color:var(--gink)}.band.r{background:var(--hred);color:#fff}.band.g{background:var(--grn);color:#fff}
+.legend{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:12px;color:var(--mut)}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:4px;vertical-align:-1px}
+/* stat tiles */
+.tiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.tile{background:var(--pan);border:2px solid var(--line);border-radius:12px;padding:7px 9px;display:grid;gap:2px;align-content:start}
+.tile small{font-size:12px;font-weight:700;color:var(--mut);text-transform:uppercase;letter-spacing:.03em}
+.tile b{font:400 19px/1.1 Bungee,sans-serif;white-space:nowrap}
+.tile em{font-style:normal;font-size:12px;color:var(--mut)}
+.tile.wide{grid-column:span 3;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:10px}
+.tile.dash{border-style:dashed;background:none}
+.mstp{display:flex;gap:6px;align-items:center}
+.mstp span{width:44px;height:44px;border-radius:10px;border:2px solid var(--ink);display:grid;place-items:center;font-size:22px;font-weight:700;background:var(--bg)}
+.mstp b{font:400 22px/1 Bungee,sans-serif;min-width:28px;text-align:center}
+.mana{display:flex;gap:4px;margin-top:3px}.mana i{width:14px;height:14px;border-radius:50%;border:2px solid var(--ink)}.mana i.f{background:#2a6fdb;border-color:#2a6fdb}
+/* action pips */
+.pips{display:flex;align-items:center;gap:8px}
+.pip{width:26px;height:26px;border-radius:50%;border:3px solid var(--ink)}
+.pip.f{background:var(--red);border-color:var(--red)}
+/* quick buttons */
+.qb{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.qb .btn{min-height:56px;flex-direction:column;gap:0;font-size:15px}
+.roll{min-height:60px;width:100%;font:400 20px/1 Bungee,sans-serif;flex-direction:column;gap:2px}
+.roll small{font:600 13px Barlow,sans-serif;display:block;margin-top:4px}
+/* lists */
+.ls{display:grid;gap:6px}
+.li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center;border:2px solid var(--line);border-radius:12px;padding:8px 10px;background:var(--bg);min-height:52px}
+.li.sel{border-color:var(--gink);background:var(--gold);color:var(--gink)}
+.li.sel .mut{color:var(--gink)}
+.li b{display:block}
+.li .r{text-align:right;font-weight:700;white-space:nowrap}
+.li .tick{color:var(--red);font-weight:700}
+/* dice */
+.dice{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.d20{width:64px;height:72px;display:grid;place-items:center;background:var(--ink);color:light-dark(var(--gold),#a80f2e);font:400 26px/1 Bungee,sans-serif;clip-path:polygon(50% 0,100% 25%,100% 75%,50% 100%,0 75%,0 25%)}
+.d20.x{background:var(--line);color:var(--mut);text-decoration:line-through}
+.d20.n20{background:var(--gold);color:var(--gink)}
+.dd{min-width:44px;height:44px;padding:0 6px;display:grid;place-items:center;border:2px solid var(--ink);border-radius:9px;font:400 18px/1 Bungee,sans-serif;background:var(--bg)}
+.dd small{font:700 10px/1 Barlow,sans-serif;color:var(--mut)}
+.work{font-family:'Barlow Condensed',Barlow,sans-serif;font-weight:600;font-size:17px;line-height:1.35;background:var(--bg);border:2px dashed var(--ink);border-radius:10px;padding:8px 10px}
+.work b{font-family:Bungee,sans-serif;font-weight:400;font-size:18px}
+.total{display:flex;align-items:baseline;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.total .t{font:400 40px/1 Bungee,sans-serif;color:var(--red)}
+/* degree chips */
+.deg{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.deg span{min-height:44px;border:2px solid var(--ink);border-radius:10px;display:grid;place-items:center;text-align:center;font-weight:700;font-size:14px;line-height:1.05;padding:3px;background:var(--bg)}
+.deg span.on{background:var(--gold);color:var(--gink);border-color:var(--gink);box-shadow:0 0 0 3px color-mix(in srgb,var(--gold) 45%,transparent)}
+.deg span.lk{opacity:.4}
+.deg span.c1{grid-column:span 1}
+/* banners */
+.ban{display:grid;gap:8px;padding:12px 14px;background:var(--gold);color:var(--gink);border-bottom:3px solid var(--gink)}
+.ban b{font-family:Bungee,sans-serif;font-weight:400;font-size:15px}
+.dying{background:repeating-linear-gradient(135deg,#a80f2e 0 14px,#8c0c26 14px 28px);color:#fff;padding:14px;display:grid;gap:8px;text-align:center}
+.dying .cd{font:400 64px/1 Bungee,sans-serif;color:var(--gold)}
+/* log */
+.lg{display:grid;gap:0;border:2px solid var(--line);border-radius:12px;overflow:hidden}
+.le{display:grid;grid-template-columns:52px minmax(0,1fr) auto;gap:4px 10px;padding:9px 10px;border-top:1px solid var(--line);background:var(--bg);align-items:start}
+.le:first-child{border-top:0}
+.le .tm{font-size:13px;color:var(--mut);font-weight:700;font-variant-numeric:tabular-nums}
+.le .wh b{display:block}
+.le .wh .num{font-size:15px;font-weight:600;color:var(--mut)}
+.le .tt{font:400 22px/1 Bungee,sans-serif;text-align:right}
+.le .tt small{display:block;font:700 12px/1.3 Barlow,sans-serif;margin-top:4px}
+.le.sub{background:var(--pan)}
+.qs{counter-reset:q;display:grid;gap:12px;padding:0;margin:0;list-style:none}
+.qs li{counter-increment:q;display:grid;grid-template-columns:44px minmax(0,1fr);gap:12px;background:var(--bg);border:2px solid var(--line);border-radius:12px;padding:12px}
+.qs li::before{content:counter(q);font:400 22px/44px Bungee,sans-serif;background:var(--red);color:#fff;border-radius:10px;text-align:center;height:44px}
+.qs b{display:block}
+.qs .mk{font-size:14px;color:var(--mut);margin-top:4px}
+hr.sp{border:0;border-top:2px dashed var(--line);margin:0}
+@media (max-width:1040px){.sec{grid-template-columns:minmax(0,1fr)}.side{position:static}}
+@media (max-width:420px){.main{padding-inline:10px}.ph{box-shadow:3px 3px 0 var(--ink);border-radius:20px}.pc{padding:12px}.hb span{height:46px}.hb b{font-size:16px}.hb i{font-size:10px}.tile b{font-size:17px}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+
+<header class="top">
+  <div class="in">
+    <span class="kick">For GM approval · nothing here works yet</span>
+    <h1>Party Tracker: stage 1 screens</h1>
+    <p>Static pictures of every stage 1 screen, filled in with <b>Crawler Dana</b> (human, Level 1, Floor 1, STR 6 · INT 5 · CON 4 · DEX 3 · CHA 2). Black chips name the requirement each part covers; red chips point at an open question at the bottom. Approve, mark up, or send back before any code is written.</p>
+    <nav class="toc" aria-label="Screens">
+      <a href="#s1">1 Party</a><a href="#s2">2 Status</a><a href="#s3">3 Rolls</a><a href="#s4">4 Damage &amp; heal</a><a href="#s5">5 Edit &amp; save</a><a href="#s6">6 Log</a><a href="#qs">Questions</a>
+    </nav>
+  </div>
+</header>
+
+<main class="main">
+
+<!-- ===================== 1 PARTY ===================== -->
+<section class="sec" id="s1">
+  <div class="side">
+    <div class="no">1</div>
+    <h2>Party list and import</h2>
+    <div class="row"><span class="rq">B1</span><span class="rq">B16-AC2</span><span class="rq">B12</span></div>
+    <ul>
+      <li>Every crawler on this device, one tap to switch.</li>
+      <li>Paste one or several <b>DCC5.</b> codes (from the builder) or a <b>DCT1.</b> export (from another device).</li>
+      <li>A bad or old code is refused with the reason; nothing else changes.</li>
+      <li>A crawler already here asks Replace or Keep. Never a silent duplicate.</li>
+      <li>A custom weapon ("GM sets the damage") asks once for its die and stat.</li>
+    </ul>
+    <div class="math">Dana from her code: <b>10 slots × 2 (CON 4 → +2) = 20 health</b>, <b>mana 5</b> (INT 5), <b>Evade d20 +2</b> (DEX 3 → +2), AI Favor 1, 11 skills.</div>
+  </div>
+  <div class="frames">
+
+    <div class="fw">
+      <div class="cap"><span>1a · Party on this device</span><span class="rq">B1-AC4</span><span class="rq">B1-AC1</span><span class="rq">B1-AC2</span></div>
+      <div class="ph">
+        <div class="ah"><div class="r1"><h3>Party</h3><span class="sv">Saved ✓</span></div><small>3 crawlers on this device. Tap one to run them.</small></div>
+        <div class="pc">
+          <div class="ls">
+            <div class="li sel"><div><b>Crawler Dana</b><span class="sm">#2041187 · Human · Level 1 · Floor 1</span></div><div class="r"><span class="band y">60%</span><div class="sm num">6/10 slots · 3/5 mana</div></div></div>
+            <div class="li"><div><b>Crawler Sam</b><span class="sm mut">#8887123 · Human · Level 1 · Floor 1</span></div><div class="r"><span class="band g">100%</span><div class="sm num">10/10 slots · 2/2 mana</div></div></div>
+            <div class="li"><div><b>Crawler Mo</b><span class="sm mut">#5530019 · Human · Level 1 · Floor 1</span></div><div class="r"><span class="band g">80%</span><div class="sm num">8/10 slots · 4/4 mana</div></div></div>
+          </div>
+          <hr class="sp">
+          <div class="h4"><h4>Add crawlers</h4><div class="rqs"><span class="rq">B1-AC1</span></div></div>
+          <div class="fld"><label for="x1">Paste DCC5 or DCT1 codes</label><div class="inp ta err" id="x1">DCC3.eyJuIjoiUm9zYSIsIm5vIjoiNzcxMDI0NCIsIm0iOiJ3aG8iLCJhIjpbMywxLDIs…</div><small class="mut sm">One or several, any order. Codes stay on this device.</small></div>
+          <div class="msg"><b>Not added: that's an old DCC3 code.</b> Ask Rosa to open the builder and copy a fresh code (it starts DCC5.). Nothing else changed. <span class="rq">B1-AC2</span></div>
+          <div class="row"><span class="btn pri" style="flex:1">Add to party</span><span class="btn">Clear box</span></div>
+        </div>
+        <div class="tb"><span class="on"><i>☰</i>Party</span><span><i>♥</i>Status</span><span><i>⬢</i>Roll</span><span><i>≡</i>Log</span><span><i>✎</i>Edit</span></div>
+      </div>
+    </div>
+
+    <div class="fw">
+      <div class="cap"><span>1b · Import prompts</span><span class="rq">B1-AC4</span><span class="rq">B16-AC2</span><span class="rq">B1-AC3</span></div>
+      <div class="ph">
+        <div class="ah"><div class="r1"><h3>Party</h3><span class="sv">Saved ✓</span></div><small>2 codes pasted. 2 questions before they go in.</small></div>
+        <div class="pc">
+          <div class="card gold">
+            <div class="h4"><h4>Dana is already here</h4><div class="rqs"><span class="rq">B1-AC4</span><span class="rq q">Q6</span></div></div>
+            <p>This code is <b>Crawler Dana #2041187</b>, who is already on this device at 6/10 slots and 3/5 mana.</p>
+            <ul class="sm" style="margin:0;padding-left:18px">
+              <li><b>Replace</b>: start Dana fresh from the code. Her current health, mana, marks and edits here are lost (Undo can bring them back).</li>
+              <li><b>Keep</b>: ignore this code. Dana stays as she is.</li>
+            </ul>
+            <div class="g2"><span class="btn">Replace</span><span class="btn pri">Keep existing</span></div>
+          </div>
+          <div class="card">
+            <div class="h4"><h4>Rosa's weapon needs damage</h4><div class="rqs"><span class="rq">B16-AC2</span></div></div>
+            <p class="sm">The builder said <b>Tire Iron</b>: "GM sets the damage". Ask your GM once; you can change it later in Edit.</p>
+            <div class="g2">
+              <div class="fld"><label>Damage die</label><div class="seg"><span>d4</span><span class="on">d6</span><span>d8</span></div></div>
+              <div class="fld"><label>Damage stat</label><div class="seg"><span class="on">STR</span><span>DEX</span><span>None</span></div></div>
+            </div>
+            <div class="work">Tire Iron: d20 + 3 + STR mod to hit · <b>1d6 + 1d2 + STR mod</b></div>
+            <span class="btn pri">Add Crawler Rosa</span>
+          </div>
+          <div class="msg okm">After import the tracker owns the crawler: ranks, level and gear change in Edit, not the builder. <span class="rq">B1-AC3</span></div>
+        </div>
+        <div class="tb"><span class="on"><i>☰</i>Party</span><span><i>♥</i>Status</span><span><i>⬢</i>Roll</span><span><i>≡</i>Log</span><span><i>✎</i>Edit</span></div>
+      </div>
+    </div>
+
+  </div>
+</section>
+
+<!-- ===================== 2 STATUS ===================== -->
+<section class="sec" id="s2">
+  <div class="side">
+    <div class="no">2</div>
+    <h2>Status</h2>
+    <div class="row"><span class="rq">B2</span><span class="rq">B19</span><span class="rq">B20</span><span class="rq">B9</span><span class="rq">B14-AC2</span></div>
+    <ul>
+      <li>The Health Bar is the hero: 10 slots, each showing its value (2) and its share (10%–100%). Colour is never the only signal: the band name and the numbers are written too.</li>
+      <li>Bar colour follows current health: 70–100% green, 40–60% yellow, 10–30% red, 0 = Dying. <span class="rq q">Q3</span></li>
+      <li>AI Favor has −/+ and never goes below 0. Popularity appears from Floor 2.</li>
+      <li>Standing modifier sits on the screen so nobody forgets it.</li>
+      <li>Fits 390 px with no sideways scroll.</li>
+    </ul>
+    <div class="math">Example state: Dana has lost <b>4 slots</b> → <b>6/10 = 12/20 health = 60%, yellow</b>. Cast Heal twice → <b>mana 3/5</b>. Riot vest from the GM → <b>DR 2</b> (an edit). Minor Injury → standing <b>−2</b>.</div>
+  </div>
+  <div class="frames">
+    <div class="fw">
+      <div class="cap"><span>2 · Dana's status</span><span class="rq">B2-AC1</span><span class="rq">B2-AC2</span></div>
+      <div class="ph">
+        <div class="ah">
+          <div class="r1"><h3>Crawler Dana</h3><span class="sv">Saved ✓</span></div>
+          <div class="r1"><small>#2041187 · Human · Medium</small><small><b>Level 1 · Floor 1</b></small></div>
+        </div>
+        <div class="pc">
+          <div class="h4"><h4>Health Bar</h4><div class="rqs"><span class="rq">B2-AC1</span><span class="rq">B20-AC3</span></div></div>
+          <div class="hbl"><span><span class="big">12/20</span> <span class="mut sm">health</span></span><span class="num">6 of 10 slots <span class="band y">60% · yellow</span></span></div>
+          <div class="hb y" role="img" aria-label="Health Bar: 6 of 10 slots, 12 of 20 health, 60 percent, yellow">
+            <span class="on"><b>2</b><i>10%</i></span><span class="on"><b>2</b><i>20%</i></span><span class="on"><b>2</b><i>30%</i></span><span class="on"><b>2</b><i>40%</i></span><span class="on"><b>2</b><i>50%</i></span><span class="on"><b>2</b><i>60%</i></span><span class="off"><b>2</b><i>70%</i></span><span class="off"><b>2</b><i>80%</i></span><span class="off"><b>2</b><i>90%</i></span><span class="off"><b>2</b><i>100%</i></span>
+          </div>
+          <div class="legend"><span><i style="background:var(--grn)"></i>green 100–70%</span><span><i style="background:var(--yel)"></i>yellow 60–40%</span><span><i style="background:var(--hred)"></i>red 30–10%</span><span>▨ lost</span></div>
+
+          <div class="tiles">
+            <div class="tile"><small>Mana</small><b>3/5</b><div class="mana" aria-hidden="true"><i class="f"></i><i class="f"></i><i class="f"></i><i></i><i></i></div></div>
+            <div class="tile"><small>Evade</small><b>d20 +2</b><em>DEX +2, buffs 0</em></div>
+            <div class="tile"><small>DR</small><b>2</b><em>riot vest</em></div>
+            <div class="tile wide"><div><small>AI Favor</small> <span class="rq">B19-AC1</span><div class="mut sm">The AI is watching. Spend on a reroll or an extra action.</div></div><div class="mstp"><span aria-label="AI Favor minus 1">−</span><b>1</b><span aria-label="AI Favor plus 1">+</span></div></div>
+            <div class="tile wide dash"><div><small>Popularity</small> <span class="rq">B20-AC4</span><div class="mut sm">Ratings start counting on Floor 2. This row gets −/+ there.</div></div><b class="mut">—</b></div>
+            <div class="tile wide" style="border-color:var(--red)"><div><small>Standing modifier</small> <span class="rq">B14-AC2</span><div class="sm"><b>−2 Minor Injury</b> · on every check until cleared</div></div><span class="btn" style="min-height:44px">Clear</span></div>
+          </div>
+
+          <div class="card">
+            <div class="h4"><h4>Actions this round</h4><div class="rqs"><span class="rq">B9-AC2</span><span class="rq">B9-AC3</span></div></div>
+            <div class="pips" aria-label="1 of 2 actions left"><span class="pip f"></span><span class="pip"></span><span class="num">1 of 2 left</span></div>
+            <div class="g2"><span class="btn">New round</span><span class="btn col">+1 action<small>costs 1 AI Favor, no attack</small></span></div>
+          </div>
+
+          <div class="qb">
+            <span class="btn red">Take damage</span><span class="btn">Heal</span><span class="btn">Rest</span>
+            <span class="btn">Evade<small>d20 +2</small></span><span class="btn col">Undo<small>Heal: −1 mana</small></span><span class="btn">Roll…</span>
+          </div>
+
+          <div class="h4"><h4>Attacks</h4><div class="rqs"><span class="rq">B18-AC1</span><span class="rq">B19-AC2</span></div></div>
+          <div class="ls">
+            <div class="li"><div><b>Warhammer <span class="mut sm">rank 3</span></b><span class="num sm">d20 +6 · 1d10 + 1d2 + 3 bludgeoning</span><div class="chips"><span class="ch">Melee</span><span class="ch rm">Two hands</span></div></div><span class="btn gold">Roll</span></div>
+            <div class="li"><div><b>Unarmed Combat <span class="mut sm">rank 3</span></b><span class="num sm">d20 +6 · 1d4 + 1d2 + 3 bludgeoning</span><div class="chips"><span class="ch">Melee</span><span class="ch ai">AI Favor 1</span></div></div><span class="btn gold">Roll</span></div>
+            <div class="li"><div><b>Heal <span class="mut sm">spell, rank 1</span></b><span class="num sm">1 mana · +2 slots · self only</span><div class="chips"><span class="ch">Interrupt</span></div></div><span class="btn gold">Cast</span></div>
+          </div>
+          <p class="sm mut">Skills and stat checks: Roll tab. 8 life path skills, 2 ticked this session.</p>
+        </div>
+        <div class="tb"><span><i>☰</i>Party</span><span class="on"><i>♥</i>Status</span><span><i>⬢</i>Roll</span><span><i>≡</i>Log</span><span><i>✎</i>Edit</span></div>
+      </div>
+    </div>
+    <div class="fw">
+      <div class="cap"><span>2b · Later, on Floor 2 (Sam)</span><span class="rq">B20-AC4</span><span class="rq">B20-AC3</span><span class="rq">B19-AC1</span></div>
+      <div class="ph">
+        <div class="ah">
+          <div class="r1"><h3>Crawler Sam</h3><span class="sv">Saved ✓</span></div>
+          <div class="r1"><small>#8887123 · Human · Medium</small><small><b>Level 1 · Floor 2</b></small></div>
+        </div>
+        <div class="pc">
+          <div class="h4"><h4>Health Bar</h4><div class="rqs"><span class="rq">B20-AC3</span></div></div>
+          <div class="hbl"><span><span class="big">9/30</span> <span class="mut sm">health</span></span><span class="num">3 of 10 slots <span class="band r">30% · red</span></span></div>
+          <div class="hb r" role="img" aria-label="Health Bar: 3 of 10 slots, 9 of 30 health, 30 percent, red">
+            <span class="on"><b>3</b><i>10%</i></span><span class="on"><b>3</b><i>20%</i></span><span class="on"><b>3</b><i>30%</i></span><span class="off"><b>3</b><i>40%</i></span><span class="off"><b>3</b><i>50%</i></span><span class="off"><b>3</b><i>60%</i></span><span class="off"><b>3</b><i>70%</i></span><span class="off"><b>3</b><i>80%</i></span><span class="off"><b>3</b><i>90%</i></span><span class="off"><b>3</b><i>100%</i></span>
+          </div>
+          <div class="tiles">
+            <div class="tile"><small>Mana</small><b>2/2</b><div class="mana" aria-hidden="true"><i class="f"></i><i class="f"></i></div></div>
+            <div class="tile"><small>Evade</small><b>d20 +2</b><em>DEX +2, buffs 0</em></div>
+            <div class="tile"><small>DR</small><b>0</b></div>
+            <div class="tile wide"><div><small>AI Favor</small> <span class="rq">B19-AC1</span><div class="mut sm">At 0 the minus button rests.</div></div><div class="mstp"><span aria-label="AI Favor minus 1" style="opacity:.35">−</span><b>0</b><span aria-label="AI Favor plus 1">+</span></div></div>
+            <div class="tile wide" style="border-color:var(--gold)"><div><small>Popularity</small> <span class="rq">B20-AC4</span><div class="mut sm">Floor 2 and up. The crowd loved the suplex.</div></div><div class="mstp"><span aria-label="Popularity minus 1">−</span><b>3</b><span aria-label="Popularity plus 1">+</span></div></div>
+            <div class="tile wide"><div><small>Standing modifier</small><div class="sm mut">None</div></div><span class="btn">Set</span></div>
+          </div>
+          <p class="sm mut">Sam: CON 6 → +3, so each slot is worth 3 and the bar holds 30. INT 2 → max mana 2.</p>
+        </div>
+        <div class="tb"><span><i>☰</i>Party</span><span class="on"><i>♥</i>Status</span><span><i>⬢</i>Roll</span><span><i>≡</i>Log</span><span><i>✎</i>Edit</span></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ===================== 3 ROLLS ===================== -->
+<section class="sec" id="s3">
+  <div class="side">
+    <div class="no">3</div>
+    <h2>Roll sheet</h2>
+    <div class="row"><span class="rq">B5</span><span class="rq">B6</span><span class="rq">B7</span><span class="rq">B8</span><span class="rq">B13-AC1</span><span class="rq">B14</span><span class="rq">B16</span><span class="rq">B18</span><span class="rq">B9-AC1</span></div>
+    <ul>
+      <li>Pick what to roll, set Advantage, Disadvantage and a modifier, then roll (or type a physical die).</li>
+      <li>No target set (the default): the total shows and the player taps the degree the GM calls. With a target, the app labels it.</li>
+      <li>The tapped degree drives damage: natural 20 doubles only the base die; Amazing adds the Floor.</li>
+      <li>Reminder chips never block. The only blocks: short mana, Dying, untrained spells or Passive skills.</li>
+    </ul>
+    <div class="math">Warhammer to hit: <b>d20 + 3 rank + 3 STR</b>. Damage: <b>1d10 + 1d2 (rank 3, Table 14) + 3 STR</b>.<br>Floor 1 targets: stat <b>11</b>, unopposed <b>12</b>, opposed <b>11 + mod</b>.<br>Untrained hit: <b>1 + 3 STR = 4</b>.</div>
+  </div>
+  <div class="frames">
+
+    <div class="fw">
+      <div class="cap"><span>3a · Choose and set up</span><span class="rq">B5-AC1</span><span class="rq">B6-AC1</span><span class="rq">B7-AC4</span><span class="rq">B8-AC1</span><span class="rq">B14</span></div>
+      <div class="ph">
+        <div class="ah ink"><div class="grab"></div><div class="r1"><h3>Roll</h3><span class="sv">Dana · 1 action left</span></div></div>
+        <div class="pc">
+          <div class="seg"><span class="on">Attack</span><span>Spell</span><span>Skill</span><span>Stat</span><span>Evade</span></div>
+          <div class="ls">
+            <div class="li sel"><div><b>Warhammer</b><span class="sm num">d20 + 3 rank + 3 STR</span><div class="chips"><span class="ch">Melee</span><span class="ch rm">Two hands</span></div></div><span class="r num">+6</span></div>
+            <div class="li"><div><b>Unarmed Combat</b><span class="sm num mut">d20 + 3 rank + 3 STR</span><div class="chips"><span class="ch ai">AI Favor 1</span></div></div><span class="r num">+6</span></div>
+            <div class="li"><div><b>Something not on my sheet…</b><span class="sm mut">Untrained: Disadvantage, stat mod only</span></div><span class="r">›</span></div>
+          </div>
+          <p class="sm mut">Skill tab: Climbing +5, Endurance +4, Escape Artist +3, Jumping +4, Running +3, Survival +5, Tactics +5, Throwing +4. Stat tab: STR +3, INT +2, CON +2, DEX +2, CHA +1.</p>
+          <div class="g2"><span class="tg on">Advantage</span><span class="tg">Disadvantage</span></div>
+          <p class="sm mut" style="margin-top:-6px">Both on cancel out to a plain d20.</p>
+          <div class="g2">
+            <div class="fld"><label>Modifier this roll</label><div class="stp"><span>−</span><b>+1</b><span>+</span></div><small class="sm mut">e.g. Tactics bonus</small></div>
+            <div class="fld"><label>Standing</label><div class="inp num" style="display:flex;align-items:center;border-color:var(--red)">−2 Minor Injury</div><small class="sm mut">from Status, every check</small></div>
+          </div>
+          <div class="fld"><label>Target (optional) <span class="rq">B6-AC1</span></label><div class="inp ph0">Blank: the GM calls the degree</div>
+            <div class="chips"><span class="ch">Stat 11</span><span class="ch">Unopposed 12</span><span class="ch">Opposed 11 + mod</span></div></div>
+          <div class="fld"><label>Dice <span class="rq">B8-AC1</span></label><div class="seg"><span class="on">App rolls</span><span>Type my own die</span></div></div>
+          <span class="btn gold roll">Roll d20 +6<small>+1 mod −2 standing · Advantage</small></span>
+        </div>
+      </div>
+    </div>
+
+    <div class="fw">
+      <div class="cap"><span>3b · Result, degree, damage</span><span class="rq">B6-AC3</span><span class="rq">B5-AC2</span><span class="rq">B5-AC3</span><span class="rq">B9-AC1</span><span class="rq">B7-AC1</span></div>
+      <div class="ph">
+        <div class="ah ink"><div class="grab"></div><div class="r1"><h3>Warhammer</h3><span class="sv">Dana · 0 actions left</span></div></div>
+        <div class="pc">
+          <div class="dice" aria-label="Advantage: rolled 14 and 9, kept 14"><span class="d20">14</span><span class="d20 x">9</span><span class="sm mut">Advantage: kept the higher</span></div>
+          <div class="work">14 + 3 rank + 3 STR + 1 mod − 2 standing</div>
+          <div class="total"><span class="mut">Total</span><span class="t">19</span></div>
+          <div class="h4"><h4>Tap the degree the GM calls</h4><div class="rqs"><span class="rq">B6-AC3</span></div></div>
+          <div class="deg">
+            <span class="lk">Critical Hit<br><small>nat 20 only</small></span><span class="on">Amazing</span><span>Success</span>
+            <span>Near Miss</span><span>Fail</span><span>Major Fail</span>
+            <span class="lk">Critical Fail<br><small>nat 1 only</small></span>
+          </div>
+          <p class="sm mut">With a target typed in, the app picks the degree itself. A natural 20 or 1 always picks Critical.</p>
+          <div class="row"><span class="btn" style="flex:1">AI Favor reroll<small>&nbsp;· 1 left</small></span> <span class="rq">B9-AC1</span> <span class="rq q">Q4</span></div>
+          <div class="msg okm" style="border-left-color:var(--gold)">✓ Warhammer ticked for advancement. <span class="rq">B7-AC1</span></div>
+          <hr class="sp">
+          <div class="h4"><h4>Damage</h4><div class="rqs"><span class="rq">B5-AC2</span><span class="rq">B5-AC3</span></div></div>
+          <div class="dice"><span class="dd">6<small>d10</small></span><span>+</span><span class="dd">1<small>d2</small></span><span>+</span><span class="dd">3<small>STR</small></span><span>+</span><span class="dd" style="background:var(--gold);color:var(--gink)">1<small style="color:var(--gink)">Floor</small></span></div>
+          <div class="total"><span class="mut">Amazing adds the Floor (1)</span><span class="t">11</span></div>
+          <div class="chips"><span class="ch">Bludgeoning</span><span class="ch rm">Two hands</span><span class="ch">AI Favor: none listed</span></div>
+          <div class="card" style="gap:6px">
+            <div class="h4"><h4>If it was a natural 20</h4><div class="rqs"><span class="rq">B5-AC3</span><span class="rq q">Q1</span></div></div>
+            <div class="dice"><span class="d20 n20">20</span><span class="sm"><b>Critical Hit</b>, picked by the app</span></div>
+            <div class="work">base die doubled: <b>2d10</b> [7, 4] + 1d2 [2] + 3 STR = <b>16</b></div>
+            <p class="sm mut">Only the weapon's base die doubles. Rank die, STR and bonuses count once.</p>
+          </div>
+          <div class="g2"><span class="btn">Type damage dice</span><span class="btn pri">Done</span></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="fw">
+      <div class="cap"><span>3c · Untrained, blocked, typed</span><span class="rq">B7-AC2</span><span class="rq">B7-AC3</span><span class="rq">B16-AC1</span><span class="rq">B5-AC4</span><span class="rq">B8-AC2</span></div>
+      <div class="ph">
+        <div class="ah ink"><div class="grab"></div><div class="r1"><h3>Roll</h3><span class="sv">Dana</span></div></div>
+        <div class="pc">
+          <div class="card">
+            <div class="h4"><h4>Longsword (untrained)</h4><div class="rqs"><span class="rq">B16-AC1</span><span class="rq">B7-AC2</span></div></div>
+            <p class="sm">Not on Dana's sheet: <b>Disadvantage</b>, STR mod only, no ranks.</p>
+            <div class="dice"><span class="d20 x">15</span><span class="d20">7</span><span class="sm mut">Disadvantage: kept the lower</span></div>
+            <div class="work">7 + 3 STR − 2 standing = <b>8</b> · GM calls: <b>Success</b></div>
+            <div class="work">Untrained hit: <b>1 + 3 STR = 4</b> damage, no die, whatever the weapon</div>
+            <div class="msg okm">Longsword added to <b>Tried untrained</b> (2 this session: Lockpicking, Longsword). Pick one for Rank 1 at the end of the session.</div>
+          </div>
+          <div class="card warn">
+            <div class="h4"><h4>Blocked</h4><div class="rqs"><span class="rq">B5-AC4</span><span class="rq">B7-AC3</span><span class="rq">B18-AC3</span></div></div>
+            <div class="li" style="opacity:.7"><div><b>Heal</b><span class="sm">Needs 1 mana. Dana has 0 of 5. <i>(later in the fight)</i></span></div><span class="btn dis">Cast</span></div>
+            <div class="li" style="opacity:.7"><div><b>Fire Fingers</b><span class="sm">Not on Dana's sheet. Spells can't be used untrained (scrolls aside: ask the GM).</span></div><span class="btn dis">Cast</span></div>
+            <div class="li" style="opacity:.7"><div><b>Dodge</b><span class="sm">Passive skill. Passive skills can't be used untrained.</span></div><span class="btn dis">Roll</span></div>
+          </div>
+          <div class="card">
+            <div class="h4"><h4>Type my own die</h4><div class="rqs"><span class="rq">B8-AC1</span><span class="rq">B8-AC2</span></div></div>
+            <div class="g2">
+              <div class="fld"><label>d20 rolled</label><div class="inp err num">21</div></div>
+              <div class="fld"><label>d10 (base die)</label><div class="inp num">7</div></div>
+            </div>
+            <div class="msg">A d20 shows 1 to 20. Check the die and type it again.</div>
+            <p class="sm mut">Typed rolls are marked <span class="ch ty">typed</span> in the log.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="fw">
+      <div class="cap"><span>3d · Reminders on other crawlers</span><span class="rq">B18-AC1</span><span class="rq">B18-AC2</span><span class="rq">B18-AC3</span></div>
+      <div class="ph">
+        <div class="ah ink"><div class="grab"></div><div class="r1"><h3>Noggin Nocker</h3><span class="sv">Mo</span></div></div>
+        <div class="pc">
+          <div class="dice"><span class="d20">12</span><span class="ch ty">typed</span></div>
+          <div class="work">12 + 3 rank + 2 STR = <b>17</b> · GM calls: <b>Success</b></div>
+          <div class="work">Damage: 1d4 [3] + 1d2 [2] + 2 CON = <b>7</b></div>
+          <div class="card gold">
+            <div class="h4"><h4>Headbutt hurts</h4><div class="rqs"><span class="rq">B18-AC2</span></div></div>
+            <p class="sm">A Noggin Nocker hit costs Mo 1 health slot. The app won't take it unless you tap.</p>
+            <div class="g2"><span class="btn red">Lose 1 slot</span><span class="btn">Not this time</span></div>
+          </div>
+          <div class="h4"><h4>Reminder chips</h4><div class="rqs"><span class="rq">B18-AC1</span></div></div>
+          <div class="ls">
+            <div class="li"><div><b>Handgun <span class="mut sm">Mo, rank 3</span></b><div class="chips"><span class="ch">Ranged 150 ft</span><span class="ch rm">Needs ammo</span><span class="ch rm">Reload after a Major Fail</span><span class="ch">No damage stat</span></div></div><span class="btn gold">Roll</span></div>
+            <div class="li"><div><b>Noggin Nocker <span class="mut sm">Mo, rank 3</span></b><div class="chips"><span class="ch">Melee</span><span class="ch rm">Lose 1 slot on a hit</span><span class="ch ai">AI Favor 1 if no Damage Effect</span></div></div><span class="btn gold">Roll</span></div>
+            <div class="li"><div><b>Wrasslin' <span class="mut sm">Sam, rank 3</span></b><div class="chips"><span class="ch rm">Two hands</span><span class="ch rm">Target Held on a hit</span><span class="ch ai">AI Favor 1 if no Damage Effect</span></div></div><span class="btn gold">Roll</span></div>
+            <div class="li"><div><b>Crossbow <span class="mut sm">example</span></b><div class="chips"><span class="ch rm">Two hands</span><span class="ch rm">Needs ammo</span><span class="ch rm">Once per round</span></div></div><span class="btn gold">Roll</span></div>
+          </div>
+          <p class="sm mut">Chips remind; none of them ever stops a roll.</p>
+        </div>
+      </div>
+    </div>
+
+  </div>
+</section>
+
+<!-- ===================== 4 DAMAGE & HEAL ===================== -->
+<section class="sec" id="s4">
+  <div class="side">
+    <div class="no">4</div>
+    <h2>Damage, heal, rest, Dying</h2>
+    <div class="row"><span class="rq">B3</span><span class="rq">B4</span><span class="rq">B13</span><span class="rq">B20-AC2</span><span class="rq">B5-AC5</span></div>
+    <ul>
+      <li>Order: Evade outcome, then DR, then resist/vulnerable/immune, then whole slots; remainder ignored; round down. <span class="rq q">Q2</span></li>
+      <li>The working line is always shown before Apply.</li>
+      <li>Heal in slots, never over 10; any heal ends Dying.</li>
+      <li>Dying: countdown = CON mod, tick button, damage ticks it again, no rolls or actions.</li>
+    </ul>
+    <div class="math">Dana, slot value 2, DR 2, 14 damage:<br>
+      Hit: <b>14 − 2 = 12 → 6 slots</b><br>
+      Resist: <b>12 ÷ 2 = 6 → 3 slots</b><br>
+      Vulnerable: <b>12 × 2 = 24 → 12 slots</b><br>
+      Immune: <b>0</b><br>
+      Evade Major Fail: <b>14 + 1 Floor − 2 = 13 → 6 slots</b> (1 ignored) + Minor Injury note<br>
+      Evade natural 1: <b>14 × 2 − 2 = 26 → 13 slots</b> + Major Injury note<br>
+      Area, Evade succeeded: <b>14 ÷ 2 = 7 − 2 = 5 → 2 slots</b><br>
+      Damage 1: <b>1 − 2 → 0 slots</b><br>
+      Golden check (slot value 3): 14 → 4 slots; 14 − 2 → 4 slots.</div>
+  </div>
+  <div class="frames">
+
+    <div class="fw">
+      <div class="cap"><span>4a · Take damage</span><span class="rq">B3-AC1</span><span class="rq">B3-AC3</span><span class="rq">B13-AC2</span><span class="rq">B13-AC4</span></div>
+      <div class="ph">
+        <div class="ah ink"><div class="grab"></div><div class="r1"><h3>Take damage</h3><span class="sv">Dana · 6/10</span></div></div>
+        <div class="pc">
+          <div class="g2">
+            <div class="fld"><label>Amount</label><div class="stp"><span>−</span><b>14</b><span>+</span></div></div>
+            <div class="fld"><label>Type</label><div class="inp">Bludgeoning ▾</div></div>
+          </div>
+          <div class="fld"><label>DR (from sheet, works on every type)</label><div class="stp"><span>−</span><b>2</b><span>+</span></div></div>
+          <div class="fld"><label>Dana is…</label><div class="seg"><span class="on">Normal</span><span>Resist<small>½</small></span><span>Vulnerable<small>×2</small></span><span>Immune<small>none</small></span></div></div>
+          <hr class="sp">
+          <div class="h4"><h4>Evade outcome (GM's call)</h4><div class="rqs"><span class="rq">B13-AC2</span><span class="rq">B13-AC3</span></div></div>
+          <div class="deg">
+            <span>No Evade</span><span>Nat 20 / Amazing</span><span>Success</span>
+            <span>Near Miss</span><span class="on">Fail</span><span>Major Fail<br><small>+Floor</small></span>
+            <span>Natural 1<br><small>×2</small></span>
+          </div>
+          <span class="tg">Area attack (a success halves it)</span>
+          <div class="work">14 − 2 DR = 12 → <b>6 slots</b><br><span class="mut sm">slot value 2 · remainder 0 ignored</span></div>
+          <div class="msg"><b>6/10 → 0/10.</b> Dana starts <b>Dying</b> with 2 rounds (CON mod +2). <span class="rq">B3-AC4</span></div>
+          <span class="btn red roll" style="font-size:18px">Take 6 slots</span>
+          <p class="sm mut">Major Fail would read "14 + 1 Floor − 2 DR = 13 → 6 slots" and add a Minor Injury reminder; Natural 1 "14 × 2 − 2 DR = 26 → 13 slots" and a Major Injury reminder; an Amazing or natural 20 Evade shows "Advantage on your next attack against that mob".</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="fw">
+      <div class="cap"><span>4b · Heal, potions, rest</span><span class="rq">B4-AC1</span><span class="rq">B4-AC2</span><span class="rq">B4-AC3</span><span class="rq">B20-AC2</span><span class="rq">B5-AC5</span></div>
+      <div class="ph">
+        <div class="ah ink"><div class="grab"></div><div class="r1"><h3>Heal &amp; rest</h3><span class="sv">Dana · 6/10 · 3/5 mana</span></div></div>
+        <div class="pc">
+          <div class="h4"><h4>Heal slots</h4><div class="rqs"><span class="rq">B4-AC1</span></div></div>
+          <div class="g2"><div class="stp"><span>−</span><b>2</b><span>+</span></div><span class="btn pri">Heal 2 → 8/10</span></div>
+          <div class="li"><div><b>Cast Heal</b><span class="sm">1 mana → +2 slots · self only · Interrupt (1 action)</span></div><span class="btn gold">Cast</span></div>
+          <div class="h4"><h4>Potions</h4><div class="rqs"><span class="rq">B20-AC2</span></div></div>
+          <div class="g2">
+            <span class="btn col">Healing Potion<small>+5 slots → 10/10</small></span>
+            <span class="btn col">Good Healing<small>+6 slots → 10/10</small></span>
+            <span class="btn col">Gold Standard<small>+7 · mends Minor Injury</small></span>
+            <span class="btn col">Supreme<small>+8 slots → 10/10</small></span>
+            <span class="btn col">Heal Severe Injury<small>+9 slots → 10/10</small></span>
+            <span class="btn col">Mana Potion<small>full → 5/5</small></span>
+            <span class="btn col">Good Mana Refill<small>+15 this round → 5/5</small></span>
+            <span class="btn col ghost">Restore mana…<small>amount or full</small></span>
+          </div>
+          <p class="sm mut">Never over 10 slots or max mana (INT 5). The capped part is shown, not hidden.</p>
+          <div class="h4"><h4>Rest</h4><div class="rqs"><span class="rq">B4-AC2</span><span class="rq q">Q7</span></div></div>
+          <div class="ls">
+            <div class="li"><div><b>Calm hour</b><span class="sm num">+1 slot, +5 mana → 7/10 · 5/5</span></div><span class="btn">Rest</span></div>
+            <div class="li"><div><b>Short rest · 2 h</b><span class="sm num">+5 slots, +2 mana (half of 5, down) → 10/10 · 5/5</span><div class="chips"><span class="ch rm">Ends Minor Injury: clear −2?</span></div></div><span class="btn">Rest</span></div>
+            <div class="li"><div><b>Long rest · 8 h</b><span class="sm num">Full: 10/10 · 5/5</span><div class="chips"><span class="ch rm">Ends Fatigued, Major Injury</span></div></div><span class="btn">Rest</span></div>
+            <div class="li"><div><b>Full day · 30 h</b><span class="sm num">Full: 10/10 · 5/5</span><div class="chips"><span class="ch rm">Ends Long-Term Major Injury</span></div></div><span class="btn">Rest</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="fw">
+      <div class="cap"><span>4c · Dying</span><span class="rq">B3-AC4</span><span class="rq">B3-AC5</span><span class="rq">B4-AC1</span><span class="rq">B5-AC5</span></div>
+      <div class="ph">
+        <div class="ah"><div class="r1"><h3>Crawler Dana</h3><span class="sv">Saved ✓</span></div><div class="r1"><small>#2041187 · Human</small><small><b>Level 1 · Floor 1</b></small></div></div>
+        <div class="dying" role="status">
+          <h3 style="font-size:24px">Dying</h3>
+          <div class="cd">2</div>
+          <p>rounds left · countdown starts at CON mod (+2)</p>
+        </div>
+        <div class="pc">
+          <div class="hbl"><span><span class="big">0/20</span> <span class="mut sm">health</span></span><span class="num">0 of 10 slots <span class="band r">0% · dying</span></span></div>
+          <div class="hb r" role="img" aria-label="Health Bar: 0 of 10 slots">
+            <span class="off"><b>2</b><i>10%</i></span><span class="off"><b>2</b><i>20%</i></span><span class="off"><b>2</b><i>30%</i></span><span class="off"><b>2</b><i>40%</i></span><span class="off"><b>2</b><i>50%</i></span><span class="off"><b>2</b><i>60%</i></span><span class="off"><b>2</b><i>70%</i></span><span class="off"><b>2</b><i>80%</i></span><span class="off"><b>2</b><i>90%</i></span><span class="off"><b>2</b><i>100%</i></span>
+          </div>
+          <div class="g2"><span class="btn red col">Clean Up tick<small>countdown −1</small></span><span class="btn col">Heal slots<small>ally, potion: ends Dying</small></span></div>
+          <p class="sm mut">Taking damage while Dying lowers the countdown by 1 more (Take damage does it for you). At 0 the app says so and leaves the rest to the GM. <span class="rq q">Q8</span></p>
+          <div class="card warn">
+            <div class="h4"><h4>Can't act</h4><div class="rqs"><span class="rq">B3-AC4</span><span class="rq">B5-AC5</span></div></div>
+            <div class="row"><span class="btn dis" style="flex:1">Roll…</span><span class="btn dis" style="flex:1">Evade</span><span class="btn dis" style="flex:1">Cast Heal</span></div>
+            <p class="sm">A Dying crawler can't roll or spend actions. Heal is self only, so Dana can't cast it on herself now.</p>
+            <div class="pips" aria-label="Actions locked"><span class="pip" style="opacity:.35"></span><span class="pip" style="opacity:.35"></span><span class="sm mut">actions locked</span></div>
+          </div>
+          <span class="btn col">Undo<small>Take 6 slots (14 bludgeoning)</small></span>
+        </div>
+        <div class="tb"><span><i>☰</i>Party</span><span class="on"><i>♥</i>Status</span><span><i>⬢</i>Roll</span><span><i>≡</i>Log</span><span><i>✎</i>Edit</span></div>
+      </div>
+    </div>
+
+  </div>
+</section>
+
+<!-- ===================== 5 EDIT & SAVE ===================== -->
+<section class="sec" id="s5">
+  <div class="side">
+    <div class="no">5</div>
+    <h2>Edit, export, save</h2>
+    <div class="row"><span class="rq">B15</span><span class="rq">B20-AC1</span><span class="rq">B11</span></div>
+    <ul>
+      <li>Hand edits for everything the app can't know. Derived values (mods, slot value, max mana, Evade) update live and are never typed.</li>
+      <li>Every edit goes through Undo.</li>
+      <li>Saving is automatic; a failure is loud, with the export code right there.</li>
+      <li>DCT1 code carries health, mana and marks to another device; the roll log stays behind.</li>
+    </ul>
+    <div class="math">Enhanced score drives the mod: STR 6 → <b>+3</b>, INT 5 → <b>+2</b> (max mana 5), CON 4 → <b>+2</b> (slot value 2, health 20), DEX 3 → <b>+2</b> (Evade d20 +2), CHA 2 → <b>+1</b>.<br>If CON's enhanced score went to 6: mod +3, slot value 3, health 30.</div>
+  </div>
+  <div class="frames">
+
+    <div class="fw">
+      <div class="cap"><span>5a · Edit</span><span class="rq">B15-AC1</span><span class="rq">B15-AC2</span><span class="rq">B15-AC3</span><span class="rq">B20-AC1</span></div>
+      <div class="ph">
+        <div class="ah"><div class="r1"><h3>Edit Dana</h3><span class="sv">Saved ✓</span></div><small>Changes save as you go. Undo covers every edit.</small></div>
+        <div class="pc">
+          <div class="h4"><h4>Track</h4><div class="rqs"><span class="rq">B15-AC1</span></div></div>
+          <div class="g2">
+            <div class="fld"><label>Level</label><div class="stp"><span>−</span><b>1</b><span>+</span></div></div>
+            <div class="fld"><label>Floor</label><div class="stp"><span>−</span><b>1</b><span>+</span></div></div>
+            <div class="fld"><label>DR</label><div class="stp"><span>−</span><b>2</b><span>+</span></div></div>
+            <div class="fld"><label>Evade buffs</label><div class="stp"><span>−</span><b>0</b><span>+</span></div></div>
+            <div class="fld"><label>Health (slots)</label><div class="stp"><span>−</span><b>6</b><span>+</span></div></div>
+            <div class="fld"><label>Mana</label><div class="stp"><span>−</span><b>3</b><span>+</span></div></div>
+            <div class="fld"><label>AI Favor</label><div class="stp"><span>−</span><b>1</b><span>+</span></div></div>
+            <div class="fld"><label>Popularity</label><div class="stp"><span>−</span><b>0</b><span>+</span></div></div>
+          </div>
+          <div class="fld"><label>Standing modifier and note</label><div class="g2"><div class="stp"><span>−</span><b>−2</b><span>+</span></div><div class="inp">Minor Injury</div></div></div>
+          <div class="h4"><h4>Stats</h4><div class="rqs"><span class="rq">B20-AC1</span><span class="rq">B15-AC3</span></div></div>
+          <div style="display:grid;grid-template-columns:3em minmax(0,1fr) minmax(0,1fr) 2.6em;gap:6px;align-items:center" class="num">
+            <span class="sm mut">Stat</span><span class="sm mut">Unenhanced</span><span class="sm mut">Enhanced</span><span class="sm mut">Mod</span>
+            <b>STR</b><span class="inp">6</span><span class="inp">6</span><b>+3</b>
+            <b>INT</b><span class="inp">5</span><span class="inp">5</span><b>+2</b>
+            <b>CON</b><span class="inp">4</span><span class="inp">4</span><b>+2</b>
+            <b>DEX</b><span class="inp">3</span><span class="inp">3</span><b>+2</b>
+            <b>CHA</b><span class="inp">2</span><span class="inp">2</span><b>+1</b>
+          </div>
+          <div class="chips"><span class="ch">Slot value 2</span><span class="ch">Health 20</span><span class="ch">Max mana 5</span><span class="ch">Evade d20 +2</span></div>
+          <div class="h4"><h4>Skills (11)</h4><div class="rqs"><span class="rq">B15-AC1</span><span class="rq">B15-AC2</span></div></div>
+          <div class="ls">
+            <div class="li" style="grid-template-columns:minmax(0,1fr) 132px 44px"><div><b>Warhammer</b><span class="sm mut">STR · Attack · ticked</span></div><div class="stp"><span>−</span><b>3</b><span>+</span></div><span class="btn" aria-label="Remove Warhammer" style="padding:0;color:var(--hred)">✕</span></div>
+            <div class="li" style="grid-template-columns:minmax(0,1fr) 132px 44px"><div><b>Unarmed Combat</b><span class="sm mut">STR · Attack</span></div><div class="stp"><span>−</span><b>3</b><span>+</span></div><span class="btn" aria-label="Remove Unarmed Combat" style="padding:0;color:var(--hred)">✕</span></div>
+            <div class="li" style="grid-template-columns:minmax(0,1fr) 132px 44px"><div><b>Survival</b><span class="sm mut">CON · Career: Military</span></div><div class="stp"><span>−</span><b>3</b><span>+</span></div><span class="btn" aria-label="Remove Survival" style="padding:0;color:var(--hred)">✕</span></div>
+            <div class="li" style="grid-template-columns:minmax(0,1fr) 132px 44px"><div><b>Climbing</b><span class="sm mut">STR · Hobby: Climber · ticked</span></div><div class="stp"><span>−</span><b>2</b><span>+</span></div><span class="btn" aria-label="Remove Climbing" style="padding:0;color:var(--hred)">✕</span></div>
+          </div>
+          <span class="btn ghost">Show 7 more skills</span>
+          <div class="card">
+            <div class="h4"><h4>Add a skill</h4><div class="rqs"><span class="rq">B15-AC2</span></div></div>
+            <div class="chips"><span class="sm mut">Tried untrained:</span><span class="ch ai">Lockpicking</span><span class="ch">Longsword</span></div>
+            <div class="g2"><div class="inp">Lockpicking (DEX)</div><div class="stp"><span>−</span><b>1</b><span>+</span></div></div>
+            <span class="btn pri">Add Lockpicking at Rank 1</span>
+          </div>
+          <span class="btn col">Undo<small>DR 0 → 2 (riot vest)</small></span>
+        </div>
+        <div class="tb"><span><i>☰</i>Party</span><span><i>♥</i>Status</span><span><i>⬢</i>Roll</span><span><i>≡</i>Log</span><span class="on"><i>✎</i>Edit</span></div>
+      </div>
+    </div>
+
+    <div class="fw">
+      <div class="cap"><span>5b · Can't save + export</span><span class="rq">B11-AC2</span><span class="rq">B11-AC3</span><span class="rq">B11-AC1</span></div>
+      <div class="ph">
+        <div class="ah"><div class="r1"><h3>Edit Dana</h3><span class="sv" style="background:var(--gold);color:var(--gink)">Not saved!</span></div></div>
+        <div class="ban" role="alert">
+          <b>This device can't save</b>
+          <p class="sm">Dana's changes last only until this page closes. Copy her export code now and paste it back in Party next time.</p>
+          <span class="btn pri">Copy export code</span>
+        </div>
+        <div class="pc">
+          <div class="h4"><h4>Move Dana to another device</h4><div class="rqs"><span class="rq">B11-AC3</span></div></div>
+          <div class="fld"><label>Export code</label><div class="inp ta">DCT1.eyJzY2hlbWEiOjEsImlkIjoiazd4MnA5IiwiaWRlbnRpdHkiOnsibmFtZSI6IkRhbmEiLCJubyI6IjIwNDExODcifSwic3RhdGUiOnsic2xvdHNMb3N0Ijo0LCJtYW5hIjozLC…</div></div>
+          <div class="g2"><span class="btn pri">Copy</span><span class="btn">Show as text</span></div>
+          <div class="card">
+            <b>What travels</b>
+            <div class="chips"><span class="ch">Stats &amp; skills</span><span class="ch">6/10 slots</span><span class="ch">3/5 mana</span><span class="ch">AI Favor 1</span><span class="ch">DR 2</span><span class="ch">−2 Minor Injury</span><span class="ch">Ticks</span><span class="ch">Tried untrained</span></div>
+            <p class="sm mut">The roll log stays on this device. On the new device: Party → paste.</p>
+          </div>
+          <div class="card ok">
+            <b>When saving works</b>
+            <p class="sm">The header just says <span class="ch">Saved ✓</span>. Every tap saves straight away and survives a reload. <span class="rq">B11-AC1</span></p>
+          </div>
+          <span class="btn red">Remove Dana from this device…</span>
+        </div>
+        <div class="tb"><span><i>☰</i>Party</span><span><i>♥</i>Status</span><span><i>⬢</i>Roll</span><span><i>≡</i>Log</span><span class="on"><i>✎</i>Edit</span></div>
+      </div>
+    </div>
+
+  </div>
+</section>
+
+<!-- ===================== 6 LOG ===================== -->
+<section class="sec" id="s6">
+  <div class="side">
+    <div class="no">6</div>
+    <h2>Roll log</h2>
+    <div class="row"><span class="rq">B10</span><span class="rq">B8-AC2</span><span class="rq">B14-AC1</span></div>
+    <ul>
+      <li>Newest first: time, crawler, what, dice, modifiers, total, degree.</li>
+      <li>Typed dice and AI Favor rerolls are marked.</li>
+      <li>Filter by crawler. Keeps the last 50. <span class="rq q">Q12</span></li>
+    </ul>
+    <div class="math">Every line re-adds: 14 + 3 + 3 + 1 − 2 = <b>19</b>; 6 + 1 + 3 + 1 = <b>11</b>; 4 + 2 − 2 = <b>4</b>; 7 + 3 − 2 = <b>8</b>; 18 + 3 + 2 = <b>23</b>; 11 + 3 − 2 = <b>12</b>.</div>
+  </div>
+  <div class="frames">
+    <div class="fw">
+      <div class="cap"><span>6 · Roll log</span><span class="rq">B10-AC1</span><span class="rq">B8-AC2</span><span class="rq">B14-AC1</span></div>
+      <div class="ph">
+        <div class="ah"><div class="r1"><h3>Roll log</h3><span class="sv">last 50</span></div></div>
+        <div class="pc">
+          <div class="seg"><span class="on">All</span><span>Dana</span><span>Sam</span><span>Mo</span></div>
+          <div class="lg">
+            <div class="le"><span class="tm">21:44</span><div class="wh"><b>Dana · Evade</b><span class="num">d20 [4] <span class="ch ty">typed</span> +2 DEX −2 standing</span></div><div class="tt">4<small>Fail</small></div></div>
+            <div class="le"><span class="tm">21:41</span><div class="wh"><b>Sam · Wrasslin' damage</b><span class="num">d4 [2] + d2 [2] +2 STR +1 Floor</span></div><div class="tt">7<small>&nbsp;</small></div></div>
+            <div class="le"><span class="tm">21:41</span><div class="wh"><b>Sam · Wrasslin'</b><span class="num">d20 [3] → <span class="ch ai">AI Favor reroll</span> [18] +3 rank +2 STR</span></div><div class="tt">23<small>Amazing</small></div></div>
+            <div class="le"><span class="tm">21:40</span><div class="wh"><b>Mo · Noggin Nocker damage</b><span class="num">d4 [3] + d2 [2] +2 CON</span></div><div class="tt">7<small>&nbsp;</small></div></div>
+            <div class="le"><span class="tm">21:40</span><div class="wh"><b>Mo · Noggin Nocker</b><span class="num">d20 [12] <span class="ch ty">typed</span> +3 rank +2 STR</span></div><div class="tt">17<small>Success</small></div></div>
+            <div class="le"><span class="tm">21:38</span><div class="wh"><b>Dana · Warhammer damage</b><span class="num">d10 [6] + d2 [1] +3 STR +1 Floor</span></div><div class="tt">11<small>&nbsp;</small></div></div>
+            <div class="le"><span class="tm">21:38</span><div class="wh"><b>Dana · Warhammer</b><span class="num">Adv d20 [14, <s>9</s>] +3 rank +3 STR +1 mod −2 standing</span></div><div class="tt">19<small>Amazing</small></div></div>
+            <div class="le"><span class="tm">21:35</span><div class="wh"><b>Dana · Longsword (untrained)</b><span class="num">Dis d20 [<s>15</s>, 7] +3 STR −2 standing</span></div><div class="tt">8<small>Success</small></div></div>
+            <div class="le"><span class="tm">21:35</span><div class="wh"><b>Dana · Longsword damage</b><span class="num">untrained: 1 +3 STR, no die</span></div><div class="tt">4<small>&nbsp;</small></div></div>
+            <div class="le"><span class="tm">21:31</span><div class="wh"><b>Dana · Strength check</b><span class="num">d20 [11] +3 STR −2 standing · target 11</span></div><div class="tt">12<small>Success</small></div></div>
+          </div>
+          <span class="btn ghost">Older rolls</span>
+        </div>
+        <div class="tb"><span><i>☰</i>Party</span><span><i>♥</i>Status</span><span><i>⬢</i>Roll</span><span class="on"><i>≡</i>Log</span><span><i>✎</i>Edit</span></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ===================== QUESTIONS ===================== -->
+<section id="qs" style="display:grid;gap:14px">
+  <h2 style="font-size:clamp(24px,3.5vw,32px)">Questions for the GM</h2>
+  <p class="mut" style="max-width:70ch">Things the spec or rules leave open. Each shows what the mockup assumes; a yes keeps it, anything else changes the screen before code.</p>
+  <ol class="qs">
+    <li><div><b>Does a natural 20 (Critical Hit) also add the Floor, like Amazing?</b><p class="mk">Mockup: no. Critical Hit doubles the base die only; Amazing adds the Floor.</p></div></li>
+    <li><div><b>Evade Major Fail (+Floor), natural 1 (×2) and area halving: before or after DR?</b><p class="mk">Mockup: before DR, on the raw damage. 14 Major Fail = 14 + 1 − 2 = 13 → 6 slots; natural 1 = 28 − 2 = 26 → 13; area success = 7 − 2 = 5 → 2.</p></div></li>
+    <li><div><b>Health Bar colour: the whole bar by current health, or each slot by its position?</b><p class="mk">Mockup: whole bar by current health (6/10 = yellow). With 10 slots, 70% is the lowest green and 30% the highest red.</p></div></li>
+    <li><div><b>AI Favor reroll on an Advantage or Disadvantage roll: reroll one d20 or both?</b><p class="mk">Mockup: rerolls both and keeps by the same toggle.</p></div></li>
+    <li><div><b>Do rolls spend action pips by themselves?</b><p class="mk">Mockup: an attack, Evade or Heal cast spends one pip automatically (Undo puts it back); skill and stat checks don't. B9 can slip.</p></div></li>
+    <li><div><b>What makes an imported code "the same crawler"?</b><p class="mk">Mockup: same name and crawler number. Replace resets health, mana and marks to the code's fresh values.</p></div></li>
+    <li><div><b>Should rests clear injuries and their standing modifier, or only remind?</b><p class="mk">Mockup: a reminder chip with one tap to clear ("the app reminds; it doesn't enforce").</p></div></li>
+    <li><div><b>What does the app show when the Dying countdown reaches 0?</b><p class="mk">Mockup: "Countdown over: GM decides", no automatic death.</p></div></li>
+    <li><div><b>Untrained hit (1 + STR): do Amazing (+Floor) and natural 20 still apply?</b><p class="mk">Mockup: a flat 4 whatever degree the GM calls; no Floor added, nothing doubled.</p></div></li>
+    <li><div><b>Does the standing modifier apply to Evade and attack rolls, not just skill checks?</b><p class="mk">Mockup: every d20 roll, never damage.</p></div></li>
+    <li><div><b>Is Heal ever rolled?</b><p class="mk">Mockup: no roll: tap Cast, 1 mana, +2 slots, 1 action, no tick.</p></div></li>
+    <li><div><b>Roll log cap: 50 per crawler (data model) or 50 on screen across the party (B10)?</b><p class="mk">Mockup: stored 50 per crawler; the All view shows the newest 50 of those.</p></div></li>
+    <li><div><b>Popularity on Floor 1: hide the row, or show it dimmed?</b><p class="mk">B2 lists Popularity on the status screen; B20 says "shown from Floor 2". Mockup: a dimmed placeholder on Floor 1, live −/+ from Floor 2 (frame 2b).</p></div></li>
+    <li><div><b>Spec example crawler vs golden list.</b><p class="mk">Workstream B says its examples use CON 4, INT 5, DEX 6, but golden crawler 1 (Warhammer) is CON 6 and Dana here is DEX 3. B3-AC3's sample working ("14 − 2 DR = 12, 4 slots") is for slot value 3, not 2. Which crawler do the tracker tests use?</p></div></li>
+  </ol>
+</section>
+
+</main>
+</body>
+</html>
