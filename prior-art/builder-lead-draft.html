@@ -1,0 +1,824 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Crawler Intake</title>
+<meta name="claude:search" content="A character generator for the Dungeon Crawler Carl tabletop RPG where players build themselves. Personality questions or real-world measures like bench press and a balance test set the order of the standard stat array, life path skills come at the book's ranks, then a combat pick, baggage and starting gear. Includes a party view for the GM. Styled like a red broadcast intake terminal with a live crawler sheet beside the questions.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bungee&family=Barlow:wght@400;600;700&family=Barlow+Condensed:wght@600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE everyday game-night tool with a TV game-show wink
+   IDEA the intake terminal a contestant fills in before going live: red broadcast band, one question card, a live stat readout
+   PICTURE the question card and the live crawler sheet beside it, bars filling as answers land
+   COLOUR broadcast red band, white (or deep maroon-black) ground, gold for selections and highlights
+   TYPE Bungee display + Barlow text
+   LAYOUT laptop: card left, sticky sheet right; phone: slim sticky stat strip, card, then sheet */
+:root{color-scheme:light dark;--bg:light-dark(#fff,#150b0f);--ink:light-dark(#1a1214,#f7eef0);--mut:light-dark(#6b5a5f,#bda8af);--pan:light-dark(#f7f1f2,#21141a);--line:light-dark(#e4d6d9,#3c2731);--red:#d4163c;--deep:light-dark(#a80f2e,#8c0c26);--gold:#ffc929;--gink:#2a1d00}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 Barlow,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:Bungee,Impact,sans-serif;font-weight:400;line-height:1.05;letter-spacing:-.01em;text-wrap:balance;margin:0}
+button,input,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+.band{padding-block:clamp(24px,3.5vw,48px);padding-inline:max(5vw,16px)}
+.in{max-width:1240px;margin:0 auto}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.top{background:var(--red);color:#fff;padding-bottom:0}
+.top h1{font-size:clamp(32px,5vw,52px)}
+.top p{margin:8px 0 18px;max-width:60ch;font-size:17px}
+.tabs{display:flex;flex-wrap:wrap;gap:4px}
+.tabs a{color:#fff;text-decoration:none;font-weight:700;padding:12px 18px;border-radius:10px 10px 0 0;background:var(--deep);min-height:44px}
+.tabs a[aria-current=page]{background:var(--bg);color:var(--ink)}
+</style>
+<header class="band top">
+  <div class="in">
+    <h1>Crawler intake</h1>
+    <p>Build yourself as a crawler, by personality or by real-world measures. Everyone uses the book's standard array and the same skill ranks, so the party starts even.</p>
+    <nav class="tabs" aria-label="Views">
+      <a href="#intake" id="t-intake">Make your crawler</a>
+      <a href="#party" id="t-party">Party</a>
+      <a href="#rules" id="t-rules">GM rules</a>
+    </nav>
+  </div>
+</header>
+
+<style>
+.view{display:none}.view.on{display:block}
+.wrap{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:28px;align-items:start}
+.pips{display:flex;gap:6px;margin-bottom:14px;flex-wrap:wrap}
+.pip{width:34px;height:34px;border-radius:50%;border:2px solid var(--line);background:var(--bg);font-weight:700;font-size:14px;display:grid;place-items:center;padding:0}
+.pip.done{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.pip.cur{border-color:var(--red);box-shadow:0 0 0 3px color-mix(in srgb,var(--red) 30%,transparent)}
+.qc{border:2px solid var(--ink);border-radius:16px;padding:clamp(18px,3vw,30px);background:var(--bg)}
+.qh{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;color:var(--mut);font-weight:600;margin-bottom:10px}
+.stg{background:var(--red);color:#fff;padding:2px 10px;border-radius:999px}
+.qc h2{font-size:clamp(24px,3.2vw,34px);margin-bottom:20px}
+.ans{display:grid;gap:10px}
+.ans button{text-align:left;padding:14px 16px;border:2px solid var(--line);border-radius:12px;background:var(--pan);font-size:17px;min-height:52px;transition:border-color .15s,transform .15s}
+.ans button:hover{border-color:var(--ink);transform:translateX(3px)}
+.ans button.sel{background:var(--gold);color:var(--gink);border-color:var(--gink)}
+.fx{display:block;font-size:14px;color:var(--mut);margin-top:4px}
+.ans button.sel .fx{color:var(--gink)}
+.nav{display:flex;justify-content:space-between;gap:10px;margin-top:20px}
+.btn{min-height:44px;padding:10px 18px;border-radius:10px;border:2px solid var(--ink);background:var(--bg);font-weight:700}
+.btn.pri{background:var(--ink);color:var(--bg)}
+.btn:disabled{opacity:.4;cursor:default}
+.fld{display:grid;gap:4px;margin-bottom:14px}
+.fld label{font-weight:700}
+.fld small{color:var(--mut);font-size:14px}
+.fld input,.fld textarea{font-size:16px;padding:10px 12px;border:2px solid var(--line);border-radius:10px;background:var(--pan);width:100%}
+.fld textarea{min-height:70px;resize:vertical}
+.row{display:flex;flex-wrap:wrap;gap:10px;margin-top:8px}
+.msg{color:var(--mut);margin-top:10px;min-height:1.5em}
+.warn{background:color-mix(in srgb,var(--gold) 35%,var(--bg));border-radius:10px;padding:10px 14px;margin-bottom:14px}
+.mini{display:none}
+@media(max-width:820px){.wrap{grid-template-columns:minmax(0,1fr)}.mini{display:flex;position:sticky;top:0;z-index:5;background:var(--ink);color:var(--bg);justify-content:space-around;padding:8px 6px;margin:0 calc(-1*max(5vw,16px)) 14px;font-weight:700;font-variant-numeric:tabular-nums}.mini span{white-space:nowrap}}
+</style>
+<style>
+.kl{display:grid;gap:10px}
+.skr .x{min-height:44px}
+.skr{display:grid;grid-template-columns:minmax(0,1fr) auto auto auto;gap:8px;align-items:center;padding:10px;border:2px solid var(--line);border-radius:12px;background:var(--pan)}
+.skr input,.skr select{font-size:16px;padding:9px 10px;border:2px solid var(--line);border-radius:8px;background:var(--bg);min-height:44px}
+.stp{display:flex;align-items:center;gap:6px;font-weight:700;font-variant-numeric:tabular-nums}
+.stp button{width:40px;height:44px;border-radius:8px;border:2px solid var(--ink);background:var(--bg);font-size:20px;font-weight:700;padding:0}
+.stp button:disabled,.add:disabled{opacity:.35;cursor:default}
+.add{text-align:left;padding:14px 16px;border:2px dashed var(--ink);border-radius:12px;background:none;font-weight:700;min-height:52px}
+.left{font-weight:700;margin:-4px 0 12px;font-size:15px}.left.over{color:var(--red)}
+@media(max-width:600px){.skr{grid-template-columns:minmax(0,1fr) auto}.skr input{grid-column:1/-1}}
+</style>
+<style>
+.sr{grid-template-columns:3.2em minmax(0,1fr) 3.4em}
+.sr .v small{font-size:13px;color:var(--mut);margin-left:3px;font-weight:600}
+.der{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:12px 0 0}
+.der span{background:var(--bg);border-radius:10px;padding:8px 10px;font-size:13px;color:var(--mut);display:grid}
+.der b{font-size:17px;color:var(--ink);white-space:nowrap}
+.orow{display:grid;grid-template-columns:2.4em minmax(0,1fr) auto auto;gap:10px;align-items:center;padding:10px 12px;border:2px solid var(--line);border-radius:12px;background:var(--pan)}
+.big{font-family:Bungee,sans-serif;font-size:28px;color:var(--red);text-align:center}
+.mv{width:44px;height:44px;border-radius:10px;border:2px solid var(--ink);background:var(--bg);font-size:15px;padding:0}
+.mv:disabled{opacity:.25;cursor:default}
+.rk{font-weight:700;white-space:nowrap;color:var(--mut)}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px}
+.sub3{font-size:19px;margin:18px 0 6px}
+.mods table{max-width:260px}
+.mod{display:grid;gap:4px;font-size:14px;font-weight:700}
+.mod input{font-size:16px;padding:9px 8px;border:2px solid var(--line);border-radius:8px;background:var(--pan);width:100%;text-align:center}
+.ans button:disabled{opacity:.45;cursor:default;transform:none}
+@media(max-width:600px){.two{grid-template-columns:minmax(0,1fr)}.der span{padding:6px 8px}}
+</style>
+<style>
+.bgs{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:8px}
+.bgs button{text-align:left;padding:10px 12px;border:2px solid var(--line);border-radius:12px;background:var(--pan);min-height:44px;font-size:16px}
+.bgs button:hover{border-color:var(--ink)}
+.bgs button span{display:block;font-size:13px;color:var(--mut);margin-top:2px}
+.bgs button.sel{background:var(--gold);color:var(--gink);border-color:var(--gink)}
+.bgs button.sel span{color:var(--gink)}
+.bgs button:disabled{opacity:.5;cursor:default}.bgs button:disabled:hover{border-color:var(--line)}
+.pip.bad{border-color:var(--red);color:var(--red);background:var(--bg)}
+.ans.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+.sk li.atk{align-items:flex-start}
+.atk em{display:block}
+.ad{font-size:13px;text-align:right;color:var(--mut);white-space:nowrap}
+@media(max-width:600px){.ans.two{grid-template-columns:minmax(0,1fr)}}
+</style>
+<style>
+.fx.what{color:var(--ink);opacity:.85;margin-top:6px}
+.ans button.sel .fx.what{color:var(--gink)}
+.rollrow{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin:-8px 0 12px}
+.pv{border:2px solid var(--line);border-radius:14px;padding:14px;background:var(--pan);margin-bottom:16px}
+.pvh{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;border-bottom:1px solid var(--line);padding-bottom:8px;margin-bottom:10px}
+.pvs{display:grid;grid-template-columns:repeat(auto-fit,minmax(100px,1fr));gap:8px;margin-bottom:8px}
+.pvs span{background:var(--bg);border-radius:8px;padding:6px 8px;display:grid}
+.pvs small{font-size:13px;color:var(--mut)}.pvs b{font-size:16px;white-space:nowrap}.pvs em{font-style:normal;font-size:13px;color:var(--mut)}
+.pv h4{font-family:Bungee,sans-serif;font-weight:400;font-size:15px;margin:14px 0 6px}
+.pv table{font-size:14px;background:var(--bg)}
+</style>
+<section class="band view" id="v-intake">
+  <div class="in">
+    <div class="mini" id="mini"></div>
+    <div class="wrap">
+      <div>
+        <div class="pips" id="pips"></div>
+        <div id="card"></div>
+      </div>
+      <aside id="sheet"></aside>
+    </div>
+  </div>
+</section>
+
+<style>
+.sh{background:var(--pan);border-radius:16px;padding:20px;position:sticky;top:16px}
+.sh h3{font-size:20px;margin-bottom:4px}
+.sh .sub{color:var(--mut);font-size:14px;margin-bottom:14px}
+.sr{display:grid;grid-template-columns:3.2em minmax(0,1fr) 2.2em;gap:10px;align-items:center;margin-bottom:8px}
+.sr b{font-family:Bungee,sans-serif;font-weight:400;font-size:15px}
+.bar{height:14px;background:var(--line);border-radius:7px;overflow:hidden}
+.bar i{display:block;height:100%;background:var(--red);transition:width .35s}
+.sr .v{text-align:right;font-weight:700;font-variant-numeric:tabular-nums;font-size:18px}
+.tot{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;border-top:1px solid var(--line);padding-top:10px;margin:12px 0;font-weight:600;font-size:15px}
+.sk{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.sk li{display:flex;justify-content:space-between;gap:10px;font-size:15px}
+.sk em{font-style:normal;color:var(--mut);font-size:13px}
+.dots{white-space:nowrap;letter-spacing:2px;color:var(--red)}
+.note{font-size:14px;color:var(--mut);margin-top:10px}
+</style>
+
+<style>
+table{border-collapse:collapse;width:100%}
+th,td{padding:8px 10px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+th{font-size:14px;color:var(--mut);font-weight:700}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
+.scroll{overflow-x:auto}
+.cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:28px;margin-top:24px}
+.cols h3,.sec h3{font-size:20px;margin-bottom:10px}
+.sec{margin-top:24px}
+.x{border:0;background:none;color:var(--red);font-weight:700;min-height:44px;padding:0 6px}
+.hi{background:var(--gold);color:var(--gink);border-radius:6px;padding:0 6px;font-weight:700}
+.tag{font-size:13px;color:var(--mut);display:block}
+@media(max-width:820px){.cols{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){table{font-size:13px}th,td{padding:6px 4px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flex;justify-content:space-between;gap:12px;border:0}.stack td::before{content:attr(data-l);font-weight:700}}
+</style>
+<section class="band view" id="v-party">
+  <div class="in">
+    <h2 style="font-size:clamp(26px,3.5vw,36px)">Your party, side by side</h2>
+    <p style="color:var(--mut);max-width:65ch">Each player copies their party code from the last step and sends it to you. Paste codes here, one or several at a time.</p>
+    <div class="fld"><label for="paste">Party codes</label><textarea id="paste" placeholder="DCC5.eyJu…"></textarea></div>
+    <div class="row"><button class="btn pri" id="addCode">Add to party</button><button class="btn" id="clearParty">Clear party</button></div>
+    <div class="msg" id="pmsg"></div>
+    <div id="pbody"></div>
+  </div>
+</section>
+
+<section class="band view" id="v-rules">
+  <div class="in">
+    <h2 style="font-size:clamp(26px,3.5vw,36px)">The book's rules, and how the questions use them</h2>
+    <div class="cols">
+      <div>
+        <p><b>Stats.</b> Everyone gets the book's standard array: 6, 5, 4, 3 and 2, one per stat. Players choose how the order is decided: eight personality questions, or ten real-world measures (bench press, a balance test, sick days and so on). The most-picked stat gets the 6 and the least-picked gets the 2, and players can swap the order before finishing. With Table 1, the 6 gives +3, the 2 gives +1, and 3 to 5 all give +2.</p>
+        <p><b>Life path skills.</b> Straight from Tables 1 to 4: pick one background for childhood (rank 1), adolescence (rank 1), career (rank 3) and hobby (rank 2), and take two of its three skills. No skill twice, so a background with fewer than two skills you don't already have is greyed out. Anyone can choose "My own" for a stage and name their own background and skills, since the book says the skill list is endless. Animal crawlers use Tables 5 to 8 instead.</p>
+        <p><b>Combat.</b> Humans get Unarmed Combat at rank 3 and animals get Slice Attack at rank 3. Then one more at rank 3: the weapon they walked in with, one starting spell (Dirt Clod, Fire Fingers, Frost Scar, Shock Treatment or Soul Collector) if Intelligence is 4 or more, or a specialised unarmed skill. Animals pick Bite or Back Claw in place of a weapon or unarmed style (a GM ruling, since the book pages we have don't say). Everyone also gets the Heal spell at rank 1. That's 11 skills for every crawler.</p>
+        <p><b>Derived values.</b> Evade is d20 plus the Dexterity modifier (plus 1 per rank of Dodge), each of the 10 health slots holds the Constitution modifier (so 10 to 30 health), and max mana equals the full Intelligence score. Damage resistance starts at 0. Move 20, Step 10, Popularity 0. Humans: AI Favor 1, size Medium. Animals: AI Favor 0, size Small or Medium, one per party.</p>
+        <p><b>Level and untrained skills.</b> Crawlers enter at Level 1. You can try an Attack or Utility skill you don't have: roll with Disadvantage and add only the stat mod. An untrained hit deals 1 + STR mod (GM ruling). On Floors 1 and 2, note each skill you try untrained; at the end of a 2-hour session you gain Rank 1 in one of them. Spells and Passive skills can't be used untrained.</p>
+        <p class="note">Based on Rules for Survival (Table 1) and Crawlers &amp; Customization (character creation, Tables 1 to 8, skills and spells). The rolled-stats option isn't built in. Check the stat each skill uses against your book.</p>
+      </div>
+      <div class="qc" style="border-width:1px">
+        <h3>Stat modifiers</h3>
+        <p class="note" style="margin-top:0">From Table 1 in Rules for Survival. With the standard array, 3, 4 and 5 all give +2, so the questions mostly decide which stat gets +3 and which gets +1.</p>
+        <div class="mods" id="mods"></div>
+        <div class="fld" style="margin-top:14px"><label style="display:flex;gap:10px;align-items:center"><input id="s-eff" type="checkbox" style="width:22px;height:22px"> Show stat effects on answers</label><small>Off by default, so people answer honestly instead of shopping for stats.</small></div>
+        <div class="row"><button class="btn pri" id="s-save">Save settings</button></div>
+        <div class="msg" id="smsg" role="status"></div>
+      </div>
+    </div>
+    <div class="sec">
+      <h3>Every question and what it gives</h3>
+      <div id="qref"></div>
+    </div>
+  </div>
+</section>
+
+<script>
+{
+const ST=['STR','INT','CON','DEX','CHA'],SN={STR:'Strength',INT:'Intelligence',CON:'Constitution',DEX:'Dexterity',CHA:'Charisma'};
+const ARR=[6,5,4,3,2];
+const ERAH=[{g:'Childhood',rk:1,t:'Table 1',q:'Which kid were you?'},{g:'Adolescence',rk:1,t:'Table 2',q:'How did you spend your teens?'},{g:'Career',rk:3,t:'Table 3',q:'What do you do for work?'},{g:'Hobby',rk:2,t:'Table 4',q:'What\'s your hobby?'}];
+const ERAA=[{g:'Youth',rk:1,t:'Table 5',q:'How did you come into the world?'},{g:'Training',rk:1,t:'Table 6',q:'What kind of training did you get?'},{g:'Adult',rk:3,t:'Table 7',q:'What kind of grown-up animal are you?'},{g:'Quirk',rk:2,t:'Table 8',q:'What\'s your quirk?'}];
+const eras=p=>p.an?ERAA:ERAH;
+const LPH=[
+ [['Latchkey Kid',['Streetwise','Perception','Stealth']],['Crafty Kid',['Fabricate','Repair','Salvage']],['Excitable Kid',['Escape Artist','Endurance','Running']],['Gymnast',['Endurance','Jumping','Performance']],['Military Brat',['Deception','Streetwise','Tactics']],['MMO Kid',['Fabricate','Engineering','Tactics']],['Only Child',['Good First Impression','Investigation','Negotiation']],['Outdoor Kid',['Animal Handling','Climbing','Swimming']],['Problem Child',['Intimidate','Deception','Pugilism']],['Scamp',['Hide in Shadows','Jumping','Throwing']],['Teacher\'s Pet',['Catcher','Perception','Good First Impression']],['Wild Child',['Stealth','Survival','Running']]],
+ [['Family Farm',['Animal Handling','Fabricate','Tracking']],['Drama Nerd',['Fabricate','Deception','Performance']],['Drop-Out',['Chopper Pilot','Streetwise','Survival']],['Greek Life',['Negotiation','Intimidate','Taunt']],['Influencer',['Negotiation','Persuasion','Performance']],['Jock',['Endurance','Jumping','Throwing']],['McJob',['Determine Value','Negotiation','Repair']],['Popular',['Good First Impression','Perception','Persuasion']],['Religious',['Catcher','First Aid','Persuasion']],['Student Government',['Deception','Persuasion','Investigation']],['Nerd',['Investigation','Repair','Fabricate']],['Weirdo',['Streetwise','Intimidate','Fabricate']]],
+ [['Criminal',['Deception','Stealth','Streetwise']],['Service Industry',['Dagger','Endurance','Sleight of Hand']],['Small Business Owner',['Determine Value','Negotiation','Perception']],['Medical',['Sleight of Hand','Detect Lies','First Aid']],['Law Enforcement',['Detect Lies','Handgun','Investigation']],['Gig Worker',['Driving','Escape Artist','Negotiation']],['Teacher',['Detect Lies','Perception','Performance']],['Office Drone',['Dumpster Diving','Endurance','Investigation']],['Entertainer',['Deception','Good First Impression','Performance']],['Unhoused',['Dumpster Diving','Streetwise','Survival']],['Middle Manager',['Deception','Intimidate','Negotiation']],['Military',['Handgun','Survival','Tactics']]],
+ [['Collector',['Fabricate','Determine Value','Investigation']],['Cosplay',['Fabricate','Performance','Salvage']],['Drinker',['Deception','Intimidate','Streetwise']],['Gamer',['Aiming','Perception','Tactics']],['Gym Rat',['Running','Endurance','Swimming']],['Hunting',['Tracking','Shotgun','Stealth']],['Music',['Perception','Performance','Sleight of Hand']],['Motorsports',['Driving','Repair','Salvage']],['Climber',['Climbing','Jumping','Endurance']],['Pop Culture',['Determine Value','Investigation','Perception']],['Tinkering',['Engineering','Repair','Salvage']],['Travel',['Endurance','Negotiation','Streetwise']]]
+];
+const LPA=[
+ [['Abandoned',['Hide in Shadows','Endurance','Survival']],['Farmed',['Escape Artist','Climbing','Light on Your Feet']],['Litter-Raised',['Animal Handling','Detect Lies','Back Claw']],['Pampered',['Negotiation','Good First Impression','Persuasion']],['Runt',['Hide in Shadows','Escape Artist','Stealth']],['Stray',['Back Claw','Streetwise','Survival']]],
+ [['Clever',['Investigation','Detect Lies','Dodge']],['Free Range',['Escape Artist','Survival','Tracking']],['Pack Mentality',['Animal Handling','Persuasion','Tactics']],['Mischievous',['Deception','Persuasion','Sleight of Hand']],['Watcher',['Ambush','Investigation','Perception']],['Well-Trained',['Light on Your Feet','Catcher','Performance']]],
+ [['Guard',['Catcher','Perception','Taunt']],['Pile of Floof',['Escape Artist','Deception','Persuasion']],['Scrapper',['Light on Your Feet','Streetwise','Survival']],['Show Animal',['Good First Impression','Light on Your Feet','Performance']],['Support Animal',['Determine Value','First Aid','Perception']],['Working',['Animal Handling','Endurance','Perception']]],
+ [['Chow Hound',['Dumpster Diving','Investigation','Intimidate']],['Cuddly',['Good First Impression','Persuasion','Negotiation']],['Curious',['Climbing','Perception','Swimming']],['Hunter',['Hide in Shadows','Stealth','Tracking']],['Playful',['Persuasion','Dodge','Intimidate']],['Social',['Animal Handling','Taunt','Perception']]]
+];
+const lpt=p=>p.an?LPA:LPH;
+// Book skills: name: [stat, kind, check, attack info [range, dice, damage type, damage stat]]
+const SKD={
+ 'Aiming':['—','Passive','Passive (ranged attacks)'],'Ambush':['INT','Utility','INT-Opposed'],'Animal Handling':['CHA','Utility','INT-Opposed'],
+ 'Axe':['STR','Attack','Evade',['Melee','1d6','Slashing','STR']],'Bow':['DEX','Attack','Evade',['Ranged 100 ft, two hands','1d6','Piercing','STR']],
+ 'Catcher':['—','Passive','Passive, Interrupt'],'Chopper Pilot':['DEX','Utility','Unopposed'],'Climbing':['STR','Utility','Unopposed'],
+ 'Club':['STR','Attack','Evade',['Melee','1d6','Bludgeoning','STR']],'Crossbow':['DEX','Attack','Evade',['Ranged 50 ft, two hands, once per round','1d8','Piercing','']],
+ 'Dagger':['DEX','Attack','Evade',['Melee','1d4','Piercing','STR']],'Deception':['CHA','Utility','INT-Opposed'],'Detect Lies':['INT','Utility','CHA-Opposed'],
+ 'Detect Trap':['INT','Utility','Unopposed'],'Determine Value':['—','Passive','Passive'],'Dodge':['—','Passive','Passive'],'Driving':['DEX','Utility','Unopposed'],
+ 'Dumpster Diving':['INT','Utility','Unopposed'],'Endurance':['CON','Utility','Unopposed'],'Engineering':['INT','Utility','Unopposed'],
+ 'Escape Artist':['DEX','Utility','Unopposed or STR-Opposed'],'Explosives Handling':['INT','Utility','Unopposed'],'Fabricate':['INT','Utility','Unopposed'],
+ 'Find Crawler':['—','Passive','Passive'],'First Aid':['INT','Utility','Unopposed'],'Foot Soldier':['STR','Attack','Evade',['Melee','1d4','Bludgeoning','STR']],
+ 'Goblin Explosives':['INT','Utility','Unopposed'],'Good First Impression':['CHA','Utility','INT-Opposed'],'Handgun':['DEX','Attack','Evade',['Ranged 150 ft','1d8','Piercing','']],
+ 'Hide in Shadows':['DEX','Utility','INT-Opposed'],'Improvised Weapons':['STR','Attack','Evade',['Melee','1d4','Bludgeoning','STR']],
+ 'Incendiary Device Handling':['INT','Utility','Unopposed'],'Intimidate':['STR','Utility','CHA-Opposed'],'Investigation':['INT','Utility','Unopposed'],
+ 'Javelin':['DEX','Attack','Evade',['Ranged 40 ft','1d8','Piercing','STR']],'Jumping':['STR','Utility','Unopposed'],'Lockpicking':['DEX','Utility','Unopposed'],
+ 'Longsword':['STR','Attack','Evade',['Melee','1d8','Slashing','STR']],'Negotiation':['CHA','Utility','INT-Opposed'],
+ 'Noggin Nocker':['STR','Attack','Evade',['Melee','1d4','Bludgeoning','CON']],'Perception':['INT','Utility','Unopposed'],'Performance':['CHA','Utility','Unopposed'],
+ 'Persuasion':['CHA','Utility','INT-Opposed'],'Polearm':['STR','Attack','Evade',['Melee, reach 10 ft, two hands','1d8','Piercing','STR']],
+ 'Pugilism':['DEX','Attack','Evade',['Melee','1d2','Bludgeoning','STR']],'Quarterstaff':['STR','Attack','Evade',['Melee, reach 10 ft, two hands','1d6','Bludgeoning','STR']],
+ 'Regeneration':['—','Passive','Passive'],'Repair':['INT','Utility','Unopposed'],'Running':['DEX','Utility','Unopposed'],'Salvage':['INT','Utility','Unopposed'],
+ 'Shotgun':['DEX','Attack','Evade',['Ranged 30 ft, two hands','1d10','Piercing','']],'Shuriken':['DEX','Attack','Evade',['Ranged 30 ft','1d4','Piercing','STR']],
+ 'Sleight of Hand':['DEX','Utility','INT-Opposed'],'Slingshot':['DEX','Attack','Evade',['Ranged 30 ft, two hands','1d2','Bludgeoning','STR']],
+ 'Stealth':['DEX','Utility','INT-Opposed'],'Streetwise':['CHA','Utility','Unopposed'],'Survival':['CON','Utility','Unopposed'],'Swimming':['STR','Utility','Unopposed'],
+ 'Tactics':['INT','Utility','Unopposed'],'Taunt':['CHA','Utility','INT-Opposed, Interrupt'],'Throwing':['STR','Utility','Unopposed, or vs Evade to hit a foe'],
+ 'Tracking':['INT','Utility','Unopposed'],'Unarmed Combat':['STR','Attack','Evade',['Melee','1d4','Bludgeoning','STR']],
+ 'Back Claw':['STR','Attack','Evade',['Melee','1d6','Slashing','STR']],'Bite':['STR','Attack','Evade',['Melee, target needs an appendage','1d8','Piercing','STR']],'Slice Attack':['DEX','Attack','Evade',['Melee','1d4','Slashing','STR']],'Light on Your Feet':['DEX','Utility','Unopposed'],
+ 'Warhammer':['STR','Attack','Evade',['Melee, two hands','1d10','Bludgeoning','STR']],'Wrasslin\'':['STR','Attack','Evade',['Melee, two hands','1d4','Bludgeoning','STR']]
+};
+const ANIMAL_ONLY=['Back Claw','Bite','Slice Attack','Light on Your Feet'];
+const SKN=Object.keys(SKD),SKL=Object.fromEntries(SKN.map(n=>[n.toLowerCase(),n]));
+const WEAPONS=['Axe','Bow','Club','Crossbow','Dagger','Handgun','Improvised Weapons','Javelin','Longsword','Polearm','Quarterstaff','Shotgun','Shuriken','Slingshot','Warhammer'];
+const FISTS=['Foot Soldier','Noggin Nocker','Pugilism','Wrasslin\''];
+// Starting spells: [mana, range, dice, damage type, AI favor]
+const SPD={'Dirt Clod':[1,'100 ft','1d2','Bludgeoning',2],'Fire Fingers':[3,'Melee','1d4','Fire',1],'Frost Scar':[2,'Melee','1d4','Ice',1],'Shock Treatment':[2,'30 ft','1d2','Electric',2],'Soul Collector':[4,'50 ft','1d4','Necrotic',1]};
+const SPELLS=Object.keys(SPD);
+// What each skill does and its rank 5 upgrade, summarised in our own words
+const NOTES={
+ 'Aiming':['On a ranged attack, take Disadvantage to add your Aiming ranks; a hit adds 1d4 damage.','+1d4 more damage'],
+ 'Ambush':['When a mob heads your way unaware, win an INT-opposed check to act first, attacking with Advantage.','Surprise attacks add an Ambush rank damage die'],
+ 'Animal Handling':['Calm, befriend or guide animals. On a success the animal won\'t attack you.','Pick an animal type: Advantage against it'],
+ 'Catcher':['Leap in and take a direct hit meant for an adjacent ally (a 10 ft Step is allowed). No Evade.','+5 DR when taking hits this way'],
+ 'Chopper Pilot':['Stunts, races and chases on a motorcycle. Disadvantage on attacks while piloting.','Your chopper gets +5 Move'],
+ 'Climbing':['Fast or dangerous climbs. Check every minute. Disadvantage on attacks while climbing.','Check every 5 minutes'],
+ 'Deception':['Lie and get away with it. Disadvantage if the target has Detect Lies.','Use it while gambling'],
+ 'Detect Lies':['Sense whether someone is lying to you.','A failed check never gets worse than a Fail'],
+ 'Detect Trap':['Spot non-magic traps on a room, door or chest. Disadvantage scanning a whole room or while moving.','Detect magic traps too'],
+ 'Determine Value':['Your inventory sorts by value (no gold shown). Ranks only rise by magic.','Tabbed inventory with item history'],
+ 'Dodge':['+1 Evade buff. Advances through Evading until rank 5.','+1 more Evade, and an extra 5 ft Step when you Evade'],
+ 'Driving':['Chases, stunts and dodging wrecks. Disadvantage on attacks while driving.','No Disadvantage attacking while driving'],
+ 'Dumpster Diving':['An hour searching a 50 ft square turns up what you need or something interesting.','Also find a rank die\'s worth of Misc. Junk'],
+ 'Endurance':['Keep going through grinding, long walks and hard work without getting Fatigued.','Ignore the effects of a Major Fail on these checks'],
+ 'Engineering':['Build things with moving parts, fluids or chemicals from junk. No vehicles.','Pick a specialty item: Advantage making it'],
+ 'Escape Artist':['Slip out of restraints, or out of being Held (STR-opposed).','Escape unseen, then take a Step'],
+ 'Explosives Handling':['Safely handle standard explosives. Throw them with Throwing.','Identify type, status and materials of explosives'],
+ 'Fabricate':['Make simple mundane items without moving parts from junk.','Pick a specialty item: Advantage making it'],
+ 'Find Crawler':['Your HUD shows crawlers within 1,000 ft. Ranks only rise by magic.','Range grows to 5 miles'],
+ 'First Aid':['The patient regains 1 health slot, more on better successes. Once per rest.','Spend 5 minutes to also heal a Minor Injury'],
+ 'Goblin Explosives':['Safely use goblin explosives. A natural 1 to 4 is a critical fail.','Critical fail only on 3 or less, and you can identify them'],
+ 'Good First Impression':['A wary NPC or mob approaches with curiosity instead of attacking. Individuals only.','Lower-level mobs leave your party alone unless attacked'],
+ 'Hide in Shadows':['Stay hidden in shadow or out of sight. Advantage behind cover bigger than you.','Works in dim light without cover'],
+ 'Incendiary Device Handling':['Safely handle incendiary devices. Throw them with Throwing.','Identify type, status and materials of incendiaries'],
+ 'Intimidate':['Scare the wits out of a foe. On a success it gains the Staggered debuff.','The target can only use its actions to move away'],
+ 'Investigation':['Ten minutes studying an area or puzzle teaches you something useful. One action when Looking for Clues.','Advantage in areas you know'],
+ 'Jumping':['A running leap of up to rank + STR feet, 1 ft high.','Add your DEX to the height'],
+ 'Lockpicking':['Pick a lock in floor-number minutes. Disadvantage without proper tools.','No noise and no trace'],
+ 'Negotiation':['Haggle a price 10% in your favor. Not with your own party.','Party members get your price too'],
+ 'Perception':['Notice details others miss. Also used when Looking for Clues.','Halve the penalty for cluttered areas'],
+ 'Performance':['Wow an audience with your chosen performance type (comedy, guitar, screamo…).','Add a second performance type'],
+ 'Persuasion':['About 10 minutes of talk gets someone to follow a reasonable suggestion.','They follow as long as it isn\'t too costly for them'],
+ 'Regeneration':['Heal 1 health slot every round, or every other round, depending on rank vs CON.','Minor and Major Injuries clear over time'],
+ 'Repair':['Two hours fixes simple broken items without moving parts.','Repair things with moving parts'],
+ 'Running':['Races, chases and sprints. Check every minute, +1 per 10 ft of Move.','Check every 2 minutes, and +5 ft Move'],
+ 'Salvage':['An hour taking something apart recovers about half its useful materials.','Salvaging takes 30 minutes'],
+ 'Sleight of Hand':['Move small objects without being spotted, like shoplifting.','Pick the pockets of NPCs and mobs'],
+ 'Stealth':['Move undetected or surprise a mob. Before combat you gain a free non-attack action.','Your surprise action can be an attack with Advantage'],
+ 'Streetwise':['Pick up rumors, find shady goods and people, stay unnoticed in towns.','Hear an extra rumor'],
+ 'Survival':['Get through harsh, remote places with little food or water.','No extra damage from a Critical Fail'],
+ 'Swimming':['Swim when it matters. Check every 30 seconds; Fatigued after a minute.','Fatigued only after 2 minutes'],
+ 'Tactics':['Once per combat, give the party +1 on Attack, Damage or Evade checks.','Advantage if you watch the battlefield for 5 minutes first'],
+ 'Taunt':['Draw a mob\'s attack within 30 ft onto yourself.','Free Evade checks against taunted attacks'],
+ 'Throwing':['Throw up to your STR in pounds, out to STR × 10 ft. Also how you throw explosives.','Advantage throwing to someone who wants to catch it'],
+ 'Tracking':['Find and follow tracks. Check again every 15 minutes.','Follow tracks for 30 minutes between checks'],
+ 'Light on Your Feet':['Animal leap: rank × 2 ft far, DEX × 2 ft high.','Rank × 3 ft far, DEX × 3 ft high'],
+ 'Axe':['','+1d6 base damage'],'Club':['','+1d6 base damage'],'Improvised Weapons':['Swing anything from 1 lb up to your STR in pounds.','+1d4 base damage, and you can throw it Rank × 5 ft'],
+ 'Warhammer':['','+1d10 base damage'],'Dagger':['','+1d4 base damage, and it ignores DR'],'Longsword':['','+1d8 base damage'],
+ 'Polearm':['Attack 10 ft away, even diagonally.','+1d8 base damage'],'Quarterstaff':['Attack 10 ft away, even diagonally.','+1d6 base damage'],
+ 'Bow':['Needs ammunition.','+1d6 base damage'],'Crossbow':['Needs ammunition. Once per round.','+1d8 base damage'],'Handgun':['Needs ammunition. Reload after a Major Fail.','+1d8 base damage'],
+ 'Javelin':['','+1d8 base damage'],'Shotgun':['Needs ammunition. Reload after a Major Fail.','+1d10 base damage'],'Shuriken':['','+1d4 base damage, range 40 ft'],
+ 'Slingshot':['','+1d2 base damage, and range grows by your Strength in feet'],
+ 'Unarmed Combat':['A mix of every strike. Can\'t use Damage Effects.','+1d4 base damage'],
+ 'Foot Soldier':['Damage Effects: Powerful Strike or Smush.','+1d4 base damage'],
+ 'Noggin Nocker':['A headbutt. You lose 1 health slot on a hit. Damage Effects: Skullcracker or Powerful Strike.','+1d4 base damage, and no damage to you'],
+ 'Pugilism':['Punching. Damage Effects: Iron Punch or Powerful Strike.','+2d2 base damage'],
+ 'Wrasslin\'':['On a hit the target is Held. Damage Effects: Choke Out or Toss.','Keep someone Held at no action cost'],
+ 'Slice Attack':['Every animal starts with it.','+1d4 base damage'],'Back Claw':['','+1d6 base damage'],'Bite':['','+1d8 base damage'],
+ 'Dirt Clod':['A magical clod of dirt.','+2d2 base damage'],'Fire Fingers':['Flame leaps from your fingers.','+1d4 base damage'],
+ 'Frost Scar':['A frigid slice that leaves rime on the target.','+1d4, and the target can\'t heal itself next round'],
+ 'Shock Treatment':['Bolts of electricity from your fingers.','+1d2, or Stun the target instead of damaging it'],
+ 'Soul Collector':['Siphon the spirit from your target.','+1d4, plus bonus damage after killing blows'],
+ 'Heal':['Self only, heals 2 health slots. Max rank 1.','None']
+};
+const AIF={'Unarmed Combat':1,'Improvised Weapons':1,'Dagger':1,'Shuriken':1,'Slingshot':2,'Foot Soldier':1,'Noggin Nocker':1,'Pugilism':2,'Wrasslin\'':1,'Slice Attack':1};
+const note=n=>NOTES[n]||null;
+const Q=[
+ {g:'Childhood',q:'As a kid, you were the one who…',a:[
+  ['Climbed everything, fell off everything, got back up','CON'],['Was gone on a bike until the streetlights came on','DEX'],['Took the toaster apart to see how it worked','INT'],['Talked your way out of every punishment','CHA'],['Ran the playground. Nobody messed with your friends','STR']]},
+ {g:'Adolescence',q:'You got through your teens by…',a:[
+  ['Sports. Practice every single day','STR'],['Band, theater, or anything with a stage','CHA'],['Working a part-time job and smiling at awful customers','CON'],['Head down, grades up, outlasting everyone','INT'],['Fixing cars in somebody\'s garage','DEX']]},
+ {g:'Work',q:'At work, you\'re the one who…',a:[
+  ['Lifts, hauls and builds','STR'],['Works the double shift without complaining','CON'],['Fixes what nobody else can figure out','INT'],['Gets the client to say yes','CHA'],['Is quickest on their feet when things go sideways','DEX']]},
+ {g:'Weekends',q:'A free weekend looks like…',a:[
+  ['Martial arts, climbing, or a rec league','STR'],['Music, dance, gaming, or anything with quick hands','DEX'],['Hosting: grill going, house full, nobody leaves hungry','CHA'],['Somewhere with no signal: hiking, camping, fishing','CON'],['A workshop, a puzzle, or a rabbit hole of research','INT']]},
+ {g:'Under pressure',q:'The smoke alarm goes off at 3 a.m. You…',a:[
+  ['Kick the door open and carry people out','STR'],['Are somehow already outside. With shoes on','DEX'],['Find the source and deal with it before the trucks arrive','INT'],['Call it in, count heads, give everyone a job','CHA'],['Go back in for one last sweep when you really shouldn\'t','CON']]},
+ {g:'Social',q:'At a party, you\'re the one…',a:[
+  ['Undefeated at beer pong and darts','DEX'],['On the dance floor, or holding the room with a story','CHA'],['Still standing at 4 a.m. after everyone else tapped out','CON'],['In the kitchen, deep in one conversation, noticing everything','INT'],['Carrying the keg, then fixing the speakers','STR']]},
+ {g:'The stairwell',q:'The world is ending and the stairwell is open. Ten seconds. You grab…',a:[
+  ['A crowbar or a sledgehammer','STR'],['A hiking pack and the bow you never really learned to use','CON'],['The toolbox. And all the duct tape','INT'],['Your pet, or your person','CHA'],['The biggest kitchen knife and a bad attitude','DEX']]},
+ {g:'Your flaw',q:'Your friends would say your most annoying habit is…',a:[
+  ['Never sitting still','DEX'],['Never giving a straight answer','CHA'],['Never dropping an argument. Ever','CON'],['Reading the manual. Twice. Out loud','INT'],['Saying "I can fix that" and reaching for a hammer','STR']]}
+];
+const RQ=[
+ {st:'STR',q:'Your bench press, compared to your body weight',a:['Never tried, or the empty bar is plenty','Around half my body weight','My body weight or more']},
+ {st:'STR',q:'Bringing in the groceries, you…',a:['Make two or three trips','Get it all in one trip, arms shaking','Take it all in one trip, plus the water crates']},
+ {st:'DEX',q:'Stand on one leg with your eyes closed. Go on, try it now. You last…',a:['Under 5 seconds','5 to 20 seconds','Over 20 seconds. Bring on the tightrope']},
+ {st:'DEX',q:'You drop your keys. You…',a:['Hear them hit the floor','Catch them about half the time','Snatch them before they pass your knee']},
+ {st:'CON',q:'How often does a cold or flu knock you flat?',a:['Several times a year','Once or twice a year','Rarely. You can\'t remember the last time']},
+ {st:'CON',q:'How long can you walk or hike before you\'re done for the day?',a:['An hour or so','A few hours','All day, and again tomorrow']},
+ {st:'INT',q:'A new gadget, app or game rulebook lands in your lap. You…',a:['Wait for someone to show you','Work it out with the manual','Have it figured out before anyone opens the manual']},
+ {st:'INT',q:'The most demanding thing you\'ve studied or trained for. Self-taught counts.',a:['School, and life since','A trade, a college degree or military training','An advanced degree, or expert level in your field']},
+ {st:'CHA',q:'How often do strangers start talking to you?',a:['Almost never','Now and then','Constantly. You know your barista\'s life story']},
+ {st:'CHA',q:'Someone hands you the mic for a surprise toast. You…',a:['Freeze','Get through it fine','Have the room laughing, then crying']}
+];
+const PASS=9;
+const DEF={eff:false};
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const load=(k,d)=>{try{const v=JSON.parse(localStorage.getItem(k));return v??d}catch(e){return d}};
+let stored=true;
+const save=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v));stored=JSON.parse(localStorage.getItem(k))!==null}catch(e){stored=false}return stored};
+const savedMsg=ok=>ok?'Saved in this browser.':'Saved for now, but this view won\'t keep it after you close the page. Copy your party code to keep your crawler.';
+const $=id=>document.getElementById(id);
+let set=Object.assign({},DEF,load('dccgen-set3',{}));
+const blankLp=()=>[0,1,2,3].map(()=>({b:null,pk:[],cn:'',cs:[{n:'',st:''},{n:'',st:''}]}));
+const blank=()=>({m:'',an:false,sp:'',sz:'Small',a:Array(8).fill(-1),ra:Array(10).fill(-1),lp:blankLp(),ord:null,cb:{k:'',n:'',st:''},step:0,n:'',no:'',pr:'',t:'',l:'',r:'',cl:'',pk:'',od:''});
+let dr=Object.assign(blank(),load('dccgen-draft5',{}));
+
+const steps=m=>['mode',...(m==='real'?RQ.map((_,i)=>'r'+i):Q.map((_,i)=>'q'+i)),'e0','e1','e2','e3','stats','combat','fin'];
+const MODT=[[2,1],[5,2],[9,3],[19,4],[49,5],[99,6],[149,7],[199,8],[299,9],[Infinity,10]];
+const modOf=v=>MODT.find(([hi])=>v<=hi)[1];
+const fmtMod=v=>'+'+modOf(v);
+const rankDie=r=>r<=1?'1':r<=3?'1d2':r<=5?'1d4':r<=7?'1d6':r<=9?'1d8':'1d10';
+const isPerm=o=>Array.isArray(o)&&o.length===5&&ST.every(t=>o.includes(t));
+function lean(p){
+  const b={STR:0,INT:0,CON:0,DEX:0,CHA:0},first={};
+  if(p.m==='real')RQ.forEach((q,i)=>{const v=(p.ra||[])[i];if(v>=0)b[q.st]+=v===PASS?1:v});
+  else(p.a||[]).forEach((x,i)=>{if(x>=0){const t=Q[i].a[x][1];b[t]++;if(first[t]==null)first[t]=i}});
+  return{b,first};
+}
+function autoOrder(p){const{b,first}=lean(p);return ST.slice().sort((x,y)=>b[y]-b[x]||(first[x]??99)-(first[y]??99)||ST.indexOf(x)-ST.indexOf(y))}
+const order=p=>isPerm(p.ord)?p.ord:autoOrder(p);
+function stats(p){const o=order(p),st={};o.forEach((t,i)=>st[t]=ARR[i]);return st}
+const book=n=>SKL[String(n||'').trim().toLowerCase()];
+function mk(n,rk,src,stOverride){
+  const b=book(n);
+  if(b){const d=SKD[b];return{n:b,st:d[0],kind:d[1],ck:d[2],atk:d[3],rk,src,bk:1}}
+  return{n:String(n).trim(),st:stOverride||'?',kind:'Utility',ck:'GM decides',rk,src,bk:0};
+}
+function lpSkills(p){
+  const out=[],E=eras(p),T=lpt(p);
+  (p.lp||[]).forEach((L,i)=>{
+    if(L.b>=0&&T[i][L.b])(L.pk||[]).forEach(n=>out.push(mk(n,E[i].rk,`${E[i].g}: ${T[i][L.b][0]}`)));
+    else if(L.b===-1)(L.cs||[]).forEach(c=>{if(String(c.n||'').trim())out.push(mk(c.n,E[i].rk,`${E[i].g}: ${L.cn||'own background'}`,c.st))});
+  });
+  return out;
+}
+function skills(p){
+  const out=lpSkills(p);
+  out.push(mk(p.an?'Slice Attack':'Unarmed Combat',3,'Everyone'));
+  const cb=p.cb||{};
+  if(cb.k==='spell'&&SPD[cb.n]){const d=SPD[cb.n];out.push({n:cb.n,st:'INT',kind:'Spell',ck:'Evade',rk:3,src:'Starting spell',sp:d})}
+  else if((cb.k==='fist'||cb.k==='nat')&&SKD[cb.n])out.push(mk(cb.n,3,cb.k==='nat'?'Natural weapon':'Unarmed style'));
+  else if(cb.k==='weapon'&&String(cb.n||'').trim()){const s=mk(cb.n,3,'Weapon',cb.st);if(!s.bk){s.kind='Attack';s.ck='Evade';s.atk=['Melee','GM sets','',''];s.st=cb.st||'STR'}out.push(s)}
+  out.push({n:'Heal',st:'—',kind:'Spell',ck:'Passive, Interrupt',rk:1,src:'Everyone',note:'1 mana, self only, heals 2 health slots, max rank 1'});
+  return out;
+}
+const stMod=(s,st)=>ST.includes(s.st)?modOf(st[s.st]):null;
+const UNTR='You can try an Attack or Utility skill you don\'t have: roll with Disadvantage (two d20s, keep the lower) and add only the stat mod. An untrained hit deals 1 + STR mod. On Floors 1 and 2, note each skill you try untrained; at the end of a 2-hour session you gain Rank 1 in one of them. Spells and Passive skills can\'t be used untrained.';
+const dodgeOf=sk=>{const d=sk.find(s=>s.n==='Dodge');return d?d.rk:0};
+const evadeTxt=(st,sk)=>'d20 '+fmtMod(st.DEX)+(dodgeOf(sk)?' +'+dodgeOf(sk)+' Dodge':'');
+// Skills a crawler already holds outside life path stage i (other stages, plus a non-spell combat pick)
+const others=(p,i)=>{const s=new Set(),T=lpt(p);(p.lp||[]).forEach((M,j)=>{if(j===i)return;if(M.b>=0&&T[j][M.b])(M.pk||[]).forEach(n=>s.add(n.toLowerCase()));if(M.b===-1)(M.cs||[]).forEach(c=>{if(String(c.n||'').trim())s.add(String(c.n).trim().toLowerCase())})});const cb=p.cb||{};if(cb.k&&cb.k!=='spell'&&String(cb.n||'').trim())s.add(String(cb.n).trim().toLowerCase());return s};
+const clash=(p,i,j)=>{const o=others(p,i);return lpt(p)[i][j][1].filter(n=>o.has(n.toLowerCase()))};
+// No double dipping: a background with fewer than two new skills can't be completed (GM ruling)
+const deadEnd=(p,i,j)=>clash(p,i,j).length>1;
+const lpWarn=(p,i)=>{const L=p.lp[i],o=others(p,i);if(L.b>=0&&lpt(p)[i][L.b])return deadEnd(p,i,L.b)||(L.pk||[]).some(n=>o.has(n.toLowerCase()));if(L.b===-1)return(L.cs||[]).some(c=>String(c.n||'').trim()&&o.has(String(c.n).trim().toLowerCase()));return false};
+function attackLine(s,st){
+  if(s.sp){const[mana,rng,dice,ty,ai]=s.sp;const casts=Math.floor(st.INT/mana);return{hit:`d20 + ${s.rk} + ${modOf(st.INT)}`,dmg:`${dice} + ${modOf(st.INT)} ${ty}`,rng,extra:`${mana} mana (${casts} cast${casts===1?'':'s'} from full)`+(ai?`, AI Favor ${ai}`:'')}}
+  const[rng,dice,ty,ds]=s.atk;const m=stMod(s,st),ai=AIF[s.n];
+  if(dice==='GM sets')return{hit:`d20 + ${s.rk} + ${m}`,dmg:'GM sets the damage',rng,extra:''};
+  return{hit:`d20 + ${s.rk} + ${m}`,dmg:`${dice} + ${rankDie(s.rk)}${ds?' + '+modOf(st[ds]):''} ${ty}`,rng,extra:ai?`AI Favor ${ai}${['Foot Soldier','Noggin Nocker','Pugilism','Wrasslin\''].includes(s.n)?' if no Damage Effect':''}`:''};
+}
+function problems(p){
+  const out=[],ks=steps(p.m),E=eras(p);
+  const miss=ks.map((x,i)=>(x[0]==='r'&&!((p.ra||[])[+x.slice(1)]>=0))||(x[0]==='q'&&!((p.a||[])[+x.slice(1)]>=0))?i:0).filter(Boolean);
+  if(miss.length)out.push(`Answer question ${miss.join(', ')}.`);
+  if(p.an&&!String(p.sp||'').trim())out.push('Name your species.');
+  const badLp=(p.lp||[]).map((L,i)=>{if(L.b>=0)return(L.pk||[]).length===2?'':E[i].g;if(L.b===-1)return(L.cs||[]).every(c=>String(c.n||'').trim()&&(book(c.n)||ST.includes(c.st)))?'':E[i].g;return E[i].g}).filter(Boolean);
+  if(badLp.length)out.push(`Pick a background and two skills for: ${badLp.join(', ')}.`);
+  const cb=p.cb||{},st=stats(p);
+  if(!cb.k)out.push('Choose your extra combat skill.');
+  else if(cb.k==='spell'&&(!SPD[cb.n]||st.INT<4))out.push(st.INT<4?'A starting spell needs Intelligence 4 or more. Pick another option, or move Intelligence up.':'Pick your starting spell.');
+  else if(cb.k!=='spell'&&!String(cb.n||'').trim())out.push('Pick or name your extra combat skill.');
+  const seen={},dup=[];skills(p).forEach(s=>{const k=s.n.toLowerCase();if(seen[k]&&!dup.includes(s.n))dup.push(s.n);seen[k]=1});
+  if(dup.length)out.push(`No double dipping: ${dup.join(', ')} appears twice. Pick a different one.`);
+  return out;
+}
+
+const hotlist=sk=>sk.filter(s=>s.kind==='Attack'||s.sp||s.n==='Heal').map(s=>s.n);
+const upNote=s=>{const n=note(s.n);if(s.note)return s.note;if(!n)return s.bk===0?'Your own skill: agree the details with your GM':'';return[n[0],n[1]&&n[1]!=='None'?'Rank 5: '+n[1]:''].filter(Boolean).join(' · ')};
+function previewHTML(p){
+  const st=stats(p),sk=skills(p),cm=modOf(st.CON);
+  const atk=sk.filter(s=>s.kind==='Attack'||s.sp).map(s=>{const a=attackLine(s,st);return`<tr><td data-l="Name">${esc(s.n)}</td><td data-l="To hit">${s.rk} + ${s.sp?modOf(st.INT):stMod(s,st)}</td><td data-l="Damage">${esc(a.dmg)}</td><td data-l="Effects">${esc(a.rng)}${a.extra?', '+esc(a.extra):''}</td></tr>`}).join('');
+  const rows=sk.map(s=>`<tr><td data-l="Name">${esc(s.n)}<span class="tag">${esc(s.src)}</span></td><td class="n" data-l="Rank">${s.rk}</td><td data-l="Stat & Mod" style="white-space:nowrap">${s.st==='—'?'None':esc(s.st)+(stMod(s,st)!=null?' +'+stMod(s,st):'')}</td><td data-l="Check">${esc(s.ck)}</td><td data-l="Notes">${esc(upNote(s))}</td></tr>`).join('');
+  return`<div class="pv"><div class="pvh"><span><b>Crawler ${esc(p.n||'…')}</b> · ${p.an?esc(p.sp||'Animal'):'Human'}${p.pr?' · '+esc(p.pr):''}</span><span>#${esc(p.no||'…')} · Level 1 · Floor 1</span></div>
+  <div class="pvs">${ST.map(t=>`<span><small>${SN[t]}</small><b>${st[t]} / ${st[t]}</b><em>${t} MOD ${fmtMod(st[t])}</em></span>`).join('')}</div>
+  <div class="pvs"><span><small>Health bar</small><b>10 × ${cm}</b></span><span><small>Evade</small><b>${evadeTxt(st,sk)}</b></span><span><small>DR</small><b>0</b></span><span><small>Mana</small><b>${st.INT} / ${st.INT}</b></span><span><small>Move · Step</small><b>20 · 10</b></span><span><small>AI Favor · Size</small><b>${p.an?0:1} · ${p.an?esc(p.sz||'Small'):'Medium'}</b></span></div>
+  <h4>Attacks</h4><div class="scroll"><table class="stack"><thead><tr><th>Name</th><th>Rank + Stat Mod</th><th>Dice + Stat Mod</th><th>Effects</th></tr></thead><tbody>${atk}</tbody></table></div>
+  <h4>Skills</h4><div class="scroll"><table class="stack"><thead><tr><th>Name</th><th class="n">Rank</th><th>Stat & Mod</th><th>Check Type</th><th>Notes & Upgrades</th></tr></thead><tbody>${rows}</tbody></table></div>
+  <p class="note"><b>Suggested Hotlist:</b> ${hotlist(sk).map(esc).join(', ')}. <b>Popularity</b> 0.</p><p class="note" id="untr"><b>Untrained skills.</b> ${esc(UNTR)}</p></div>`;
+}
+function sheetHTML(p){
+  const st=stats(p),sk=skills(p),o=order(p),cm=modOf(st.CON);
+  const rows=o.map(t=>`<div class="sr"><b>${t}</b><div class="bar"><i style="width:${st[t]/6*100}%"></i></div><span class="v">${st[t]}<small>${fmtMod(st[t])}</small></span></div>`).join('');
+  const der=`<div class="der"><span>Evade<b>${evadeTxt(st,sk)}</b></span><span>Health<b>10 × ${cm} = ${10*cm}</b></span><span>Max mana<b>${st.INT}</b></span></div>`;
+  const atk=sk.filter(s=>s.kind==='Attack'||s.sp).map(s=>{const a=attackLine(s,st);return`<li class="atk"><span><b>${esc(s.n)}</b><em>${esc(a.rng)}${a.extra?' · '+a.extra:''}</em></span><span class="ad">Hit ${a.hit}<br>Dmg ${a.dmg}</span></li>`}).join('');
+  const list=sk.filter(s=>!(s.kind==='Attack'||s.sp)).map(s=>`<li><span>${esc(s.n)} <em>${s.st==='—'?'None':esc(s.st)+(stMod(s,st)!=null?' +'+stMod(s,st):'')} · ${esc(s.ck)}</em></span><span class="dots" aria-label="rank ${s.rk}">${'●'.repeat(s.rk)}</span></li>`).join('');
+  const build=(p.an?(p.sp?esc(p.sp):'Animal'):'Human')+' · '+(p.m==='real'?'real-life measures':p.m==='who'?'personality questions':'pick a path');
+  return`<div class="sh"><h3>${p.n?'Crawler '+esc(p.n):'Your crawler'}</h3><div class="sub">${build}${p.no?' · #'+esc(p.no):''}</div>${rows}${der}
+  <div class="tot"><span>Attacks</span><span>Move 20 · Step 10</span></div><ul class="sk">${atk}</ul>
+  <div class="tot"><span>Skills</span><span>${sk.length} of 11</span></div><ul class="sk">${list}</ul></div>`;
+}
+
+function renderIntake(){
+  const ks=steps(dr.m);if(!dr.m)dr.step=0;if(dr.step>=ks.length)dr.step=ks.length-1;
+  const k=ks[dr.step],st=stats(dr);
+  $('mini').innerHTML=ST.map(t=>`<span>${t} ${st[t]}</span>`).join('');
+  const lpDone=L=>L.b>=0?L.pk.length===2:L.b===-1?L.cs.every(c=>c.n.trim()&&(book(c.n)||c.st)):false;
+  const lpOk=i=>lpDone(dr.lp[i])&&!lpWarn(dr,i);
+  const done=x=>x[0]==='r'?dr.ra[+x.slice(1)]>=0:x[0]==='q'?dr.a[+x.slice(1)]>=0:x[0]==='e'?lpOk(+x.slice(1)):x==='stats'?true:x==='combat'?!!dr.cb.k&&!!String(dr.cb.n).trim():false;
+  $('pips').innerHTML=dr.m?ks.map((x,i)=>x==='mode'?'':`<button class="pip ${done(x)?'done':''} ${dr.step===i?'cur':''} ${x[0]==='e'&&lpWarn(dr,+x.slice(1))?'bad':''}" data-go="${i}" aria-label="${x==='fin'?'Finish':x==='stats'?'Stats':x==='combat'?'Combat':'Question '+i}${x[0]==='e'&&lpWarn(dr,+x.slice(1))?', needs attention':''}">${x==='fin'?'✓':x==='stats'?'S':x==='combat'?'C':i}</button>`).join(''):'';
+  $('sheet').innerHTML=sheetHTML(dr);
+  const nav=(ok,hint)=>`${!ok&&hint?`<p class="note" id="navhint">${hint}</p>`:''}<div class="nav"><button class="btn" data-go="${dr.step-1}">Back</button><button class="btn" data-go="${dr.step+1}">${ok?'Next':'Skip for now'}</button></div>`;
+  const stOpts=v=>`<option value=""${v?'':' selected'}>Stat…</option>`+ST.map(t=>`<option${t===v?' selected':''}>${t}</option>`).join('');
+  let h='';
+  if(k==='mode'){
+    h=`<div class="qc"><div class="qh"><span class="stg">Choose your path</span></div><h2>How should the System measure you?</h2>
+    <div class="ans"><button data-mode="who" class="${dr.m==='who'?'sel':''}"><b>Personality questions</b><span class="fx">Eight quick questions about how you act. Your answers decide which stat gets the 6 and which gets the 2.</span></button>
+    <button data-mode="real" class="${dr.m==='real'?'sel':''}"><b>Real-world measures</b><span class="fx">Ten honest measures, like bench press, a balance test and sick days. Any of them can be passed.</span></button></div>
+    <p class="note">Either way you then pick your life path backgrounds from the book. Everyone uses the standard array (6, 5, 4, 3, 2) and the same skill ranks.</p>
+    <h3 class="sub3">Human or animal?</h3>
+    <div class="ans two"><button data-an="0" class="${!dr.an?'sel':''}"><b>Human</b><span class="fx">AI Favor 1. Size Medium.</span></button><button data-an="1" class="${dr.an?'sel':''}"><b>Animal</b><span class="fx">Only one per party, with GM approval. Gives up AI Favor. Uses the animal tables.</span></button></div>
+    ${dr.an?`<div class="two" style="margin-top:12px"><div class="fld"><label for="f-sp">Species</label><input id="f-sp" value="${esc(dr.sp)}" placeholder="Cat, goat, emu…" autocomplete="off"></div><div class="fld"><label>Size</label><div class="row" style="margin:0">${['Small','Medium'].map(z=>`<button class="btn ${dr.sz===z?'pri':''}" data-sz="${z}">${z}</button>`).join('')}</div></div></div>`:''}
+    ${dr.m?nav(true):''}</div>`;
+  }else if(k[0]==='r'){
+    const i=+k.slice(1),q=RQ[i];
+    h=`<div class="qc"><div class="qh"><span class="stg">Real life · stats</span><span>Measure ${i+1} of 10</span></div><h2>${q.q}</h2>
+    <div class="ans">${q.a.map((x,j)=>`<button data-ra="${j}" class="${dr.ra[i]===j?'sel':''}">${x}${set.eff?`<span class="fx">${j} toward ${q.st}</span>`:''}</button>`).join('')}
+    <button data-ra="${PASS}" class="${dr.ra[i]===PASS?'sel':''}" style="background:none">Pass. Count me as average</button></div>${nav(dr.ra[i]>=0)}</div>`;
+  }else if(k[0]==='e'){
+    const i=+k.slice(1),E=eras(dr)[i],T=lpt(dr)[i],L=dr.lp[i];
+    const before=others(dr,i);const nDead=T.filter((_,j)=>deadEnd(dr,i,j)).length;
+    const bg=L.b>=0?T[L.b]:null;
+    h=`<div class="qc"><div class="qh"><span class="stg">${E.g}</span><span>${E.t} · two skills at rank ${E.rk}</span></div><h2>${E.q}</h2>
+    <div class="rollrow"><p class="note" style="margin:0">Pick the background that fits you best, then take two of its three skills.</p><button class="btn" data-roll="${T.length}">Roll a d${T.length}</button></div>${L.rolled?`<p class="note">${L.rolled==='none'?'Every background here clashes with skills you already have. Use "My own", or change another stage.':`You rolled a ${L.rolled}${nDead?' (rerolling any you can\'t take)':''}.`}</p>`:''}
+    <div class="bgs">${T.map(([nm,sk],j)=>{const cl=clash(dr,i,j),dead=cl.length>1;return`<button data-bg="${j}" class="${L.b===j?'sel':''}" ${dead&&L.b!==j?'disabled':''}><b>${esc(nm)}</b><span>${sk.map(esc).join(', ')}</span>${dead?`<span>Not available: you already have ${cl.map(esc).join(' and ')}</span>`:''}</button>`}).join('')}<button data-bg="-1" class="${L.b===-1?'sel':''}"><b>My own</b><span>None of these fit. Name your own background and skills.</span></button></div>
+    ${lpWarn(dr,i)?`<div class="warn" style="margin-top:14px">${L.b>=0&&deadEnd(dr,i,L.b)?`You already have ${clash(dr,i,L.b).map(esc).join(' and ')} from elsewhere, so ${esc(bg[0])} can't give you two new skills. Pick a different background here, or change the other pick.`:'One of these skills is also picked somewhere else. No skill can be taken twice: change it here or there.'}</div>`:''}${bg?`<h3 class="sub3" id="pickh">Take two from ${esc(bg[0])}</h3><div class="ans">${bg[1].map(n=>{const d=SKD[n],took=L.pk.includes(n),dupe=before.has(n.toLowerCase());return`<button data-pk="${esc(n)}" class="${took?'sel':''}" ${dupe&&!took?'disabled':''}><b>${took?'✓ ':''}${esc(n)}</b><span class="fx">${d[0]==='—'?'No stat':d[0]+' '+fmtMod(st[d[0]])} · ${esc(d[2])}${dupe?' · you already have this':''}</span>${note(n)&&note(n)[0]?`<span class="fx what">${esc(note(n)[0])}</span>`:''}</button>`}).join('')}</div>`:''}
+    ${L.b===-1?`<div class="fld" style="margin-top:14px"><label for="cn${i}">Background name</label><input id="cn${i}" data-cn="${i}" value="${esc(L.cn)}" placeholder="${['Theater kid','Band geek','Welder','Fly fishing'][i]}" maxlength="40" autocomplete="off"></div>
+    <div class="kl">${L.cs.map((c,j)=>{const b=book(c.n);return`<div class="skr"><input aria-label="Skill name" data-cs="${i}.${j}" value="${esc(c.n)}" placeholder="Skill ${j+1}" list="sklist" maxlength="40" autocomplete="off">${b?`<span class="rk">${SKD[b][0]} · book</span>`:`<select aria-label="Stat it uses" data-cst="${i}.${j}">${stOpts(c.st)}</select>`}<span class="rk">Rank ${E.rk}</span></div>`}).join('')}</div>
+    <p class="note">Type to pick from the book's skills, or invent one (the book says the list is endless) and give it a stat. Your GM has the final say.</p>
+    <datalist id="sklist">${SKN.filter(n=>SKD[n][1]!=='Attack'&&(dr.an||!ANIMAL_ONLY.includes(n))).map(n=>`<option value="${esc(n)}">`).join('')}</datalist>`:''}
+    ${nav(lpOk(i),L.b==null?'Pick a background to continue.':L.b>=0&&!lpWarn(dr,i)?'Pick two skills, then Next appears here.':'')}</div>`;
+  }else if(k[0]==='q'){
+    const i=+k.slice(1),q=Q[i];
+    h=`<div class="qc"><div class="qh"><span class="stg">${q.g}</span><span>Question ${i+1} of 8</span></div><h2>${q.q}</h2>
+    <div class="ans">${q.a.map((x,j)=>`<button data-a="${j}" class="${dr.a[i]===j?'sel':''}">${x[0]}${set.eff?`<span class="fx">Leans ${x[1]}</span>`:''}</button>`).join('')}</div>${nav(dr.a[i]>=0)}</div>`;
+  }else if(k==='stats'){
+    const o=order(dr),{b}=lean(dr),auto=autoOrder(dr),moved=isPerm(dr.ord)&&dr.ord.join()!==auto.join();
+    const ties=new Set();o.forEach((t,i)=>{if(i&&b[t]===b[o[i-1]]){ties.add(t);ties.add(o[i-1])}});
+    h=`<div class="qc"><div class="qh"><span class="stg">Stats</span><span>Standard array</span></div><h2>Here's how your answers rank you</h2>
+    <p class="note" style="margin-top:-8px">Your strongest stat gets the 6 (+3) and your weakest gets the 2 (+1). The 5, 4 and 3 all give +2. Swap any two that feel wrong. Constitution sets your health, so a 2 there means only 10.</p>
+    <div class="kl">${o.map((t,i)=>`<div class="orow"><span class="big">${ARR[i]}</span><span><b>${SN[t]}</b> <span class="rk">${fmtMod(ARR[i])}</span><span class="tag">${dr.m==='real'?`${b[t]} of 4 from your measures`:`picked ${b[t]} time${b[t]===1?'':'s'}`}${ties.has(t)?' · tied, your call':''}</span></span><button class="mv" data-up="${i}" aria-label="Move ${SN[t]} up" ${i?'':'disabled'}>▲</button><button class="mv" data-dn="${i}" aria-label="Move ${SN[t]} down" ${i<4?'':'disabled'}>▼</button></div>`).join('')}</div>
+    ${moved?'<p class="note">You\'ve changed the suggested order. <button class="x" id="resetOrd">Go back to the suggestion</button></p>':''}${nav(true)}</div>`;
+  }else if(k==='combat'){
+    const cb=dr.cb,canSpell=st.INT>=4,AN=dr.an;
+    const lpNames=new Set(lpSkills(dr).map(s=>s.n));
+    const pickList=(arr,key,info)=>`<div class="ans pk" style="margin-top:14px">${arr.map(n=>{const has=lpNames.has(n);return`<button data-${key}="${esc(n)}" class="${cb.n===n?'sel':''}" ${has&&cb.n!==n?'disabled':''}><b>${esc(n)}</b><span class="fx">${info(n)}${has?'<br>You already have this from your life path, and no skill can be taken twice.':''}</span></button>`}).join('')}</div>`;
+    const winfo=n=>{const a=SKD[n][3],nt=note(n);return`${a[0]} · ${a[1]}${a[3]?' + '+a[3]:''} ${a[2]} · hits with ${SKD[n][0]}${AIF[n]?' · AI Favor '+AIF[n]:''}${nt&&nt[0]?'<br>'+esc(nt[0]):''}`};
+    const isCustom=cb.k==='weapon'&&cb.n!==''&&!WEAPONS.includes(cb.n)||cb.k==='weapon'&&cb.custom;
+    h=`<div class="qc"><div class="qh"><span class="stg">Combat</span><span>One extra skill at rank 3</span></div><h2>What did you walk into the dungeon with?</h2>
+    <p class="note" style="margin-top:-8px">You already have ${AN?'Slice Attack':'Unarmed Combat'} at rank 3 and the Heal spell at rank 1. Pick one more.</p>
+    <div class="ans">
+     ${AN?`<button data-cb="nat" class="${cb.k==='nat'?'sel':''}"><b>Tooth and claw</b><span class="fx">A natural attack.</span></button>`:`<button data-cb="weapon" class="${cb.k==='weapon'?'sel':''}"><b>A weapon</b><span class="fx">Whatever was in your hands when the stairwell opened.</span></button>`}
+     <button data-cb="spell" class="${cb.k==='spell'?'sel':''}" ${canSpell?'':'disabled'}><b>Magic</b><span class="fx">${canSpell?'One starting attack spell, since your Intelligence is 4 or more.':`Needs Intelligence 4 or more. Yours is ${st.INT}.`}</span></button>
+     ${AN?'':`<button data-cb="fist" class="${cb.k==='fist'?'sel':''}"><b>Nothing but my fists</b><span class="fx">A specialised unarmed style.</span></button>`}</div>
+    ${cb.k==='weapon'?pickList(WEAPONS,'wp',winfo)+`<div class="ans" style="margin-top:10px"><button data-wp="__custom" class="${isCustom?'sel':''}"><b>Something else</b><span class="fx">A tennis racket, a frying pan… Name it. Your GM sets the damage (Improvised Weapons is a good model).</span></button></div>`+(isCustom?`<div class="skr" style="margin-top:10px"><input aria-label="Weapon skill name" id="cbn" value="${esc(cb.n)}" placeholder="Tennis Racket Whack" maxlength="40" autocomplete="off"><select aria-label="Stat it uses" id="cbs">${stOpts(cb.st||'STR')}</select><span class="rk">Rank 3</span></div>`:''):''}
+    ${cb.k==='spell'?pickList(SPELLS,'sp',n=>{const d=SPD[n];return`${d[0]} mana (${Math.floor(st.INT/d[0])} casts from full) · ${d[1]} · ${d[2]} + INT ${d[3]} · AI Favor ${d[4]}<br>${esc(note(n)[0])}`}):''}
+    ${cb.k==='fist'?pickList(FISTS,'fs',winfo):''}
+    ${cb.k==='nat'?pickList(['Bite','Back Claw'],'fs',winfo)+'<p class="note">GM ruling for this table: animals take Bite or Back Claw here, or a spell under Magic if Intelligence is 4 or more.</p>':''}
+    ${nav(!!cb.k&&!!String(cb.n).trim())}</div>`;
+  }else{
+    const pr=problems(dr);
+    h=`<div class="qc"><div class="qh"><span class="stg">On camera</span><span>Last step</span></div><h2>Who walks into the dungeon?</h2>
+    ${pr.length?`<div class="warn">To finish: ${pr.join(' ')}</div>`:''}
+    <div class="two"><div class="fld"><label for="f-n">First name</label><small>You'll be Crawler (your name).</small><input id="f-n" value="${esc(dr.n)}" autocomplete="off"></div>
+    <div class="fld"><label for="f-pr">Gender / pronouns</label><small>&nbsp;</small><input id="f-pr" value="${esc(dr.pr)}" autocomplete="off"></div></div>
+    <div class="fld"><label for="f-no">Crawler number</label><small>Pick or roll a number from 500,000 to 12,900,000, or take one from your GM.</small><div style="display:flex;gap:8px;max-width:360px"><input id="f-no" value="${esc(dr.no)}" inputmode="numeric" autocomplete="off"><button class="btn" id="rollNo">Roll</button></div></div>
+    <h3 class="sub3">Baggage</h3><p class="note" style="margin-top:0">Playing yourself? Lighter, made-up traumas are fine. This is supposed to be fun.</p>
+    <div class="fld"><label for="f-t">Past trauma</label><small>The worst thing that ever happened to you, or a serious phobia.</small><textarea id="f-t">${esc(dr.t)}</textarea></div>
+    <div class="fld"><label for="f-l">Loose ends</label><small>Unfinished business up top.</small><textarea id="f-l">${esc(dr.l)}</textarea></div>
+    <div class="fld"><label for="f-r">Regrets</label><small>Something you did or didn't do that left a scar.</small><textarea id="f-r">${esc(dr.r)}</textarea></div>
+    <h3 class="sub3">What you walked in with</h3><p class="note" style="margin-top:0">The dungeon opened on Tuesday, January 3rd, around 2:30 a.m. Pacific. Where were you, and what were you wearing?</p>
+    <div class="fld"><label for="f-cl">Clothing</label><input id="f-cl" value="${esc(dr.cl)}" autocomplete="off"></div>
+    <div class="fld"><label for="f-pk">Pocket items</label><small>A bit of food, a notebook, a lighter…</small><input id="f-pk" value="${esc(dr.pk)}" autocomplete="off"></div>
+    <div class="fld"><label for="f-od">One odd thing you always carry</label><small>Guitar picks, dice, a tape measure…</small><input id="f-od" value="${esc(dr.od)}" autocomplete="off"></div>
+    <h3 class="sub3">Your sheet</h3><p class="note" style="margin-top:0">Laid out like the paper sheet, so you can copy it across.</p>${previewHTML(dr)}
+    <div class="row"><button class="btn pri" id="toParty">Save crawler</button><button class="btn" id="dlSheet">Download sheet (PDF)</button><button class="btn" id="cpSheet">Copy character sheet</button><button class="btn" id="cpCode">Copy party code</button><button class="btn" id="restart">Start over</button></div>
+    <div class="msg" id="imsg" role="status"></div><textarea id="fallback" style="display:none;width:100%;min-height:140px;margin-top:8px"></textarea>
+    <div class="nav"><button class="btn" data-go="${dr.step-1}">Back</button></div></div>`;
+  }
+  $('card').innerHTML=h;
+}
+
+const enc=o=>'DCC5.'+btoa(unescape(encodeURIComponent(JSON.stringify(o))));
+const s40=v=>String(v??'').slice(0,40),s400=v=>String(v??'').slice(0,400);
+const dec=s=>{
+  s=s.trim();if(!s.startsWith('DCC5.'))throw new Error('old');
+  const o=JSON.parse(decodeURIComponent(escape(atob(s.slice(5)))));
+  const p={m:o.m==='real'?'real':'who',an:!!o.an,sp:s40(o.sp),sz:o.sz==='Medium'?'Medium':'Small',n:s40(o.n)||'Unnamed',no:s40(o.no),pr:s40(o.pr),t:s400(o.t),l:s400(o.l),r:s400(o.r),cl:s400(o.cl),pk:s400(o.pk),od:s400(o.od)};
+  if(p.m==='who'){if(!Array.isArray(o.a)||o.a.length!==8||o.a.some(x=>!(x>=0&&x<5)))throw 0;p.a=o.a}
+  else{if(!Array.isArray(o.ra)||o.ra.length!==10||o.ra.some(x=>![0,1,2,PASS].includes(x)))throw 0;p.ra=o.ra}
+  if(!Array.isArray(o.lp)||o.lp.length!==4)throw 0;
+  const T=p.an?LPA:LPH;
+  p.lp=o.lp.map((L,i)=>{const b=Number.isInteger(L?.b)&&L.b>=-1&&L.b<T[i].length?L.b:null;return{b,pk:b>=0?(Array.isArray(L.pk)?L.pk:[]).filter(n=>T[i][b][1].includes(n)).slice(0,2):[],cn:s40(L?.cn),cs:[0,1].map(j=>({n:s40(L?.cs?.[j]?.n),st:ST.includes(L?.cs?.[j]?.st)?L.cs[j].st:''}))}});
+  p.ord=isPerm(o.ord)?o.ord:null;
+  const cb=o.cb||{};p.cb={k:['weapon','spell','fist','nat'].includes(cb.k)?cb.k:'',n:s40(cb.n),st:ST.includes(cb.st)?cb.st:'STR'};
+  if(p.cb.k==='spell'&&!SPD[p.cb.n])p.cb.n='';if(p.cb.k==='fist'&&!FISTS.includes(p.cb.n))p.cb.n='';if(p.cb.k==='nat'&&!['Bite','Back Claw'].includes(p.cb.n))p.cb.n='';
+  return p;
+};
+const pick=p=>{const o={m:p.m,an:p.an,sp:p.sp,sz:p.sz,lp:p.lp,n:p.n,no:p.no,pr:p.pr,ord:isPerm(p.ord)?p.ord:null,cb:{k:p.cb.k,n:p.cb.n,st:p.cb.st},t:p.t,l:p.l,r:p.r,cl:p.cl,pk:p.pk,od:p.od};if(p.m==='real')o.ra=p.ra;else o.a=p.a;return o};
+const myCode=()=>enc(pick(dr));
+function sheetText(p){
+  const st=stats(p),sk=skills(p),cm=modOf(st.CON),L=[];
+  L.push('=== FRONT ===');
+  L.push(`Name: Crawler ${p.n||'Unnamed'}   Race: ${p.an?(p.sp||'Animal'):'Human'}   Gender/Pronouns: ${p.pr||'-'}`);
+  L.push(`Level: 1   Crawler Number: ${p.no||'____'}   Class: none until Floor 3   Floor: 1`);
+  ST.forEach(t=>L.push(`${SN[t]}: ${st[t]} / ${st[t]} (enhanced / unenhanced)   ${t} MOD ${fmtMod(st[t])}`));
+  L.push(`Health bar: 10 slots of ${cm} (${10*cm} total)`);
+  L.push(`Evade: d20 ${fmtMod(st.DEX)} (DEX mod) + ${dodgeOf(sk)} buffs${dodgeOf(sk)?' (Dodge)':''}   Move: 20   Step: 10`);
+  L.push(`Damage Resistance: 0 armor + 0 buffs = 0   AI Favor: ${p.an?0:1}   Size: ${p.an?(p.sz||'Small'):'Medium'}`);
+  L.push(`Max Mana: ${st.INT} / Current: ${st.INT}`);
+  L.push('Attacks (Name | To hit: Rank + Stat Mod | Damage: Dice + Stat Mod | Effects):');
+  sk.filter(s=>s.kind==='Attack'||s.sp).forEach(s=>{const a=attackLine(s,st);L.push(`  ${s.n} | ${a.hit} | ${a.dmg} | ${a.rng}${a.extra?', '+a.extra:''}`)});
+  L.push('');L.push('=== BACK ===');
+  L.push('Popularity: 0');
+  L.push(`Past Trauma: ${p.t||'-'}`);L.push(`Loose Ends: ${p.l||'-'}`);L.push(`Regrets: ${p.r||'-'}`);
+  L.push(`Gear slots (what you were wearing): ${p.cl||'-'}`);
+  L.push('Skills (Name | Rank | Stat & Mod | Check Type | Notes):');
+  sk.forEach(s=>L.push(`  ${s.n} | ${s.rk} | ${s.st==='—'?'None':s.st+(stMod(s,st)!=null?' +'+stMod(s,st):'')} | ${s.ck} | ${s.src}${upNote(s)?'. '+upNote(s):''}`));
+  L.push(`Hotlist (suggested): ${hotlist(sk).join(', ')}`);
+  L.push(`Inventory: ${[p.pk,p.od].filter(Boolean).join('; ')||'-'}`);
+  L.push('');L.push('Untrained skills: '+UNTR);
+  return L.join('\n');
+}
+const PCSS=`*{box-sizing:border-box}html,body{margin:0;background:#888;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+@page{margin:0}
+.bar{font:600 15px/1.4 Barlow,Arial,sans-serif;background:#141414;color:#fff;padding:12px 16px;display:flex;gap:14px;align-items:center;flex-wrap:wrap}
+.bar button{font:700 15px Barlow,Arial,sans-serif;padding:9px 16px;border:0;border-radius:6px;background:#ffc929;color:#141414;cursor:pointer}
+.pg{position:relative;width:794px;height:1056px;margin:16px auto;padding:38px;background:#fff;color:#141414;font:400 12px/1.2 Barlow,Arial,sans-serif;display:flex;flex-direction:column;gap:8px;overflow:hidden;page-break-after:always;break-after:page}
+.fr{position:absolute;inset:24px;border:2px solid #141414}.st{position:absolute;width:12px;height:12px;background:#B3122E}
+.hd{display:flex;align-items:flex-end;gap:14px;border-bottom:4px solid #B3122E;padding-bottom:8px}
+h1{margin:0;align-self:stretch;display:flex;flex-direction:column;justify-content:center;background:#141414;color:#ffc929;padding:6px 24px 6px 12px;font:400 24px/1 Bungee,Impact,sans-serif;text-transform:uppercase;clip-path:polygon(0 0,100% 0,calc(100% - 14px) 100%,0 100%)}
+.hg{flex:1;display:grid;grid-template-columns:repeat(6,minmax(0,1fr));column-gap:10px;row-gap:4px}
+.l{font:600 12px/1.2 Barlow,Arial,sans-serif;color:#555;margin-top:3px}
+.fl{border-bottom:1px solid #141414;height:20px;font:600 14px/20px 'Barlow Condensed',Barlow,Arial,sans-serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.h{display:flex;align-items:center;gap:8px;margin:0 0 4px}
+.c{font:400 12px/1 Bungee,Impact,sans-serif;text-transform:uppercase;color:#ffc929;background:#141414;padding:3px 14px 3px 7px;clip-path:polygon(0 0,100% 0,calc(100% - 8px) 100%,0 100%)}
+.n{font:600 12px/1 Barlow,Arial,sans-serif;color:#555}
+.mid{display:flex;gap:14px}.lc{width:232px;flex:none;display:flex;flex-direction:column;gap:9px}.rc{flex:1;min-width:0;display:flex;flex-direction:column;gap:9px}
+.box{border:2px solid #141414;box-shadow:2px 2px 0 #141414}
+.sb{display:grid;grid-template-columns:74px minmax(0,1fr) 50px;align-items:center;height:36px;padding:0 8px;gap:8px;margin-bottom:5px}
+.sb b{display:block;font:400 17px/1 Bungee,Impact,sans-serif;color:#B3122E}.sb small{font:600 12px/1.1 Barlow,Arial,sans-serif;color:#555}
+.sv{text-align:center;font:700 19px/1 'Barlow Condensed',Barlow,Arial,sans-serif}.sm{border-left:2px solid #141414;height:100%;display:grid;place-items:center;font:700 19px/1 'Barlow Condensed',Barlow,Arial,sans-serif}
+.hb{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px}
+.hb div{height:30px;border:2px solid #141414;position:relative;display:grid;place-items:end center;padding-bottom:2px;font:700 15px/1 'Barlow Condensed',Barlow,Arial,sans-serif}
+.hb i{position:absolute;left:2px;top:1px;font:600 8px/1 Barlow,Arial,sans-serif;font-style:normal;color:#555}
+.df{padding:8px;display:flex;flex-direction:column;gap:7px}.r{display:flex;align-items:flex-end;gap:4px;font:600 13px/1 Barlow,Arial,sans-serif}.r>div{flex:1}.r .fl{height:16px;line-height:16px;text-align:center}
+.k{font:400 12px/1.4 Bungee,Impact,sans-serif;width:50px}
+.g4{display:grid;grid-template-columns:1fr 1fr 1fr 1.5fr;gap:6px}.g2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:8px;row-gap:4px;padding:6px 8px}
+table{width:100%;border-collapse:separate;border-spacing:0;border:2px solid #141414;box-shadow:3px 3px 0 #141414;table-layout:fixed}
+th{font:700 12px/1.2 Barlow,Arial,sans-serif;color:#fff;background:#141414;text-align:left;padding:4px 6px}
+td{height:21px;padding:1px 6px;border-bottom:1px solid #9a9a9a;border-right:1px solid #9a9a9a;font:600 13px/1.15 'Barlow Condensed',Barlow,Arial,sans-serif;overflow:hidden;text-overflow:ellipsis}
+td.nw{white-space:nowrap}td:last-child{border-right:0}tbody tr:last-child td{border-bottom:0}
+.bt{display:grid;grid-template-columns:1.1fr 1.2fr 1.3fr 1.2fr;gap:12px}
+.hl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px}.hl div{height:24px;padding:0 4px;font:600 12px/20px 'Barlow Condensed',Barlow,Arial,sans-serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.gr{display:flex;gap:6px;align-items:flex-end;height:20px;border-bottom:1px solid #141414;font:600 12px/1 Barlow,Arial,sans-serif;white-space:nowrap;overflow:hidden}.gr span{color:#555;width:52px;flex:none}.gr em{font:600 13px/1 'Barlow Condensed',Barlow,Arial,sans-serif;font-style:normal}
+.iv .fl{height:19px;line-height:19px;border-bottom-color:#9a9a9a;font-size:13px}
+.tip{margin-top:auto;background:#141414;color:#fff;padding:6px 10px;display:grid;grid-template-columns:1fr 1.25fr 1.1fr 2fr;gap:10px;font:400 11px/1.3 Barlow,Arial,sans-serif}.tip b{color:#ffc929}
+@media print{html,body{background:#fff}.bar{display:none}.pg{margin:0 auto}}`;
+function sheetPage(p){
+  const st=stats(p),sk=skills(p),cm=modOf(st.CON),e=esc;
+  const fld=(v,l,span)=>`<div${span?` style="grid-column:span ${span}"`:''}><div class="fl">${v===''?'&nbsp;':e(v)}</div><div class="l">${l}</div></div>`;
+  const atk=sk.filter(s=>s.kind==='Attack'||s.sp).map(s=>{const a=attackLine(s,st);return`<tr><td>${e(s.n)}</td><td class="nw">${s.rk} + ${s.sp?modOf(st.INT):stMod(s,st)}</td><td>${e(a.dmg)}</td><td>${e(a.rng)}${s.sp?', '+s.sp[0]+' mana':''}</td></tr>`});
+  while(atk.length<5)atk.push('<tr><td>&nbsp;</td><td></td><td></td><td></td></tr>');
+  const rows=sk.map(s=>`<tr><td class="nw">${e(s.n)}</td><td class="nw">${s.rk}</td><td class="nw">${s.st==='—'?'None':e(s.st)+(stMod(s,st)!=null?' +'+stMod(s,st):'')}</td><td class="nw">${e(s.ck)}</td><td class="nw">${e(s.src)}</td><td></td></tr>`);
+  while(rows.length<15)rows.push('<tr><td>&nbsp;</td><td></td><td></td><td></td><td></td><td></td></tr>');
+  const hot=hotlist(sk);const inv=[p.cl?'Wearing: '+p.cl:'',p.pk,p.od].filter(Boolean);
+  const wpn=(p.cb||{}).k==='weapon'?p.cb.n:'';
+  return`<div class="pg"><div class="fr"></div><div class="st" style="left:19px;top:19px"></div><div class="st" style="right:19px;top:19px"></div><div class="st" style="left:19px;bottom:19px"></div><div class="st" style="right:19px;bottom:19px"></div>
+<div class="hd"><h1>Crawler<br>sheet</h1><div class="hg">${fld('Crawler '+(p.n||''),'Name',3)}${fld(p.an?(p.sp||'Animal'):'Human','Race',2)}${fld(p.pr||'','Pronouns')}${fld('1','Level')}${fld(p.no||'','Crawler number',2)}${fld('—','Class')}${fld('1','Floor')}${fld('0','Popularity')}</div></div>
+<div class="mid"><div class="lc">
+<div><p class="h"><span class="c">Stats</span><span class="n">enh / unenh · mod</span></p>${ST.map(t=>`<div class="box sb"><div><b>${t}</b><small>${SN[t]}</small></div><div class="sv">${st[t]} / ${st[t]}</div><div class="sm">${fmtMod(st[t])}</div></div>`).join('')}</div>
+<div><p class="h"><span class="c">Health bar</span><span class="n">each slot = CON mod</span></p><div class="hb">${[10,20,30,40,50,60,70,80,90,100].map((x,i)=>`<div style="background:${['#f6d5d5','#f7dccf','#f8e3c9','#f8eac4','#f6efc2','#eef0c3','#e4eec6','#daebca','#d1e8cf','#c8e4d2'][i]}">${cm}<i>${x}%</i></div>`).join('')}</div></div>
+<div><p class="h"><span class="c">Defense &amp; movement</span></p><div class="box df">
+<div class="r"><span class="k">EVADE</span><span>d20 +</span>${fld(String(modOf(st.DEX)),'DEX')}<span>+</span>${fld(dodgeOf(sk)?dodgeOf(sk)+' Dodge':'','Buffs')}<span>=</span>${fld('','Total')}</div>
+<div class="r"><span class="k">DR</span>${fld('0','Armor')}<span>+</span>${fld('','Buffs')}<span>=</span>${fld('','Total')}</div>
+<div class="g4">${fld('20','Move')}${fld('10','Step')}${fld(p.an?'0':'1','AI Favor')}${fld(p.an?(p.sz||'Small'):'Medium','Size')}</div>
+<div class="r"><span class="k">MANA</span>${fld(String(st.INT),'Max (= INT)')}${fld('','Current')}</div></div></div>
+</div><div class="rc">
+<div><p class="h"><span class="c">Attacks</span></p><table><thead><tr><th style="width:27%">Name</th><th style="width:13%">To hit</th><th style="width:32%">Damage</th><th style="width:28%">Range, mana</th></tr></thead><tbody>${atk.join('')}</tbody></table></div>
+<div><p class="h"><span class="c">Skills</span><span class="n">check = d20 + rank + stat mod · tick ✓ when used</span></p><table><thead><tr><th style="width:24%">Name</th><th style="width:8%">Rank</th><th style="width:15%">Stat</th><th style="width:19%">Check type</th><th style="width:29%">From / notes</th><th style="width:5%">✓</th></tr></thead><tbody>${rows.join('')}</tbody></table></div>
+<div><p class="h"><span class="c">Buffs &amp; debuffs</span></p><div class="box g2" style="grid-template-columns:repeat(4,minmax(0,1fr))">${fld('','External buff 1')}${fld('','External buff 2')}${fld('','External buff 3')}${fld('','Debuffs')}</div></div>
+</div></div>
+<div class="bt"><div><p class="h"><span class="c">Hotlist</span></p><div class="hl">${Array.from({length:10},(_,i)=>`<div class="box">${e(hot[i]||'')}</div>`).join('')}</div></div>
+<div><p class="h"><span class="c">Gear slots</span></p>${['Head','Torso','Arms','Hands','Legs','Feet'].map(g=>`<div class="gr"><span>${g}</span><em>${g==='Hands'?e(wpn):''}</em></div>`).join('')}<div class="gr"><span style="width:auto">Accessories (max 10)</span></div></div>
+<div><p class="h"><span class="c">Baggage</span></p>${fld(p.t||'','Past trauma')}${fld(p.l||'','Loose ends')}${fld(p.r||'','Regrets')}</div>
+<div class="iv"><p class="h"><span class="c">Inventory</span></p>${Array.from({length:7},(_,i)=>`<div class="fl">${inv[i]?e(inv[i]):'&nbsp;'}</div>`).join('')}</div></div>
+<div class="tip"><div><b>Stat mods</b> 1–2 +1 · 3–5 +2 · 6–9 +3 · 10–19 +4 · 20–49 +5 · 50–99 +6</div><div><b>Difficulty</b> unopposed 10 + floor × 2 · opposed 10 + foe's mod + floor · <b>rank die</b> 1: +1 · 2–3: 1d2 · 4–5: 1d4</div><div><b>Advance</b> d20 ≥ rank: +1 rank. Rank ≤4 every 2 hrs of play, 5+ each floor. Max rank 15.</div><div><b>Untrained</b> Attack or Utility skill you lack: roll with Disadvantage, add stat mod only; a hit deals 1 + STR. Floors 1–2: note each one tried, gain Rank 1 in one per 2-hr session. No untrained spells or Passive skills.</div></div></div>`;
+}
+const SCSS=PCSS.split('\n').filter(l=>!/^(\*\{|@|\.bar)/.test(l)).join('').split('}').filter(x=>x.includes('{')).map(x=>{const[sel,body]=[x.slice(0,x.indexOf('{')),x.slice(x.indexOf('{')+1)];return sel.split(',').map(s=>'#pdfroot '+s.trim()).join(',')+'{'+body+'}'}).join('')+'#pdfroot{position:fixed;left:-10000px;top:0;width:794px}#pdfroot *{box-sizing:border-box}#pdfroot .pg{margin:0}#pdfroot td,#pdfroot th{vertical-align:middle}';
+let DL=null;try{window.claude?.use?.('downloads').then(d=>{DL=d}).catch(()=>{})}catch(_){}
+const loadJs=src=>new Promise((ok,no)=>{const s=document.createElement('script');s.src=src;s.onload=ok;s.onerror=()=>no(new Error('load'));document.head.appendChild(s)});
+let libs=null;
+const pdfLibs=()=>libs||(libs=Promise.all([loadJs('https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js'),loadJs('https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js')]).catch(e=>{libs=null;throw e}));
+let busy=false;
+async function saveSheets(list,msgEl){
+  if(busy)return;
+  if(!DL){msgEl.textContent='Saving files isn\'t available in this view. Open this page on claude.ai in a browser and try again, or use Copy character sheet.';return}
+  const clean=list.map(p=>Object.assign({},p,{n:String(p.n||'').replace(' (sample)','')}));
+  const nm=clean.length===1?`Crawler ${clean[0].n||'sheet'}`:'Party crawler sheets';
+  const filename=nm.replace(/[^\p{L}\p{N} _-]/gu,'').trim().slice(0,80)+'.pdf';
+  busy=true;let root=null;
+  try{
+    msgEl.textContent='Building the PDF…';
+    await pdfLibs();
+    root=document.createElement('div');root.id='pdfroot';root.setAttribute('aria-hidden','true');
+    root.innerHTML='<style>'+SCSS+'</style>'+clean.map(sheetPage).join('');document.body.appendChild(root);
+    try{await Promise.all(['400 12px Bungee','400 12px Barlow','600 12px Barlow','700 12px Barlow','600 12px "Barlow Condensed"','700 12px "Barlow Condensed"'].map(f=>document.fonts.load(f)));await document.fonts.ready}catch(_){}
+    const W=595.5,H=792,pdf=new window.jspdf.jsPDF({unit:'pt',format:[W,H],compress:true});
+    const pages=[...root.querySelectorAll('.pg')];
+    for(let i=0;i<pages.length;i++){
+      msgEl.textContent=pages.length>1?`Building the PDF… page ${i+1} of ${pages.length}`:'Building the PDF…';
+      const cv=await window.html2canvas(pages[i],{scale:2,backgroundColor:'#ffffff',logging:false,width:794,height:1056});
+      if(i)pdf.addPage([W,H]);
+      pdf.addImage(cv.toDataURL('image/jpeg',0.93),'JPEG',0,0,W,H);
+    }
+    const data=pdf.output('arraybuffer');
+    await DL.save({filename,data});msgEl.textContent='PDF saved. One page per crawler; it fits A4 and Letter.';
+  }catch(err){
+    msgEl.textContent=err&&err.code==='declined'?'Download cancelled.':err&&err.message==='load'?'Couldn\'t load the PDF tools. Check your connection and try again.':'The PDF couldn\'t be made here. Try again, or open this page in a browser.';
+  }finally{if(root)root.remove();busy=false}
+}
+async function copy(txt,okMsg){
+  try{await navigator.clipboard.writeText(txt);$('imsg').textContent=okMsg;$('fallback').style.display='none'}
+  catch(e){const f=$('fallback');f.style.display='block';f.value=txt;f.select();$('imsg').textContent='Copying was blocked here. Select the text below and copy it yourself.'}
+}
+const SAMPLE=[
+ {m:'who',n:'Dana (sample)',no:'2041187',a:[4,0,0,0,0,4,0,4],lp:[{b:2,pk:['Escape Artist','Running']},{b:5,pk:['Jumping','Throwing']},{b:11,pk:['Survival','Tactics']},{b:8,pk:['Climbing','Endurance']}],ord:null,cb:{k:'weapon',n:'Warhammer',st:'STR'},smp:1},
+ {m:'who',n:'Marcus (sample)',no:'1650302',a:[2,3,2,4,2,3,2,3],lp:[{b:5,pk:['Fabricate','Engineering']},{b:10,pk:['Investigation','Repair']},{b:3,pk:['Detect Lies','First Aid']},{b:3,pk:['Aiming','Perception']}],ord:null,cb:{k:'spell',n:'Fire Fingers',st:'INT'},smp:1},
+ {m:'real',n:'Sam (sample)',no:'8887123',ra:[2,2,1,1,2,1,0,1,1,0],lp:[{b:7,pk:['Climbing','Swimming']},{b:0,pk:['Animal Handling','Tracking']},{b:-1,cn:'Welder',cs:[{n:'Welding',st:'DEX'},{n:'Fabricate',st:''}]},{b:-1,cn:'Fly fishing',cs:[{n:'Fly Tying',st:'DEX'},{n:'Survival',st:''}]}],ord:null,cb:{k:'fist',n:'Wrasslin\'',st:'STR'},smp:1}
+].map(p=>Object.assign({an:false,sp:'',sz:'Small'},p,{lp:p.lp.map(L=>Object.assign({pk:[],cn:'',cs:[{n:'',st:''},{n:'',st:''}]},L))}));
+let party=(load('dccgen-party5',null)||[]).filter(p=>!p.smp);if(!party.length)party=SAMPLE.slice();
+
+$('v-intake').addEventListener('click',e=>{
+  const T=e.target.closest('button');if(!T||T.disabled)return;
+  const k=steps(dr.m)[dr.step],d=T.dataset;
+  if(d.mode){if(dr.m!==d.mode){dr.m=d.mode;dr.ord=null}}
+  else if(d.an!==undefined){const an=d.an==='1';if(an!==dr.an){dr.an=an;dr.lp=blankLp();dr.cb={k:'',n:'',st:''}}}
+  else if(d.sz){dr.sz=d.sz}
+  else if(d.bg!==undefined&&k[0]==='e'){const L=dr.lp[+k.slice(1)],b=+d.bg;if(L.b!==b){L.b=b;L.pk=[]}}
+  else if(d.roll&&k[0]==='e'){const i=+k.slice(1),L=dr.lp[i],ok=lpt(dr)[i].map((_,j)=>j).filter(j=>!deadEnd(dr,i,j));if(!ok.length)L.rolled='none';else{const r=1+ok[Math.floor(Math.random()*ok.length)];L.rolled=r;if(L.b!==r-1){L.b=r-1;L.pk=[]}}}
+  else if(d.pk&&k[0]==='e'){const L=dr.lp[+k.slice(1)];if(L.pk.includes(d.pk))L.pk=L.pk.filter(x=>x!==d.pk);else{L.pk.push(d.pk);if(L.pk.length>2)L.pk.shift()}}
+  else if(d.ra!==undefined&&k[0]==='r'){dr.ra[+k.slice(1)]=+d.ra;dr.ord=null;dr.step++}
+  else if(d.a!==undefined&&k[0]==='q'){dr.a[+k.slice(1)]=+d.a;dr.ord=null;dr.step++}
+  else if(d.up!==undefined||d.dn!==undefined){const o=order(dr).slice(),i=d.up!==undefined?+d.up:+d.dn,j=d.up!==undefined?i-1:i+1;[o[i],o[j]]=[o[j],o[i]];dr.ord=o}
+  else if(T.id==='resetOrd'){dr.ord=null}
+  else if(d.cb){if(dr.cb.k!==d.cb)dr.cb={k:d.cb,n:'',st:d.cb==='spell'?'INT':'STR'}}
+  else if(d.wp){if(d.wp==='__custom')dr.cb={k:'weapon',n:'',st:'STR',custom:1};else dr.cb={k:'weapon',n:d.wp,st:SKD[d.wp][0]}}
+  else if(d.sp){dr.cb.n=d.sp}
+  else if(d.fs){dr.cb.n=d.fs}
+  else if(d.go!==undefined){const n=+d.go;if(n<0)return;dr.step=n}
+  else if(T.id==='rollNo'){dr.no=String(500000+Math.floor(Math.random()*12400001))}
+  else if(['cpSheet','cpCode','toParty','dlSheet'].includes(T.id)&&problems(dr).length){$('imsg').textContent='Not yet. '+problems(dr).join(' ');return}
+  else if(T.id==='dlSheet'){saveSheets([dec(myCode())],$('imsg'));return}
+  else if(T.id==='cpSheet'){copy(sheetText(dr),'Character sheet copied.');return}
+  else if(T.id==='cpCode'){copy(myCode(),'Party code copied. Send it to your GM.');return}
+  else if(T.id==='toParty'){const me=dec(myCode());party=party.filter(p=>!p.smp&&p.n!==me.n);party.push(me);const ok=save('dccgen-party5',party);save('dccgen-draft5',dr);renderParty();$('imsg').innerHTML=esc(savedMsg(ok))+' <a href="#party">See it in the party tab</a>.';return}
+  else if(T.id==='restart'){if(d.sure){dr=blank()}else{d.sure=1;T.textContent='Tap again to wipe answers';return}}
+  else return;
+  save('dccgen-draft5',dr);renderIntake();
+  if((d.ra!==undefined||d.a!==undefined)&&innerWidth<820)$('card').scrollIntoView({block:'start'});
+  if(d.bg!==undefined||d.roll){const el=$('pickh')||$('cn'+k.slice(1));if(el)el.scrollIntoView({block:'center',behavior:'smooth'})}
+});
+$('v-intake').addEventListener('input',e=>{
+  const t=e.target,d=t.dataset;
+  if(d.cs){const[i,j]=d.cs.split('.').map(Number);const c=dr.lp[i].cs[j],was=!!book(c.n);c.n=t.value;if(was!==!!book(t.value)){save('dccgen-draft5',dr);const pos=t.selectionStart;renderIntake();const el=document.querySelector(`[data-cs="${d.cs}"]`);if(el){el.focus();try{el.setSelectionRange(pos,pos)}catch(_){}}return}}
+  else if(d.cst){const[i,j]=d.cst.split('.').map(Number);dr.lp[i].cs[j].st=t.value}
+  else if(d.cn!==undefined){dr.lp[+d.cn].cn=t.value}
+  else if(t.id==='cbn')dr.cb.n=t.value;
+  else if(t.id==='cbs')dr.cb.st=t.value;
+  else{const m={'f-n':'n','f-no':'no','f-pr':'pr','f-sp':'sp','f-t':'t','f-l':'l','f-r':'r','f-cl':'cl','f-pk':'pk','f-od':'od'}[t.id];if(!m)return;dr[m]=t.value}
+  save('dccgen-draft5',dr);$('sheet').innerHTML=sheetHTML(dr);
+  const pv=$('card').querySelector('.pv');if(pv)pv.outerHTML=previewHTML(dr);
+});
+
+const USEFUL=['First Aid','Perception','Detect Trap','Lockpicking','Stealth','Repair','Survival','Negotiation','Investigation','Persuasion'];
+function renderParty(){
+  if(!party.length){$('pbody').innerHTML='<p style="color:var(--mut)">No crawlers yet. Paste a code above.</p>';return}
+  const cs=party.map(p=>({p,st:stats(p),sk:skills(p),pr:problems(p)}));
+  const smp=party.some(p=>p.smp);
+  const rows=cs.map(({p,st,pr},i)=>{const cb=p.cb||{};return`<tr><td data-l="Crawler">${esc(p.n)}<span class="tag">${p.an?esc(p.sp||'Animal'):'Human'} · Level 1 · ${p.m==='real'?'measures':'questions'}${pr.length?' · unfinished':''}</span></td>${ST.map(t=>`<td class="n" data-l="${t}">${st[t]===6?`<span class="hi">6</span>`:st[t]}</td>`).join('')}<td class="n" data-l="Health">${10*modOf(st.CON)}</td><td data-l="Extra combat">${esc(cb.n||'-')}<span class="tag">${cb.k==='spell'?'Spell':cb.k==='fist'?'Unarmed style':cb.k==='nat'?'Natural weapon':cb.k==='weapon'?'Weapon':''}</span></td><td data-l=""><button class="x" data-sheet="${i}" aria-label="Download PDF sheet for ${esc(p.n)}">PDF</button> <button class="x" data-rm="${i}" aria-label="Remove ${esc(p.n)}">Remove</button></td></tr>`}).join('');
+  const own={};cs.forEach(({p,sk})=>sk.forEach(s=>{if(s.src==='Everyone')return;const key=s.n.toLowerCase();(own[key]=own[key]||{n:s.n,st:s.st,who:[]}).who.push(`${p.n.replace(' (sample)','')} ${s.rk}`)}));
+  const have=Object.values(own).sort((x,y)=>x.n.localeCompare(y.n)).map(o=>`<tr><td data-l="Skill">${esc(o.n)} <span class="tag">${esc(o.st)}</span></td><td data-l="Who">${esc(o.who.join(', '))}</td></tr>`).join('');
+  const gaps=USEFUL.filter(n=>!own[n.toLowerCase()]);
+  const sixes={};cs.forEach(({p,st})=>ST.forEach(t=>{if(st[t]===6)(sixes[t]=sixes[t]||[]).push(p.n.replace(' (sample)',''))}));
+  const casters=cs.filter(x=>(x.p.cb||{}).k==='spell').length,animals=cs.filter(x=>x.p.an).length;
+  $('pbody').innerHTML=`${smp?'<p class="note">These three are sample crawlers so you can see the view working. Adding or saving a real one clears them.</p>':''}
+  <p><b>Balanced by the book: every crawler uses the 6-5-4-3-2 array and the same 11 skill ranks.</b> Gold marks each crawler's best stat. ${casters?`${casters} starting spellcaster${casters>1?'s':''}.`:'No starting spellcasters.'}</p>${animals>1?`<div class="warn">${animals} animal crawlers. The book allows only one per party.</div>`:''}
+  <div class="row" style="margin:0 0 12px"><button class="btn" id="dlAll">Download all sheets (one PDF)</button></div><div class="scroll"><table class="stack"><thead><tr><th>Crawler</th>${ST.map(t=>`<th class="n">${t}</th>`).join('')}<th class="n">Health</th><th>Extra combat</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>
+  <div class="cols"><div><h3>Who covers what</h3><div class="scroll"><table class="stack"><thead><tr><th>Skill</th><th>Who, and rank</th></tr></thead><tbody>${have}</tbody></table></div><p class="note">Unarmed Combat and Heal are left out, since everyone has them.</p></div>
+  <div><h3>Party strengths</h3><p>${ST.map(t=>`<b>${SN[t]}:</b> ${sixes[t]?esc(sixes[t].join(', ')):'<span style="color:var(--mut)">nobody\'s best</span>'}`).join('<br>')}</p>
+  <h3 style="margin-top:18px">Handy skills nobody has</h3><p>${gaps.length?gaps.join(', '):'All covered.'}</p><p class="note">Anyone can try an untrained skill and start ranking it up through use.</p></div></div>`;
+}
+$('addCode').addEventListener('click',()=>{
+  const bits=$('paste').value.split(/\s+/).filter(Boolean);let ok=0,bad=0,old=0;
+  bits.forEach(b=>{try{const o=dec(b);if(!ok)party=party.filter(p=>!p.smp);party.push(o);ok++}catch(e){e&&e.message==='old'?old++:bad++}});
+  save('dccgen-party5',party);renderParty();if(ok)$('paste').value='';
+  $('pmsg').textContent=(ok?`Added ${ok} crawler${ok>1?'s':''}. `:'')+(old?`${old} code${old>1?'s are':' is'} from an older version of this page; ask for a new one. `:'')+(bad?`${bad} code${bad>1?'s':''} couldn't be read; check it was copied whole.`:'');
+});
+$('clearParty').addEventListener('click',()=>{party=[];save('dccgen-party5',party);renderParty();$('pmsg').textContent='Party cleared.'});
+$('pbody').addEventListener('click',e=>{const s=e.target.closest('[data-sheet]');if(s){saveSheets([party[+s.dataset.sheet]],$('pmsg'));return}if(e.target.closest('#dlAll')){saveSheets(party,$('pmsg'));return}const b=e.target.closest('[data-rm]');if(!b)return;party.splice(+b.dataset.rm,1);save('dccgen-party5',party);renderParty()});
+
+function renderRules(){
+  $('mods').innerHTML=`<table><thead><tr><th>Score</th><th class="n">Mod</th></tr></thead><tbody>${[['1–2',1],['3–5',2],['6–9',3],['10–19',4],['20–49',5],['50–99',6],['100–149',7],['150–199',8],['200–299',9],['300+',10]].map(([r,m])=>`<tr><td>${r}</td><td class="n">+${m}</td></tr>`).join('')}</tbody></table>`;
+  $('s-eff').checked=set.eff;
+  const life=Q.map((q,i)=>q.a.map((x,j)=>`<tr><td data-l="Question">${j?'':`<b>${i+1}. ${q.g}</b>`}</td><td data-l="Answer">${x[0]}</td><td data-l="Leans" style="white-space:nowrap">${x[1]}</td></tr>`).join('')).join('');
+  const lpRef=(E,T)=>E.map((e,i)=>`<tr><td data-l="Stage"><b>${e.g}</b><span class="tag">${e.t} · rank ${e.rk}</span></td><td data-l="Backgrounds">${T[i].map(([n,sk])=>`<b>${esc(n)}:</b> ${sk.map(esc).join(', ')}`).join('<br>')}</td></tr>`).join('');
+  const real=RQ.map((q,i)=>`<tr><td data-l="Measure"><b>${i+1}.</b> ${q.q}</td><td data-l="Stat">${q.st}</td><td data-l="Answers">${q.a.join(' / ')}</td></tr>`).join('');
+  const skl=SKN.map(n=>{const d=SKD[n];return`<tr><td data-l="Skill">${esc(n)}</td><td data-l="Stat">${d[0]}</td><td data-l="Type">${d[1]}</td><td data-l="Check">${esc(d[2])}${d[3]?` · ${esc(d[3][0])} · ${d[3][1]}${d[3][3]?' + '+d[3][3]:''} ${d[3][2]}`:''}</td></tr>`}).join('');
+  $('qref').innerHTML=`<h3 class="sub3">Personality questions</h3><div class="scroll"><table class="stack"><thead><tr><th>Question</th><th>Answer</th><th>Leans</th></tr></thead><tbody>${life}</tbody></table></div>
+  <h3 class="sub3">Real life measures</h3><p class="note" style="margin-top:0">Each answer counts 0, 1 or 2 toward its stat. Passing counts 1.</p><div class="scroll"><table class="stack"><thead><tr><th>Measure</th><th>Stat</th><th>Answers, 0 to 2</th></tr></thead><tbody>${real}</tbody></table></div>
+  <h3 class="sub3">Life path backgrounds (pick two of three skills)</h3><div class="scroll"><table class="stack"><thead><tr><th>Stage</th><th>Backgrounds and their skills</th></tr></thead><tbody>${lpRef(ERAH,LPH)}</tbody></table></div>
+  <h3 class="sub3">Animal life path</h3><div class="scroll"><table class="stack"><thead><tr><th>Stage</th><th>Backgrounds and their skills</th></tr></thead><tbody>${lpRef(ERAA,LPA)}</tbody></table></div>
+  <h3 class="sub3">Skills in the book</h3><p class="note" style="margin-top:0">Attack damage also adds the rank die (Table 14): +1 at rank 1, 1d2 at ranks 2 to 3, 1d4 at 4 to 5.</p><div class="scroll"><table class="stack"><thead><tr><th>Skill</th><th>Stat</th><th>Type</th><th>Check, and attack details</th></tr></thead><tbody>${skl}</tbody></table></div>`;
+}
+function readSet(){set.eff=$('s-eff').checked;save('dccgen-set3',set);renderIntake();renderParty()}
+$('v-rules').addEventListener('change',e=>{if(e.target.id==='s-eff')readSet()});
+$('s-save').addEventListener('click',()=>{readSet();$('smsg').textContent=savedMsg(stored)});
+
+function route(){
+  const h=location.hash.slice(1),v=['party','rules'].includes(h)?h:'intake';
+  ['intake','party','rules'].forEach(x=>{$('v-'+x).classList.toggle('on',x===v);x===v?$('t-'+x).setAttribute('aria-current','page'):$('t-'+x).removeAttribute('aria-current')});
+}
+addEventListener('hashchange',route);
+renderIntake();renderParty();renderRules();route();
+}
+</script>
+</body>
+</html>

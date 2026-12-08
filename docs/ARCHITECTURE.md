@@ -1,0 +1,112 @@
+# Architecture and contracts
+
+This file is the contract between agents. The test writer and the builder work in parallel from it, so neither may change it. If something here is wrong or missing, stop and report it to the lead.
+
+## Repository layout
+
+```
+docs/SPEC.md            requirements and acceptance criteria (AC)
+docs/RULES.md           rules summary (project docs 01–12 are the full source)
+docs/ARCHITECTURE.md    this file
+docs/PROCESS.md         how agents work
+src/rules/rules.js      ONE shared rules module (A8)
+src/builder/index.html  builder page template
+src/tracker/index.html  tracker page template (workstream B)
+build.mjs               node build.mjs → dist/builder.html, dist/tracker.html
+dist/                   built single-file pages (git-ignored; always rebuilt)
+tests/unit/*.test.mjs   node --test, against src/rules/rules.js
+tests/e2e/builder/      Playwright (Python, sync API) against dist/builder.html
+tests/e2e/tracker/      Playwright against dist/tracker.html (workstream B)
+tests/support/common.py shared Playwright setup (fonts, PDF libs, downloads stub)
+scripts/test.sh         builds, then runs every suite; exit code 0 only if all pass
+reports/                JSON results written by test runs (git-ignored)
+prior-art/              the published v1 builder and the lead's draft patch: reference only
+vendor/node_modules     html2canvas 1.4.1, jspdf 2.5.1, @fontsource fonts (for tests only)
+```
+
+Ownership: the test writer writes only under `tests/`. The builder writes only `src/`, `build.mjs` and `scripts/`. Nobody but the lead runs `git commit`.
+
+## Build
+
+- `node build.mjs` reads each `src/<page>/index.html`, replaces the exact marker `/*@@RULES@@*/` (which sits inside a `<script>` element) with the full text of `src/rules/rules.js`, and writes `dist/<page>.html`. No other transformation, no npm dependencies.
+- Pages stay single-file (N7): all CSS and JS inline; only Google Fonts and the two PDF libraries (cdnjs html2canvas 1.4.1, jspdf 2.5.1 UMD) load from outside, exactly as in the v1 builder.
+- The published page runs inside the Claude artifact viewer. Downloads use `await window.claude.use('downloads')` then `.save({filename, data})` exactly as v1 does. Never rely on `localStorage` without try/catch.
+
+## Rules module contract (`src/rules/rules.js`)
+
+Plain ES2019 script, no imports. It defines one global and also supports Node:
+
+```js
+var DCCRules = (function () { /* ... */ return { /* API below */ }; })();
+if (typeof module === 'object' && module.exports) module.exports = DCCRules;
+```
+
+The builder page keeps its own UI code but takes ALL rules data and rules logic from `DCCRules` (A8). Values and behaviour must equal v1 (`prior-art/builder-v1-published.html`) except where the spec changes them.
+
+### Data (same content as v1's constants)
+
+| Name | v1 name | Shape |
+|---|---|---|
+| `STATS` | `ST` | `['STR','INT','CON','DEX','CHA']` |
+| `STAT_NAMES` | `SN` | `{STR:'Strength',…}` |
+| `ARRAY` | `ARR` | `[6,5,4,3,2]` |
+| `ERAS_HUMAN`, `ERAS_ANIMAL` | `ERAH`, `ERAA` | `[{g,rk,t,q}]` ×4 |
+| `LIFE_HUMAN`, `LIFE_ANIMAL` | `LPH`, `LPA` | `[stage][bg] = [name, [skill, skill, skill]]` |
+| `SKILLS` | `SKD` | `{name: [stat, kind, check, attack?]}`, attack = `[range, baseDie, dmgType, dmgStat]` |
+| `SPELLS` | `SPD` | `{name: [mana, range, baseDie, dmgType, aiFavor]}` |
+| `WEAPONS`, `FISTS` | same | arrays of skill names |
+| `ANIMAL_NATURAL` | (inline) | `['Bite','Back Claw']` |
+| `ANIMAL_ONLY` | same | array |
+| `AI_FAVOR` | `AIF` | `{skill: n}` |
+| `NOTES` | `NOTES` | `{skill: [what, rank5]}` |
+| `QUESTIONS`, `MEASURES`, `PASS` | `Q`, `RQ`, `PASS` | as v1 |
+| `RANK_DIE` | (in `rankDie`) | `[[1,'1'],[3,'1d2'],[5,'1d4'],[7,'1d6'],[9,'1d8'],[11,'1d10']]` upper bound → die; the ONE place Table 14 lives |
+| `UNTRAINED_NOTE` | new | the single untrained-skills sentence block shown on preview, text sheet and PDF (A3) |
+
+### Functions (crawler draft `p` has v1's draft shape: `{m, an, sp, sz, a, ra, lp, ord, cb, n, no, pr, t, l, r, cl, pk, od}`)
+
+| Function | Returns |
+|---|---|
+| `modOf(score)` | integer modifier (Table 1) |
+| `fmtMod(score)` | `'+3'` |
+| `rankDie(rank)` | `'1'`, `'1d2'`, `'1d4'`, … from `RANK_DIE` |
+| `eras(p)`, `lifeTables(p)` | human or animal set |
+| `lean(p)`, `autoOrder(p)`, `order(p)` | as v1 |
+| `stats(p)` | `{STR:6, INT:5, CON:4, DEX:3, CHA:2}` style |
+| `lpSkills(p)`, `skills(p)` | skill objects as v1: `{n, st, kind, ck, rk, src, atk?, sp?, bk?, note?}`; `skills(p)` always ends with Heal |
+| `heldOutside(p, stage)` | `Set` of lower-case skill names the crawler holds outside life path `stage` (other stages + a non-spell combat pick) |
+| `clash(p, stage, bg)` | names (as printed in the table) of that background's skills already held outside `stage` |
+| `deadEnd(p, stage, bg)` | `clash(...).length >= 2` |
+| `stageWarning(p, stage)` | true if the stage's chosen background is a dead end, or one of its picked/custom skills is also held outside the stage |
+| `dodgeRank(skillList)` | Dodge rank or 0 |
+| `derived(p)` | `{level:1, floor:1, slotValue, health, maxMana, dexMod, dodge, evadeBonus /* dexMod + dodge */, dr:0, move:20, step:10, aiFavor /* human 1, animal 0 */, size}` |
+| `attackLine(skill, statsObj)` | `{hit, dmg, rng, extra}` exactly as v1 `attackLine` |
+| `problems(p)` | array of strings as v1, plus a clash message per `stageWarning` stage that contains the words "No double dipping" |
+| `encode(p)` | `'DCC5.' + base64(JSON)` as v1 `enc(pick(p))` |
+| `decode(code)` | draft object as v1 `dec`; throws `Error('old')` for a non-`DCC5.` prefix and another Error for bad data |
+
+## Builder DOM contract (tests depend on these)
+
+Keep every id, class and `data-*` attribute that v1 has. New or changed markup:
+
+- Life path background buttons `#card .bgs [data-bg]`: a dead-end background has the `disabled` attribute (unless it is the currently selected one) and contains the text `Not available: you already have X and Y` (the clashing names joined with " and ").
+- A skill button `[data-pk]` held outside the stage is disabled (v1 behaviour) and says `you already have this`.
+- Pips `#pips [data-go]`: a life path stage with `stageWarning` gets class `bad`, and its `aria-label` ends with `, needs attention`.
+- A stage card with `stageWarning` shows one `.warn` element.
+- Roll button `[data-roll]`: picks uniformly among non-dead-end backgrounds; if none, selects nothing and shows a `.note` containing `Every background here clashes`.
+- Combat step: for an animal, the top options are exactly `[data-cb="nat"]` ("Tooth and claw") and `[data-cb="spell"]` ("Magic"); natural weapons are `[data-fs="Bite"]` and `[data-fs="Back Claw"]`. Any combat option already held from the life path is disabled and says `already have this`. The note under the natural weapons contains `GM ruling`.
+- Preview `#card .pv`: header shows `Level 1`; the Evade box shows `d20 +N` or `d20 +N +R Dodge`; one element `#untr` holds `UNTRAINED_NOTE`.
+- Text sheet (Copy character sheet): line starts `Level: 1 `; Evade line `Evade: d20 +N (DEX mod) +R Dodge + 0 buffs   Move: 20   Step: 10` (the ` +R Dodge` part only when R > 0); a final line starting `Untrained skills: `.
+- PDF page: Level field shows `1`; the Evade "Buffs" field shows `R Dodge` when R > 0; the footer strip includes an `Untrained` cell with the short note.
+- Party table: each crawler's tag line includes `Level 1`. `#paste` placeholder starts `DCC5.`.
+- GM rules tab `#v-rules`: does not contain `Animal crawlers and the rolled-stats option aren't built in`.
+- Test hook: the page exposes `window.DCCRules` (it's the module global) and `window.__dccBuilder = { draft: () => dr, party: () => party }`.
+
+## Test conventions
+
+- E2E tests are plain Python scripts (`python3 tests/e2e/builder/test_*.py dist/builder.html`), Playwright sync API, headless Chromium. Use `tests/support/common.py` `setup(context)` so fonts, PDF libraries and the downloads stub work offline. The stub collects saved files in `window.__saved` as base64.
+- Every check is named with its AC id first, e.g. `A1-AC4 roll never lands on a dead end`.
+- Each script prints one `PASS`/`FAIL` line per check, writes `reports/<script-name>.json` as `{"suite": ..., "passed": [...], "failed": [{"id": ..., "detail": ...}]}`, and exits non-zero if anything failed.
+- Viewports: 1200×900 and 390×800 (N1). Collect `pageerror` and console errors (except `net::` resource errors) and fail N8 on any.
+- Randomised tests use a fixed seed printed at the start.
+- Unit tests: `node --test tests/unit/`, using `node:test` and `node:assert/strict`, `require('../../src/rules/rules.js')` via `createRequire`.
