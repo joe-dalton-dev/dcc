@@ -349,7 +349,7 @@ def check_pdf_file(tag, label, path, pages, n_expected):
 
 
 # ------------------------------------------------------------------ golden builds
-def build_golden(p, gold, tag, hooks=None):
+def build_golden(p, gold, tag, hooks=None, quiet=False):
     hooks = hooks or {}
     d = gold['draft']
     gid = gold['id']
@@ -367,7 +367,8 @@ def build_golden(p, gold, tag, hooks=None):
             if not has_next(p):
                 no_next.append((i, nav_texts(p)))
             click_forward(p)
-    check(f'A1-AC2 {tag} golden {gid}: Next shows after two picks on every book background', not no_next, no_next)
+    if not quiet:
+        check(f'A1-AC2 {tag} golden {gid}: Next shows after two picks on every book background', not no_next, no_next)
     if 'stats' in hooks:
         hooks['stats'](p)
     click_forward(p)  # stats
@@ -651,7 +652,286 @@ def run_goldens(b, vp, pdf):
     ctx.close()
 
 
-def run_no_downloads(b):
+# ------------------------------------------------------------------ N4 hostile input, R-A3, R-A4 (fix round 1)
+def P(code):
+    """A hostile string (<= 40 chars, the cap on custom names) that appends ',code' to window.__x if parsed as HTML."""
+    return f"<img src=x onerror=__x+=',{code}'>"
+
+
+HOSTILE_INIT = "window.__x='';"
+HOSTILE_STATE = """()=>({x:window.__x,imgs:document.querySelectorAll('img[src="x"]').length,
+  els:[...document.querySelectorAll('img')].length})"""
+
+
+def own(cn, a, b, sta='DEX', stb='DEX'):
+    return {'b': -1, 'pk': [], 'cn': cn, 'cs': [{'n': a, 'st': sta}, {'n': b, 'st': stb}]}
+
+
+def scenario(base_id, label, **changes):
+    d = json.loads(json.dumps(GOLD[base_id]['draft']))
+    lp = changes.pop('lp', {})
+    for i, L in lp.items():
+        d['lp'][i] = L
+    d.update(changes)
+    return {'id': label, 'draft': d}
+
+
+def hostile_ok(p, cid, where):
+    st = p.evaluate(HOSTILE_STATE)
+    fields = [x for x in str(st['x'] if st['x'] is not None else '').split(',') if x]
+    return check(f'{cid}: nothing typed ran or became an element ({where})', st['x'] == '' and st['imgs'] == 0,
+                 {'fields_that_ran': fields, 'img[src=x]': st['imgs']})
+
+
+def visit_all_pips(p):
+    n = p.locator('#pips [data-go]').count()
+    for k in range(n):
+        el = p.locator('#pips [data-go]').nth(k)
+        if el.is_visible():
+            el.click()
+    p.locator('#pips [data-go]').last.click()  # back to Finish
+
+
+def run_hostile(b, vp, full):
+    """N4: hostile strings in every free-text field; nothing may run or turn into markup anywhere."""
+    tag = f'[{vp[0]}]'
+    ctx = b.new_context(viewport={'width': vp[0], 'height': vp[1]}, permissions=['clipboard-read', 'clipboard-write'])
+    setup(ctx)
+    ctx.add_init_script(INSPECT)
+    ctx.add_init_script(HOSTILE_INIT)
+    p = ctx.new_page()
+    p.set_default_timeout(8000)
+    watch(p, f'hostile{tag}')
+    finish = {f: P(f) for f in ['n', 'pr', 'no', 't', 'l', 'r', 'cl', 'pk', 'od']}
+
+    # H1 (R-A1 shape): own backgrounds whose skill repeats in another stage, so Finish lists clash messages with the names
+    def h1():
+        sc = scenario(1, 'N4-H1', lp={0: own(P('cn0'), P('c00'), P('c01')), 1: own(P('cn1'), P('c00'), 'Knots')},
+                      cb={'k': 'weapon', 'n': P('wp'), 'st': 'STR', 'custom': 1}, **finish)
+        build_golden(p, sc, tag, quiet=True)
+        cid = f'N4 {tag} H1 clashing own skills'
+        hostile_ok(p, cid, 'Finish step, preview, side sheet')
+        check(f'{cid}: Finish lists the clash', p.locator('#card .warn').count() >= 1)
+        check(f'{cid}: the clash message shows the typed name as text', '<img src=x' in ' '.join(p.locator('#card .warn').all_inner_texts()),
+              p.locator('#card .warn').all_inner_texts())
+        visit_all_pips(p)
+        hostile_ok(p, cid, 'every step visited')
+    section(f'N4 {tag} H1', h1)
+
+    # H3: the review's exact repro (R-A1): both own skills the same markup
+    def h3():
+        hs = '<img src=x onerror=window.__x=1>'
+        sc = scenario(1, 'N4-H3', lp={0: own('Band', hs, hs)})
+        build_golden(p, sc, tag, quiet=True)
+        cid = f'N4 {tag} H3 R-A1 repro (two own skills both "<img src=x onerror=window.__x=1>")'
+        hostile_ok(p, cid, 'Finish step')
+        check(f'{cid}: no <img> inside the Finish warning', p.locator('#card .warn img').count() == 0)
+    section(f'N4 {tag} H3', h3)
+
+    # H2: clean human build with hostile strings everywhere; text sheet, PDF, Save crawler, party tab
+    def h2():
+        sc = scenario(1, 'N4-H2', lp={0: own(P('cn0'), P('c00'), P('c01'))},
+                      cb={'k': 'weapon', 'n': P('wp'), 'st': 'STR', 'custom': 1}, **finish)
+        build_golden(p, sc, tag, quiet=True)
+        cid = f'N4 {tag} H2 every human text field'
+        check(f'{cid}: the build is clean (no warning)', p.locator('#card .warn').count() == 0, p.locator('#card .warn').all_inner_texts())
+        hostile_ok(p, cid, 'Finish step, preview, side sheet')
+        txt = read_clipboard_after(p, '#cpSheet')
+        miss = [k for k in ['n', 'pr', 'no', 't', 'l', 'r', 'cl', 'pk', 'od', 'cn0', 'c00', 'c01', 'wp'] if P(k) not in txt]
+        check(f'{cid}: text sheet shows every typed string literally', not miss, {'missing': miss})
+        hostile_ok(p, cid, 'text sheet copied')
+        if full:
+            n_saved = p.evaluate('window.__saved.length')
+            p.click('#dlSheet')
+            path, pages, fn = save_pdf(p, n_saved, f'hostile-{tag.strip("[]")}', '#imsg')
+            check(f'{cid}: PDF saved', path is not None, fn)
+            hostile_ok(p, cid, 'PDF built')
+        p.click('#toParty')
+        p.click('#t-party')
+        p.wait_for_selector('#pbody table')
+        hostile_ok(p, cid, 'party tab after Save crawler')
+        check(f'{cid}: party tab shows the typed name as text', P('n') in p.inner_text('#pbody'))
+        p.click('#t-intake')
+    section(f'N4 {tag} H2', h2)
+
+    # H4: clean animal build: species and an own background
+    def h4():
+        sc = scenario(4, 'N4-H4', sp=P('sp'), lp={3: own(P('cn3'), P('c30'), P('c31'))}, **finish)
+        build_golden(p, sc, tag, quiet=True)
+        cid = f'N4 {tag} H4 animal species and own background'
+        check(f'{cid}: the build is clean (no warning)', p.locator('#card .warn').count() == 0, p.locator('#card .warn').all_inner_texts())
+        hostile_ok(p, cid, 'Finish step, preview, side sheet')
+        txt = read_clipboard_after(p, '#cpSheet')
+        check(f'{cid}: text sheet shows the species literally', P('sp') in txt)
+        p.click('#toParty')
+        p.click('#t-party')
+        p.wait_for_selector('#pbody table')
+        hostile_ok(p, cid, 'party tab after Save crawler')
+        p.click('#t-intake')
+    section(f'N4 {tag} H4', h4)
+    ctx.close()
+
+
+def run_dupes(b, vp):
+    """R-A4: duplicates inside an own stage, or with an everyone-skill or the chosen spell, flag the stage.
+    R-A3: a typed custom weapon that is a held skill or not an attack is refused or flagged at Finish."""
+    tag = f'[{vp[0]}]'
+    ctx = b.new_context(viewport={'width': vp[0], 'height': vp[1]})
+    setup(ctx)
+    p = ctx.new_page()
+    p.set_default_timeout(8000)
+    watch(p, f'dupes{tag}')
+
+    def stage_flagged(sc, stage, what):
+        build_golden(p, sc, tag, quiet=True)
+        m = sc['draft']['m']
+        cid = f'R-A4 A1-AC3 {tag}: own Hobby skills {what}'
+        p.locator('#pips [data-go]').last.click()
+        pipel = p.locator(f'#pips [data-go="{pip(m, stage)}"]')
+        cls = pipel.get_attribute('class') or ''
+        check(f'{cid}: the stage pip gets class "bad"', 'bad' in cls.split(), cls)
+        check(f'{cid}: the pip aria-label ends ", needs attention"', (pipel.get_attribute('aria-label') or '').endswith(', needs attention'),
+              pipel.get_attribute('aria-label'))
+        p.click(f'#pips [data-go="{pip(m, stage)}"]')
+        check(f'{cid}: the stage card shows one .warn', p.locator('#card .warn').count() == 1, p.locator('#card .warn').all_inner_texts())
+        p.locator('#pips [data-go]').last.click()
+        check(f'{cid}: Finish lists it', p.locator('#card .warn').count() >= 1)
+
+    cases = [
+        (scenario(1, 'RA4-same', lp={3: own('Crafts', 'Knitting', 'knitting')}), 'e3', '"Knitting" and "knitting" (same skill twice)'),
+        (scenario(1, 'RA4-unarmed', lp={3: own('Boxing gym', 'Unarmed Combat', 'Skipping')}), 'e3', 'include Unarmed Combat (everyone has it)'),
+        (scenario(1, 'RA4-heal', lp={3: own('Nursing', 'Heal', 'Bandaging', 'INT', 'INT')}), 'e3', 'include Heal (everyone has it)'),
+    ]
+    for sc, stage, what in cases:
+        section(f'R-A4 {tag} {sc["id"]}', stage_flagged, sc, stage, what)
+
+    # An own skill named like the spell: either the spell is refused at Combat ("already have this"),
+    # or, if it can still be picked, the stage is flagged.
+    def spell_case():
+        sc = scenario(2, 'RA4-spell', lp={3: own('Wizardry', 'Fire Fingers', 'Candles', 'INT', 'INT')})
+        seen = {}
+
+        def combat(p):
+            p.click('#card [data-cb="spell"]')
+            ff = p.locator('#card [data-sp="Fire Fingers"]')
+            seen['disabled'] = ff.is_disabled()
+            seen['text'] = ff.inner_text()
+            if seen['disabled']:
+                sc['draft']['cb'] = {'k': 'spell', 'n': 'Frost Scar', 'st': 'INT'}
+        build_golden(p, sc, tag, quiet=True, hooks={'combat': combat})
+        cid = f'R-A4 A4-AC2 {tag}: own Hobby skill named Fire Fingers, the spell picked at Combat'
+        if seen.get('disabled'):
+            check(f'{cid}: refused at Combat with "already have this"', 'already have this' in seen['text'], seen['text'])
+        else:
+            m = sc['draft']['m']
+            p.locator('#pips [data-go]').last.click()
+            cls = p.locator(f'#pips [data-go="{pip(m, "e3")}"]').get_attribute('class') or ''
+            check(f'{cid}: the stage pip gets class "bad"', 'bad' in cls.split(), cls)
+            p.click(f'#pips [data-go="{pip(m, "e3")}"]')
+            check(f'{cid}: the stage card shows one .warn', p.locator('#card .warn').count() == 1)
+    section(f'R-A4 {tag} RA4-spell', spell_case)
+
+    def weapon_refused(sc, what):
+        build_golden(p, sc, tag, quiet=True)
+        typed = sc['draft']['cb']['n']
+        d = p.evaluate('()=>window.__dccBuilder?window.__dccBuilder.draft().cb:null')
+        warn = ' '.join(p.locator('#card .warn').all_inner_texts())
+        refused = d is not None and str(d.get('n', '')).strip().lower() != typed.lower()
+        check(f'R-A3 A4-AC2 {tag}: custom weapon typed as {what} is refused or flagged at Finish', refused or bool(warn),
+              {'draft_cb': d, 'finish_warn': warn})
+
+    g1hobby_service = {2: {'b': 1, 'pk': ['Dagger', 'Sleight of Hand'], 'cn': '', 'cs': [{'n': '', 'st': ''}, {'n': '', 'st': ''}]},
+                       3: {'b': 0, 'pk': ['Fabricate', 'Determine Value'], 'cn': '', 'cs': [{'n': '', 'st': ''}, {'n': '', 'st': ''}]}}
+    wcases = [
+        (scenario(1, 'RA3-held', lp=g1hobby_service, cb={'k': 'weapon', 'n': 'Dagger', 'st': 'DEX', 'custom': 1}),
+         '"Dagger" (already held from Service Industry)'),
+        (scenario(1, 'RA3-utility', cb={'k': 'weapon', 'n': 'Stealth', 'st': 'DEX', 'custom': 1}), '"Stealth" (a non-attack book skill)'),
+        (scenario(1, 'RA3-held-utility', cb={'k': 'weapon', 'n': 'Repair', 'st': 'STR', 'custom': 1}), '"Repair" (held, and not an attack)'),
+        (scenario(1, 'RA3-bite', cb={'k': 'weapon', 'n': 'Bite', 'st': 'STR', 'custom': 1}), '"Bite" (an animal-only attack, on a human)'),
+    ]
+    for sc, what in wcases:
+        section(f'R-A3 {tag} {sc["id"]}', weapon_refused, sc, what)
+    ctx.close()
+
+
+# ------------------------------------------------------------------ N2 tap targets at 390 px
+TAPS = r"""()=>{
+ const vis=e=>{const r=e.getBoundingClientRect(),c=getComputedStyle(e);return r.width>0&&r.height>0&&c.visibility!=='hidden'&&c.display!=='none'&&!e.closest('[aria-hidden="true"]')};
+ const name=e=>(e.id?'#'+e.id:'')+(e.tagName.toLowerCase())+Object.entries(e.dataset).map(([k,v])=>`[data-${k}="${v}"]`).join('')+' '+(e.innerText||e.value||e.getAttribute('aria-label')||e.placeholder||'').replace(/\s+/g,' ').trim().slice(0,30);
+ const view=document.querySelector('.view.on')||document;
+ const els=[...view.querySelectorAll('button,select,textarea,input:not([type=hidden]):not([type=checkbox]):not([type=radio])')];
+ view.querySelectorAll('input[type=checkbox],input[type=radio]').forEach(c=>els.push(c.closest('label')||c));
+ const bad=[];
+ els.filter(vis).forEach(e=>{const r=e.getBoundingClientRect(),m=Math.min(r.width,r.height);if(m<43.5)bad.push(name(e)+' '+Math.round(r.width)+'x'+Math.round(r.height))});
+ return {n:els.filter(vis).length,bad};
+}"""
+
+
+def run_n2(b, vp=(390, 800)):
+    """N2: every visible button, input, select, textarea and label-wrapped checkbox is >= 44 px in its smaller dimension."""
+    tag = f'[{vp[0]}]'
+    ctx = b.new_context(viewport={'width': vp[0], 'height': vp[1]}, permissions=['clipboard-read', 'clipboard-write'])
+    setup(ctx)
+    p = ctx.new_page()
+    p.set_default_timeout(8000)
+    watch(p, f'n2{tag}')
+
+    def taps(where):
+        r = p.evaluate(TAPS)
+        bad = sorted(r['bad'], key=lambda x: 'data-go' in x)  # list anything other than the step pips first
+        pips = sum('data-go' in x for x in bad)
+        check(f'N2 {tag} {where}: every control is at least 44 px ({r["n"]} checked)', r['n'] > 0 and not bad,
+              {'too_small': [x for x in bad if 'data-go' not in x][:8] + bad[-1:] * (pips > 0), 'step_pips_too_small': pips})
+
+    def flow():
+        d = GOLD[3]['draft']
+        reset(p)
+        taps('step: choose path')
+        p.click('#card [data-an="1"]')
+        taps('step: choose path, animal (species and size)')
+        p.click('#card [data-an="0"]')
+        start(p, 'who', False)
+        taps('step: personality question')
+        answer(p, 'who', d['a'])
+        do_stage(p, 0, d['lp'][0])
+        taps('step: life path, own background')
+        click_forward(p)
+        do_stage(p, 1, d['lp'][1])
+        taps('step: life path, book background with skill picks')
+        click_forward(p)
+        for i in (2, 3):
+            do_stage(p, i, d['lp'][i])
+            click_forward(p)
+        taps('step: stats')
+        click_forward(p)
+        p.click('#card [data-cb="weapon"]')
+        taps('step: combat, weapon list')
+        do_combat_pick(p, d['cb'])
+        taps('step: combat, custom weapon')
+        click_forward(p)
+        fill_finish(p, d)
+        taps('step: Finish')
+        p.click('#toParty')
+        p.click('#t-party')
+        p.wait_for_selector('#v-party.on #pbody table')
+        taps('party tab')
+        p.click('#t-rules')
+        p.wait_for_selector('#v-rules.on')
+        taps('rules tab')
+        p.click('#t-intake')
+        p.wait_for_selector('#v-intake.on')
+        reset(p)
+        start(p, 'real', True)
+        taps('step: real-world measure')
+        answer(p, 'real', [1] * 10)
+        p.click('#card [data-roll]')
+        taps('step: animal life path after a roll')
+    section(f'N2 {tag}', flow)
+    ctx.close()
+
+
+def run_no_downloads(b, vp=(1200, 900)):
+    tag = f'[{vp[0]}]'
     """A6-AC3: no downloads stub (window.claude absent); fonts and libraries still routed offline."""
     class NoStub:
         def __init__(self, c):
@@ -662,13 +942,13 @@ def run_no_downloads(b):
 
         def route(self, *a, **k):
             return self.c.route(*a, **k)
-    ctx = b.new_context(viewport={'width': 1200, 'height': 900})
+    ctx = b.new_context(viewport={'width': vp[0], 'height': vp[1]})
     setup(NoStub(ctx))
     p = ctx.new_page()
     p.set_default_timeout(8000)
     errs = []
     p.on('pageerror', lambda e: errs.append(str(e)))
-    watch(p, 'no-downloads')
+    watch(p, f'no-downloads{tag}')
     p.goto(URL)
     p.click('#t-party')
     p.click('#clearParty')
@@ -680,7 +960,7 @@ def run_no_downloads(b):
     except Exception:  # noqa: BLE001
         pass
     msg = p.inner_text('#pmsg')
-    check('A6-AC3: without downloads, Download all explains what to do ("isn\'t available")', "isn't available" in msg, msg)
+    check(f'A6-AC3 {tag}: without downloads, Download all explains what to do (isn\'t available)', "isn't available" in msg, msg)
     first = p.locator('#pbody [data-sheet]').first
     if first.count():
         p.fill('#paste', '')
@@ -690,10 +970,10 @@ def run_no_downloads(b):
             p.wait_for_function("document.querySelector('#pmsg').textContent.length>0", timeout=10000)
         except Exception:  # noqa: BLE001
             pass
-        check('A6-AC3: without downloads, a single sheet button explains too', "isn't available" in p.inner_text('#pmsg'), p.inner_text('#pmsg'))
-    check('A6-AC3: page still works afterwards (tabs switch, no page error)', not errs and p.locator('#t-intake').count() == 1, errs[:3])
+        check(f'A6-AC3 {tag}: without downloads, a single sheet button explains too', "isn't available" in p.inner_text('#pmsg'), p.inner_text('#pmsg'))
+    check(f'A6-AC3 {tag}: page still works afterwards (tabs switch, no page error)', not errs and p.locator('#t-intake').count() == 1, errs[:3])
     p.click('#t-intake')
-    check('A6-AC3: intake view still renders', p.locator('#card [data-mode]').count() >= 2)
+    check(f'A6-AC3 {tag}: intake view still renders', p.locator('#card [data-mode]').count() >= 2)
     ctx.close()
 
 
@@ -819,7 +1099,7 @@ def a8_static():
     # TODO(A8-AC2 tracker half): build every golden crawler in dist/tracker.html (workstream B) and compare with the builder.
 
 
-PARTS = ['static', 'goldens-1200', 'goldens-390', 'nodl'] + [f'sweep-{w}-{m}-{a}' for w in (1200, 390) for m in ('who', 'real') for a in (0, 1)]
+PARTS = ['static', 'goldens-1200', 'goldens-390', 'nodl', 'hostile-1200', 'hostile-390', 'dupes-1200'] + [f'sweep-{w}-{m}-{a}' for w in (1200, 390) for m in ('who', 'real') for a in (0, 1)]
 # one folder per run, so two runs at once (e.g. builder and verifier) don't mix their parts
 PARTDIR = os.environ.get('DCC_PARTDIR') or f'{REPORTS}/.test_builder_parts/run-{os.getpid()}'
 
@@ -836,7 +1116,14 @@ def run_part(name):
             vp = next(v for v in VIEWPORTS if v[0] == w)
             section(f'O1 goldens [{w}]', run_goldens, b, vp, pdf=True)
         elif name == 'nodl':
-            section('A6-AC3 no downloads', run_no_downloads, b)
+            for vp in VIEWPORTS:
+                section(f'A6-AC3 no downloads [{vp[0]}]', run_no_downloads, b, vp)
+            section('N2 [390]', run_n2, b, VIEWPORTS[1])
+        elif name.startswith('hostile-'):
+            w = int(name.split('-')[1])
+            section(f'N4 hostile [{w}]', run_hostile, b, next(v for v in VIEWPORTS if v[0] == w), w == 1200)
+        elif name == 'dupes-1200':
+            section('R-A3 R-A4 [1200]', run_dupes, b, VIEWPORTS[0])
         elif name.startswith('sweep-'):
             _, w, m, a = name.split('-')
             vp = next(v for v in VIEWPORTS if v[0] == int(w))
@@ -856,7 +1143,7 @@ def main():
     print(f'test_builder: page {PAGE}\nseed {SEED}, sweep {SWEEP_N} builds per combo and viewport, {workers} workers', flush=True)
     t0 = time.time()
     # longest parts first, so the workers finish together
-    order = ['goldens-1200', 'goldens-390'] + [x for x in PARTS if x.startswith('sweep-')] + ['nodl', 'static']
+    order = ['goldens-1200', 'goldens-390', 'dupes-1200', 'hostile-1200', 'hostile-390'] + [x for x in PARTS if x.startswith('sweep-')] + ['nodl', 'static']
     todo, running = list(order), []
     while todo or running:
         while todo and len(running) < workers:

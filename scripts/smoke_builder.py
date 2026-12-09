@@ -75,7 +75,8 @@ PROBE = """(()=>{let o;window.__fit=[];
     const over=[...el.querySelectorAll('*')].filter(x=>!x.matches('.fr,.st')&&x.getClientRects().length).filter(x=>{const r=x.getBoundingClientRect();return r.bottom>pg.bottom-pad+0.5||r.right>pg.right-pad+0.5}).map(x=>x.tagName+'.'+x.className+':'+x.textContent.slice(0,40));
     const clip=[...el.querySelectorAll('td,th,.fl,.hl div')].filter(x=>x.scrollWidth>x.clientWidth+1||x.scrollHeight>x.clientHeight+1).map(x=>x.textContent.slice(0,60));
     const tip=el.querySelector('.tip').getBoundingClientRect();
-    window.__fit.push({over,clip,tipGap:Math.round(pg.bottom-pad-tip.bottom),text:el.innerText,kids:[...el.children].map(k=>k.className+':'+Math.round(k.getBoundingClientRect().height)),tall:[...el.querySelectorAll('td')].filter(x=>x.getBoundingClientRect().height>20.5).map(x=>x.textContent+'@'+x.style.fontSize+'/'+Math.round(x.getBoundingClientRect().height)),cols:[...el.querySelectorAll('.mid>div,.bt>div')].map(k=>k.className+':'+Math.round(k.getBoundingClientRect().height))});return o(el,opt)}
+    const minFs=Math.min(...[...el.querySelectorAll('td,.fl,.hl div')].filter(x=>x.textContent.trim()).map(x=>parseFloat(getComputedStyle(x).fontSize)));
+    window.__fit.push({over,clip,minFs,tipGap:Math.round(pg.bottom-pad-tip.bottom),text:el.innerText,kids:[...el.children].map(k=>k.className+':'+Math.round(k.getBoundingClientRect().height)),tall:[...el.querySelectorAll('td')].filter(x=>x.getBoundingClientRect().height>20.5).map(x=>x.textContent+'@'+x.style.fontSize+'/'+Math.round(x.getBoundingClientRect().height)),cols:[...el.querySelectorAll('.mid>div,.bt>div')].map(k=>k.className+':'+Math.round(k.getBoundingClientRect().height))});return o(el,opt)}
   Object.defineProperty(window,'html2canvas',{configurable:true,get(){return o?wrap:undefined},set(v){o=v}});})()"""
 
 
@@ -218,7 +219,7 @@ with sync_playwright() as pw:
         # ---- 15 skills: a stress page (party PDF of a draft with long custom names)
         p.evaluate("""()=>{const R=DCCRules,d=JSON.parse(JSON.stringify(window.__dccBuilder.draft()));d.an=false;d.n='Bartholomew-Maximilian Q';
           d.lp=[0,1,2,3].map(i=>({b:-1,pk:[],cn:'Extremely Long Background Name '+i,cs:[{n:'Underwater Basket Weaving '+i,st:'DEX'},{n:'Competitive Yodelling Pro '+i,st:'CHA'}]}));
-          d.cb={k:'weapon',n:'Tennis Racket Whack Deluxe',st:'STR',custom:1};
+          d.cb={k:'weapon',n:'Tennis Racket Whack Deluxe',st:'STR',custom:1};d.t='W'.repeat(400);d.l='lorem ipsum dolor '.repeat(22);d.pk='x'.repeat(400);d.od='Long odd thing '.repeat(26);
           window.__stress=d}""")
         p.evaluate("""()=>{const s=window.__dccBuilder.party();s.length=0;s.push(window.__stress)}""")
         p.click('#t-party')
@@ -226,7 +227,48 @@ with sync_playwright() as pw:
         p.click('#pbody [data-sheet="0"]'); p.wait_for_function(f'window.__saved.length>{n}', timeout=60000)
         f = p.evaluate('window.__fit')[-1]
         check(f'{W} A6 long custom names: nothing cut off', not f['over'] and not f['clip'], (f['over'][:3], f['clip']))
+        check(f'{W} R-A7 PDF text never below 9px', f['minFs'] >= 9, f['minFs'])
+        check(f'{W} R-A7 400-char baggage shortened with an ellipsis', '…' in f['text'], f['text'][-300:])
         print('   stress footer gap px:', f['tipGap'], f['kids'], f['cols'], f['tall'])
+        p.click('#t-intake')
+
+        # ---- R-A8 no leaks onto window
+        check(f'{W} R-A8 page functions not global', p.evaluate("typeof window.renderIntake==='undefined'&&typeof window.previewHTML==='undefined'&&typeof window.fitText==='undefined'"))
+        # ---- R-A1 / N4 hostile text in every typed field, R-A2 live pips, R-A3/R-A4 flags
+        H = '<img src=x onerror="window.__x=1">&<b>'
+        start(p, 'who', 0); answer(p, 'who')
+        p.click('#card [data-bg="-1"]'); p.fill('#cn0', H); p.fill('#card [data-cs="0.0"]', H); p.fill('#card [data-cs="0.1"]', H)
+        p.select_option('#card [data-cst="0.0"]', 'DEX'); p.select_option('#card [data-cst="0.1"]', 'DEX')
+        check(f'{W} R-A4 two identical own skills flag the stage live', 'bad' in p.get_attribute('#pips [data-go="9"]', 'class') and p.locator('#card .warn').count() == 1)
+        p.fill('#card [data-cs="0.1"]', 'Knitting')
+        check(f'{W} R-A2 pip clears while typing', 'bad' not in p.get_attribute('#pips [data-go="9"]', 'class') and p.locator('#card .nav button').last.inner_text() == 'Next')
+        p.fill('#card [data-cs="0.1"]', 'unarmed combat ')
+        check(f'{W} R-A4 own skill = Unarmed Combat flags live', 'bad' in p.get_attribute('#pips [data-go="9"]', 'class'))
+        p.fill('#card [data-cs="0.1"]', 'Knitting'); nxt(p)
+        stage(p, 'Jock', 'Endurance', 'Jumping'); stage(p, 'Military', 'Survival', 'Tactics'); stage(p, 'Gym Rat', 'Running', 'Swimming'); nxt(p)
+        p.click('#card [data-cb="weapon"]'); p.click('#card [data-wp="__custom"]')
+        p.fill('#cbn', 'survival ')
+        check(f'{W} R-A2 typing a held skill as weapon flags Career pip live', 'bad' in p.get_attribute('#pips [data-go="11"]', 'class') and p.locator('#card .warn').count() == 1)
+        p.fill('#cbn', 'Perception')
+        check(f'{W} R-A3 non-attack book skill refused', 'attack skill' in p.inner_text('#card .warn') and p.locator('#card .nav button').last.inner_text() != 'Next')
+        p.fill('#cbn', 'Bite')
+        check(f'{W} R-A3 animal-only skill refused for a human', 'animal-only' in p.inner_text('#card .warn'))
+        p.fill('#cbn', H)
+        check(f'{W} R-A3 weapon named like a held own skill refused', 'already have' in p.inner_text('#card .warn'))
+        p.fill('#cbn', '<svg onload="window.__x=2">&Pan')
+        check(f'{W} R-A3 custom weapon accepted', p.locator('#card .warn').count() == 0 and p.locator('#card .nav button').last.inner_text() == 'Next')
+        nxt(p)
+        for f_ in ['#f-n', '#f-pr', '#f-no', '#f-cl', '#f-pk', '#f-od']: p.fill(f_, H)
+        for f_ in ['#f-t', '#f-l', '#f-r']: p.fill(f_, H)
+        p.evaluate("()=>{const d=window.__dccBuilder.draft();d.lp[0].cs[1].n=d.lp[0].cs[0].n}")  # force a problem that names the hostile skill
+        p.click('#pips [data-go="14"]'); p.click('#pips [data-go="15"]')
+        check(f'{W} R-A1 Finish problems escaped', 'appears twice' in p.inner_text('#card .warn') or 'repeats' in p.inner_text('#card .warn'), p.inner_text('#card .warn')[:200])
+        hx = p.evaluate("()=>({x:window.__x,img:document.querySelectorAll('#card img,#sheet img,#card svg,#sheet svg').length,b:[...document.querySelectorAll('#card .warn b,#sheet b,#card .pv b')].filter(e=>!e.textContent.trim()).length})")
+        check(f'{W} R-A1 nothing parsed as HTML', hx['x'] is None and hx['img'] == 0 and hx['b'] == 0, hx)
+        p.evaluate("()=>{const d=window.__dccBuilder.draft();d.lp[0].cs[1].n='Knitting'}"); p.click('#pips [data-go="14"]'); p.click('#pips [data-go="15"]')
+        n = p.evaluate('window.__saved.length'); download(p, '#dlSheet', n)
+        p.click('#cpSheet'); p.click('#toParty'); p.click('#t-party')
+        check(f'{W} N4 party/PDF hostile text inert', p.evaluate('window.__x===undefined') and p.locator('#pbody img').count() == 0)
         p.click('#t-intake')
 
         # ---- quick random sweep, both paths, human and animal (A1-AC5, O1)

@@ -54,7 +54,8 @@ button{cursor:pointer}
 .view{display:none}.view.on{display:block}
 .wrap{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:28px;align-items:start}
 .pips{display:flex;gap:6px;margin-bottom:14px;flex-wrap:wrap}
-.pip{width:34px;height:34px;border-radius:50%;border:2px solid var(--line);background:var(--bg);font-weight:700;font-size:14px;display:grid;place-items:center;padding:0}
+@media(max-width:600px){.pips{gap:5px}}
+.pip{width:44px;height:44px;flex:none;border-radius:50%;border:2px solid var(--line);background:var(--bg);font-weight:700;font-size:14px;display:grid;place-items:center;padding:0}
 .pip.done{background:var(--ink);color:var(--bg);border-color:var(--ink)}
 .pip.cur{border-color:var(--red);box-shadow:0 0 0 3px color-mix(in srgb,var(--red) 30%,transparent)}
 .qc{border:2px solid var(--ink);border-radius:16px;padding:clamp(18px,3vw,30px);background:var(--bg)}
@@ -182,7 +183,7 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
 .cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:28px;margin-top:24px}
 .cols h3,.sec h3{font-size:20px;margin-bottom:10px}
 .sec{margin-top:24px}
-.x{border:0;background:none;color:var(--red);font-weight:700;min-height:44px;padding:0 6px}
+.x{border:0;background:none;color:var(--red);font-weight:700;min-height:44px;min-width:44px;padding:0 8px}
 .hi{background:var(--gold);color:var(--gink);border-radius:6px;padding:0 6px;font-weight:700}
 .tag{font-size:13px;color:var(--mut);display:block}
 @media(max-width:820px){.cols{grid-template-columns:minmax(0,1fr)}}
@@ -215,7 +216,7 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
         <h3>Stat modifiers</h3>
         <p class="note" style="margin-top:0">From Table 1 in Rules for Survival. With the standard array, 3, 4 and 5 all give +2, so the questions mostly decide which stat gets +3 and which gets +1.</p>
         <div class="mods" id="mods"></div>
-        <div class="fld" style="margin-top:14px"><label style="display:flex;gap:10px;align-items:center"><input id="s-eff" type="checkbox" style="width:22px;height:22px"> Show stat effects on answers</label><small>Off by default, so people answer honestly instead of shopping for stats.</small></div>
+        <div class="fld" style="margin-top:14px"><label for="s-eff" style="display:flex;gap:10px;align-items:center;min-height:44px;cursor:pointer"><input id="s-eff" type="checkbox" style="width:24px;height:24px;margin:0;flex:none;cursor:pointer"> Show stat effects on answers</label><small>Off by default, so people answer honestly instead of shopping for stats.</small></div>
         <div class="row"><button class="btn pri" id="s-save">Save settings</button></div>
         <div class="msg" id="smsg" role="status"></div>
       </div>
@@ -231,7 +232,7 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
 /*@@RULES@@*/
 </script>
 <script>
-{
+(function(){'use strict';
 // Every rule comes from the shared rules module (src/rules/rules.js, spec A8)
 const R=DCCRules;
 const ST=R.STATS,SN=R.STAT_NAMES,ARR=R.ARRAY,ERAH=R.ERAS_HUMAN,ERAA=R.ERAS_ANIMAL,LPH=R.LIFE_HUMAN,LPA=R.LIFE_ANIMAL;
@@ -253,7 +254,7 @@ const savedMsg=ok=>ok?'Saved in this browser.':'Saved for now, but this view won
 const $=id=>document.getElementById(id);
 let set=Object.assign({},DEF,load('dccgen-set3',{}));
 const blankLp=()=>[0,1,2,3].map(()=>({b:null,pk:[],cn:'',cs:[{n:'',st:''},{n:'',st:''}]}));
-const blank=()=>({m:'',an:false,sp:'',sz:'Small',a:Array(8).fill(-1),ra:Array(10).fill(-1),lp:blankLp(),ord:null,cb:{k:'',n:'',st:''},step:0,n:'',no:'',pr:'',t:'',l:'',r:'',cl:'',pk:'',od:''});
+const blank=()=>({m:'',an:false,sp:'',sz:'Small',a:Array(Q.length).fill(-1),ra:Array(RQ.length).fill(-1),lp:blankLp(),ord:null,cb:{k:'',n:'',st:''},step:0,n:'',no:'',pr:'',t:'',l:'',r:'',cl:'',pk:'',od:''});
 let dr=Object.assign(blank(),load('dccgen-draft5',{}));
 
 function previewHTML(p){
@@ -271,24 +272,47 @@ function sheetHTML(p){
   const st=stats(p),sk=skills(p),o=order(p),D=R.derived(p),cm=D.slotValue;
   const rows=o.map(t=>`<div class="sr"><b>${t}</b><div class="bar"><i style="width:${st[t]/6*100}%"></i></div><span class="v">${st[t]}<small>${fmtMod(st[t])}</small></span></div>`).join('');
   const der=`<div class="der"><span>Evade<b class="ev">${evadeTxt(st,sk)}</b></span><span>Health<b>10 × ${cm} = ${D.health}</b></span><span>Max mana<b>${D.maxMana}</b></span></div>`;
-  const atk=sk.filter(s=>s.kind==='Attack'||s.sp).map(s=>{const a=attackLine(s,st);return`<li class="atk"><span><b>${esc(s.n)}</b><em>${esc(a.rng)}${a.extra?' · '+a.extra:''}</em></span><span class="ad">Hit ${a.hit}<br>Dmg ${a.dmg}</span></li>`}).join('');
+  const atk=sk.filter(s=>s.kind==='Attack'||s.sp).map(s=>{const a=attackLine(s,st);return`<li class="atk"><span><b>${esc(s.n)}</b><em>${esc(a.rng)}${a.extra?' · '+esc(a.extra):''}</em></span><span class="ad">Hit ${esc(a.hit)}<br>Dmg ${esc(a.dmg)}</span></li>`}).join('');
   const list=sk.filter(s=>!(s.kind==='Attack'||s.sp)).map(s=>`<li><span>${esc(s.n)} <em>${s.st==='—'?'None':esc(s.st)+(stMod(s,st)!=null?' +'+stMod(s,st):'')} · ${esc(s.ck)}</em></span><span class="dots" aria-label="rank ${s.rk}">${'●'.repeat(s.rk)}</span></li>`).join('');
   const build=(p.an?(p.sp?esc(p.sp):'Animal'):'Human')+' · '+(p.m==='real'?'real-life measures':p.m==='who'?'personality questions':'pick a path');
   return`<div class="sh"><h3>${p.n?'Crawler '+esc(p.n):'Your crawler'}</h3><div class="sub">${build} · Level ${D.level}${p.no?' · #'+esc(p.no):''}</div>${rows}${der}
   <div class="tot"><span>Attacks</span><span>Move ${D.move} · Step ${D.step}</span></div><ul class="sk">${atk}</ul>
-  <div class="tot"><span>Skills</span><span>${sk.length} of 11</span></div><ul class="sk">${list}</ul></div>`;
+  <div class="tot"><span>Skills</span><span>${sk.length} of ${2*ERAH.length+3}</span></div><ul class="sk">${list}</ul></div>`;
 }
 
+const lpDone=L=>L.b>=0?L.pk.length===2:L.b===-1?L.cs.every(c=>c.n.trim()&&(book(c.n)||c.st)):false;
+const lpOk=i=>lpDone(dr.lp[i])&&!stageWarning(dr,i);
+const isBad=x=>x[0]==='e'&&stageWarning(dr,+x.slice(1));
+const cbOk=()=>!!dr.cb.k&&!!String(dr.cb.n).trim()&&!R.combatIssue(dr);
+const isDone=x=>x[0]==='r'?dr.ra[+x.slice(1)]>=0:x[0]==='q'?dr.a[+x.slice(1)]>=0:x[0]==='e'?lpOk(+x.slice(1)):x==='stats'?true:x==='combat'?cbOk():false;
+function renderPips(){
+  const ks=steps(dr.m);
+  $('pips').innerHTML=dr.m?ks.map((x,i)=>x==='mode'?'':`<button class="pip ${isDone(x)?'done':''} ${dr.step===i?'cur':''} ${isBad(x)?'bad':''}" data-go="${i}" aria-label="${x==='fin'?'Finish':x==='stats'?'Stats':x==='combat'?'Combat':'Question '+i}${isBad(x)?', needs attention':''}">${x==='fin'?'✓':x==='stats'?'S':x==='combat'?'C':i}</button>`).join(''):'';
+}
+const nav=(ok,hint)=>`${!ok&&hint?`<p class="note" id="navhint">${hint}</p>`:''}<div class="nav"><button class="btn" data-go="${dr.step-1}">Back</button><button class="btn" data-go="${dr.step+1}">${ok?'Next':'Skip for now'}</button></div>`;
+// Life path stage: warning and nav (kept live while typing, R-A2)
+function stageWarnHTML(i){
+  if(!stageWarning(dr,i))return'';
+  const L=dr.lp[i],T=lpt(dr)[i];
+  if(L.b>=0&&deadEnd(dr,i,L.b))return`<div class="warn" style="margin-top:14px">You already have ${clash(dr,i,L.b).map(esc).join(' and ')} from another pick, so ${esc(T[L.b][0])} can't give you two new skills. Pick a different background here, or change the other pick.</div>`;
+  const rp=R.stageRepeats(dr,i);
+  return`<div class="warn" style="margin-top:14px">You already have ${rp.map(esc).join(' and ')}. No skill can be taken twice: change it here or in the other place.</div>`;
+}
+function stageNavHTML(i){const L=dr.lp[i];return nav(lpOk(i),L.b==null?'Pick a background to continue.':L.b>=0&&!stageWarning(dr,i)&&L.pk.length<2?'Pick two skills, then Next appears here.':'')}
+// Combat step: warning and nav (kept live while typing a custom weapon)
+function combatWarnHTML(){const ci=dr.cb.k?R.combatIssue(dr):null;return ci?`<div class="warn" style="margin-top:14px">${esc(ci.msg)}</div>`:''}
+function refreshLive(){
+  renderPips();
+  const k=steps(dr.m)[dr.step]||'',w=$('lwarn'),n=$('lnav');
+  if(k[0]==='e'){const i=+k.slice(1);if(w)w.innerHTML=stageWarnHTML(i);if(n)n.innerHTML=stageNavHTML(i)}
+  else if(k==='combat'){if(w)w.innerHTML=combatWarnHTML();if(n)n.innerHTML=nav(cbOk())}
+}
 function renderIntake(){
   const ks=steps(dr.m);if(!dr.m)dr.step=0;if(dr.step>=ks.length)dr.step=ks.length-1;
   const k=ks[dr.step],st=stats(dr);
   $('mini').innerHTML=ST.map(t=>`<span>${t} ${st[t]}</span>`).join('');
-  const lpDone=L=>L.b>=0?L.pk.length===2:L.b===-1?L.cs.every(c=>c.n.trim()&&(book(c.n)||c.st)):false;
-  const lpOk=i=>lpDone(dr.lp[i])&&!stageWarning(dr,i),bad=x=>x[0]==='e'&&stageWarning(dr,+x.slice(1));
-  const done=x=>x[0]==='r'?dr.ra[+x.slice(1)]>=0:x[0]==='q'?dr.a[+x.slice(1)]>=0:x[0]==='e'?lpOk(+x.slice(1)):x==='stats'?true:x==='combat'?!!dr.cb.k&&!!String(dr.cb.n).trim():false;
-  $('pips').innerHTML=dr.m?ks.map((x,i)=>x==='mode'?'':`<button class="pip ${done(x)?'done':''} ${dr.step===i?'cur':''} ${bad(x)?'bad':''}" data-go="${i}" aria-label="${x==='fin'?'Finish':x==='stats'?'Stats':x==='combat'?'Combat':'Question '+i}${bad(x)?', needs attention':''}">${x==='fin'?'✓':x==='stats'?'S':x==='combat'?'C':i}</button>`).join(''):'';
+  renderPips();
   $('sheet').innerHTML=sheetHTML(dr);
-  const nav=(ok,hint)=>`${!ok&&hint?`<p class="note" id="navhint">${hint}</p>`:''}<div class="nav"><button class="btn" data-go="${dr.step-1}">Back</button><button class="btn" data-go="${dr.step+1}">${ok?'Next':'Skip for now'}</button></div>`;
   const stOpts=v=>`<option value=""${v?'':' selected'}>Stat…</option>`+ST.map(t=>`<option${t===v?' selected':''}>${t}</option>`).join('');
   let h='';
   if(k==='mode'){
@@ -302,26 +326,26 @@ function renderIntake(){
     ${dr.m?nav(true):''}</div>`;
   }else if(k[0]==='r'){
     const i=+k.slice(1),q=RQ[i];
-    h=`<div class="qc"><div class="qh"><span class="stg">Real life · stats</span><span>Measure ${i+1} of 10</span></div><h2>${q.q}</h2>
+    h=`<div class="qc"><div class="qh"><span class="stg">Real life · stats</span><span>Measure ${i+1} of ${RQ.length}</span></div><h2>${q.q}</h2>
     <div class="ans">${q.a.map((x,j)=>`<button data-ra="${j}" class="${dr.ra[i]===j?'sel':''}">${x}${set.eff?`<span class="fx">${j} toward ${q.st}</span>`:''}</button>`).join('')}
     <button data-ra="${PASS}" class="${dr.ra[i]===PASS?'sel':''}" style="background:none">Pass. Count me as average</button></div>${nav(dr.ra[i]>=0)}</div>`;
   }else if(k[0]==='e'){
     const i=+k.slice(1),E=eras(dr)[i],T=lpt(dr)[i],L=dr.lp[i];
-    const before=R.heldOutside(dr,i),allowed=T.map((_,j)=>j).filter(j=>!deadEnd(dr,i,j)),warn=stageWarning(dr,i);
+    const before=R.heldOutside(dr,i),allowed=T.map((_,j)=>j).filter(j=>!deadEnd(dr,i,j));
     const bg=L.b>=0?T[L.b]:null;
     h=`<div class="qc"><div class="qh"><span class="stg">${E.g}</span><span>${E.t} · two skills at rank ${E.rk}</span></div><h2>${E.q}</h2>
     <div class="rollrow"><p class="note" style="margin:0">Pick the background that fits you best, then take two of its three skills.</p><button class="btn" data-roll="${T.length}">Roll a d${T.length}</button></div>${L.rolled==='none'?(allowed.length?'':`<p class="note">Every background here clashes with skills you already have. Choose "My own", or change another stage.</p>`):L.rolled?`<p class="note">You rolled a ${L.rolled}${allowed.length<T.length?', rolling only among the backgrounds you can take':''}.</p>`:''}
     <div class="bgs">${T.map(([nm,sk],j)=>{const cl=clash(dr,i,j),dead=cl.length>=2;return`<button data-bg="${j}" class="${L.b===j?'sel':''}"${dead&&L.b!==j?' disabled':''}><b>${esc(nm)}</b><span>${sk.map(esc).join(', ')}</span>${dead?`<span class="why">Not available: you already have ${cl.map(esc).join(' and ')}</span>`:''}</button>`}).join('')}<button data-bg="-1" class="${L.b===-1?'sel':''}"><b>My own</b><span>None of these fit. Name your own background and skills.</span></button></div>
-    ${warn?`<div class="warn" style="margin-top:14px">${L.b>=0&&deadEnd(dr,i,L.b)?`You already have ${clash(dr,i,L.b).map(esc).join(' and ')} from another pick, so ${esc(bg[0])} can't give you two new skills. Pick a different background here, or change the other pick.`:'One of these skills is also taken somewhere else. No skill can be taken twice: change it here or there.'}</div>`:''}
+    <div id="lwarn">${stageWarnHTML(i)}</div>
     ${bg?`<h3 class="sub3" id="pickh">Take two from ${esc(bg[0])}</h3><div class="ans">${bg[1].map(n=>{const d=SKD[n],took=L.pk.includes(n),dupe=before.has(n.toLowerCase());return`<button data-pk="${esc(n)}" class="${took?'sel':''}" ${dupe&&!took?'disabled':''}><b>${took?'✓ ':''}${esc(n)}</b><span class="fx">${d[0]==='—'?'No stat':d[0]+' '+fmtMod(st[d[0]])} · ${esc(d[2])}${dupe?' · you already have this':''}</span>${note(n)&&note(n)[0]?`<span class="fx what">${esc(note(n)[0])}</span>`:''}</button>`}).join('')}</div>`:''}
     ${L.b===-1?`<div class="fld" style="margin-top:14px"><label for="cn${i}">Background name</label><input id="cn${i}" data-cn="${i}" value="${esc(L.cn)}" placeholder="${['Theater kid','Band geek','Welder','Fly fishing'][i]}" maxlength="40" autocomplete="off"></div>
     <div class="kl">${L.cs.map((c,j)=>{const b=book(c.n);return`<div class="skr"><input aria-label="Skill name" data-cs="${i}.${j}" value="${esc(c.n)}" placeholder="Skill ${j+1}" list="sklist" maxlength="40" autocomplete="off">${b?`<span class="rk">${SKD[b][0]} · book</span>`:`<select aria-label="Stat it uses" data-cst="${i}.${j}">${stOpts(c.st)}</select>`}<span class="rk">Rank ${E.rk}</span></div>`}).join('')}</div>
     <p class="note">Type to pick from the book's skills, or invent one (the book says the list is endless) and give it a stat. Your GM has the final say.</p>
     <datalist id="sklist">${SKN.filter(n=>SKD[n][1]!=='Attack'&&(dr.an||!ANIMAL_ONLY.includes(n))).map(n=>`<option value="${esc(n)}">`).join('')}</datalist>`:''}
-    ${nav(lpOk(i),L.b==null?'Pick a background to continue.':L.b>=0&&!warn&&L.pk.length<2?'Pick two skills, then Next appears here.':'')}</div>`;
+    <div id="lnav">${stageNavHTML(i)}</div></div>`;
   }else if(k[0]==='q'){
     const i=+k.slice(1),q=Q[i];
-    h=`<div class="qc"><div class="qh"><span class="stg">${q.g}</span><span>Question ${i+1} of 8</span></div><h2>${q.q}</h2>
+    h=`<div class="qc"><div class="qh"><span class="stg">${q.g}</span><span>Question ${i+1} of ${Q.length}</span></div><h2>${q.q}</h2>
     <div class="ans">${q.a.map((x,j)=>`<button data-a="${j}" class="${dr.a[i]===j?'sel':''}">${x[0]}${set.eff?`<span class="fx">Leans ${x[1]}</span>`:''}</button>`).join('')}</div>${nav(dr.a[i]>=0)}</div>`;
   }else if(k==='stats'){
     const o=order(dr),{b}=lean(dr),auto=autoOrder(dr),moved=isPerm(dr.ord)&&dr.ord.join()!==auto.join();
@@ -347,11 +371,11 @@ function renderIntake(){
     ${cb.k==='spell'?pickList(SPELLS,'sp',n=>{const d=SPD[n];return`${d[0]} mana (${Math.floor(st.INT/d[0])} casts from full) · ${d[1]} · ${d[2]} + INT ${d[3]} · AI Favor ${d[4]}<br>${esc(note(n)[0])}`}):''}
     ${cb.k==='fist'?pickList(FISTS,'fs',winfo):''}
     ${cb.k==='nat'?pickList(NATURAL,'fs',winfo)+'<p class="note">GM ruling for this table: an animal\'s second combat skill is Bite or Back Claw at rank 3, or a starting spell under Magic if Intelligence is 4 or more.</p>':''}
-    ${nav(!!cb.k&&!!String(cb.n).trim())}</div>`;
+    <div id="lwarn">${combatWarnHTML()}</div><div id="lnav">${nav(cbOk())}</div></div>`;
   }else{
     const pr=problems(dr);
     h=`<div class="qc"><div class="qh"><span class="stg">On camera</span><span>Last step</span></div><h2>Who walks into the dungeon?</h2>
-    ${pr.length?`<div class="warn">To finish: ${pr.join(' ')}</div>`:''}
+    ${pr.length?`<div class="warn">To finish: ${pr.map(esc).join(' ')}</div>`:''}
     <div class="two"><div class="fld"><label for="f-n">First name</label><small>You'll be Crawler (your name).</small><input id="f-n" value="${esc(dr.n)}" autocomplete="off"></div>
     <div class="fld"><label for="f-pr">Gender / pronouns</label><small>&nbsp;</small><input id="f-pr" value="${esc(dr.pr)}" autocomplete="off"></div></div>
     <div class="fld"><label for="f-no">Crawler number</label><small>Pick or roll a number from 500,000 to 12,900,000, or take one from your GM.</small><div style="display:flex;gap:8px;max-width:360px"><input id="f-no" value="${esc(dr.no)}" inputmode="numeric" autocomplete="off"><button class="btn" id="rollNo">Roll</button></div></div>
@@ -465,21 +489,39 @@ let DL=null;try{window.claude?.use?.('downloads').then(d=>{DL=d}).catch(()=>{})}
 const loadJs=src=>new Promise((ok,no)=>{const s=document.createElement('script');s.src=src;s.onload=ok;s.onerror=()=>no(new Error('load'));document.head.appendChild(s)});
 let libs=null;
 const pdfLibs=()=>libs||(libs=Promise.all([loadJs('https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js'),loadJs('https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js')]).catch(e=>{libs=null;throw e}));
-// Nothing on a sheet is cut off (A6 AC2): text too wide for its box shrinks, then wraps onto two lines inside the box.
-// Rows keep their printed height, so 15 skills and the footer always fit the page.
+// Nothing on a sheet is cut off (A6 AC2, review R-A7). Text too wide for its box first shrinks, never below 9px.
+// If it still doesn't fit it wraps onto two lines (where the box is tall enough), and past that it is shortened
+// at a character boundary with "…". Rows keep their printed height, so 15 skills and the footer always fit.
+const PDF_MIN_PX=9;
 function fitText(root){
   const textH=el=>{const r=document.createRange();r.selectNodeContents(el);return r.getBoundingClientRect().height};
   root.querySelectorAll('.pg td').forEach(td=>{td.style.whiteSpace='nowrap'});
   root.querySelectorAll('.pg td,.pg .fl,.pg .hl div').forEach(el=>{
-    if(!el.textContent.trim())return;
+    const full=el.textContent;
+    if(!full.trim())return;
     const wide=()=>el.scrollWidth>el.clientWidth+0.5;
     if(!wide())return;
-    const cs=getComputedStyle(el),room=el.clientHeight-parseFloat(cs.paddingTop)-parseFloat(cs.paddingBottom);
-    let fs=parseFloat(cs.fontSize);
-    while(wide()&&fs>10.5){fs-=0.5;el.style.fontSize=fs+'px'}
+    const cs=getComputedStyle(el),room=el.clientHeight-parseFloat(cs.paddingTop)-parseFloat(cs.paddingBottom),fs0=parseFloat(cs.fontSize);
+    const size=v=>{el.style.fontSize=v+'px'};
+    let fs=fs0;
+    while(wide()&&fs>PDF_MIN_PX){fs=Math.max(PDF_MIN_PX,fs-0.5);size(fs)}
     if(!wide())return;
-    Object.assign(el.style,{whiteSpace:'normal',lineHeight:'1',overflowWrap:'anywhere',textOverflow:'clip'});
-    while((wide()||textH(el)>room+0.5)&&fs>6){fs-=0.5;el.style.fontSize=fs+'px'}
+    // two lines at line-height 1.05, as large as the box allows (not below the floor, not above the original)
+    const lh=1.05,two=Math.min(fs0,Math.floor(room/(2*lh)*2)/2);
+    let fits;
+    if(two>=PDF_MIN_PX){
+      size(two);Object.assign(el.style,{whiteSpace:'normal',lineHeight:String(lh),overflowWrap:'anywhere',wordBreak:'normal',textOverflow:'clip'});
+      fits=()=>!wide()&&textH(el)<=room+0.5&&el.scrollHeight<=el.clientHeight+0.5;
+    }else{
+      size(PDF_MIN_PX);Object.assign(el.style,{whiteSpace:'nowrap',textOverflow:'clip'});
+      fits=()=>!wide();
+    }
+    if(fits())return;
+    // shorten at a character boundary (keeping whole surrogate pairs) until text + "…" fits
+    const ch=Array.from(full);let lo=0,hi=ch.length;
+    const put=n=>{el.textContent=ch.slice(0,n).join('').trimEnd()+'…'};
+    while(lo<hi){const mid=(lo+hi+1)>>1;put(mid);if(fits())lo=mid;else hi=mid-1}
+    put(lo);el.title=full;
   });
 }
 let busy=false;
@@ -562,6 +604,7 @@ $('v-intake').addEventListener('input',e=>{
   else{const m={'f-n':'n','f-no':'no','f-pr':'pr','f-sp':'sp','f-t':'t','f-l':'l','f-r':'r','f-cl':'cl','f-pk':'pk','f-od':'od'}[t.id];if(!m)return;dr[m]=t.value}
   save('dccgen-draft5',dr);$('sheet').innerHTML=sheetHTML(dr);
   const pv=$('card').querySelector('.pv');if(pv)pv.outerHTML=previewHTML(dr);
+  refreshLive();
 });
 
 const USEFUL=['First Aid','Perception','Detect Trap','Lockpicking','Stealth','Repair','Survival','Negotiation','Investigation','Persuasion'];
@@ -615,7 +658,7 @@ function route(){
 addEventListener('hashchange',route);
 renderIntake();renderParty();renderRules();route();
 window.__dccBuilder={draft:()=>dr,party:()=>party};
-}
+})();
 </script>
 </body>
 </html>

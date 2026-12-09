@@ -199,8 +199,12 @@ var DCCRules = (function () {
   function str(v) { return v === null || v === undefined ? '' : String(v); }
   function low(v) { return str(v).trim().toLowerCase(); }
 
-  // Table 1, doc 02 §2: stat score -> modifier
+  // Table 1, doc 02 §2: stat score -> modifier.
+  // A missing or non-numeric score (undefined, NaN, 'x', '') returns 0 rather than throwing, so a bad
+  // stored value shows as +0 instead of a silent +10. Numeric strings ('6') are read as numbers.
   function modOf(score) {
+    if (typeof score === 'string' && score.trim() !== '') score = Number(score);
+    if (typeof score !== 'number' || !isFinite(score)) return 0;
     for (var i = 0; i < MOD_TABLE.length; i++) if (score <= MOD_TABLE[i][0]) return MOD_TABLE[i][1];
     return MOD_TABLE[MOD_TABLE.length - 1][1];
   }
@@ -325,16 +329,51 @@ var DCCRules = (function () {
   // GM ruling, doc 12 (dead-end backgrounds are blocked): fewer than 2 new skills -> can't be taken
   function deadEnd(p, stage, bg) { return clash(p, stage, bg).length >= 2; }
 
+  // No double dipping, doc 02 §3: the stage's own skills (as picked or typed) that repeat a skill the crawler
+  // already has: held outside the stage, the other "My own" skill of the same stage, the skill every crawler
+  // gets (Unarmed Combat or Slice Attack), Heal, or the chosen starting spell
+  function stageRepeats(p, stage) {
+    var L = (p.lp || [])[stage], T = lifeTables(p);
+    if (!L) return [];
+    var o = heldOutside(p, stage);
+    if (L.b >= 0 && T[stage] && T[stage][L.b]) return (L.pk || []).filter(function (n) { return o.has(low(n)); });
+    if (L.b !== -1) return [];
+    var cb = p.cb || {}, fixed = [low(p.an ? 'Slice Attack' : 'Unarmed Combat'), 'heal'];
+    if (cb.k === 'spell' && SPELLS[cb.n]) fixed.push(low(cb.n));
+    var names = (L.cs || []).map(function (c) { return c ? str(c.n).trim() : ''; }), out = [];
+    names.forEach(function (n, j) {
+      var k = low(n);
+      if (!k || out.some(function (x) { return low(x) === k; })) return;
+      var twice = names.some(function (m, q) { return q !== j && low(m) === k; });
+      if (o.has(k) || fixed.indexOf(k) >= 0 || twice) out.push(n);
+    });
+    return out;
+  }
+
   // GM ruling, doc 12 + doc 02 §3: the stage's choice can't be completed without taking a skill twice
   function stageWarning(p, stage) {
-    var L = (p.lp || [])[stage];
+    var L = (p.lp || [])[stage], T = lifeTables(p);
     if (!L) return false;
-    var o = heldOutside(p, stage), T = lifeTables(p);
-    if (L.b >= 0 && T[stage] && T[stage][L.b]) {
-      return deadEnd(p, stage, L.b) || (L.pk || []).some(function (n) { return o.has(low(n)); });
-    }
-    if (L.b === -1) return (L.cs || []).some(function (c) { return c && low(c.n) && o.has(low(c.n)); });
-    return false;
+    if (L.b >= 0 && T[stage] && T[stage][L.b] && deadEnd(p, stage, L.b)) return true;
+    return stageRepeats(p, stage).length > 0;
+  }
+
+  // Extra combat skill rules, doc 02 §4 + GM ruling (doc 12) for animals: what is wrong with the pick, or null.
+  // kind 'dup' (already held: also reported by the "appears twice" line), 'species', 'spell', 'notattack', 'animal'
+  function combatIssue(p) {
+    var cb = p.cb || {}, n = str(cb.n).trim(), k = low(n);
+    if (p.an && (cb.k === 'weapon' || cb.k === 'fist')) return { kind: 'species', msg: 'Animals take Tooth and claw (Bite or Back Claw) or Magic as their extra combat skill. Pick one of those.' };
+    if (!p.an && cb.k === 'nat') return { kind: 'species', msg: 'Bite and Back Claw are for animal crawlers. Pick a weapon, Magic or a fighting style.' };
+    if (!k || cb.k === 'spell') return null;
+    var held = lpSkills(p).map(function (s) { return low(s.n); }).concat([low(p.an ? 'Slice Attack' : 'Unarmed Combat'), 'heal']);
+    var shown = book(n) || n;
+    if (held.indexOf(k) >= 0) return { kind: 'dup', msg: 'You already have ' + shown + ', and no skill can be taken twice. Pick or name a different one.' };
+    if (cb.k !== 'weapon') return null;
+    if (SPELL_NAMES.some(function (x) { return low(x) === k; })) return { kind: 'spell', msg: shown + ' is a spell, not a weapon. Choose Magic for a spell, or name a different weapon.' };
+    var b = book(n);
+    if (b && SKILLS[b][1] !== 'Attack') return { kind: 'notattack', msg: b + ' isn\'t an attack skill. Pick a weapon from the list, or name a different one.' };
+    if (b && !p.an && ANIMAL_ONLY.indexOf(b) >= 0) return { kind: 'animal', msg: b + ' is an animal-only skill. Pick a weapon from the list, or name a different one.' };
+    return null;
   }
 
   // Dodge: +1 Evade per rank, GM ruling, doc 12 (and doc 02 §6 Dodge note)
@@ -408,22 +447,26 @@ var DCCRules = (function () {
     if (!cb.k) out.push('Choose your extra combat skill.');
     else if (cb.k === 'spell' && (!SPELLS[cb.n] || st.INT < 4)) out.push(st.INT < 4 ? 'A starting spell needs Intelligence 4 or more. Pick another option, or move Intelligence up.' : 'Pick your starting spell.');
     else if (cb.k !== 'spell' && !str(cb.n).trim()) out.push('Pick or name your extra combat skill.');
-    var seen = {}, dup = [];
-    skills(p).forEach(function (s) { var k = s.n.toLowerCase(); if (seen[k] && dup.indexOf(s.n) < 0) dup.push(s.n); seen[k] = 1; });
-    if (dup.length) out.push('No double dipping: ' + dup.join(', ') + ' appears twice. Pick a different one.');
+    var ci = combatIssue(p);
+    if (ci && ci.kind !== 'dup') out.push(ci.msg);
+    var stageLines = [], covered = {};
     [0, 1, 2, 3].forEach(function (i) {
       if (!stageWarning(p, i)) return;
-      var L = lp[i], o = heldOutside(p, i);
+      var L = lp[i];
       if (L.b >= 0 && deadEnd(p, i, L.b)) {
-        out.push('No double dipping: you already have ' + clash(p, i, L.b).join(' and ') + ', so the ' + E[i].g + ' background ' +
+        stageLines.push('No double dipping: you already have ' + clash(p, i, L.b).join(' and ') + ', so the ' + E[i].g + ' background ' +
           T[i][L.b][0] + ' can\'t give you two new skills. Pick another ' + E[i].g + ' background.');
       } else {
-        var names = L.b >= 0 ? (L.pk || []).filter(function (n) { return o.has(low(n)); })
-          : (L.cs || []).filter(function (c) { return c && o.has(low(c.n)); }).map(function (c) { return str(c.n).trim(); });
-        out.push('No double dipping: ' + E[i].g + ' repeats ' + names.join(' and ') + ', which you already have elsewhere. Change it there or here.');
+        var names = stageRepeats(p, i);
+        names.forEach(function (n) { covered[low(n)] = 1; });
+        stageLines.push('No double dipping: ' + E[i].g + ' repeats ' + names.join(' and ') + ', which you already have. Change it there or here.');
       }
     });
-    return out;
+    // skills listed twice, apart from those a stage line above already names
+    var seen = {}, dup = [];
+    skills(p).forEach(function (s) { var k = s.n.toLowerCase(); if (seen[k] && dup.indexOf(s.n) < 0 && !covered[low(s.n)]) dup.push(s.n); seen[k] = 1; });
+    if (dup.length) out.push('No double dipping: ' + dup.join(', ') + ' appears twice. Pick a different one.');
+    return out.concat(stageLines);
   }
 
   // ---------------------------------------------------------------- party codes (DCC5, unchanged from v1)
@@ -483,6 +526,11 @@ var DCCRules = (function () {
     if (p.cb.k === 'spell' && !SPELLS[p.cb.n]) p.cb.n = '';
     if (p.cb.k === 'fist' && FISTS.indexOf(p.cb.n) < 0) p.cb.n = '';
     if (p.cb.k === 'nat' && ANIMAL_NATURAL.indexOf(p.cb.n) < 0) p.cb.n = '';
+    // Combinations the builder can never export (v1 blocked export while problems() listed them):
+    // a combat pick that doesn't fit the species, and any skill held twice
+    if (p.an ? (p.cb.k === 'weapon' || p.cb.k === 'fist') : p.cb.k === 'nat') throw bad();
+    var seen = {};
+    skills(p).forEach(function (s) { var k = low(s.n); if (seen[k]) throw bad(); seen[k] = 1; });
     return p;
   }
 
@@ -497,7 +545,7 @@ var DCCRules = (function () {
     // functions (contract)
     modOf: modOf, fmtMod: fmtMod, rankDie: rankDie, eras: eras, lifeTables: lifeTables,
     lean: lean, autoOrder: autoOrder, order: order, stats: stats, lpSkills: lpSkills, skills: skills,
-    heldOutside: heldOutside, clash: clash, deadEnd: deadEnd, stageWarning: stageWarning,
+    heldOutside: heldOutside, clash: clash, deadEnd: deadEnd, stageWarning: stageWarning, stageRepeats: stageRepeats, combatIssue: combatIssue,
     dodgeRank: dodgeRank, derived: derived, attackLine: attackLine, problems: problems,
     encode: encode, decode: decode,
     // helpers the pages share

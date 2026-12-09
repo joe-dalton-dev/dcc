@@ -418,3 +418,49 @@ test('N4 decode() caps typed fields', () => {
   assert.ok(q.n.length <= 40, `name length ${q.n.length}`);
   assert.ok(q.t.length <= 400, `trauma length ${q.t.length}`);
 });
+
+// ---------------------------------------------------------------- fix round 1 (review R-A3, R-A4)
+const ownStage = (a, b, sta = 'DEX', stb = 'DEX') => ({ b: -1, pk: [], cn: 'Own', cs: [{ n: a, st: sta }, { n: b, st: stb }] });
+
+test('R-A4 A1-AC3 stageWarning(): the two own skills of one stage are the same (case-insensitive)', () => {
+  const stageWarning = fn('stageWarning');
+  const p = g(1); p.lp[3] = ownStage('Knitting', 'knitting');
+  assert.equal(stageWarning(p, 3), true);
+});
+
+test('R-A4 A1-AC3 stageWarning(): an own skill equal to a skill everyone gets (Unarmed Combat, Slice Attack, Heal)', () => {
+  const stageWarning = fn('stageWarning');
+  const p = g(1); p.lp[3] = ownStage('Unarmed Combat', 'Skipping');
+  assert.equal(stageWarning(p, 3), true, 'Unarmed Combat');
+  const q = g(1); q.lp[3] = ownStage('Heal', 'Bandaging', 'INT', 'INT');
+  assert.equal(stageWarning(q, 3), true, 'Heal');
+  const a = g(4); a.lp[3] = ownStage('Slice Attack', 'Purring');
+  assert.equal(stageWarning(a, 3), true, 'Slice Attack (animal)');
+});
+
+test('R-A4 A1-AC3 stageWarning(): an own skill equal to the chosen spell', () => {
+  const stageWarning = fn('stageWarning');
+  const p = g(2); p.lp[3] = ownStage('Fire Fingers', 'Candles', 'INT', 'INT');
+  assert.equal(stageWarning(p, 3), true);
+});
+
+test('R-A3 A4-AC2 problems(): a typed custom weapon that is not an attack skill is flagged', () => {
+  const problems = fn('problems');
+  const p = g(1); p.cb = { k: 'weapon', n: 'Stealth', st: 'DEX', custom: 1 };
+  assert.ok(problems(p).length > 0, 'Stealth as the extra combat skill must be flagged');
+});
+
+test('R-A3 A4-AC2 problems(): a typed custom weapon already held from the life path is flagged', () => {
+  const problems = fn('problems');
+  const p = g(1);
+  p.lp[2] = { b: 1, pk: ['Dagger', 'Sleight of Hand'], cn: '', cs: [{ n: '', st: '' }, { n: '', st: '' }] };
+  p.lp[3] = { b: 0, pk: ['Fabricate', 'Determine Value'], cn: '', cs: [{ n: '', st: '' }, { n: '', st: '' }] };
+  p.cb = { k: 'weapon', n: 'dagger ', st: 'DEX', custom: 1 };
+  assert.ok(problems(p).length > 0, JSON.stringify(problems(p)));
+});
+
+test('R-A3 problems(): a human typing an animal-only attack (Bite) as a weapon is flagged', () => {
+  const problems = fn('problems');
+  const p = g(1); p.cb = { k: 'weapon', n: 'Bite', st: 'STR', custom: 1 };
+  assert.ok(problems(p).length > 0);
+});
