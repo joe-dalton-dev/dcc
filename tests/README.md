@@ -17,6 +17,8 @@ node build.mjs && python3 tests/e2e/tracker/test_tracker.py dist/tracker.html
 
 `scripts/test.sh` runs every suite, the tracker ones included.
 
+The tracker's axe-core check (N2, 390 px, light and dark) loads `vendor/node_modules/axe-core/axe.min.js` if present, else the copy bundled with `pip install --break-system-packages axe-playwright-python`; without either, that check fails and says so. Round-2 checks carry the review/verify finding id (`R-B1` … from reports/review-B.md, `V-B1`, `V-N1` … from reports/verify-B.md).
+
 Node 22 note: `node --test tests/unit/` (a bare directory) is treated as a module path and fails; use the glob above
 (or plain `node --test`, which finds `**/*.test.mjs`).
 

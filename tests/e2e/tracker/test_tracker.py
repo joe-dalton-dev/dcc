@@ -1203,7 +1203,7 @@ def t_a11y(page):
       for (const e of document.querySelectorAll('button, [role=button], a[href], input:not([type=hidden]), select, textarea, [role=tab], [role=switch]')) {
         if (!vis(e)) continue;
         const r = e.getBoundingClientRect(); const id = e.dataset.testid || e.id || e.outerHTML.slice(0, 60);
-        if (e.matches('button, [role=button], [role=tab], [role=switch], a[href]') && (r.width < 43.5 || r.height < 43.5)) out.small.push(`${id} ${Math.round(r.width)}x${Math.round(r.height)}`);
+        if (!e.matches('input[type=checkbox], input[type=radio]') && (r.width < 43.5 || r.height < 43.5)) out.small.push(`${id} ${Math.round(r.width)}x${Math.round(r.height)}`);
         if (!name(e)) out.unlabeled.push(id);
       } return out; }"""
     views = [('party', None), ('status', None), ('roll', 'attack'), ('log', None), ('edit', None)]
@@ -1222,7 +1222,7 @@ def t_a11y(page):
         small += [f'{sheet}: {x}' for x in o['small']]
         unlabeled += [f'{sheet}: {x}' for x in o['unlabeled']]
         close_sheet(page)
-    check('N2 B12-AC2 every visible tap target is at least 44 px', not small, '; '.join(small[:25]))
+    check('N2 B12-AC2 V-N1 every visible tap target (buttons, inputs, selects) is at least 44 px', not small, '; '.join(small[:25]))
     check('N2 every control is labelled', not unlabeled, '; '.join(unlabeled[:25]))
     # visible focus via keyboard
     tab(page, 'status')
@@ -1258,6 +1258,472 @@ def t_themes(browser, vp):
     check('N1 light and dark modes differ', bgs['light'] != bgs['dark'], bgs)
 
 
+# ------------------------------------------------------------------ round 2: findings from reports/review-B.md
+JS_HELPERS = """const q = t => document.querySelector(`[data-testid="${t}"]`);
+  const set = (t, v) => { const e = q(t); e.value = v; e.dispatchEvent(new Event('input', {bubbles: true}));
+                          e.dispatchEvent(new Event('change', {bubbles: true})); };"""
+
+UNFINISHED = copy.deepcopy(GOLD[1]['draft'])
+UNFINISHED.update({'n': 'Unfin', 'no': '1112223', 'cb': {'k': '', 'n': '', 'st': ''}})
+for _i in (2, 3):
+    UNFINISHED['lp'][_i] = {'b': None, 'pk': [], 'cn': '', 'cs': [{'n': '', 'st': ''}, {'n': '', 'st': ''}]}
+_r2 = subprocess.run(['node', '-e', "const R=require(process.argv[1]);const d=JSON.parse(require('fs').readFileSync(0,'utf8'));"
+                      "process.stdout.write(JSON.stringify({code:R.encode(d),problems:R.problems(d),proto:R.encode(Object.assign({},d,{n:'__proto__',no:'0000001',cb:{k:'weapon',n:'Warhammer',st:'STR'}}))}))",
+                      ROOT + '/src/rules/rules.js'], input=json.dumps(UNFINISHED), capture_output=True, text=True, check=True).stdout
+R2 = json.loads(_r2)  # {code, problems, proto}
+
+
+def new_page(browser, vp, init=None, tag='r2'):
+    ctx = browser.new_context(viewport={'width': vp[0], 'height': vp[1]})
+    setup(ctx)
+    if init:
+        ctx.add_init_script(init)
+    p = ctx.new_page()
+    watch(p, f'{tag}@{vp[0]}')
+    return ctx, p
+
+
+def seeded_page(browser, vp, mutate_js, tag):
+    """A context whose storage holds Rex as saved by an earlier visit, changed by `mutate_js` (rec, log) => void.
+    The record is made by DCCPlay.fromCode in a throwaway page, then written before the app script runs."""
+    ctx = browser.new_context(viewport={'width': vp[0], 'height': vp[1]})
+    setup(ctx)
+    tmp = ctx.new_page()
+    tmp.goto(URL)
+    data = tmp.evaluate("""([code, mut]) => { const rec = window.DCCPlay.fromCode(code, {now: new Date().toISOString(), id: 'cseed01'});
+        const log = []; (new Function('rec', 'log', mut))(rec, log); return {rec, log}; }""", [CODES['1'], mutate_js])
+    tmp.close()
+    ctx.add_init_script("""(() => { try { if (localStorage.getItem('test.seeded')) return;
+        localStorage.clear();
+        localStorage.setItem('dccTracker.v1.crawler.cseed01', %s);
+        localStorage.setItem('dccTracker.v1.log.cseed01', %s);
+        localStorage.setItem('test.seeded', '1'); } catch (e) {} })();""" % (json.dumps(json.dumps(data['rec'])), json.dumps(json.dumps(data['log']))))
+    p = ctx.new_page()
+    watch(p, f'{tag}@{vp[0]}')
+    p.goto(URL)
+    p.wait_for_selector('[data-testid="app-title"]')
+    return ctx, p
+
+
+def exportable(page):
+    """The current crawler's export code exists and imports again (DCCPlay.importExport)."""
+    tab(page, 'edit')
+    code = T(page, 'export-code').first.input_value() if T(page, 'export-code').count() else ''
+    err = page.evaluate("c => { try { window.DCCPlay.importExport(c); return ''; } catch (e) { return String(e && e.message || e); } }", code)
+    return code.startswith('DCT1.') and err == '', f'{code[:12]}… len {len(code)} import error {err!r}'
+
+
+def t_r2_long_lists_ui(page):
+    """N5 R-B1 built through play: 45 avoided Evades, every untrained roll the sheet allows, 110 added skills."""
+    fresh(page, [1])
+    select(page, 'Rex')
+    page.evaluate("""(n) => { %s
+        for (let i = 0; i < n; i++) { q('tab-status').click(); q('open-damage').click(); set('dmg-amount', 5);
+            q('evade-amazing').click(); q('dmg-apply').click(); } }""" % JS_HELPERS, 45)
+    roll_all = """() => { %s let n = 0;
+        for (const k of ['skill', 'attack']) { q('tab-roll').click(); q('roll-kind-' + k).click();
+          const opts = [...q('untrained-pick').options].map(o => o.value).filter(v => v);
+          for (const v of opts) { q('tab-roll').click(); const d0 = q('roll-done'); if (d0) d0.click();
+            q('roll-kind-' + k).click(); if (!q('untrained-pick')) break; set('untrained-pick', v);
+            const g = q('roll-go'); if (!g || g.disabled) continue; g.click(); n++; const d = q('roll-done'); if (d) d.click(); } }
+        return n; }""" % JS_HELPERS
+    n1 = page.evaluate(roll_all)
+    tab(page, 'edit')
+    for sk in [s['n'] for s in cur(page)['skills'] if s['n'] != 'Heal']:
+        b = M(page, 'edit-skill', sk).locator('[data-testid="edit-skill-remove"]')
+        if b.count():
+            b.first.click()
+    n2 = page.evaluate(roll_all)
+    n3 = page.evaluate("""(n) => { %s let k = 0;
+        for (let i = 1; i <= n; i++) { q('tab-edit').click();
+            if (!q('add-skill-name') || !q('add-skill-go')) break;  // the page may stop offering more (a cap is allowed)
+            set('add-skill-name', 'Custom skill ' + i); if (q('add-skill-rank')) set('add-skill-rank', 1);
+            q('add-skill-go').click(); k++; } return k; }""" % JS_HELPERS, 110)
+    st = cur(page)['state']
+    counts = f"reminders {len(st['reminders'])}, untried {len(st['untried'])}, skills {len(cur(page)['skills'])}, untrained rolls {n1}+{n2}, add-skill taps {n3}"
+    print('# info: R-B1 UI build:', counts, flush=True)
+    page.reload()
+    page.wait_for_selector('[data-testid="app-title"]')
+    r = recs(page)
+    check('N5 R-B1 long campaign lists (UI-built): crawler still there after reload', len(r) == 1 and r[0]['identity']['name'] == 'Rex'
+          and not shown(T(page, 'load-problem')), counts + f'; records {len(r)}; load-problem {txt(T(page, "load-problem"))!r}')
+    if r:
+        select(page, 'Rex')
+        ok, d = exportable(page)
+        check('N5 R-B1 long campaign lists (UI-built): crawler still exportable', ok, d)
+
+
+def t_r2_long_lists_stored(browser, vp):
+    """N5 R-B1 from storage: 45 Advantage reminders, 70 tried-untrained, 120 skills saved by an earlier visit."""
+    mut = """for (let i = 0; i < 45; i++) rec.state.reminders.push({t: 'Advantage on your next attack against that mob', pen: 0, on: true});
+        for (let i = 0; i < 70; i++) rec.state.untried.push('Tried skill ' + i);
+        for (let i = 0; i < 120; i++) rec.skills.push({n: 'Custom skill ' + i, rk: 1, st: 'STR', kind: 'Utility', ck: 'GM decides', tick: false, src: 'Added', bk: 0});"""
+    ctx, p = seeded_page(browser, vp, mut, 'r2-long')
+    r = recs(p)
+    check('N5 R-B1 45 reminders, 70 tried-untrained, 120 skills in storage: crawler still there after load', len(r) == 1 and r[0]['identity']['name'] == 'Rex'
+          and not shown(T(p, 'load-problem')), f'records {len(r)}; load-problem {txt(T(p, "load-problem"))!r}')
+    if r:
+        select(p, 'Rex')
+        ok, d = exportable(p)
+        check('N5 R-B1 long-list crawler still exportable', ok, d)
+    ctx.close()
+
+
+def t_r2_partial_save(browser, vp):
+    """N5 R-B2: only crawler writes fail; a later log write that works must not hide it."""
+    init = """(() => { const o = Storage.prototype.setItem; Storage.prototype.setItem = function (k, v) {
+        if (String(k).includes('.crawler.')) throw new DOMException('blocked', 'QuotaExceededError'); return o.call(this, k, v); }; })();"""
+    ctx, p = new_page(browser, vp, init, 'r2-partial')
+    p.goto(URL)
+    p.wait_for_selector('[data-testid="app-title"]')
+    import_codes(p, [CODES['1']])
+    states = [txt(T(p, 'save-state'))]
+    check('N5 R-B2 crawler write fails: banner shown after import', shown(T(p, 'save-banner')), states)
+    select(p, 'Rex')
+    pick(p, 'skill', 'Perception')
+    roll(p, d20s(10))
+    done(p)
+    states.append(txt(T(p, 'save-state')))
+    tab(p, 'status')
+    T(p, 'ai-plus').click()
+    pick(p, 'stat', 'STR')
+    roll(p, d20s(10))
+    done(p)
+    states.append(txt(T(p, 'save-state')))
+    check('N5 R-B2 after a roll whose log saved, the banner still shows', shown(T(p, 'save-banner')) and
+          txt(T(p, 'save-banner')).startswith("This device can't save"), states)
+    check('N5 R-B2 the header never says Saved ✓ while the crawler is unsaved', all('Saved' not in x or 'Not saved' in x for x in states), states)
+    ctx.close()
+
+
+def t_r2_blocked_at_load(browser, vp):
+    """N5 / B11-AC2: storage unavailable when the page opens shows the banner straight away."""
+    variants = {
+        'setItem throws': "Storage.prototype.setItem = function () { throw new DOMException('blocked', 'QuotaExceededError'); };",
+        'localStorage denied': "Object.defineProperty(window, 'localStorage', {configurable: true, get() { throw new DOMException('denied', 'SecurityError'); }});",
+    }
+    for name, init in variants.items():
+        ctx, p = new_page(browser, vp, init, 'r2-blocked')
+        p.goto(URL)
+        p.wait_for_selector('[data-testid="app-title"]')
+        check(f'N5 R-B7 storage blocked at load ({name}): banner shown before any change', shown(T(p, 'save-banner'))
+              and 'Saved ✓' not in txt(T(p, 'save-state')), f'banner {shown(T(p, "save-banner"))}, header {txt(T(p, "save-state"))!r}')
+        ctx.close()
+
+
+def t_r2_two_tabs(browser, vp):
+    """N5 R-B3: a stale second tab must not overwrite damage taken in the first."""
+    ctx = browser.new_context(viewport={'width': vp[0], 'height': vp[1]})
+    setup(ctx)
+    a = ctx.new_page()
+    watch(a, f'r2-tabA@{vp[0]}')
+    a.goto(URL)
+    fresh(a, [1])
+    b = ctx.new_page()
+    watch(b, f'r2-tabB@{vp[0]}')
+    b.goto(URL)
+    b.wait_for_selector('[data-testid="app-title"]')
+    select(b, 'Rex')
+    select(a, 'Rex')
+    take(a, 9, dr=0)  # slot 3: 3 slots
+    b.wait_for_timeout(300)
+    tab(b, 'status')
+    notice = shown(T(b, 'conflict-banner')) and 'Changed in another tab' in txt(T(b, 'conflict-banner'))
+    if T(b, 'ai-plus').count() and T(b, 'ai-plus').first.is_enabled():
+        T(b, 'ai-plus').first.click()
+    b.wait_for_timeout(200)
+    c = ctx.new_page()
+    watch(c, f'r2-tabC@{vp[0]}')
+    c.goto(URL)
+    c.wait_for_selector('[data-testid="app-title"]')
+    stored = next((r for r in recs(c) if r['identity']['name'] == 'Rex'), None)
+    check('N5 R-B3 damage taken in tab A is not lost when stale tab B acts', stored is not None and stored['state']['slotsLost'] == 3,
+          stored and stored['state'])
+    refreshed = (cur(b) or {}).get('state', {}).get('slotsLost') == 3
+    notice = notice or (shown(T(b, 'conflict-banner')) and 'Changed in another tab' in txt(T(b, 'conflict-banner')))
+    check('N5 R-B3 tab B shows "Changed in another tab" or refreshes', notice or refreshed, f'notice {notice}, B slotsLost {(cur(b) or {}).get("state", {}).get("slotsLost")}')
+    ctx.close()
+
+
+def t_r2_typed_reroll(page):
+    """B9-AC1 B8-AC1 R-B4: an AI Favor reroll in typed mode asks for new typed values (both under Adv/Dis) and uses them.
+    Uses reroll-d20-1/2, reroll-error and ai-reroll from docs/TRACKER-UI.md."""
+    fresh(page, [1])
+    select(page, 'Rex')
+    edit(page, 'edit-ai', 3)
+    for adv, first, again in [(False, [4], [15]), (True, [4, 3], [15, 12])]:
+        pick(page, 'stat', 'STR')
+        setup_roll(page, adv=adv, typed=True)
+        fill(T(page, 'typed-d20-1'), first[0])
+        if adv:
+            fill(T(page, 'typed-d20-2'), first[1])
+        T(page, 'roll-go').click()
+        fav = cur(page)['state']['aiFavor']
+        T(page, 'ai-reroll').click()
+        lab = 'Advantage' if adv else 'one d20'
+        after = page.evaluate('window.__dccTracker.log()[0]')
+        reused = cur(page)['state']['aiFavor'] == fav - 1 and after.get('reroll') and sorted(after.get('dice') or []) == sorted(first)
+        check(f'B9-AC1 R-B4 typed reroll ({lab}) does not reuse the old typed values', not reused, after)
+        boxes = [T(page, f'reroll-d20-{i}') for i in range(1, len(again) + 1)]
+        check(f'B9-AC1 R-B4 typed reroll ({lab}) asks for {len(again)} new value(s)', all(shown(b) for b in boxes),
+              [shown(b) for b in boxes])
+        check(f'B9-AC1 R-B4 typed reroll ({lab}) with empty new values spends nothing', cur(page)['state']['aiFavor'] == fav
+              and (shown(T(page, 'reroll-error')) or T(page, 'ai-reroll').first.is_enabled()), txt(T(page, 'reroll-error')))
+        fill(boxes[0], 21)
+        T(page, 'ai-reroll').click()
+        check(f'B8-AC2 R-B4 typed reroll ({lab}) refuses 21', cur(page)['state']['aiFavor'] == fav and shown(T(page, 'reroll-error')), txt(T(page, 'reroll-error')))
+        for v, b in zip(again, boxes):
+            fill(b, v)
+        T(page, 'ai-reroll').click()
+        last = page.evaluate('window.__dccTracker.log()[0]')
+        check(f'B9-AC1 R-B4 typed reroll ({lab}) uses the new values: total {max(again) + 2}',
+              num(txt(T(page, 'result-total'))) == max(again) + 2 and sorted(last.get('dice') or []) == sorted(again)
+              and cur(page)['state']['aiFavor'] == fav - 1, f'{txt(T(page, "result-total"))} {last}')
+        done(page)
+
+
+def t_r2_proto_names(page):
+    """N8 N4 R-B5: names that are Object.prototype keys are plain data."""
+    n0 = len(ERRORS)
+    fresh(page, [1])
+    import_codes(page, [R2['proto']])
+    select(page, 'Rex')
+    for sk in ['constructor', '__proto__', 'toString']:
+        tab(page, 'edit')
+        fill(T(page, 'add-skill-name'), sk)
+        T(page, 'add-skill-go').click()
+    tab(page, 'status')
+    T(page, 'reminder-add-kind').select_option('Other…')
+    fill(T(page, 'reminder-add-text'), 'constructor')
+    T(page, 'reminder-add').click()
+    edit(page, 'edit-name', 'constructor')
+    bodies = []
+    for v in ('status', 'roll', 'log', 'edit', 'party'):
+        tab(page, v)
+        if v == 'roll':
+            for k in ('attack', 'spell', 'skill', 'stat'):
+                T(page, f'roll-kind-{k}').click()
+                bodies.append(page.locator('body').inner_text())
+                if k == 'skill' and M(page, 'roll-option', 'constructor').count():
+                    M(page, 'roll-option', 'constructor').first.click()
+                    roll(page, d20s(10))
+                    done(page)
+        bodies.append(page.locator('body').inner_text())
+    select(page, '__proto__')
+    bodies.append(page.locator('body').inner_text())
+    bad = [b for b in bodies if 'function Object' in b or '[native code]' in b]
+    check('N4 R-B5 no "function Object" text anywhere with constructor/__proto__ names', not bad, (bad[0][:300] if bad else ''))
+    check('N8 R-B5 no uncaught error with constructor/__proto__ names', len(ERRORS) == n0, ERRORS[n0:n0 + 5])
+    check('N4 R-B5 standing modifier stays a number', isinstance(cur(page)['state']['standing']['v'], (int, float)), cur(page)['state']['standing'])
+
+
+def t_r2_rank0(page):
+    """B7-AC2 R-B6: a skill edited to rank 0 rolls with Disadvantage and stat mod only (Endurance, CON +3)."""
+    fresh(page, [1])
+    select(page, 'Rex')
+    tab(page, 'edit')
+    fill(M(page, 'edit-skill', 'Endurance').locator('[data-testid="edit-skill-rank"]'), 0)
+    tab(page, 'roll')
+    T(page, 'roll-kind-skill').click()
+    if M(page, 'roll-option', 'Endurance').count():
+        M(page, 'roll-option', 'Endurance').first.click()
+    else:
+        T(page, 'untrained-pick').select_option('Endurance')
+    t = roll(page, d20s(15, 7))
+    check('B7-AC2 R-B6 rank 0 skill rolls with Disadvantage, stat mod only (7 + 3)', t == 10 and page.locator('[data-testid="result-d20"]').count() == 2,
+          f'{t} {txt(T(page, "result-mode"))}')
+    done(page)
+
+
+def t_r2_tampered_log(browser, vp):
+    """N4 N8 R-B8: a corrupted stored roll log loads without errors or injected elements."""
+    n0 = len(ERRORS)
+    mut = """log.push(null, 5, 'text', {dice: 'x', who: '<img src=x onerror="window.__xl1=1">', what: '<b>bold</b>', total: '<svg onload="window.__xl2=1">', t: 'bad'},
+        {t: Date.now(), cid: rec.id, who: 'Rex', what: '<img src=x onerror="window.__xl3=1">', kind: 'd20', mode: 'adv',
+         dice: [1, '<img src=x onerror="window.__xl4=1">'], kept: 1, first: ['<img src=x onerror="window.__xl5=1">'], terms: '<i>t</i>',
+         total: 3, degree: '<u>x</u>', typed: true, reroll: true});"""
+    ctx, p = seeded_page(browser, vp, mut, 'r2-log')
+    select(p, 'Rex')
+    tab(p, 'log')
+    p.wait_for_timeout(100)
+    inj = p.locator('[data-testid="view-log"] img, [data-testid="view-log"] svg, [data-testid="view-log"] b, [data-testid="view-log"] i, [data-testid="view-log"] u').count()
+    xs = p.evaluate('() => [1,2,3,4,5].map(i => window["__xl" + i]).filter(Boolean).length')
+    check('N4 R-B8 tampered log injects no elements', inj == 0 and xs == 0, f'{inj} elements, {xs} handlers ran')
+    check('N8 R-B8 tampered log loads without errors', len(ERRORS) == n0 and shown(T(p, 'view-log')), ERRORS[n0:n0 + 5])
+    pick(p, 'stat', 'STR')
+    roll(p, d20s(10))
+    done(p)
+    check('N8 R-B8 rolling after a tampered log still works', len(ERRORS) == n0 and p.evaluate('window.__dccTracker.log()[0].total') == 12, ERRORS[n0:n0 + 5])
+    ctx.close()
+
+
+def t_r2_heal_dead(page):
+    """B4-AC1 R-B19 (lead decision): healing or resting a dead crawler asks for confirmation first.
+    Uses revive-prompt / revive-yes / revive-no from docs/TRACKER-UI.md; a native dialog would be dismissed and recorded."""
+    dialogs = []
+
+    def on_dialog(d):
+        dialogs.append(d.message)
+        d.dismiss()
+    page.on('dialog', on_dialog)
+    try:
+        fresh(page, [1])
+        select(page, 'Rex')
+        take(page, 30, dr=0)
+        for _ in range(3):
+            T(page, 'dying-tick').click()
+        check('B3-AC4 crawler is dead before the heal test', cur(page)['state'].get('dead') is True)
+        for what in ('heal-apply', 'rest-hour', 'potion-healing'):
+            open_heal(page)
+            if what == 'heal-apply':
+                fill(T(page, 'heal-amount'), 2)
+            T(page, what).click()
+            st = cur(page)['state']
+            p = txt(T(page, 'revive-prompt'))
+            check(f'B4-AC1 R-B19 {what} on a dead crawler asks first: "Bring Rex back? (GM\'s call)"', st.get('dead') is True and st['slotsLost'] == 10
+                  and 'Bring Rex back?' in p, f'dead {st.get("dead")}, slotsLost {st["slotsLost"]}, prompt {p!r}, dialogs {dialogs}')
+            if shown(T(page, 'revive-no')):
+                T(page, 'revive-no').click()
+            check(f'B4-AC1 R-B19 {what}: No keeps the crawler dead', cur(page)['state'].get('dead') is True and cur(page)['state']['slotsLost'] == 10)
+            close_sheet(page)
+        open_heal(page)
+        fill(T(page, 'heal-amount'), 2)
+        T(page, 'heal-apply').click()
+        if shown(T(page, 'revive-yes')):
+            T(page, 'revive-yes').click()
+        close_sheet(page)
+        st = cur(page)['state']
+        check('B4-AC1 R-B19 Yes brings the crawler back and heals', not st.get('dead') and st['slotsLost'] == 8 and st['dying'] is None, st)
+    finally:
+        page.remove_listener('dialog', on_dialog)
+
+
+def t_r2_unfinished(page):
+    """B1-AC1 B1-AC2 R-B14 (lead decision): an unfinished crawler code shows a warning listing its problems and still imports."""
+    reset(page)
+    msg = import_codes(page, [R2['code']])
+    if not any(r['identity']['name'] == 'Unfin' for r in recs(page)):
+        btn = page.locator('[data-testid="view-party"] button:visible').filter(has_text=re.compile('add anyway', re.I))
+        if btn.count():
+            btn.first.click()
+    body = txt(T(page, 'import-warn'))
+    listed = shown(T(page, 'import-warn')) and all(pr.rstrip('.') in body for pr in R2['problems'])
+    check('B1-AC2 R-B14 unfinished code shows a warning listing its problems', listed, f'problems {R2["problems"]}; import-warn {body[:300]!r}')
+    check('B1-AC1 R-B14 the import message is ok, not an error', T(page, 'import-msg').first.get_attribute('data-kind') == 'ok', msg)
+    import_codes(page, [CODES['2']])
+    check('B1-AC2 R-B14 a finished code shows no unfinished warning', not shown(T(page, 'import-warn')), txt(T(page, 'import-warn')))
+    check('B1-AC1 R-B14 unfinished code is still imported', any(r['identity']['name'] == 'Unfin' for r in recs(page)), msg)
+
+
+def t_r2_goodmana(page):
+    """B20-AC2 R-B16: Good Mana Refill gives +15 on a crawler whose max mana is above 15."""
+    fresh(page, [2])
+    select(page, 'Marcus')
+    edit(page, 'edit-stat-INT-enh', 20)
+    edit(page, 'edit-mana', 0)
+    open_heal(page)
+    T(page, 'potion-goodmana').click()
+    close_sheet(page)
+    check('B20-AC2 R-B16 Good Mana Refill restores 15 mana (max 20)', cur(page)['state']['mana'] == 15, cur(page)['state']['mana'])
+
+
+AXE_PATHS = [ROOT + '/vendor/node_modules/axe-core/axe.min.js']
+try:
+    import axe_playwright_python as _axe_pkg
+    AXE_PATHS.append(os.path.join(os.path.dirname(_axe_pkg.__file__), 'axe.min.js'))
+except ImportError:
+    pass
+AXE = next((x for x in AXE_PATHS if os.path.exists(x)), None)
+
+
+def t_r2_banner_scroll(browser, vp):
+    """N1 B2-AC2 B11-AC2 V-B1: no sideways scroll on any screen while the can't-save banner shows."""
+    ctx, p = new_page(browser, vp, "Storage.prototype.setItem = function () { throw new DOMException('blocked', 'QuotaExceededError'); };", 'r2-banner')
+    p.goto(URL)
+    p.wait_for_selector('[data-testid="app-title"]')
+    import_codes(p, [CODES['1'], CODES['2']])
+    check('B11-AC2 V-B1 banner is showing for the scroll checks', shown(T(p, 'save-banner')))
+    select(p, 'Rex')
+    for v in ('party', 'status', 'roll', 'log', 'edit'):
+        tab(p, v)
+        check(f'N1 B2-AC2 V-B1 {v} has no sideways scroll with the banner showing', no_hscroll(p),
+              p.evaluate('() => document.documentElement.scrollWidth'))
+    for sheet in ('open-damage', 'open-heal'):
+        tab(p, 'status')
+        T(p, sheet).click()
+        check(f'N1 B2-AC2 V-B1 {sheet} sheet has no sideways scroll with the banner showing', no_hscroll(p),
+              p.evaluate('() => document.documentElement.scrollWidth'))
+        close_sheet(p)
+    ctx.close()
+
+
+def t_r2_axe(browser, vp):
+    """N2 V-N2: axe-core on each screen at this size, light and dark; fails on serious or critical violations (colour contrast included)."""
+    if not check('N2 V-N2 axe-core available (vendor/node_modules/axe-core or pip axe-playwright-python)', AXE is not None, AXE_PATHS):
+        return
+    for scheme in ('light', 'dark'):
+        ctx = browser.new_context(viewport={'width': vp[0], 'height': vp[1]}, color_scheme=scheme)
+        setup(ctx)
+        p = ctx.new_page()
+        watch(p, f'axe-{scheme}@{vp[0]}')
+        p.goto(URL)
+        p.wait_for_selector('[data-testid="app-title"]')
+        import_codes(p, [CODES['1'], CODES['2']])
+        select(p, 'Rex')
+        take(p, 12, dr=0)
+        pick(p, 'attack', 'Warhammer')
+        roll(p, d20s(14))
+        T(p, 'degree-success').click()
+        done(p)
+        screens = [('party', None), ('status', None), ('roll', None), ('roll-result', None), ('log', None), ('edit', None),
+                   ('damage sheet', 'open-damage'), ('heal sheet', 'open-heal')]
+        for name, sheet in screens:
+            close_sheet(p)
+            if name == 'roll-result':
+                pick(p, 'attack', 'Warhammer')
+                roll(p, d20s(14))
+                T(p, 'degree-success').click()
+            elif sheet:
+                tab(p, 'status')
+                T(p, sheet).click()
+            else:
+                tab(p, name)
+            p.add_script_tag(path=AXE)
+            v = p.evaluate("""async () => { const r = await axe.run(document, {resultTypes: ['violations']});
+                return r.violations.filter(x => x.impact === 'serious' || x.impact === 'critical')
+                  .map(x => `${x.id} (${x.impact}) x${x.nodes.length}: ${x.nodes.slice(0, 3).map(n => n.target.join(' ')).join(' | ')}`); }""")
+            check(f'N2 V-N2 axe: {name} ({scheme}) has no serious or critical violations', not v, '; '.join(v)[:700])
+            done(p)
+        close_sheet(p)
+        ctx.close()
+
+
+def t_r2_toast_and_mod(page):
+    """V-N3 the toast clears when switching crawler; V-N4 B14-AC1 the per-roll modifier resets to 0 after a roll."""
+    fresh(page, [1, 2])
+    select(page, 'Rex')
+    take(page, 9, dr=0)
+    open_heal(page)
+    fill(T(page, 'heal-amount'), 1)
+    T(page, 'heal-apply').click()
+    close_sheet(page)
+    old = txt(T(page, 'toast'))
+    select(page, 'Marcus')
+    now = txt(T(page, 'toast')) if shown(T(page, 'toast')) else ''
+    check('V-N3 the toast clears when switching crawler', now == '', f'before {old!r}, after switching {now!r}')
+    select(page, 'Rex')
+    pick(page, 'stat', 'STR')
+    t1 = roll(page, d20s(11), mod=1)
+    done(page)
+    val = T(page, 'roll-mod').first.input_value() if T(page, 'roll-mod').count() else None
+    set_rng(page, d20s(11))
+    T(page, 'roll-go').click()
+    t2 = num(txt(T(page, 'result-total')))
+    done(page)
+    check('B14-AC1 V-N4 the per-roll modifier resets to 0 after a roll', t1 == 14 and val in ('0', '') and t2 == 13,
+          f'first total {t1}, roll-mod after {val!r}, next total {t2}')
+
+
 # ------------------------------------------------------------------ main
 def main():
     global VW
@@ -1271,6 +1737,8 @@ def main():
                 VW = str(vp[0])
                 ctx = browser.new_context(viewport={'width': vp[0], 'height': vp[1]})
                 setup(ctx)
+                outside = []
+                ctx.on('request', lambda r: (not r.url.startswith(('file:', 'data:', 'blob:', 'about:'))) and outside.append(r.url))
                 page = ctx.new_page()
                 watch(page, f'main@{vp[0]}')
                 page.goto(URL)
@@ -1291,7 +1759,26 @@ def main():
                 section('N4', t_hostile, page)
                 section('N6', t_timing, page)
                 section('N2', t_a11y, page)
+                section('R-B4', t_r2_typed_reroll, page)
+                section('R-B5', t_r2_proto_names, page)
+                section('R-B6', t_r2_rank0, page)
+                section('R-B19', t_r2_heal_dead, page)
+                section('R-B14', t_r2_unfinished, page)
+                section('R-B16', t_r2_goodmana, page)
+                section('V-N3', t_r2_toast_and_mod, page)
+                if vp[0] == 1200:  # the slow play-built long-list run once
+                    section('R-B1', t_r2_long_lists_ui, page)
+                hosts = sorted({re.sub(r'^\w+://([^/]+).*$', r'\1', u) for u in outside})
+                check('N7 the page requests nothing outside except Google Fonts', all(h in ('fonts.googleapis.com', 'fonts.gstatic.com') for h in hosts), hosts)
                 ctx.close()
+                section('R-B1 stored', t_r2_long_lists_stored, browser, vp)
+                section('R-B2', t_r2_partial_save, browser, vp)
+                section('R-B7', t_r2_blocked_at_load, browser, vp)
+                section('R-B3', t_r2_two_tabs, browser, vp)
+                section('R-B8', t_r2_tampered_log, browser, vp)
+                section('V-B1', t_r2_banner_scroll, browser, vp)
+                if vp[0] == 390:
+                    section('V-N2', t_r2_axe, browser, vp)
                 section('N1', t_themes, browser, vp)
             browser.close()
         VW = ''

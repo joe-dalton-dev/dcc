@@ -708,3 +708,32 @@ test('Contract: state functions return new records and never mutate their input'
   fn('damage')(opts);
   assert.equal(JSON.stringify(opts), ob);
 });
+
+// ---------------------------------------------------------------- round 2 (reports/review-B.md)
+test('N4 R-B5 a reminder named "constructor" in a DCT1 code keeps a numeric penalty', () => {
+  const good = JSON.parse(Buffer.from(fn('exportCode')(rec(1)).slice(5), 'base64').toString('utf8'));
+  good.state.reminders = [{ t: 'constructor', pen: 0, on: true }, { t: '__proto__', pen: 0, on: true }];
+  let out = null;
+  try { out = fn('importExport')(dct(good)); } catch (e) { out = null; }
+  if (out) for (const r of out.state.reminders) assert.equal(typeof r.pen, 'number', `pen of ${r.t} is ${typeof r.pen}`);
+  if (out) assert.equal(typeof fn('derive')(out).standing, 'number', 'derived standing is a number');
+});
+
+test('N4 R-B5 an attacks key "__proto__" in a DCT1 code does not replace the prototype', () => {
+  const s = Buffer.from(fn('exportCode')(rec(1)).slice(5), 'base64').toString('utf8');
+  const evil = s.replace(/"attacks":\{/, '"attacks":{"__proto__":{"die":"1d6","stat":"STR"},"constructor":{"die":"1d6","stat":"STR"},');
+  assert.notEqual(evil, s, 'fixture has an attacks object');
+  let out = null;
+  try { out = fn('importExport')('DCT1.' + Buffer.from(evil).toString('base64')); } catch (e) { out = null; }
+  if (out) assert.equal(Object.getPrototypeOf(out.attacks), Object.prototype, 'attacks prototype unchanged');
+  assert.equal({}.die, undefined);
+});
+
+test('N4 R-B5 fromCode with a crawler named "__proto__" or "constructor" keeps the name as data', () => {
+  for (const n of ['__proto__', 'constructor']) {
+    const d = clone(gold(1).draft); d.n = n;
+    const r = fn('fromCode')(Rules.encode(d), { now: NOW, id: 'p' });
+    assert.equal(r.identity.name, n);
+    assert.equal(typeof fn('derive')(r).slotValue, 'number');
+  }
+});
