@@ -77,7 +77,7 @@ Root cause (reproduced, confirmed by the GM): after no-double-dipping, some back
 
 ## Workstream B: Party Tracker stage 1
 
-A new page that runs crawlers on one device (phone or the GM's laptop). No shared data yet. Examples use a golden crawler with CON 4 (slot value 2), INT 5 and DEX 6, on Floor 1.
+A new page that runs crawlers on one device (phone or the GM's laptop). No shared data yet. Examples use a golden crawler with CON 4 (slot value 2), INT 5 and DEX 3 (Evade d20 +2), on Floor 1. B3's damage examples use other slot values on purpose.
 
 ### B1. Import crawlers
 - AC1. Pasting one or more `DCC5.` codes adds those crawlers, with stats, skills, ranks and derived values identical to the builder's preview.
@@ -221,3 +221,11 @@ One record per crawler. Anything derivable (mods, slot value, max mana, Evade, a
 3. Human with custom backgrounds and a custom weapon.
 4. Animal with Back Claw from Stray, so Back Claw is blocked as its combat pick.
 5. A build that hits a dead-end Career background.
+
+## Decisions from the mockup review (2026-12-08, GM approved mockups as is)
+
+- Mockups in design/tracker-mockups.html are approved as is; they are the layout reference for workstream B.
+- Evade Major Fail (+Floor) and natural 1 (×2) are applied to the damage BEFORE DR is subtracted.
+- An AI Favor reroll with Advantage or Disadvantage rerolls the whole roll (both d20s), keeping higher or lower as before.
+- Rests clear the injuries they end, automatically, with undo: short rest ends a Minor Injury; long rest ends a Major Injury and a Long-Term Minor Injury and all Fatigued; a full day ends a Long-Term Major Injury.
+- Lead decisions (GM may overrule): a natural 20 does not also add the Floor (only the single highest degree applies); the Health Bar is coloured as a whole by current health (green ≥ 70%, yellow 40–60%, red 10–30%, lost slots grey); a duplicate crawler is matched by name + crawler number, and Replace resets it to the code; a Dying countdown reaching 0 marks the crawler dead (undo available; GM has the final word); an untrained hit gets +Floor on an Amazing Success like any hit; the roll log keeps 50 entries per crawler; Popularity is hidden on Floor 1; action pips are spent automatically by rolls only while an "In combat" switch is on.

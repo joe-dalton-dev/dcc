@@ -1,0 +1,833 @@
+#!/usr/bin/env python3
+"""Browser tests for the Crawler Intake builder (SPEC workstream A, O1, O2, N4, N8).
+
+Usage: python3 tests/e2e/builder/test_builder.py [dist/builder.html]
+Env:   DCC_SEED (default 20261208)  DCC_SWEEP_N (builds per combo and viewport, default 15)
+Writes reports/test_builder.json ({"suite","passed","failed"}), PDFs and PNG renders in reports/pdf/.
+Every check id starts with the AC id it covers. Exit code 1 if any check failed.
+"""
+import sys, os, re, json, base64, random, subprocess, time, traceback
+
+ROOT = '/home/claude/dcc'
+sys.path.insert(0, ROOT + '/tests/support')
+from common import setup  # noqa: E402
+from playwright.sync_api import sync_playwright  # noqa: E402
+
+ARGS = [a for a in sys.argv[1:] if not a.startswith('--')]
+PAGE = os.path.abspath(ARGS[0]) if ARGS else ROOT + '/dist/builder.html'
+URL = 'file://' + PAGE
+SEED = int(os.environ.get('DCC_SEED', '20261208'))
+SWEEP_N = int(os.environ.get('DCC_SWEEP_N', '15'))
+REPORTS = ROOT + '/reports'
+PDFDIR = REPORTS + '/pdf'
+os.makedirs(PDFDIR, exist_ok=True)
+GOLDEN = json.load(open(ROOT + '/tests/golden/builder_golden.json'))['crawlers']
+GOLD = {c['id']: c for c in GOLDEN}
+ST = ['STR', 'INT', 'CON', 'DEX', 'CHA']
+SN = {'STR': 'Strength', 'INT': 'Intelligence', 'CON': 'Constitution', 'DEX': 'Dexterity', 'CHA': 'Charisma'}
+WEAPONS = ['Axe', 'Bow', 'Club', 'Crossbow', 'Dagger', 'Handgun', 'Improvised Weapons', 'Javelin', 'Longsword', 'Polearm',
+           'Quarterstaff', 'Shotgun', 'Shuriken', 'Slingshot', 'Warhammer']
+VIEWPORTS = [(1200, 900), (390, 800)]
+OLD_RULES_LINE = "Animal crawlers and the rolled-stats option aren't built in"
+
+passed, failed, ERRORS = [], [], []
+
+
+def check(cid, cond, detail=''):
+    if cond:
+        passed.append(cid)
+        print('PASS', cid, flush=True)
+    else:
+        d = str(detail)
+        failed.append({'id': cid, 'detail': d[:800]})
+        print('FAIL', cid, '::', d[:300], flush=True)
+    return bool(cond)
+
+
+def section(cid, f, *a, **k):
+    """Run a block of checks; if it crashes, record that as a failure and keep going."""
+    try:
+        return f(*a, **k)
+    except Exception as e:  # noqa: BLE001
+        traceback.print_exc()
+        check(cid + ' ran to completion', False, f'{type(e).__name__}: {str(e).splitlines()[0] if str(e) else ""}')
+        return None
+
+
+def watch(page, tag):
+    page.on('pageerror', lambda e: ERRORS.append(f'{tag} pageerror: {e}'))
+    page.on('console', lambda m: (m.type == 'error' and 'net::' not in m.text) and ERRORS.append(f'{tag} console: {m.text}'))
+
+
+def v1code(draft):
+    """A DCC5 code exactly as the v1 page made them: 'DCC5.' + base64(UTF-8 JSON of pick(p))."""
+    p = draft
+    o = {'m': p['m'], 'an': p['an'], 'sp': p['sp'], 'sz': p['sz'], 'lp': p['lp'], 'n': p['n'], 'no': p['no'], 'pr': p['pr'],
+         'ord': None, 'cb': {'k': p['cb']['k'], 'n': p['cb']['n'], 'st': p['cb']['st']},
+         't': p['t'], 'l': p['l'], 'r': p['r'], 'cl': p['cl'], 'pk': p['pk'], 'od': p['od']}
+    if p['m'] == 'real':
+        o['ra'] = p['ra']
+    else:
+        o['a'] = p['a']
+    return 'DCC5.' + base64.b64encode(json.dumps(o, ensure_ascii=False, separators=(',', ':')).encode('utf-8')).decode()
+
+
+# ------------------------------------------------------------------ page-side helpers
+# Wraps html2canvas (loaded by the page from cdnjs, routed locally) so each PDF page element is inspected
+# just before it is drawn: this is the PDF's source HTML (A6-AC2, A6-AC4).
+INSPECT = r"""
+window.__pdfPages=[];
+(function(){
+ function txt(x){return x?x.textContent.replace(/ /g,' ').trim():''}
+ function inspect(el){
+  const r={w:el.offsetWidth,h:el.offsetHeight,overflow:(el.scrollHeight>el.clientHeight+1)||(el.scrollWidth>el.clientWidth+1),text:el.innerText};
+  r.fields=[...el.querySelectorAll('.l')].map(l=>[txt(l),txt(l.previousElementSibling)]);
+  const ev=[...el.querySelectorAll('.r')].find(x=>/EVADE/i.test(txt(x.querySelector('.k'))));
+  r.evade=ev?[...ev.querySelectorAll('.l')].map(l=>[txt(l),txt(l.previousElementSibling)]):null;
+  r.stats=[...el.querySelectorAll('.sb')].map(b=>b.innerText.replace(/\s+/g,' ').trim());
+  r.hb=[...el.querySelectorAll('.hb > div')].map(d=>(d.firstChild&&d.firstChild.nodeType===3?d.firstChild.textContent:d.textContent).trim());
+  r.tables=[...el.querySelectorAll('table')].map(t=>({head:[...t.querySelectorAll('thead th')].map(txt),rows:[...((t.tBodies[0]||{rows:[]}).rows)].map(tr=>[...tr.cells].map(txt))}));
+  r.cut=[...el.querySelectorAll('td,th,.fl,.hl div,.gr,.tip div')].filter(x=>x.scrollWidth>x.clientWidth+1||x.scrollHeight>x.clientHeight+1).map(x=>txt(x)).filter(Boolean);
+  const P=el.getBoundingClientRect();
+  r.clipped=[...el.querySelectorAll('*')].filter(x=>{const q=x.getBoundingClientRect();return q.width>0&&q.height>0&&(q.bottom>P.bottom+0.5||q.right>P.right+0.5||q.top<P.top-0.5||q.left<P.left-0.5)}).slice(0,10).map(x=>(x.className||x.tagName)+': '+txt(x).slice(0,40));
+  r.fonts=[...document.fonts].filter(f=>f.status==='loaded').map(f=>f.family.replace(/["']/g,''));
+  return r;
+ }
+ let real;
+ Object.defineProperty(window,'html2canvas',{configurable:true,
+  get(){return real?function(el){try{window.__pdfPages.push(inspect(el))}catch(e){window.__pdfPages.push({error:String(e)})}return real.apply(this,arguments)}:undefined},
+  set(v){real=v}});
+})();
+"""
+
+READ_PREVIEW = r"""()=>{
+ const pv=document.querySelector('#card .pv'); if(!pv) return null;
+ const boxes={};
+ pv.querySelectorAll('.pvs span').forEach(s=>{const sm=s.querySelector('small'),b=s.querySelector('b'),em=s.querySelector('em');
+   if(sm&&b) boxes[sm.textContent.trim()]={b:b.textContent.replace(/\s+/g,' ').trim(),em:em?em.textContent.trim():''}});
+ const tables=[...pv.querySelectorAll('table')].map(t=>[...((t.tBodies[0]||{rows:[]}).rows)].map(r=>[...r.cells].map((c,i)=>
+   (i===0&&c.firstChild&&c.firstChild.nodeType===3?c.firstChild.textContent:c.textContent).replace(/\s+/g,' ').trim())));
+ const u=document.querySelectorAll('#untr');
+ return {text:pv.innerText,head:(pv.querySelector('.pvh')||pv).innerText,boxes,tables,untrCount:u.length,
+   untr:u.length?u[0].textContent.replace(/\s+/g,' ').trim():null,untrInPv:!!pv.querySelector('#untr')};
+}"""
+
+READ_RULES = r"""()=>{
+ try{
+  const R=window.DCCRules, B=window.__dccBuilder;
+  if(!R) return {error:'window.DCCRules is missing'};
+  if(!B||typeof B.draft!=='function') return {error:'window.__dccBuilder.draft is missing'};
+  const d=B.draft(), st=R.stats(d), sk=R.skills(d);
+  return {stats:st, derived:R.derived(d), skills:sk.map(s=>s.n),
+    attacks:sk.filter(s=>s.kind==='Attack'||s.sp).map(s=>Object.assign({n:s.n,rk:s.rk},R.attackLine(s,st))),
+    note:R.UNTRAINED_NOTE, problems:R.problems(d)};
+ }catch(e){return {error:String(e)}}
+}"""
+
+
+def nav_texts(p):
+    return [t.strip() for t in p.locator('#card .nav button').all_inner_texts()]
+
+
+def has_next(p):
+    return 'Next' in nav_texts(p)
+
+
+def click_next(p):
+    p.locator('#card .nav button', has_text=re.compile(r'^\s*Next\s*$')).first.click()
+
+
+def click_forward(p):
+    """The forward nav button, whatever its label ('Next' or 'Skip for now')."""
+    p.locator('#card .nav button').last.click()
+
+
+def reset(p):
+    try:
+        p.evaluate('()=>{try{localStorage.clear()}catch(e){}}')
+    except Exception:  # noqa: BLE001
+        pass
+    p.goto('about:blank')
+    p.goto(URL)
+    p.wait_for_selector('#card [data-mode]')
+
+
+def steps_base(m):
+    return 1 + (8 if m == 'who' else 10)  # index of the first life path stage
+
+
+def pip(m, what):
+    b = steps_base(m)
+    return b + {'e0': 0, 'e1': 1, 'e2': 2, 'e3': 3, 'stats': 4, 'combat': 5, 'fin': 6}[what]
+
+
+def start(p, m, an, sp='Cat', sz='Small'):
+    p.click(f'#card [data-mode="{m}"]')
+    p.click(f'#card [data-an="{1 if an else 0}"]')
+    if an:
+        p.fill('#f-sp', sp)
+        p.click(f'#card [data-sz="{sz}"]')
+    click_next(p)
+
+
+def answer(p, m, vals):
+    key = 'a' if m == 'who' else 'ra'
+    for v in vals:
+        p.click(f'#card [data-{key}="{v}"]')
+
+
+def bg_button(p, b):
+    return p.locator(f'#card .bgs [data-bg="{b}"]')
+
+
+def do_stage(p, i, L):
+    if L['b'] == -1:
+        p.click('#card [data-bg="-1"]')
+        p.fill(f'#cn{i}', L['cn'])
+        for j, c in enumerate(L['cs']):
+            p.fill(f'#card [data-cs="{i}.{j}"]', c['n'])
+            if c['st']:
+                sel = p.locator(f'#card [data-cst="{i}.{j}"]')
+                if sel.count():
+                    sel.select_option(c['st'])
+    else:
+        p.click(f'#card [data-bg="{L["b"]}"]')
+        for n in L['pk']:
+            p.click(f'#card [data-pk="{n}"]')
+
+
+def do_combat_pick(p, cb):
+    k = cb['k']
+    if k == 'weapon':
+        if cb.get('custom') or cb['n'] not in WEAPONS:
+            p.click('#card [data-wp="__custom"]')
+            p.fill('#cbn', cb['n'])
+            p.select_option('#cbs', cb['st'])
+        else:
+            p.click(f'#card [data-wp="{cb["n"]}"]')
+    elif k == 'spell':
+        p.click(f'#card [data-sp="{cb["n"]}"]')
+    else:
+        p.click(f'#card [data-fs="{cb["n"]}"]')
+
+
+def fill_finish(p, d):
+    for f in ['n', 'no', 'pr', 't', 'l', 'r', 'cl', 'pk', 'od']:
+        if d.get(f):
+            p.fill(f'#f-{f}', d[f])
+
+
+def read_clipboard_after(p, selector):
+    p.evaluate("()=>navigator.clipboard.writeText('').catch(()=>{})")
+    p.click(selector)
+    t = ''
+    for _ in range(40):
+        try:
+            t = p.evaluate('()=>navigator.clipboard.readText()')
+        except Exception:  # noqa: BLE001
+            t = ''
+        if t:
+            break
+        time.sleep(0.1)
+    if not t:
+        fb = p.locator('#fallback')
+        if fb.count() and fb.is_visible():
+            t = fb.input_value()
+    return t
+
+
+def pdf_pages(path):
+    try:
+        from pypdf import PdfReader
+    except ImportError:
+        subprocess.run([sys.executable, '-m', 'pip', 'install', '-q', '--break-system-packages', 'pypdf'], check=False)
+        from pypdf import PdfReader
+    r = PdfReader(path)
+    return [(float(pg.mediabox.width), float(pg.mediabox.height)) for pg in r.pages]
+
+
+def render_png(path):
+    prefix = path[:-4]
+    if subprocess.run(['which', 'pdftoppm'], capture_output=True).returncode == 0:
+        subprocess.run(['pdftoppm', '-r', '72', '-png', path, prefix], check=False)
+    else:
+        try:
+            import fitz  # PyMuPDF
+            doc = fitz.open(path)
+            for i, pg in enumerate(doc):
+                pg.get_pixmap(dpi=72).save(f'{prefix}-{i + 1}.png')
+        except ImportError:
+            print('note: no pdftoppm or PyMuPDF; PNG renders skipped')
+
+
+def save_pdf(p, n_before, name, msg_sel, timeout=120000):
+    """Wait for the stubbed downloads to collect a new file; write it to reports/pdf; return (path, pages)."""
+    try:
+        p.wait_for_function(f'window.__saved.length>{n_before}', timeout=timeout)
+    except Exception:  # noqa: BLE001
+        return None, None, p.inner_text(msg_sel) if p.locator(msg_sel).count() else ''
+    s = p.evaluate('window.__saved')[-1]
+    path = f'{PDFDIR}/{name}.pdf'
+    open(path, 'wb').write(base64.b64decode(s['b64']))
+    render_png(path)
+    return path, pdf_pages(path), s['filename']
+
+
+# ------------------------------------------------------------------ shared assertions
+def attack_dmg_ok(ex, dmg):
+    if ex['dmg'] is not None:
+        return dmg == ex['dmg']
+    return dmg.startswith(ex['dmgStartsWith']) and dmg.endswith(ex['dmgEndsWith'])
+
+
+def check_untrained_text(cid, t):
+    t = t or ''
+    pats = [r'Disadvantage', r'stat mod', r'1 \+ STR', r'Rank 1', r'2[- ]hour', r'Floors? 1[–-]2', r'(?i)spells', r'Passive']
+    miss = [x for x in pats if not re.search(x, t)]
+    return check(cid, not miss, f'missing {miss} in: {t[:200]}')
+
+
+def check_pdf_page(tag, gold, pg, prev_atk):
+    """A2/A3/A6/A7/O2 checks on the inspected source of one PDF page."""
+    ex, gid = gold['expected'], gold['id']
+    if not pg or pg.get('error'):
+        check(f'A6-AC4 {tag} golden {gid}: PDF page source captured', False, pg)
+        return
+    fields = {}
+    for k, v in pg['fields']:
+        fields.setdefault(k, v)
+    check(f'A2-AC1 {tag} golden {gid}: PDF Level field shows 1', fields.get('Level') == '1', fields.get('Level'))
+    check(f'A3-AC1 {tag} golden {gid}: PDF footer has an Untrained cell', 'Untrained' in pg['text'], pg['text'][-300:])
+    ev = dict(pg['evade'] or [])
+    d = ex['derived']
+    if d['dodge'] > 0:
+        check(f'A7-AC1 {tag} golden {gid}: PDF Evade Buffs shows "{ex["pdfEvadeBuffs"]}"', ev.get('Buffs') == ex['pdfEvadeBuffs'], pg['evade'])
+    check(f'A6-AC4 O2 {tag} golden {gid}: PDF Evade DEX field = DEX mod', ev.get('DEX') == str(d['dexMod']), pg['evade'])
+    check(f'A6-AC4 O2 {tag} golden {gid}: PDF max mana = INT score', fields.get('Max (= INT)') == str(d['maxMana']), fields.get('Max (= INT)'))
+    check(f'A6-AC4 O2 {tag} golden {gid}: PDF Health Bar is 10 slots of the slot value',
+          pg['hb'] == [str(d['slotValue'])] * 10, pg['hb'])
+    want_stats = [f'{t} {SN[t]} {ex["stats"][t]} / {ex["stats"][t]} +{ex["mods"][t]}' for t in ST]
+    check(f'A6-AC4 O2 {tag} golden {gid}: PDF stats and mods', pg['stats'] == want_stats, pg['stats'])
+    atk_t = next((t for t in pg['tables'] if t['head'] and t['head'][0] == 'Name' and any('Damage' in h for h in t['head'])), None)
+    sk_t = next((t for t in pg['tables'] if any(h == 'Rank' for h in t['head'])), None)
+    if atk_t:
+        rows = [r for r in atk_t['rows'] if r and r[0]]
+        check(f'A6-AC4 O2 {tag} golden {gid}: PDF attacks match the preview',
+              [(r[0], r[2]) for r in rows] == [(a[0], a[2]) for a in prev_atk], (rows, prev_atk))
+    else:
+        check(f'A6-AC2 {tag} golden {gid}: PDF has an attacks table', False, [t['head'] for t in pg['tables']])
+    if sk_t:
+        rows = [r for r in sk_t['rows'] if r and r[0]]
+        check(f'A6-AC4 O2 {tag} golden {gid}: PDF skills list matches', [r[0] for r in rows] == ex['skills'], [r[0] for r in rows])
+        check(f'A6-AC2 {tag} golden {gid}: PDF skills table has room for 15 skills', len(sk_t['rows']) >= 15, len(sk_t['rows']))
+    else:
+        check(f'A6-AC2 {tag} golden {gid}: PDF has a skills table', False, [t['head'] for t in pg['tables']])
+    check(f'A6-AC2 {tag} golden {gid}: PDF page content not cut off', not pg['clipped'] and not pg['cut'],
+          {'outside_page': pg['clipped'][:6], 'cut': pg['cut'][:8]})
+    fams = set(pg['fonts'])
+    check(f'A6-AC2 {tag} golden {gid}: PDF fonts loaded (Bungee, Barlow, Barlow Condensed)',
+          {'Bungee', 'Barlow', 'Barlow Condensed'} <= fams, sorted(fams))
+
+
+def check_pdf_file(tag, label, path, pages, n_expected):
+    if not path:
+        check(f'A6-AC1 {tag} {label}: PDF saved', False, pages)
+        return
+    check(f'A6-AC1 {tag} {label}: PDF has {n_expected} page(s)', pages is not None and len(pages) == n_expected,
+          f'{len(pages) if pages else None} pages')
+    if pages:
+        ok = all(w <= 595.28 + 0.5 and h <= 792 + 0.5 for w, h in pages)
+        check(f'A6-AC2 {tag} {label}: page size fits both A4 and Letter', ok, pages[:2])
+
+
+# ------------------------------------------------------------------ golden builds
+def build_golden(p, gold, tag, hooks=None):
+    hooks = hooks or {}
+    d = gold['draft']
+    gid = gold['id']
+    reset(p)
+    start(p, d['m'], d['an'], d.get('sp') or 'Cat', d.get('sz') or 'Small')
+    answer(p, d['m'], d['a'] if d['m'] == 'who' else d['ra'])
+    no_next = []
+    for i, L in enumerate(d['lp']):
+        if f'stage{i}' in hooks:
+            hooks[f'stage{i}'](p)
+        do_stage(p, i, L)
+        if L['b'] == -1:
+            click_forward(p)
+        else:
+            if not has_next(p):
+                no_next.append((i, nav_texts(p)))
+            click_forward(p)
+    check(f'A1-AC2 {tag} golden {gid}: Next shows after two picks on every book background', not no_next, no_next)
+    if 'stats' in hooks:
+        hooks['stats'](p)
+    click_forward(p)  # stats
+    p.click(f'#card [data-cb="{d["cb"]["k"]}"]') if 'combat' not in hooks else hooks['combat'](p)
+    do_combat_pick(p, d['cb'])
+    click_forward(p)
+    fill_finish(p, d)
+
+
+def verify_finish(p, gold, tag, pdf=False):
+    ex, gid = gold['expected'], gold['id']
+    d = ex['derived']
+    warn = p.locator('#card .warn')
+    check(f'O1 {tag} golden {gid}: Finish step has no warning', warn.count() == 0, warn.all_inner_texts())
+    check(f'O1 {tag} golden {gid}: sheet shows 11 of 11 skills', '11 of 11' in p.inner_text('#sheet'))
+    pv = p.evaluate(READ_PREVIEW)
+    if not check(f'O2 {tag} golden {gid}: preview present', pv is not None):
+        return None
+    check(f'A2-AC1 {tag} golden {gid}: preview header shows Level 1', 'Level 1' in pv['head'], pv['head'])
+    check(f'A3-AC1 {tag} golden {gid}: preview has one #untr note', pv['untrCount'] == 1 and pv['untrInPv'], pv['untrCount'])
+    check_untrained_text(f'A3-AC2 {tag} golden {gid}: preview untrained note wording', pv['untr'])
+    B = pv['boxes']
+    check(f'A7-AC1 {tag} golden {gid}: preview Evade shows "{ex["previewEvade"]}"', B.get('Evade', {}).get('b') == ex['previewEvade'], B.get('Evade'))
+    bad = []
+    for t in ST:
+        s = ex['stats'][t]
+        box = B.get(SN[t], {})
+        if box.get('b') != f'{s} / {s}' or f'+{ex["mods"][t]}' not in box.get('em', ''):
+            bad.append((t, box))
+    check(f'O2 {tag} golden {gid}: preview stats and mods', not bad, bad)
+    check(f'O2 {tag} golden {gid}: preview Health bar 10 x {d["slotValue"]}', f'10 × {d["slotValue"]}' in B.get('Health bar', {}).get('b', ''), B.get('Health bar'))
+    check(f'O2 {tag} golden {gid}: preview Mana {d["maxMana"]} / {d["maxMana"]}', B.get('Mana', {}).get('b') == f'{d["maxMana"]} / {d["maxMana"]}', B.get('Mana'))
+    check(f'O2 {tag} golden {gid}: preview AI Favor and size', B.get('AI Favor · Size', {}).get('b') == f'{d["aiFavor"]} · {d["size"]}', B.get('AI Favor · Size'))
+    atk_rows = pv['tables'][0] if pv['tables'] else []
+    sk_rows = pv['tables'][1] if len(pv['tables']) > 1 else []
+    exp_atk = ex['attacks']
+    atk_ok = [r[0] for r in atk_rows] == [a['n'] for a in exp_atk] and all(
+        r[1] == a['hit'].replace('d20 + ', '') and attack_dmg_ok(a, r[2]) for r, a in zip(atk_rows, exp_atk))
+    check(f'O2 {tag} golden {gid}: preview attack lines match the hand-computed values', atk_ok, atk_rows)
+    check(f'O2 {tag} golden {gid}: preview lists the 11 expected skills', [r[0] for r in sk_rows] == ex['skills'], [r[0] for r in sk_rows])
+
+    # A8-AC2: the rules module and the preview agree, and both agree with the hand-computed values
+    rs = p.evaluate(READ_RULES)
+    if check(f'A8-AC1 {tag} golden {gid}: window.DCCRules and __dccBuilder.draft available', 'error' not in rs, rs.get('error')):
+        rd = rs['derived']
+        diff = {k: (rd.get(k), v) for k, v in d.items() if rd.get(k) != v}
+        check(f'A8-AC2 {tag} golden {gid}: DCCRules.derived(draft) equals golden values', not diff, diff)
+        check(f'A8-AC2 {tag} golden {gid}: DCCRules.stats(draft) equals golden stats', rs['stats'] == ex['stats'], rs['stats'])
+        check(f'A8-AC2 {tag} golden {gid}: DCCRules.skills(draft) equals preview skills', rs['skills'] == [r[0] for r in sk_rows] and len(rs['skills']) == 11, rs['skills'])
+        ev = f'd20 +{rd.get("dexMod")}' + (f' +{rd.get("dodge")} Dodge' if rd.get('dodge') else '')
+        pv_match = (B.get('Evade', {}).get('b') == ev and f'10 × {rd.get("slotValue")}' in B.get('Health bar', {}).get('b', '')
+                    and B.get('Mana', {}).get('b') == f'{rd.get("maxMana")} / {rd.get("maxMana")}'
+                    and B.get('AI Favor · Size', {}).get('b', '').startswith(f'{rd.get("aiFavor")} ·'))
+        check(f'A8-AC2 {tag} golden {gid}: preview shows the DCCRules.derived numbers', pv_match, (rd, B))
+        a_match = [(a['n'], f'{a["rk"]} + {a["hit"].split(" + ")[-1]}', a['dmg']) for a in rs['attacks']] == [(r[0], r[1], r[2]) for r in atk_rows]
+        check(f'A6-AC4 O2 {tag} golden {gid}: preview attacks equal DCCRules.attackLine', a_match, (rs['attacks'], atk_rows))
+        check(f'A3-AC1 {tag} golden {gid}: #untr holds DCCRules.UNTRAINED_NOTE',
+              re.sub(r'\s+', ' ', (rs.get('note') or '')).strip() == (pv['untr'] or ''), (rs.get('note'), pv['untr']))
+
+    # Text sheet (Copy character sheet)
+    txt = read_clipboard_after(p, '#cpSheet')
+    lines = txt.split('\n')
+    check(f'A2-AC1 {tag} golden {gid}: text sheet line starts "Level: 1 "', any(x.startswith('Level: 1 ') for x in lines),
+          [x for x in lines if x.startswith('Level')] or txt[:120])
+    check(f'A7-AC1 {tag} golden {gid}: text sheet Evade line', ex['textEvade'] in lines, [x for x in lines if 'Evade' in x])
+    last = [x for x in lines if x.strip()][-1] if txt.strip() else ''
+    check(f'A3-AC1 {tag} golden {gid}: text sheet ends with "Untrained skills: " line', last.startswith('Untrained skills: '), last[:120])
+    check_untrained_text(f'A3-AC2 {tag} golden {gid}: text sheet untrained wording', last)
+    ts_ok = (f'Health bar: 10 slots of {d["slotValue"]} ({d["health"]} total)' in txt and f'Max Mana: {d["maxMana"]} ' in txt
+             and all(f'  {r[0]} | d20 + {r[1]} | {r[2]} |' in txt for r in atk_rows))
+    check(f'O2 {tag} golden {gid}: text sheet health, mana and attack lines match the preview', ts_ok, txt[:600])
+    code = read_clipboard_after(p, '#cpCode')
+    check(f'A5-AC2 {tag} golden {gid}: party code starts DCC5.', code.startswith('DCC5.'), code[:20])
+
+    if pdf:
+        n_saved = p.evaluate('window.__saved.length')
+        n_pages = p.evaluate('window.__pdfPages.length')
+        p.click('#dlSheet')
+        path, pages, fn = save_pdf(p, n_saved, f'golden{gid}-{tag.strip("[]")}', '#imsg')
+        check_pdf_file(tag, f'golden {gid} single sheet', path, pages if path else fn, 1)
+        new = p.evaluate('window.__pdfPages').__getitem__(slice(n_pages, None))
+        check(f'A6-AC1 {tag} golden {gid}: one page drawn for one crawler', len(new) == 1, len(new))
+        json.dump(new, open(f'{PDFDIR}/golden{gid}-{tag.strip("[]")}-source.json', 'w'), indent=1)
+        if new:
+            check_pdf_page(tag, gold, new[0], atk_rows)
+    return code
+
+
+# ------------------------------------------------------------------ directed scenarios
+def run_goldens(b, vp, pdf):
+    tag = f'[{vp[0]}]'
+    ctx = b.new_context(viewport={'width': vp[0], 'height': vp[1]}, permissions=['clipboard-read', 'clipboard-write'])
+    setup(ctx)
+    ctx.add_init_script(INSPECT)
+    p = ctx.new_page()
+    p.set_default_timeout(8000)
+    watch(p, f'goldens{tag}')
+    codes = {}
+
+    # Golden 1 (+ N4 hostile name)
+    def g1():
+        build_golden(p, GOLD[1], tag)
+        codes[1] = verify_finish(p, GOLD[1], tag, pdf=pdf)
+        p.fill('#f-n', 'Dana <b>x</b>')
+        bad = p.evaluate("()=>[...document.querySelectorAll('#card .pv b, #sheet b, #sheet h3 *')].some(e=>e.tagName==='B'&&e.textContent==='x')")
+        shown = '<b>x</b>' in p.inner_text('#card .pv')
+        check(f'N4 {tag}: typed HTML in the name is shown as text, not markup', not bad and shown, {'b_element': bad, 'literal_shown': shown})
+        p.fill('#f-n', GOLD[1]['draft']['n'])
+    section(f'O1 {tag} golden 1', g1)
+
+    def g2():
+        build_golden(p, GOLD[2], tag)
+        codes[2] = verify_finish(p, GOLD[2], tag, pdf=pdf)
+    section(f'O1 {tag} golden 2', g2)
+
+    # Golden 3: custom backgrounds and weapon; Handgun from Military is disabled (A4-AC2 general rule)
+    def g3_combat(p):
+        p.click('#card [data-cb="weapon"]')
+        hg = p.locator('#card [data-wp="Handgun"]')
+        check(f'A4-AC2 {tag}: Handgun disabled after Military gave Handgun', hg.is_disabled())
+        check(f'A4-AC2 {tag}: Handgun says "already have this"', 'already have this' in hg.inner_text(), hg.inner_text())
+        check(f'A4-AC2 {tag}: Warhammer (not held) stays enabled', p.locator('#card [data-wp="Warhammer"]').is_enabled())
+
+    def g3():
+        build_golden(p, GOLD[3], tag, {'combat': g3_combat})
+        codes[3] = verify_finish(p, GOLD[3], tag, pdf=pdf)
+    section(f'O1 {tag} golden 3', g3)
+
+    # Golden 4: animal; Back Claw from Stray; Magic only at INT 4+
+    def g4_combat(p):
+        cbs = p.locator('#card [data-cb]')
+        kinds = [cbs.nth(i).get_attribute('data-cb') for i in range(cbs.count())]
+        check(f'A4-AC1 {tag}: animal combat options are exactly Tooth and claw + Magic', kinds == ['nat', 'spell'], kinds)
+        check(f'A4-AC1 {tag}: option labels', 'Tooth and claw' in p.inner_text('#card [data-cb="nat"]') and 'Magic' in p.inner_text('#card [data-cb="spell"]'))
+        check(f'A4-AC1 {tag}: Magic disabled at Intelligence 3', p.locator('#card [data-cb="spell"]').is_disabled())
+        m = GOLD[4]['draft']['m']
+        p.click(f'#pips [data-go="{pip(m, "stats")}"]')
+        rows = p.locator('#card .orow b').all_inner_texts()
+        i = rows.index('Intelligence')
+        p.click(f'#card [data-up="{i}"]')
+        p.click(f'#pips [data-go="{pip(m, "combat")}"]')
+        check(f'A4-AC1 {tag}: Magic enabled once Intelligence is 4', p.locator('#card [data-cb="spell"]').is_enabled())
+        p.click(f'#pips [data-go="{pip(m, "stats")}"]')
+        p.click(f'#card [data-dn="{i - 1}"]')
+        p.click(f'#pips [data-go="{pip(m, "combat")}"]')
+        check(f'A4-AC1 {tag}: Magic disabled again at Intelligence 3', p.locator('#card [data-cb="spell"]').is_disabled())
+        p.click('#card [data-cb="nat"]')
+        fs = p.locator('#card [data-fs]')
+        names = [fs.nth(i).get_attribute('data-fs') for i in range(fs.count())]
+        check(f'A4-AC1 {tag}: natural weapons are Bite and Back Claw', sorted(names) == ['Back Claw', 'Bite'], names)
+        bc = p.locator('#card [data-fs="Back Claw"]')
+        check(f'A4-AC2 {tag}: Back Claw disabled when taken from Stray', bc.is_disabled())
+        check(f'A4-AC2 {tag}: Back Claw shows the reason "already have this"', 'already have this' in bc.inner_text(), bc.inner_text())
+        check(f'A4-AC2 {tag}: Bite stays enabled', p.locator('#card [data-fs="Bite"]').is_enabled())
+        card = p.inner_text('#card')
+        check(f'A4-AC3 {tag}: natural weapon note says "GM ruling"', 'GM ruling' in card and 'check this with your GM' not in card,
+              [x for x in card.split('\n') if 'GM' in x])
+
+    def g4():
+        build_golden(p, GOLD[4], tag, {'combat': g4_combat})
+        codes[4] = verify_finish(p, GOLD[4], tag, pdf=pdf)
+    section(f'O1 {tag} golden 4', g4)
+
+    # Golden 5: dead-end Career and Hobby backgrounds, roll, then back-edit clash
+    g5 = GOLD[5]
+    de = g5['deadEnds']
+
+    def dead_checks(p, stage_name, dead, open_):
+        for x in dead:
+            el = bg_button(p, x['b'])
+            want = 'Not available: you already have ' + ' and '.join(x['clash'])
+            check(f'A1-AC1 {tag}: {stage_name} "{x["name"]}" disabled', el.is_disabled())
+            check(f'A1-AC1 {tag}: {stage_name} "{x["name"]}" names the clash', want in el.inner_text(), el.inner_text())
+        for x in open_:
+            check(f'A1-AC2 {tag}: {stage_name} "{x["name"]}" (one clash) stays selectable', bg_button(p, x['b']).is_enabled())
+
+    def g5_career(p):
+        dead_checks(p, 'Career', de['career_dead'], de['career_open_with_one_clash'])
+        deadset = set(p.locator('#card .bgs [data-bg][disabled]').evaluate_all('els=>els.map(e=>e.dataset.bg)')) | {str(x['b']) for x in de['career_dead']}
+        bad = []
+        for k in range(60):
+            p.click('#card [data-roll]')
+            sel = p.locator('#card .bgs [data-bg].sel')
+            if sel.count() == 0:
+                bad.append((k, 'nothing selected', p.locator('#card .note').all_inner_texts()))
+                continue
+            bsel = sel.first.get_attribute('data-bg')
+            if bsel in deadset or sel.first.is_disabled():
+                bad.append((k, bsel))
+        check(f'A1-AC4 {tag}: 60 rolls never select a dead-end background', not bad, bad[:5])
+        mm = de['career_open_with_one_clash'][0]
+        p.click(f'#card [data-bg="{mm["b"]}"]')
+        dec = p.locator('#card [data-pk="Deception"]')
+        check(f'A1-AC1 {tag}: Deception (held) is disabled inside Middle Manager', dec.is_disabled())
+        check(f'A1-AC1 {tag}: Deception says "you already have this"', 'you already have this' in dec.inner_text(), dec.inner_text())
+
+    def g5_hobby(p):
+        dead_checks(p, 'Hobby', de['hobby_dead'], [])
+
+    def run_g5():
+        build_golden(p, g5, tag, {'stage2': g5_career, 'stage3': g5_hobby})
+        codes[5] = verify_finish(p, g5, tag, pdf=pdf)
+        m = g5['draft']['m']
+        # A1-AC1: the combat pick (Pugilism) counts; Childhood Problem Child and Gymnast are now dead ends
+        p.click(f'#pips [data-go="{pip(m, "e0")}"]')
+        dead_checks(p, 'Childhood (after combat pick)', de['childhood_dead_after_combat'], [])
+        check(f'A1-AC1 {tag}: the selected background (Military Brat) is not disabled', bg_button(p, 4).is_enabled())
+        # A1-AC3: change Childhood to an own background that also has Perception (Hobby picked Perception)
+        do_stage(p, 0, {'b': -1, 'cn': 'Scout', 'cs': [{'n': 'Perception', 'st': ''}, {'n': 'Knots', 'st': 'DEX'}]})
+        e3 = p.locator(f'#pips [data-go="{pip(m, "e3")}"]')
+        cls = e3.get_attribute('class') or ''
+        aria = e3.get_attribute('aria-label') or ''
+        check(f'A1-AC3 {tag}: later stage pip gets class "bad"', 'bad' in cls.split(), cls)
+        check(f'A1-AC3 {tag}: later stage pip aria-label ends ", needs attention"', aria.endswith(', needs attention'), aria)
+        for other in ['e1', 'e2']:
+            c2 = p.locator(f'#pips [data-go="{pip(m, other)}"]').get_attribute('class') or ''
+            check(f'A1-AC3 {tag}: untouched stage {other} pip not flagged', 'bad' not in c2.split(), c2)
+        p.click(f'#pips [data-go="{pip(m, "e3")}"]')
+        check(f'A1-AC3 {tag}: later stage card shows one .warn', p.locator('#card .warn').count() == 1, p.locator('#card .warn').all_inner_texts())
+        p.click(f'#pips [data-go="{pip(m, "fin")}"]')
+        w = ' '.join(p.locator('#card .warn').all_inner_texts())
+        check(f'A1-AC3 {tag}: Finish lists the clash ("No double dipping")', 'No double dipping' in w, w)
+    section(f'O1 {tag} golden 5', run_g5)
+
+    # Party tab, rules tab
+    def party():
+        p.click('#t-party')
+        check(f'A5-AC2 {tag}: party code box placeholder starts DCC5.', (p.get_attribute('#paste', 'placeholder') or '').startswith('DCC5.'),
+              p.get_attribute('#paste', 'placeholder'))
+        ui_codes = [codes[k] for k in sorted(codes) if codes.get(k)]
+        p.click('#clearParty')
+        p.fill('#paste', '\n'.join(ui_codes))
+        p.click('#addCode')
+        rows = p.locator('#pbody table.stack').first.locator('tbody tr')
+        check(f'A2-AC1 {tag}: party table has every crawler', rows.count() == len(ui_codes), (rows.count(), p.inner_text('#pmsg')))
+        tags = [rows.nth(i).locator('td').first.locator('.tag').inner_text() for i in range(rows.count())]
+        check(f'A2-AC1 {tag}: party table tag line shows Level 1 for every crawler', tags and all('Level 1' in t for t in tags), tags)
+        # v1-format codes still import (DCC5 codes unchanged), hostile name escaped (N4)
+        p.click('#clearParty')
+        hostile = json.loads(json.dumps(GOLD[1]['draft']))
+        hostile['n'] = 'Dana <b>x</b>'
+        p.fill('#paste', '\n'.join([v1code(GOLD[k]['draft']) for k in sorted(GOLD)] + [v1code(hostile)]))
+        p.click('#addCode')
+        msg = p.inner_text('#pmsg')
+        check(f'A8-AC2 {tag}: codes made the v1 way import (6 crawlers)', 'Added 6' in msg, msg)
+        bad = p.evaluate("()=>[...document.querySelectorAll('#pbody b')].some(e=>e.textContent==='x')")
+        check(f'N4 {tag}: hostile name in an imported code is escaped in the party view', not bad and '<b>x</b>' in p.inner_text('#pbody'))
+        if pdf:
+            p.click('#clearParty')
+            p.fill('#paste', '\n'.join(v1code(GOLD[k]['draft']) for k in sorted(GOLD)))
+            p.click('#addCode')
+            n = p.locator('#pbody table.stack').first.locator('tbody tr').count()
+            n_saved = p.evaluate('window.__saved.length')
+            n_pages = p.evaluate('window.__pdfPages.length')
+            p.click('#dlAll')
+            path, pages, fn = save_pdf(p, n_saved, f'party-{tag.strip("[]")}', '#pmsg', timeout=180000)
+            check_pdf_file(tag, f'party of {n}', path, pages if path else fn, n)
+            new = p.evaluate('window.__pdfPages')[n_pages:]
+            json.dump(new, open(f'{PDFDIR}/party-{tag.strip("[]")}-source.json', 'w'), indent=1)
+            check(f'A6-AC1 {tag}: party PDF draws one page per crawler', len(new) == n == len(GOLD), (len(new), n))
+            for k, pg in zip(sorted(GOLD), new):
+                gx = GOLD[k]
+                exp_rows = [(a['n'], a['hit'].replace('d20 + ', ''), a['dmg']) for a in gx['expected']['attacks']]
+                # spell damage is an open question: take it from the page itself for the comparison
+                atk_t = next((t for t in pg.get('tables', []) if t['head'] and t['head'][0] == 'Name' and any('Damage' in h for h in t['head'])), {'rows': []})
+                pdf_rows = [r for r in atk_t['rows'] if r and r[0]]
+                exp_rows = [(n_, h, dm if dm is not None else next((r[2] for r in pdf_rows if r[0] == n_), '')) for n_, h, dm in exp_rows]
+                check_pdf_page(f'{tag} party', gx, pg, exp_rows)
+        p.click('#t-rules')
+        rules = p.inner_text('#v-rules')
+        check(f'A5-AC1 {tag}: GM rules tab no longer says animals aren\'t built in', OLD_RULES_LINE not in rules)
+        p.click('#t-intake')
+    section(f'A2-AC1 {tag} party and rules tabs', party)
+
+    def a8_ac1():
+        has = p.evaluate("""()=>{const R=window.DCCRules;if(!R)return 'missing';
+          const need=['modOf','rankDie','stats','skills','derived','attackLine','problems','encode','decode','heldOutside','clash','deadEnd','stageWarning','dodgeRank'];
+          const miss=need.filter(f=>typeof R[f]!=='function');return miss.length?'missing '+miss.join(','):'ok'}""")
+        check(f'A8-AC1 {tag}: page exposes window.DCCRules with the contract functions', has == 'ok', has)
+    section(f'A8-AC1 {tag}', a8_ac1)
+    ctx.close()
+
+
+def run_no_downloads(b):
+    """A6-AC3: no downloads stub (window.claude absent); fonts and libraries still routed offline."""
+    class NoStub:
+        def __init__(self, c):
+            self.c = c
+
+        def add_init_script(self, *a, **k):
+            pass
+
+        def route(self, *a, **k):
+            return self.c.route(*a, **k)
+    ctx = b.new_context(viewport={'width': 1200, 'height': 900})
+    setup(NoStub(ctx))
+    p = ctx.new_page()
+    p.set_default_timeout(8000)
+    errs = []
+    p.on('pageerror', lambda e: errs.append(str(e)))
+    watch(p, 'no-downloads')
+    p.goto(URL)
+    p.click('#t-party')
+    p.click('#clearParty')
+    p.fill('#paste', v1code(GOLD[1]['draft']) + '\n' + v1code(GOLD[4]['draft']))
+    p.click('#addCode')
+    p.click('#dlAll')
+    try:
+        p.wait_for_function("document.querySelector('#pmsg').textContent.includes(\"isn't available\")", timeout=10000)
+    except Exception:  # noqa: BLE001
+        pass
+    msg = p.inner_text('#pmsg')
+    check('A6-AC3: without downloads, Download all explains what to do ("isn\'t available")', "isn't available" in msg, msg)
+    first = p.locator('#pbody [data-sheet]').first
+    if first.count():
+        p.fill('#paste', '')
+        p.evaluate("document.querySelector('#pmsg').textContent=''")
+        first.click()
+        try:
+            p.wait_for_function("document.querySelector('#pmsg').textContent.length>0", timeout=10000)
+        except Exception:  # noqa: BLE001
+            pass
+        check('A6-AC3: without downloads, a single sheet button explains too', "isn't available" in p.inner_text('#pmsg'), p.inner_text('#pmsg'))
+    check('A6-AC3: page still works afterwards (tabs switch, no page error)', not errs and p.locator('#t-intake').count() == 1, errs[:3])
+    p.click('#t-intake')
+    check('A6-AC3: intake view still renders', p.locator('#card [data-mode]').count() >= 2)
+    ctx.close()
+
+
+# ------------------------------------------------------------------ randomised sweep (A1-AC2/4/5, O1)
+def sweep_one(p, rnd, m, an, k, stats):
+    reset(p)
+    start(p, m, an)
+    answer(p, m, [rnd.randrange(5) for _ in range(8)] if m == 'who' else [rnd.choice([0, 1, 2, 9]) for _ in range(10)])
+    for i in range(4):
+        # A1-AC2: a disabled background must really be a dead end: it names 2+ skills the crawler already holds
+        held = p.inner_text('#sheet')
+        for t in p.locator('#card .bgs [data-bg][disabled]').all_inner_texts():
+            mt = re.search(r'Not available: you already have (.+)', t)
+            names = [x.strip() for x in mt.group(1).split(' and ')] if mt else []
+            if len(names) < 2 or not all(n_ in held for n_ in names):
+                stats['over'].append(f'build {k} stage {i}: disabled without a 2-skill reason held on the sheet: {t[:90]!r}')
+        if rnd.random() < 0.3:
+            stats['rolls'] += 1
+            deadset = set(p.locator('#card .bgs [data-bg][disabled]').evaluate_all('els=>els.map(e=>e.dataset.bg)'))
+            p.click('#card [data-roll]')
+            sel = p.locator('#card .bgs [data-bg].sel')
+            if sel.count() == 0:
+                if p.locator('#card .note', has_text='Every background here clashes').count():
+                    stats['none_left'] += 1
+                    do_stage(p, i, {'b': -1, 'cn': f'Own {i}', 'cs': [{'n': f'Oddskill {k}{i}A', 'st': 'STR'}, {'n': f'Oddskill {k}{i}B', 'st': 'DEX'}]})
+                    click_forward(p)
+                    continue
+                stats['roll'].append(f'build {k} stage {i}: roll selected nothing and gave no reason')
+                return
+            b = sel.first.get_attribute('data-bg')
+            if b in deadset or sel.first.is_disabled():
+                stats['roll'].append(f'build {k} stage {i}: roll landed on dead-end background {b}')
+                return
+        else:
+            opts = p.locator('#card .bgs [data-bg]:not([disabled]):not([data-bg="-1"])')
+            n = opts.count()
+            if n == 0:
+                stats['none_left'] += 1
+                do_stage(p, i, {'b': -1, 'cn': f'Own {i}', 'cs': [{'n': f'Oddskill {k}{i}A', 'st': 'STR'}, {'n': f'Oddskill {k}{i}B', 'st': 'DEX'}]})
+                click_forward(p)
+                continue
+            opts.nth(rnd.randrange(n)).click()
+        bgname = p.locator('#card .bgs [data-bg].sel b').first.inner_text()
+        names = p.locator('#card [data-pk]:not([disabled])').evaluate_all('els=>els.map(e=>e.dataset.pk)')
+        if len(names) < 2:
+            stats['dead'].append(f'build {k} stage {i}: enabled background "{bgname}" leaves {len(names)} enabled skill(s)')
+            return
+        rnd.shuffle(names)
+        for n_ in names[:2]:
+            p.click(f'#card [data-pk="{n_}"]')
+        if not has_next(p):
+            stats['next'].append(f'build {k} stage {i} ({bgname}): no Next after two picks: {nav_texts(p)}')
+            return
+        click_next(p)
+    if rnd.random() < 0.5:
+        ups = p.locator('#card [data-up]:not([disabled])')
+        if ups.count():
+            ups.nth(rnd.randrange(ups.count())).click()
+    click_forward(p)
+    tops = p.locator('#card [data-cb]:not([disabled])')
+    tops.nth(rnd.randrange(tops.count())).click()
+    items = p.locator('#card .pk button:not([disabled]):not([data-wp="__custom"])')
+    if items.count() == 0:
+        stats['finish'].append(f'build {k}: combat offers no enabled option')
+        return
+    items.nth(rnd.randrange(items.count())).click()
+    if not has_next(p):
+        stats['finish'].append(f'build {k}: combat shows no Next after a pick')
+        return
+    click_next(p)
+    p.fill('#f-n', f'Sweep {k}')
+    probs = []
+    if p.locator('#card .warn').count():
+        probs.append('warn: ' + ' '.join(p.locator('#card .warn').all_inner_texts())[:150])
+    pv = p.locator('#card .pv')
+    if not pv.count() or 'Level 1' not in pv.inner_text():
+        probs.append('no "Level 1" in preview')
+    if p.locator('#untr').count() != 1:
+        probs.append(f'#untr count {p.locator("#untr").count()}')
+    if '11 of 11' not in p.inner_text('#sheet'):
+        probs.append('sheet not "11 of 11"')
+    if probs:
+        stats['finish'].append(f'build {k}: ' + '; '.join(probs))
+    else:
+        stats['ok'] += 1
+
+
+def run_sweep(b, vp):
+    tag = f'[{vp[0]}]'
+    ctx = b.new_context(viewport={'width': vp[0], 'height': vp[1]})
+    setup(ctx)
+    p = ctx.new_page()
+    p.set_default_timeout(8000)
+    watch(p, f'sweep{tag}')
+    for m in ['who', 'real']:
+        for an in [False, True]:
+            label = f'{tag} {"questions" if m == "who" else "measures"} {"animal" if an else "human"}'
+            rnd = random.Random(f'{SEED}-{vp[0]}-{m}-{an}')
+            stats = {'ok': 0, 'rolls': 0, 'none_left': 0, 'dead': [], 'next': [], 'roll': [], 'finish': [], 'crash': [], 'over': []}
+            for k in range(SWEEP_N):
+                try:
+                    sweep_one(p, rnd, m, an, k, stats)
+                except Exception as e:  # noqa: BLE001
+                    stats['crash'].append(f'build {k}: {type(e).__name__}: {str(e).splitlines()[0] if str(e) else ""}')
+            print(f'  sweep {label}: {stats["ok"]}/{SWEEP_N} clean, {stats["rolls"]} rolls, {stats["none_left"]} stages with no background left', flush=True)
+            check(f'A1-AC1 A1-AC5 {label}: no enabled background leaves fewer than 2 enabled skills ({SWEEP_N} builds)', not stats['dead'], stats['dead'][:4])
+            check(f'A1-AC2 A1-AC5 {label}: Next appears after 2 picks every time', not stats['next'], stats['next'][:4])
+            check(f'A1-AC4 A1-AC5 {label}: roll never lands on a dead end', not stats['roll'], stats['roll'][:4])
+            check(f'A1-AC2 A1-AC5 {label}: every disabled background names 2+ skills already held (no over-blocking)', not stats['over'], stats['over'][:4])
+            check(f'O1 A1-AC5 {label}: all {SWEEP_N} builds reach Finish with no warning, Level 1, #untr, 11 of 11',
+                  stats['ok'] == SWEEP_N and not stats['crash'], {'ok': stats['ok'], 'stopped_dead_end': len(stats['dead']), 'stopped_no_next': len(stats['next']),
+                   'stopped_roll': len(stats['roll']), 'finish': stats['finish'][:3], 'crash': stats['crash'][:3]})
+    ctx.close()
+
+
+def a8_static():
+    rules = ROOT + '/src/rules/rules.js'
+    if PAGE.startswith(ROOT + '/dist/') and os.path.exists(rules):
+        page = open(PAGE, encoding='utf-8').read()
+        check('A8-AC1: built page embeds src/rules/rules.js verbatim', open(rules, encoding='utf-8').read() in page)
+    else:
+        check('A8-AC1: built page embeds src/rules/rules.js verbatim', False, f'not a dist build or no rules.js ({PAGE})')
+    # TODO(A8-AC2 tracker half): build every golden crawler in dist/tracker.html (workstream B) and compare with the builder.
+
+
+def main():
+    print(f'test_builder: page {PAGE}\nseed {SEED}, sweep {SWEEP_N} builds per combo and viewport', flush=True)
+    t0 = time.time()
+    with sync_playwright() as pw:
+        b = pw.chromium.launch()
+        section('A8-AC1 static', a8_static)
+        for vp in VIEWPORTS:
+            section(f'O1 goldens [{vp[0]}]', run_goldens, b, vp, pdf=True)
+        section('A6-AC3 no downloads', run_no_downloads, b)
+        for vp in VIEWPORTS:
+            section(f'O1 sweep [{vp[0]}]', run_sweep, b, vp)
+        b.close()
+    check('N8: zero uncaught page errors / console errors across the run', not ERRORS, ERRORS[:5])
+    json.dump({'suite': 'test_builder', 'passed': passed, 'failed': failed}, open(REPORTS + '/test_builder.json', 'w'), indent=1)
+    print(f'\nPASS {len(passed)}  FAIL {len(failed)}  ({time.time() - t0:.0f}s)  seed {SEED}')
+    sys.exit(1 if failed else 0)
+
+
+if __name__ == '__main__':
+    main()

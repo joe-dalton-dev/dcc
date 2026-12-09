@@ -1,0 +1,196 @@
+{
+  "about": "Golden crawlers for workstream A (SPEC 'Golden crawlers' 1-5). Drafts use the v1 draft shape. Every expected value was computed by hand from docs/RULES.md (Table 1 mods, Table 14 rank dice, derived values, Dodge ruling) and the v1 data tables (life path tables, skill table, question leanings). Stat order: answers are counted per stat; the most-picked stat gets 6; ties go to the stat picked first (questions path) or STATS order (measures path). Measures: each answer counts 0/1/2 toward its stat; Pass (9) counts 1.",
+  "open_questions": [
+    "Spell damage: RULES.md says damage = base die + rank die + stat mod, and spells use INT for damage, which would make Fire Fingers rank 3 at INT 6 '1d4 + 1d2 + 3 Fire'. ARCHITECTURE.md says attackLine is 'exactly as v1', and v1 prints '1d4 + 3 Fire' (no rank die). The tests only assert the start ('1d4') and end ('+ 3 Fire') of spell damage until the lead decides.",
+    "Rank dice above rank 11 (ranks 12-15) are not in Table 14 as summarised; not tested."
+  ],
+  "crawlers": [
+    {
+      "id": 1,
+      "label": "Golden 1: human, questions path, Warhammer, CON 6",
+      "draft": {
+        "m": "who", "an": false, "sp": "", "sz": "Small",
+        "a": [0, 0, 1, 0, 4, 0, 2, 1],
+        "ra": [-1, -1, -1, -1, -1, -1, -1, -1, -1, -1],
+        "lp": [
+          {"b": 3, "pk": ["Endurance", "Jumping"], "cn": "", "cs": [{"n": "", "st": ""}, {"n": "", "st": ""}]},
+          {"b": 10, "pk": ["Investigation", "Repair"], "cn": "", "cs": [{"n": "", "st": ""}, {"n": "", "st": ""}]},
+          {"b": 3, "pk": ["Detect Lies", "First Aid"], "cn": "", "cs": [{"n": "", "st": ""}, {"n": "", "st": ""}]},
+          {"b": 6, "pk": ["Perception", "Sleight of Hand"], "cn": "", "cs": [{"n": "", "st": ""}, {"n": "", "st": ""}]}
+        ],
+        "ord": null,
+        "cb": {"k": "weapon", "n": "Warhammer", "st": "STR"},
+        "n": "Rex", "no": "2041187", "pr": "he/him", "t": "Lost a finger to a table saw", "l": "Unpaid tab", "r": "Never learned to swim", "cl": "Work boots, overalls", "pk": "Lighter", "od": "Tape measure"
+      },
+      "notes": "Answers lean CON x3 (Q1,Q3,Q5), STR x2 (Q2,Q4), DEX (Q6), INT (Q7), CHA (Q8): order CON STR DEX INT CHA.",
+      "expected": {
+        "stats": {"CON": 6, "STR": 5, "DEX": 4, "INT": 3, "CHA": 2},
+        "mods": {"CON": 3, "STR": 2, "DEX": 2, "INT": 2, "CHA": 1},
+        "derived": {"level": 1, "floor": 1, "slotValue": 3, "health": 30, "maxMana": 3, "dexMod": 2, "dodge": 0, "evadeBonus": 2, "dr": 0, "move": 20, "step": 10, "aiFavor": 1, "size": "Medium"},
+        "skillsCount": 11,
+        "skills": ["Endurance", "Jumping", "Investigation", "Repair", "Detect Lies", "First Aid", "Perception", "Sleight of Hand", "Unarmed Combat", "Warhammer", "Heal"],
+        "attacks": [
+          {"n": "Unarmed Combat", "hit": "d20 + 3 + 2", "dmg": "1d4 + 1d2 + 2 Bludgeoning", "rng": "Melee", "extra": "AI Favor 1"},
+          {"n": "Warhammer", "hit": "d20 + 3 + 2", "dmg": "1d10 + 1d2 + 2 Bludgeoning", "rng": "Melee, two hands", "extra": ""}
+        ],
+        "previewEvade": "d20 +2",
+        "textEvade": "Evade: d20 +2 (DEX mod) + 0 buffs   Move: 20   Step: 10",
+        "pdfEvadeBuffs": "",
+        "problems": []
+      }
+    },
+    {
+      "id": 2,
+      "label": "Golden 2: human, measures path, Fire Fingers, INT 6",
+      "draft": {
+        "m": "real", "an": false, "sp": "", "sz": "Small",
+        "a": [-1, -1, -1, -1, -1, -1, -1, -1],
+        "ra": [1, 0, 2, 1, 9, 1, 2, 2, 0, 0],
+        "lp": [
+          {"b": 0, "pk": ["Perception", "Stealth"], "cn": "", "cs": [{"n": "", "st": ""}, {"n": "", "st": ""}]},
+          {"b": 0, "pk": ["Animal Handling", "Tracking"], "cn": "", "cs": [{"n": "", "st": ""}, {"n": "", "st": ""}]},
+          {"b": 6, "pk": ["Detect Lies", "Performance"], "cn": "", "cs": [{"n": "", "st": ""}, {"n": "", "st": ""}]},
+          {"b": 10, "pk": ["Engineering", "Salvage"], "cn": "", "cs": [{"n": "", "st": ""}, {"n": "", "st": ""}]}
+        ],
+        "ord": null,
+        "cb": {"k": "spell", "n": "Fire Fingers", "st": "INT"},
+        "n": "Marcus", "no": "1650302", "pr": "", "t": "", "l": "", "r": "", "cl": "Lab coat", "pk": "", "od": ""
+      },
+      "notes": "Measures: STR 1+0=1, DEX 2+1=3, CON Pass(1)+1=2, INT 2+2=4, CHA 0: order INT DEX CON STR CHA.",
+      "expected": {
+        "stats": {"INT": 6, "DEX": 5, "CON": 4, "STR": 3, "CHA": 2},
+        "mods": {"INT": 3, "DEX": 2, "CON": 2, "STR": 2, "CHA": 1},
+        "derived": {"level": 1, "floor": 1, "slotValue": 2, "health": 20, "maxMana": 6, "dexMod": 2, "dodge": 0, "evadeBonus": 2, "dr": 0, "move": 20, "step": 10, "aiFavor": 1, "size": "Medium"},
+        "skillsCount": 11,
+        "skills": ["Perception", "Stealth", "Animal Handling", "Tracking", "Detect Lies", "Performance", "Engineering", "Salvage", "Unarmed Combat", "Fire Fingers", "Heal"],
+        "attacks": [
+          {"n": "Unarmed Combat", "hit": "d20 + 3 + 2", "dmg": "1d4 + 1d2 + 2 Bludgeoning", "rng": "Melee", "extra": "AI Favor 1"},
+          {"n": "Fire Fingers", "hit": "d20 + 3 + 3", "dmg": null, "dmgStartsWith": "1d4 ", "dmgEndsWith": "+ 3 Fire", "rng": "Melee", "extra": "3 mana (2 casts from full), AI Favor 1"}
+        ],
+        "previewEvade": "d20 +2",
+        "textEvade": "Evade: d20 +2 (DEX mod) + 0 buffs   Move: 20   Step: 10",
+        "pdfEvadeBuffs": "",
+        "problems": []
+      }
+    },
+    {
+      "id": 3,
+      "label": "Golden 3: human, custom backgrounds (one with Dodge) and a custom weapon; Handgun from Military",
+      "draft": {
+        "m": "who", "an": false, "sp": "", "sz": "Small",
+        "a": [4, 0, 0, 4, 1, 1, 3, 3],
+        "ra": [-1, -1, -1, -1, -1, -1, -1, -1, -1, -1],
+        "lp": [
+          {"b": -1, "pk": [], "cn": "Band geek", "cs": [{"n": "Tuba", "st": "CON"}, {"n": "Performance", "st": ""}]},
+          {"b": 5, "pk": ["Endurance", "Throwing"], "cn": "", "cs": [{"n": "", "st": ""}, {"n": "", "st": ""}]},
+          {"b": 11, "pk": ["Handgun", "Tactics"], "cn": "", "cs": [{"n": "", "st": ""}, {"n": "", "st": ""}]},
+          {"b": -1, "pk": [], "cn": "Parkour", "cs": [{"n": "Dodge", "st": ""}, {"n": "Freerunning", "st": "DEX"}]}
+        ],
+        "ord": null,
+        "cb": {"k": "weapon", "n": "Tuba Swing", "st": "STR", "custom": 1},
+        "n": "Sam", "no": "8887123", "pr": "they/them", "t": "", "l": "", "r": "", "cl": "", "pk": "Valve oil", "od": "Mouthpiece"
+      },
+      "notes": "Answers lean STR x3 (Q1-Q3), INT x2 (first Q4), CHA x2 (first Q6), DEX x1, CON 0: order STR INT CHA DEX CON. Dodge comes from the Hobby stage at rank 2, so Evade gets +2.",
+      "expected": {
+        "stats": {"STR": 6, "INT": 5, "CHA": 4, "DEX": 3, "CON": 2},
+        "mods": {"STR": 3, "INT": 2, "CHA": 2, "DEX": 2, "CON": 1},
+        "derived": {"level": 1, "floor": 1, "slotValue": 1, "health": 10, "maxMana": 5, "dexMod": 2, "dodge": 2, "evadeBonus": 4, "dr": 0, "move": 20, "step": 10, "aiFavor": 1, "size": "Medium"},
+        "skillsCount": 11,
+        "skills": ["Tuba", "Performance", "Endurance", "Throwing", "Handgun", "Tactics", "Dodge", "Freerunning", "Unarmed Combat", "Tuba Swing", "Heal"],
+        "attacks": [
+          {"n": "Handgun", "hit": "d20 + 3 + 2", "dmg": "1d8 + 1d2 Piercing", "rng": "Ranged 150 ft", "extra": ""},
+          {"n": "Unarmed Combat", "hit": "d20 + 3 + 3", "dmg": "1d4 + 1d2 + 3 Bludgeoning", "rng": "Melee", "extra": "AI Favor 1"},
+          {"n": "Tuba Swing", "hit": "d20 + 3 + 3", "dmg": "GM sets the damage", "rng": "Melee", "extra": ""}
+        ],
+        "previewEvade": "d20 +2 +2 Dodge",
+        "textEvade": "Evade: d20 +2 (DEX mod) +2 Dodge + 0 buffs   Move: 20   Step: 10",
+        "pdfEvadeBuffs": "2 Dodge",
+        "problems": []
+      }
+    },
+    {
+      "id": 4,
+      "label": "Golden 4: animal (cat), Back Claw from Stray, Dodge from Clever, Bite as combat pick, INT 3",
+      "draft": {
+        "m": "who", "an": true, "sp": "Cat", "sz": "Small",
+        "a": [1, 2, 4, 3, 0, 0, 2, 1],
+        "ra": [-1, -1, -1, -1, -1, -1, -1, -1, -1, -1],
+        "lp": [
+          {"b": 5, "pk": ["Back Claw", "Streetwise"], "cn": "", "cs": [{"n": "", "st": ""}, {"n": "", "st": ""}]},
+          {"b": 0, "pk": ["Dodge", "Investigation"], "cn": "", "cs": [{"n": "", "st": ""}, {"n": "", "st": ""}]},
+          {"b": 5, "pk": ["Endurance", "Perception"], "cn": "", "cs": [{"n": "", "st": ""}, {"n": "", "st": ""}]},
+          {"b": 2, "pk": ["Climbing", "Swimming"], "cn": "", "cs": [{"n": "", "st": ""}, {"n": "", "st": ""}]}
+        ],
+        "ord": null,
+        "cb": {"k": "nat", "n": "Bite", "st": "STR"},
+        "n": "Whiskers", "no": "3300777", "pr": "she/her", "t": "", "l": "", "r": "", "cl": "Collar", "pk": "", "od": "Bell"
+      },
+      "notes": "Answers lean DEX x3, CON x2, STR (first Q5), INT (first Q7), CHA (Q8): order DEX CON STR INT CHA. INT 3 so Magic is closed; moving INT up one place makes it 4 and opens Magic.",
+      "expected": {
+        "stats": {"DEX": 6, "CON": 5, "STR": 4, "INT": 3, "CHA": 2},
+        "mods": {"DEX": 3, "CON": 2, "STR": 2, "INT": 2, "CHA": 1},
+        "derived": {"level": 1, "floor": 1, "slotValue": 2, "health": 20, "maxMana": 3, "dexMod": 3, "dodge": 1, "evadeBonus": 4, "dr": 0, "move": 20, "step": 10, "aiFavor": 0, "size": "Small"},
+        "skillsCount": 11,
+        "skills": ["Back Claw", "Streetwise", "Dodge", "Investigation", "Endurance", "Perception", "Climbing", "Swimming", "Slice Attack", "Bite", "Heal"],
+        "attacks": [
+          {"n": "Back Claw", "hit": "d20 + 1 + 2", "dmg": "1d6 + 1 + 2 Slashing", "rng": "Melee", "extra": ""},
+          {"n": "Slice Attack", "hit": "d20 + 3 + 3", "dmg": "1d4 + 1d2 + 2 Slashing", "rng": "Melee", "extra": "AI Favor 1"},
+          {"n": "Bite", "hit": "d20 + 3 + 2", "dmg": "1d8 + 1d2 + 2 Piercing", "rng": "Melee, target needs an appendage", "extra": ""}
+        ],
+        "previewEvade": "d20 +3 +1 Dodge",
+        "textEvade": "Evade: d20 +3 (DEX mod) +1 Dodge + 0 buffs   Move: 20   Step: 10",
+        "pdfEvadeBuffs": "1 Dodge",
+        "problems": []
+      }
+    },
+    {
+      "id": 5,
+      "label": "Golden 5: human, measures path, Military Brat (Deception, Streetwise) makes Career 'Criminal' a dead end; Pugilism",
+      "draft": {
+        "m": "real", "an": false, "sp": "", "sz": "Small",
+        "a": [-1, -1, -1, -1, -1, -1, -1, -1],
+        "ra": [2, 1, 2, 2, 1, 1, 0, 0, 1, 0],
+        "lp": [
+          {"b": 4, "pk": ["Deception", "Streetwise"], "cn": "", "cs": [{"n": "", "st": ""}, {"n": "", "st": ""}]},
+          {"b": 5, "pk": ["Endurance", "Jumping"], "cn": "", "cs": [{"n": "", "st": ""}, {"n": "", "st": ""}]},
+          {"b": 10, "pk": ["Intimidate", "Negotiation"], "cn": "", "cs": [{"n": "", "st": ""}, {"n": "", "st": ""}]},
+          {"b": 3, "pk": ["Aiming", "Perception"], "cn": "", "cs": [{"n": "", "st": ""}, {"n": "", "st": ""}]}
+        ],
+        "ord": null,
+        "cb": {"k": "fist", "n": "Pugilism", "st": "STR"},
+        "n": "Dana", "no": "5550123", "pr": "", "t": "", "l": "", "r": "", "cl": "", "pk": "", "od": ""
+      },
+      "notes": "Measures: STR 2+1=3, DEX 2+2=4, CON 1+1=2, INT 0, CHA 1+0=1: order DEX STR CON CHA INT.",
+      "deadEnds": {
+        "career_stage": 2,
+        "career_dead": [{"b": 0, "name": "Criminal", "clash": ["Deception", "Streetwise"]}],
+        "career_open_with_one_clash": [{"b": 10, "name": "Middle Manager", "clash": ["Deception"]}],
+        "hobby_stage": 3,
+        "hobby_dead": [
+          {"b": 2, "name": "Drinker", "clash": ["Deception", "Intimidate", "Streetwise"]},
+          {"b": 8, "name": "Climber", "clash": ["Jumping", "Endurance"]},
+          {"b": 11, "name": "Travel", "clash": ["Endurance", "Negotiation", "Streetwise"]}
+        ],
+        "childhood_dead_after_combat": [
+          {"b": 3, "name": "Gymnast", "clash": ["Endurance", "Jumping"]},
+          {"b": 8, "name": "Problem Child", "clash": ["Intimidate", "Pugilism"]}
+        ]
+      },
+      "expected": {
+        "stats": {"DEX": 6, "STR": 5, "CON": 4, "CHA": 3, "INT": 2},
+        "mods": {"DEX": 3, "STR": 2, "CON": 2, "CHA": 2, "INT": 1},
+        "derived": {"level": 1, "floor": 1, "slotValue": 2, "health": 20, "maxMana": 2, "dexMod": 3, "dodge": 0, "evadeBonus": 3, "dr": 0, "move": 20, "step": 10, "aiFavor": 1, "size": "Medium"},
+        "skillsCount": 11,
+        "skills": ["Deception", "Streetwise", "Endurance", "Jumping", "Intimidate", "Negotiation", "Aiming", "Perception", "Unarmed Combat", "Pugilism", "Heal"],
+        "attacks": [
+          {"n": "Unarmed Combat", "hit": "d20 + 3 + 2", "dmg": "1d4 + 1d2 + 2 Bludgeoning", "rng": "Melee", "extra": "AI Favor 1"},
+          {"n": "Pugilism", "hit": "d20 + 3 + 3", "dmg": "1d2 + 1d2 + 2 Bludgeoning", "rng": "Melee", "extra": "AI Favor 2 if no Damage Effect"}
+        ],
+        "previewEvade": "d20 +3",
+        "textEvade": "Evade: d20 +3 (DEX mod) + 0 buffs   Move: 20   Step: 10",
+        "pdfEvadeBuffs": "",
+        "problems": []
+      }
+    }
+  ]
+}
