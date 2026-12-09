@@ -129,7 +129,7 @@ button{cursor:pointer}
 .ans.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
 .sk li.atk{align-items:flex-start}
 .atk em{display:block}
-.ad{font-size:13px;text-align:right;color:var(--mut);white-space:nowrap}
+.ad{font-size:13px;text-align:right;color:var(--mut);flex:0 1 auto;max-width:62%;overflow-wrap:break-word}
 @media(max-width:600px){.ans.two{grid-template-columns:minmax(0,1fr)}}
 </style>
 <style>
@@ -457,9 +457,10 @@ td.nw{white-space:nowrap}td:last-child{border-right:0}tbody tr:last-child td{bor
 function sheetPage(p){
   const st=stats(p),sk=skills(p),D=R.derived(p),cm=D.slotValue,e=esc;
   const fld=(v,l,span)=>`<div${span?` style="grid-column:span ${span}"`:''}><div class="fl">${v===''?'&nbsp;':e(v)}</div><div class="l">${l}</div></div>`;
-  const atk=sk.filter(s=>s.kind==='Attack'||s.sp).map(s=>{const a=attackLine(s,st);return`<tr><td>${e(s.n)}</td><td class="nw">${s.rk} + ${s.sp?modOf(st.INT):stMod(s,st)}</td><td>${e(a.dmg)}</td><td>${e(a.rng)}${s.sp?', '+s.sp[0]+' mana':''}</td></tr>`});
+  const ownBg=new Set((p.lp||[]).map((L,i)=>L&&L.b===-1?`${R.eras(p)[i].g}: ${L.cn||'own background'}`:null).filter(Boolean));
+  const atk=sk.filter(s=>s.kind==='Attack'||s.sp).map(s=>{const a=attackLine(s,st);return`<tr><td${s.bk===0?' class="ut"':''}>${e(s.n)}</td><td class="nw">${s.rk} + ${s.sp?modOf(st.INT):stMod(s,st)}</td><td>${e(a.dmg)}</td><td>${e(a.rng)}${s.sp?', '+s.sp[0]+' mana':''}</td></tr>`});
   while(atk.length<5)atk.push('<tr><td>&nbsp;</td><td></td><td></td><td></td></tr>');
-  const rows=sk.map(s=>`<tr><td class="nw">${e(s.n)}</td><td class="nw">${s.rk}</td><td class="nw">${s.st==='—'?'None':e(s.st)+(stMod(s,st)!=null?' +'+stMod(s,st):'')}</td><td class="nw">${e(s.ck)}</td><td class="nw">${e(s.src)}</td><td></td></tr>`);
+  const rows=sk.map(s=>`<tr><td class="nw${s.bk===0?' ut':''}">${e(s.n)}</td><td class="nw">${s.rk}</td><td class="nw">${s.st==='—'?'None':e(s.st)+(stMod(s,st)!=null?' +'+stMod(s,st):'')}</td><td class="nw">${e(s.ck)}</td><td class="nw${ownBg.has(s.src)?' ut':''}">${e(s.src)}</td><td></td></tr>`);
   while(rows.length<15)rows.push('<tr><td>&nbsp;</td><td></td><td></td><td></td><td></td><td></td></tr>');
   const hot=hotlist(sk);const inv=[p.cl?'Wearing: '+p.cl:'',p.pk,p.od].filter(Boolean);
   const wpn=(p.cb||{}).k==='weapon'?p.cb.n:'';
@@ -474,11 +475,11 @@ function sheetPage(p){
 <div class="g4">${fld(String(D.move),'Move')}${fld(String(D.step),'Step')}${fld(String(D.aiFavor),'AI Favor')}${fld(D.size,'Size')}</div>
 <div class="r"><span class="k">MANA</span>${fld(String(D.maxMana),'Max (= INT)')}${fld('','Current')}</div></div></div>
 </div><div class="rc">
-<div><p class="h"><span class="c">Attacks</span></p><table><thead><tr><th style="width:27%">Name</th><th style="width:13%">To hit</th><th style="width:32%">Damage</th><th style="width:28%">Range, mana</th></tr></thead><tbody>${atk.join('')}</tbody></table></div>
-<div><p class="h"><span class="c">Skills</span><span class="n">check = d20 + rank + stat mod · tick ✓ when used</span></p><table><thead><tr><th style="width:24%">Name</th><th style="width:8%">Rank</th><th style="width:15%">Stat</th><th style="width:19%">Check type</th><th style="width:29%">From / notes</th><th style="width:5%">✓</th></tr></thead><tbody>${rows.join('')}</tbody></table></div>
+<div><p class="h"><span class="c">Attacks</span></p><table><thead><tr><th style="width:25%">Name</th><th style="width:10%">To hit</th><th style="width:33%">Damage</th><th style="width:32%">Range, mana</th></tr></thead><tbody>${atk.join('')}</tbody></table></div>
+<div><p class="h"><span class="c">Skills</span><span class="n">check = d20 + rank + stat mod · tick ✓ when used</span></p><table><thead><tr><th style="width:24%">Name</th><th style="width:7%">Rank</th><th style="width:11%">Stat</th><th style="width:25%">Check type</th><th style="width:28%">From / notes</th><th style="width:5%">✓</th></tr></thead><tbody>${rows.join('')}</tbody></table></div>
 <div><p class="h"><span class="c">Buffs &amp; debuffs</span></p><div class="box g2" style="grid-template-columns:repeat(4,minmax(0,1fr))">${fld('','External buff 1')}${fld('','External buff 2')}${fld('','External buff 3')}${fld('','Debuffs')}</div></div>
 </div></div>
-<div class="bt"><div><p class="h"><span class="c">Hotlist</span></p><div class="hl">${Array.from({length:10},(_,i)=>`<div class="box">${e(hot[i]||'')}</div>`).join('')}</div></div>
+<div class="bt"><div><p class="h"><span class="c">Hotlist</span></p><div class="hl">${Array.from({length:10},(_,i)=>`<div class="box${hot[i]&&!SKD[hot[i]]&&!SPD[hot[i]]&&hot[i]!=='Heal'?' ut':''}">${e(hot[i]||'')}</div>`).join('')}</div></div>
 <div><p class="h"><span class="c">Gear slots</span></p>${['Head','Torso','Arms','Hands','Legs','Feet'].map(g=>`<div class="gr"><span>${g}</span><em>${g==='Hands'?e(wpn):''}</em></div>`).join('')}<div class="gr"><span style="width:auto">Accessories (max 10)</span></div></div>
 <div><p class="h"><span class="c">Baggage</span></p>${fld(p.t||'','Past trauma')}${fld(p.l||'','Loose ends')}${fld(p.r||'','Regrets')}</div>
 <div class="iv"><p class="h"><span class="c">Inventory</span></p>${Array.from({length:7},(_,i)=>`<div class="fl">${inv[i]?e(inv[i]):'&nbsp;'}</div>`).join('')}</div></div>
@@ -489,16 +490,19 @@ let DL=null;try{window.claude?.use?.('downloads').then(d=>{DL=d}).catch(()=>{})}
 const loadJs=src=>new Promise((ok,no)=>{const s=document.createElement('script');s.src=src;s.onload=ok;s.onerror=()=>no(new Error('load'));document.head.appendChild(s)});
 let libs=null;
 const pdfLibs=()=>libs||(libs=Promise.all([loadJs('https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js'),loadJs('https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js')]).catch(e=>{libs=null;throw e}));
-// Nothing on a sheet is cut off (A6 AC2, review R-A7). Text too wide for its box first shrinks, never below 9px.
-// If it still doesn't fit it wraps onto two lines (where the box is tall enough), and past that it is shortened
-// at a character boundary with "…". Rows keep their printed height, so 15 skills and the footer always fit.
-const PDF_MIN_PX=9;
+// Nothing on a sheet is cut off (A6 AC2, review R-A7, verify B1). Rows keep their printed height, so 15 skills and the
+// footer always fit. Text too wide for its box:
+//  - book/rules text is never shortened: it shrinks to 9px, then wraps onto two lines, then shrinks down to 7px;
+//  - player-typed text (class "ut", and the .fl fields: names, baggage, inventory) shrinks to 9px, wraps onto two
+//    lines where the box is tall enough, and past that is shortened at a character boundary with "…".
+const PDF_MIN_PX=9,PDF_BOOK_MIN_PX=7,PDF_LH=1.05;
 function fitText(root){
   const textH=el=>{const r=document.createRange();r.selectNodeContents(el);return r.getBoundingClientRect().height};
   root.querySelectorAll('.pg td').forEach(td=>{td.style.whiteSpace='nowrap'});
   root.querySelectorAll('.pg td,.pg .fl,.pg .hl div').forEach(el=>{
     const full=el.textContent;
     if(!full.trim())return;
+    const typed=el.classList.contains('ut')||el.classList.contains('fl');
     const wide=()=>el.scrollWidth>el.clientWidth+0.5;
     if(!wide())return;
     const cs=getComputedStyle(el),room=el.clientHeight-parseFloat(cs.paddingTop)-parseFloat(cs.paddingBottom),fs0=parseFloat(cs.fontSize);
@@ -506,18 +510,21 @@ function fitText(root){
     let fs=fs0;
     while(wide()&&fs>PDF_MIN_PX){fs=Math.max(PDF_MIN_PX,fs-0.5);size(fs)}
     if(!wide())return;
-    // two lines at line-height 1.05, as large as the box allows (not below the floor, not above the original)
-    const lh=1.05,two=Math.min(fs0,Math.floor(room/(2*lh)*2)/2);
-    let fits;
-    if(two>=PDF_MIN_PX){
-      size(two);Object.assign(el.style,{whiteSpace:'normal',lineHeight:String(lh),overflowWrap:'anywhere',wordBreak:'normal',textOverflow:'clip'});
-      fits=()=>!wide()&&textH(el)<=room+0.5&&el.scrollHeight<=el.clientHeight+0.5;
+    const floor=typed?PDF_MIN_PX:PDF_BOOK_MIN_PX;
+    const wrap=()=>Object.assign(el.style,{whiteSpace:'normal',lineHeight:String(PDF_LH),overflowWrap:'anywhere',wordBreak:'normal',textOverflow:'clip'});
+    const twoFits=()=>!wide()&&textH(el)<=room+0.5&&el.scrollHeight<=el.clientHeight+0.5;
+    // two lines, as large as the box allows (not above the original size)
+    let two=Math.min(fs0,Math.floor(room/(2*PDF_LH)*2)/2),fits;
+    if(two>=floor){
+      wrap();size(two);
+      while(!twoFits()&&!typed&&two>floor){two=Math.max(floor,two-0.5);size(two)}
+      fits=twoFits;
     }else{
-      size(PDF_MIN_PX);Object.assign(el.style,{whiteSpace:'nowrap',textOverflow:'clip'});
+      size(floor);Object.assign(el.style,{whiteSpace:'nowrap',textOverflow:'clip'});
       fits=()=>!wide();
     }
-    if(fits())return;
-    // shorten at a character boundary (keeping whole surrogate pairs) until text + "…" fits
+    if(fits()||!typed)return;
+    // typed text only: shorten at a character boundary (keeping whole surrogate pairs) until text + "…" fits
     const ch=Array.from(full);let lo=0,hi=ch.length;
     const put=n=>{el.textContent=ch.slice(0,n).join('').trimEnd()+'…'};
     while(lo<hi){const mid=(lo+hi+1)>>1;put(mid);if(fits())lo=mid;else hi=mid-1}

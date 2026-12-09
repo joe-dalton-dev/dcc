@@ -90,6 +90,9 @@ window.__pdfPages=[];
   r.cut=[...el.querySelectorAll('td,th,.fl,.hl div,.gr,.tip div')].filter(x=>x.scrollWidth>x.clientWidth+1||x.scrollHeight>x.clientHeight+1).map(x=>txt(x)).filter(Boolean);
   const P=el.getBoundingClientRect();
   r.clipped=[...el.querySelectorAll('*')].filter(x=>{const q=x.getBoundingClientRect();return q.width>0&&q.height>0&&(q.bottom>P.bottom+0.5||q.right>P.right+0.5||q.top<P.top-0.5||q.left<P.left-0.5)}).slice(0,10).map(x=>(x.className||x.tagName)+': '+txt(x).slice(0,40));
+  const minfs=x=>Math.min(...[x,...x.querySelectorAll('*')].filter(y=>[...y.childNodes].some(n=>n.nodeType===3&&n.textContent.trim())).map(y=>parseFloat(getComputedStyle(y).fontSize)).concat([999]));
+  r.cells=[...el.querySelectorAll('table')].map(t=>[...((t.tBodies[0]||{rows:[]}).rows)].map(tr=>[...tr.cells].map(c=>({t:txt(c).replace(/\s+/g,' '),fs:minfs(c),ov:[c,...c.querySelectorAll('*')].some(y=>y.scrollWidth>y.clientWidth+1||y.scrollHeight>y.clientHeight+1)}))));
+  r.tip=[...el.querySelectorAll('.tip > *')].map(c=>({t:txt(c).replace(/\s+/g,' '),fs:minfs(c)}));
   r.fonts=[...document.fonts].filter(f=>f.status==='loaded').map(f=>f.family.replace(/["']/g,''));
   return r;
  }
@@ -290,9 +293,65 @@ def attack_dmg_ok(ex, dmg):
 
 def check_untrained_text(cid, t):
     t = t or ''
-    pats = [r'Disadvantage', r'stat mod', r'1 \+ STR', r'Rank 1', r'2[- ]hour', r'Floors? 1[–-]2', r'(?i)spells', r'Passive']
+    pats = [r'Disadvantage', r'stat mod', r'1 \+ STR', r'whatever the weapon', r'(?i)no die', r'Rank 1', r'2[- ]hour', r'Floors? 1[–-]2',
+            r'(?i)spells', r'Passive']
     miss = [x for x in pats if not re.search(x, t)]
     return check(cid, not miss, f'missing {miss} in: {t[:200]}')
+
+
+# Expected BOOK text for one crawler, from DCCRules (draft from the page, or decoded from a code)
+BOOKEXP = r"""(code)=>{
+ const R=window.DCCRules; const d=code?R.decode(code):window.__dccBuilder.draft(); const st=R.stats(d), sk=R.skills(d);
+ const stat=s=>s.st==='—'?'None':(R.STATS.includes(s.st)?s.st+' +'+R.modOf(st[s.st]):s.st);
+ return {note:R.UNTRAINED_NOTE,
+  skills:sk.map(s=>({n:s.n,book:!!(s.bk||s.sp||s.n==='Heal'||s.src==='Everyone'),stat:stat(s),ck:s.ck})),
+  attacks:sk.filter(s=>s.kind==='Attack'||s.sp).map(s=>{const a=R.attackLine(s,st);return {n:s.n,book:!!(s.bk||s.sp),dmg:a.dmg,rng:a.rng}})};
+}"""
+ELL = ('…', '...')
+MIN_PDF_PX = 7
+
+
+def norm(t):
+    return re.sub(r'\s+', ' ', t or '').strip()
+
+
+def check_book_cells(cid, pg, exp):
+    """A6-AC2: every PDF cell holding book text holds all of it (no "…") at >= 7 px. "…" only in typed fields."""
+    if not pg or not pg.get('cells'):
+        return check(f'{cid}: PDF cells captured', False, pg and pg.get('error'))
+    tabs = pg['cells']
+    atk = next((t for t in tabs if t and len(t[0]) == 4), [])
+    skl = next((t for t in tabs if t and len(t[0]) >= 5), [])
+    bad = []
+
+    def want(cell, text, what):
+        if cell is None:
+            bad.append(f'{what}: no cell')
+        elif norm(text) not in cell['t'] or any(e in cell['t'] for e in ELL) or cell['fs'] < MIN_PDF_PX or cell.get('ov'):
+            bad.append(f'{what}: {cell["t"]!r} at {cell["fs"]}px{" overflowing its cell" if cell.get("ov") else ""}, want {text!r}')
+    for k, s in enumerate(exp['skills']):
+        row = skl[k] if k < len(skl) else [None] * 4
+        if s['book']:
+            want(row[0], s['n'], f'skill {s["n"]} name')
+        want(row[2], s['stat'], f'skill {s["n"]} stat')
+        want(row[3], s['ck'], f'skill {s["n"]} check type')
+    for k, a in enumerate(exp['attacks']):
+        row = atk[k] if k < len(atk) else [None] * 4
+        if a['book']:
+            want(row[0], a['n'], f'attack {a["n"]} name')
+        want(row[2], a['dmg'], f'attack {a["n"]} damage')
+        want(row[3], a['rng'], f'attack {a["n"]} range')
+    ut = next((c for c in pg.get('tip', []) if 'Untrained' in c['t']), None)
+    want(ut, exp['note'], 'Untrained note')
+    return check(f'{cid}: book text in every PDF cell is whole (no "…") at >= {MIN_PDF_PX} px', not bad, bad[:6])
+
+
+def check_note_exact(cid, text, note):
+    """A3-AC2: wherever the untrained note starts, the whole note follows, word for word."""
+    t, n = norm(text), norm(note)
+    head = n[:30]
+    starts, full = t.count(head), t.count(n)
+    return check(cid, bool(n) and starts >= 1 and starts == full, {'starts': starts, 'whole': full, 'note': n[:80]})
 
 
 def check_pdf_page(tag, gold, pg, prev_atk):
@@ -437,6 +496,10 @@ def verify_finish(p, gold, tag, pdf=False):
     last = [x for x in lines if x.strip()][-1] if txt.strip() else ''
     check(f'A3-AC1 {tag} golden {gid}: text sheet ends with "Untrained skills: " line', last.startswith('Untrained skills: '), last[:120])
     check_untrained_text(f'A3-AC2 {tag} golden {gid}: text sheet untrained wording', last)
+    if 'error' not in rs:
+        check(f'A3-AC2 {tag} golden {gid}: text sheet line is "Untrained skills: " + UNTRAINED_NOTE word for word',
+              norm(last) == norm('Untrained skills: ' + (rs.get('note') or '')), (last[:120], (rs.get('note') or '')[:80]))
+        check_note_exact(f'A3-AC2 {tag} golden {gid}: preview untrained note is word for word UNTRAINED_NOTE', pv['text'], rs.get('note'))
     ts_ok = (f'Health bar: 10 slots of {d["slotValue"]} ({d["health"]} total)' in txt and f'Max Mana: {d["maxMana"]} ' in txt
              and all(f'  {r[0]} | d20 + {r[1]} | {r[2]} |' in txt for r in atk_rows))
     check(f'O2 {tag} golden {gid}: text sheet health, mana and attack lines match the preview', ts_ok, txt[:600])
@@ -454,6 +517,9 @@ def verify_finish(p, gold, tag, pdf=False):
         json.dump(new, open(f'{PDFDIR}/golden{gid}-{tag.strip("[]")}-source.json', 'w'), indent=1)
         if new:
             check_pdf_page(tag, gold, new[0], atk_rows)
+            exp = p.evaluate(BOOKEXP, None)
+            check_book_cells(f'A6-AC2 {tag} golden {gid}', new[0], exp)
+            check_note_exact(f'A3-AC2 {tag} golden {gid}: PDF untrained note is word for word UNTRAINED_NOTE', new[0]['text'], exp['note'])
     return code
 
 
@@ -637,9 +703,29 @@ def run_goldens(b, vp, pdf):
                 pdf_rows = [r for r in atk_t['rows'] if r and r[0]]
                 exp_rows = [(n_, h, dm if dm is not None else next((r[2] for r in pdf_rows if r[0] == n_), '')) for n_, h, dm in exp_rows]
                 check_pdf_page(f'{tag} party', gx, pg, exp_rows)
+                check_book_cells(f'A6-AC2 {tag} party golden {k}', pg, p.evaluate(BOOKEXP, v1code(gx['draft'])))
+            if vp[0] == 1200:
+                xb = scenario(1, 'xbow', lp={0: {'b': 2, 'pk': ['Escape Artist', 'Running'], 'cn': '', 'cs': [{'n': '', 'st': ''}, {'n': '', 'st': ''}]}},
+                              cb={'k': 'weapon', 'n': 'Crossbow', 'st': 'DEX'}, n='Bolt')['draft']
+                three = [v1code(xb), v1code(GOLD[3]['draft']), v1code(GOLD[5]['draft'])]
+                p.click('#clearParty')
+                p.fill('#paste', '\n'.join(three))
+                p.click('#addCode')
+                n_saved = p.evaluate('window.__saved.length')
+                n_pages = p.evaluate('window.__pdfPages.length')
+                p.click('#dlAll')
+                path, pages, fn = save_pdf(p, n_saved, f'party3-{tag.strip("[]")}', '#pmsg', timeout=120000)
+                check_pdf_file(tag, 'party of 3 (Crossbow, Escape Artist, Throwing, Aiming)', path, pages if path else fn, 3)
+                new3 = p.evaluate('window.__pdfPages')[n_pages:]
+                json.dump(new3, open(f'{PDFDIR}/party3-{tag.strip("[]")}-source.json', 'w'), indent=1)
+                for who, code, pg in zip(['Crossbow crawler', 'golden 3', 'golden 5'], three, new3):
+                    check_book_cells(f'A6-AC2 {tag} party of 3, {who}', pg, p.evaluate(BOOKEXP, code))
         p.click('#t-rules')
         rules = p.inner_text('#v-rules')
         check(f'A5-AC1 {tag}: GM rules tab no longer says animals aren\'t built in', OLD_RULES_LINE not in rules)
+        note = p.evaluate('()=>window.DCCRules&&window.DCCRules.UNTRAINED_NOTE')
+        if note and norm(note)[:30] in norm(rules):
+            check_note_exact(f'A3-AC2 {tag}: rules tab untrained note is word for word UNTRAINED_NOTE', rules, note)
         p.click('#t-intake')
     section(f'A2-AC1 {tag} party and rules tabs', party)
 
@@ -851,6 +937,51 @@ def run_dupes(b, vp):
     ]
     for sc, what in wcases:
         section(f'R-A3 {tag} {sc["id"]}', weapon_refused, sc, what)
+
+    # R-A2 / A1-AC3: pips and Next update while typing (keystrokes only, no click after typing)
+    def live_own():
+        sc = scenario(1, 'RA2-own', lp={0: own('Band', 'Tuba', 'Knots')})
+        build_golden(p, sc, tag, quiet=True)
+        m = sc['draft']['m']
+        p.click(f'#pips [data-go="{pip(m, "e0")}"]')
+        cid = f'R-A2 A1-AC3 {tag}: typing an own skill that Hobby already has'
+        cls = lambda st: p.locator(f'#pips [data-go="{pip(m, st)}"]').get_attribute('class') or ''
+        check(f'{cid}: before typing, Next shows and no pip is flagged', has_next(p) and 'bad' not in cls('e0').split() and 'bad' not in cls('e3').split(),
+              (nav_texts(p), cls('e0'), cls('e3')))
+        box = p.locator('#card [data-cs="0.1"]')
+        box.click()
+        box.press('Control+a')
+        box.press_sequentially('perception', delay=15)
+        p.wait_for_timeout(150)
+        check(f'{cid}: a pip turns "bad" with no click', 'bad' in cls('e0').split() or 'bad' in cls('e3').split(), (cls('e0'), cls('e3')))
+        check(f'{cid}: Next is replaced with no click', not has_next(p), nav_texts(p))
+        box = p.locator('#card [data-cs="0.1"]')
+        box.press('Control+a')
+        box.press_sequentially('Knots', delay=15)
+        p.wait_for_timeout(150)
+        check(f'{cid}: clearing the clash restores the pips and Next with no click',
+              has_next(p) and 'bad' not in cls('e0').split() and 'bad' not in cls('e3').split(), (nav_texts(p), cls('e0'), cls('e3')))
+    section(f'R-A2 {tag} own skill', live_own)
+
+    def live_weapon():
+        sc = GOLD[3]
+        build_golden(p, sc, tag, quiet=True)
+        m = sc['draft']['m']
+        p.click(f'#pips [data-go="{pip(m, "combat")}"]')
+        cid = f'R-A2 A1-AC3 {tag}: typing a custom weapon named like a Career skill (Tactics)'
+        cls = lambda: p.locator(f'#pips [data-go="{pip(m, "e2")}"]').get_attribute('class') or ''
+        box = p.locator('#cbn')
+        box.click()
+        box.press('Control+a')
+        box.press_sequentially('tactics ', delay=15)
+        p.wait_for_timeout(150)
+        check(f'{cid}: the Career pip turns "bad" with no click', 'bad' in cls().split(), cls())
+        box = p.locator('#cbn')
+        box.press('Control+a')
+        box.press_sequentially('Tuba Swing', delay=15)
+        p.wait_for_timeout(150)
+        check(f'{cid}: restoring the name clears the Career pip with no click', 'bad' not in cls().split(), cls())
+    section(f'R-A2 {tag} custom weapon', live_weapon)
     ctx.close()
 
 

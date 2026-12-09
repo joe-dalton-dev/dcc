@@ -75,8 +75,9 @@ PROBE = """(()=>{let o;window.__fit=[];
     const over=[...el.querySelectorAll('*')].filter(x=>!x.matches('.fr,.st')&&x.getClientRects().length).filter(x=>{const r=x.getBoundingClientRect();return r.bottom>pg.bottom-pad+0.5||r.right>pg.right-pad+0.5}).map(x=>x.tagName+'.'+x.className+':'+x.textContent.slice(0,40));
     const clip=[...el.querySelectorAll('td,th,.fl,.hl div')].filter(x=>x.scrollWidth>x.clientWidth+1||x.scrollHeight>x.clientHeight+1).map(x=>x.textContent.slice(0,60));
     const tip=el.querySelector('.tip').getBoundingClientRect();
-    const minFs=Math.min(...[...el.querySelectorAll('td,.fl,.hl div')].filter(x=>x.textContent.trim()).map(x=>parseFloat(getComputedStyle(x).fontSize)));
-    window.__fit.push({over,clip,minFs,tipGap:Math.round(pg.bottom-pad-tip.bottom),text:el.innerText,kids:[...el.children].map(k=>k.className+':'+Math.round(k.getBoundingClientRect().height)),tall:[...el.querySelectorAll('td')].filter(x=>x.getBoundingClientRect().height>20.5).map(x=>x.textContent+'@'+x.style.fontSize+'/'+Math.round(x.getBoundingClientRect().height)),cols:[...el.querySelectorAll('.mid>div,.bt>div')].map(k=>k.className+':'+Math.round(k.getBoundingClientRect().height))});return o(el,opt)}
+    const cells=[...el.querySelectorAll('td,.fl,.hl div')].filter(x=>x.textContent.trim()),fsz=x=>parseFloat(getComputedStyle(x).fontSize);
+    const minFs=Math.min(...cells.filter(x=>x.matches('.ut,.fl')).map(fsz)),minBook=Math.min(...cells.filter(x=>!x.matches('.ut,.fl')).map(fsz)),bookCut=cells.filter(x=>!x.matches('.ut,.fl')&&x.textContent.includes('\u2026')).map(x=>x.textContent);
+    window.__fit.push({over,clip,minFs,minBook,bookCut,tipGap:Math.round(pg.bottom-pad-tip.bottom),text:el.innerText,kids:[...el.children].map(k=>k.className+':'+Math.round(k.getBoundingClientRect().height)),tall:[...el.querySelectorAll('td')].filter(x=>x.getBoundingClientRect().height>20.5).map(x=>x.textContent+'@'+x.style.fontSize+'/'+Math.round(x.getBoundingClientRect().height)),cols:[...el.querySelectorAll('.mid>div,.bt>div')].map(k=>k.className+':'+Math.round(k.getBoundingClientRect().height))});return o(el,opt)}
   Object.defineProperty(window,'html2canvas',{configurable:true,get(){return o?wrap:undefined},set(v){o=v}});})()"""
 
 
@@ -149,6 +150,7 @@ with sync_playwright() as pw:
         fn, raw = download(p, '#dlSheet', 0)
         fit = p.evaluate('window.__fit')
         check(f'{W} A6 one-page PDF', raw[:5] == b'%PDF-' and raw.count(b'/Type /Page\n') + raw.count(b'/Type /Page ') + raw.count(b'/Type /Page>') >= 1 and raw.count(b'/Type /Pages') == 1, fn)
+        check(f'{W} B1 no book cell shortened (golden 1)', not fit[-1]['bookCut'], fit[-1]['bookCut'])
         check(f'{W} A6 nothing past the page margin', not fit[-1]['over'], fit[-1]['over'][:5])
         check(f'{W} A6 no clipped cells', not fit[-1]['clip'], fit[-1]['clip'])
         check(f'{W} A2/A3 PDF Level 1 + Untrained cell', 'Untrained' in fit[-1]['text'] and UNTR in fit[-1]['text'].replace('\n', ' '), fit[-1]['text'][-500:])
@@ -166,6 +168,7 @@ with sync_playwright() as pw:
         fn, raw = download(p, '#dlAll', n)
         fit = p.evaluate('window.__fit')[-np:]
         check(f'{W} A6 party PDF has {np} pages', raw.count(b'/Type /Page\n') + raw.count(b'/Type /Page/') + raw.count(b'/Type /Page>') + raw.count(b'/Type /Page ') - raw.count(b'/Type /Pages') >= np or len(fit) == np, (len(fit), np))
+        check(f'{W} B1 party: no book cell shortened', all(not f['bookCut'] for f in fit), [f['bookCut'] for f in fit])
         check(f'{W} A6 party pages fit', all(not f['over'] and not f['clip'] for f in fit), [(f['over'][:2], f['clip'][:3]) for f in fit])
         p.click('#t-rules')
         rules = p.inner_text('#v-rules')
@@ -214,6 +217,7 @@ with sync_playwright() as pw:
         n = p.evaluate('window.__saved.length'); fn, raw = download(p, '#dlSheet', n)
         f = p.evaluate('window.__fit')[-1]
         check(f'{W} A7 PDF buffs shows 1 Dodge', '1 Dodge' in f['text'])
+        check(f'{W} B1 animal: no book cell shortened', not f['bookCut'], f['bookCut'])
         check(f'{W} animal PDF fits', not f['over'] and not f['clip'], (f['over'][:3], f['clip']))
 
         # ---- 15 skills: a stress page (party PDF of a draft with long custom names)
@@ -227,7 +231,8 @@ with sync_playwright() as pw:
         p.click('#pbody [data-sheet="0"]'); p.wait_for_function(f'window.__saved.length>{n}', timeout=60000)
         f = p.evaluate('window.__fit')[-1]
         check(f'{W} A6 long custom names: nothing cut off', not f['over'] and not f['clip'], (f['over'][:3], f['clip']))
-        check(f'{W} R-A7 PDF text never below 9px', f['minFs'] >= 9, f['minFs'])
+        check(f'{W} R-A7 typed PDF text never below 9px', f['minFs'] >= 9, f['minFs'])
+        check(f'{W} B1 book PDF text never below 7px', f['minBook'] >= 7, f['minBook'])
         check(f'{W} R-A7 400-char baggage shortened with an ellipsis', '…' in f['text'], f['text'][-300:])
         print('   stress footer gap px:', f['tipGap'], f['kids'], f['cols'], f['tall'])
         p.click('#t-intake')

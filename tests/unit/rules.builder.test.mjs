@@ -464,3 +464,35 @@ test('R-A3 problems(): a human typing an animal-only attack (Bite) as a weapon i
   const p = g(1); p.cb = { k: 'weapon', n: 'Bite', st: 'STR', custom: 1 };
   assert.ok(problems(p).length > 0);
 });
+
+// ---------------------------------------------------------------- round 2 (re-verify R-A5, R-A6)
+const codeOf = (p) => v1enc(pick(p));
+
+test('R-A5 B1-AC2 decode() rejects a species/combat mismatch', () => {
+  const decode = fn('decode');
+  const h = g(1); h.cb = { k: 'nat', n: 'Bite', st: 'STR' };
+  assert.throws(() => decode(codeOf(h)), Error, 'human with Bite (natural weapon)');
+  const a = g(4); a.cb = { k: 'weapon', n: 'Warhammer', st: 'STR' };
+  assert.throws(() => decode(codeOf(a)), Error, 'animal with a weapon');
+  const f = g(4); f.cb = { k: 'fist', n: 'Pugilism', st: 'STR' };
+  assert.throws(() => decode(codeOf(f)), Error, 'animal with an unarmed style');
+});
+
+test('R-A5 B1-AC2 decode() rejects a repeated skill pick', () => {
+  const decode = fn('decode');
+  const p = g(1); p.lp[3] = { b: 6, pk: ['Perception', 'Perception'], cn: '', cs: [{ n: '', st: '' }, { n: '', st: '' }] };
+  assert.throws(() => decode(codeOf(p)), Error);
+});
+
+test('R-A5 A8-AC2 every v1-shaped golden code still decodes', () => {
+  const decode = fn('decode'), stats = fn('stats');
+  for (const c of GOLDEN) assert.deepEqual(stats(decode(codeOf(clone(c.draft)))), c.expected.stats, c.label);
+});
+
+test('R-A6 modOf() returns 0 for a non-number', () => {
+  const modOf = fn('modOf');
+  assert.equal(modOf(undefined), 0);
+  assert.equal(modOf('x'), 0);
+  assert.equal(modOf(NaN), 0);
+  assert.equal(modOf(6), 3);
+});
