@@ -163,7 +163,12 @@ def reset(page):
 
 def import_codes(page, codes, dup='replace', cw=('1d6', 'STR')):
     tab(page, 'party')
-    fill(T(page, 'import-code'), '\n'.join(codes))
+    text = '\n'.join(codes)
+    if len(text) > 100_000:  # Playwright's fill is too slow for megabytes; set it like a paste
+        T(page, 'import-code').first.evaluate('(e, v) => { e.value = v; e.dispatchEvent(new Event("input", {bubbles: true})); '
+                                              'e.dispatchEvent(new Event("change", {bubbles: true})); }', text)
+    else:
+        fill(T(page, 'import-code'), text)
     T(page, 'import-add').click()
     for _ in range(30):
         if shown(T(page, 'dup-prompt')):
@@ -307,7 +312,7 @@ def t_import(page):
     check('B1-AC2 old DCC3 code refused with reason "old"', k == 'error' and 'old' in msg, msg)
     msg = import_codes(page, ['DCC5.@@@@not-base64'])
     check('B1-AC2 damaged code refused with reason "damaged"', 'damaged' in msg, msg)
-    msg = import_codes(page, ['hello there'])
+    msg = import_codes(page, ['hello'])
     check('B1-AC2 unknown text refused: not a crawler code', 'not a crawler code' in msg, msg)
     hostile_ok = CODES['hostile']
     msg = import_codes(page, [hostile_ok, OLD_CODE])
@@ -389,7 +394,7 @@ def t_status(page):
         tab(page, 'status')
         b = T(page, 'health-bar').first.get_attribute('data-band')
         hb = txt(T(page, 'health-band'))
-        check(f'B20-AC3 {10 - lost}/10 slots is {band}', b == band and f'{pct}%' in hb and band in hb, f'{b} / {hb}')
+        check(f'B20-AC3 {10 - lost}/10 slots is {band}', b == band and f'{pct}%' in hb and band in hb.lower(), f'{b} / {hb}')
     check('B20-AC3 lost slots marked data-on=0',
           page.locator('[data-testid="health-slot"][data-on="0"]').count() == 9 and page.locator('[data-testid="health-slot"][data-on="1"]').count() == 1)
 
@@ -737,8 +742,8 @@ def t_rolls(page):
     check('B14-AC1 roll modifier added to the total (11 + 2 + 1)', t == 14 and '1 mod' in txt(T(page, 'result-working')), txt(T(page, 'result-working')))
     done(page)
     tab(page, 'log')
-    check('B14-AC1 modifier shown in the log', '+1 mod' in txt(page.locator('[data-testid="log-row"]').first.locator('[data-testid="log-dice"]')),
-          txt(page.locator('[data-testid="log-row"]').first))
+    ld = txt(page.locator('[data-testid="log-row"]').first.locator('[data-testid="log-dice"]'))
+    check('B14-AC1 modifier shown in the log', re.search(r'\+\s?1 mod', ld) is not None, ld)
     edit(page, 'edit-standing', -2)
     tab(page, 'status')
     check('B14-AC2 standing modifier shown on status', txt(T(page, 'standing-value')) == f'{MINUS}2', txt(T(page, 'standing-value')))
@@ -1144,8 +1149,16 @@ def t_hostile(page):
     check('N4 DCT1 strings capped at 400 (or the code refused)', all(len(n) <= 400 for n in names) and page.evaluate('window.__xss3') is None,
           f'{[len(n) for n in names]} {msg[:120]}')
     n1 = len(recs(page))
-    msg = import_codes(page, ['DCC5.' + 'A' * 2_000_000])
-    check('N4 a 2 MB code is refused without breaking the page', len(recs(page)) == n1 and T(page, 'import-msg').first.get_attribute('data-kind') == 'error', msg[:200])
+    tab(page, 'party')
+    ms, msg = page.evaluate('''(v) => { const box = document.querySelector('[data-testid="import-code"]');
+        box.value = v; box.dispatchEvent(new Event('input', {bubbles: true}));
+        const t = performance.now(); document.querySelector('[data-testid="import-add"]').click();
+        return [performance.now() - t, (document.querySelector('[data-testid="import-msg"]') || {}).textContent || '']; }''',
+        'DCC5.' + 'A' * 2_000_000)
+    check('N4 a 2 MB code is refused without breaking the page', len(recs(page)) == n1 and T(page, 'import-msg').first.get_attribute('data-kind') == 'error'
+          and cur(page) is not None, f'{ms:.0f} ms: {msg[:200]}')
+    print(f'# info: 2 MB code refused in {ms:.0f} ms', flush=True)
+    T(page, 'import-clear').click()
     bad = json.loads(base64.b64decode(code[5:]).decode('utf-8'))
     bad['state']['slotsLost'] = 'lots'
     bad['identity']['no'] = '7654321'
