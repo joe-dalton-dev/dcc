@@ -142,7 +142,15 @@ def click_forward(p):
     p.locator('#card .nav button').last.click()
 
 
-def reset(p):
+def reset(p, fast=False):
+    if fast:
+        # From the Finish step, "Start over" (tap twice) clears the draft without reloading the page.
+        r = p.locator('#card #restart')
+        if r.count() and r.is_visible():
+            r.click()
+            r.click()
+            if p.locator('#card [data-mode]').count() >= 2 and p.locator('#card [data-mode].sel').count() == 0:
+                return
     try:
         p.evaluate('()=>{try{localStorage.clear()}catch(e){}}')
     except Exception:  # noqa: BLE001
@@ -691,7 +699,7 @@ def run_no_downloads(b):
 
 # ------------------------------------------------------------------ randomised sweep (A1-AC2/4/5, O1)
 def sweep_one(p, rnd, m, an, k, stats):
-    reset(p)
+    reset(p, fast=True)
     start(p, m, an)
     answer(p, m, [rnd.randrange(5) for _ in range(8)] if m == 'who' else [rnd.choice([0, 1, 2, 9]) for _ in range(10)])
     for i in range(4):
@@ -812,7 +820,8 @@ def a8_static():
 
 
 PARTS = ['static', 'goldens-1200', 'goldens-390', 'nodl'] + [f'sweep-{w}-{m}-{a}' for w in (1200, 390) for m in ('who', 'real') for a in (0, 1)]
-PARTDIR = REPORTS + '/.test_builder_parts'
+# one folder per run, so two runs at once (e.g. builder and verifier) don't mix their parts
+PARTDIR = os.environ.get('DCC_PARTDIR') or f'{REPORTS}/.test_builder_parts/run-{os.getpid()}'
 
 
 def run_part(name):
@@ -843,11 +852,9 @@ def main():
     if part:
         run_part(part)
         return
-    workers = int(os.environ.get('DCC_WORKERS', str(max(2, os.cpu_count() or 2))))
+    workers = int(os.environ.get('DCC_WORKERS', '3'))
     print(f'test_builder: page {PAGE}\nseed {SEED}, sweep {SWEEP_N} builds per combo and viewport, {workers} workers', flush=True)
     t0 = time.time()
-    for f in os.listdir(PARTDIR):
-        os.remove(f'{PARTDIR}/{f}')
     # longest parts first, so the workers finish together
     order = ['goldens-1200', 'goldens-390'] + [x for x in PARTS if x.startswith('sweep-')] + ['nodl', 'static']
     todo, running = list(order), []
@@ -855,7 +862,8 @@ def main():
         while todo and len(running) < workers:
             name = todo.pop(0)
             running.append((name, subprocess.Popen([sys.executable, os.path.abspath(__file__), PAGE, f'--part={name}'],
-                                                   stdout=open(f'{PARTDIR}/{name}.log', 'w'), stderr=subprocess.STDOUT)))
+                                                   stdout=open(f'{PARTDIR}/{name}.log', 'w'), stderr=subprocess.STDOUT,
+                                                   env=dict(os.environ, DCC_PARTDIR=PARTDIR))))
         time.sleep(0.5)
         for r in [r for r in running if r[1].poll() is not None]:
             running.remove(r)
@@ -876,6 +884,11 @@ def main():
         errors.extend(d['errors'])
         print(f'  part {name}: {d["secs"]}s', flush=True)
     check('N8: zero uncaught page errors / console errors across the run', not errors, errors[:5])
+    if not failed:
+        import shutil
+        shutil.rmtree(PARTDIR, ignore_errors=True)
+    else:
+        print(f'part logs kept in {PARTDIR}')
     json.dump({'suite': 'test_builder', 'passed': passed, 'failed': failed}, open(REPORTS + '/test_builder.json', 'w'), indent=1)
     print(f'\nPASS {len(passed)}  FAIL {len(failed)}  ({time.time() - t0:.0f}s)  seed {SEED}')
     sys.exit(1 if failed else 0)

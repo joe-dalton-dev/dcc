@@ -1,0 +1,275 @@
+# Party Tracker: screen contract (workstream B)
+
+Written by the B builder before the UI. Tests use only the `data-testid`s below, the test hook, and visible text the spec requires. Once written this list only grows; a testid is never renamed or removed without telling the lead.
+
+Conventions
+- Every testid is unique on the page at any moment unless marked **(many)**. Rows marked (many) carry `data-name` or `data-id` to pick one.
+- Toggles and chips that can be "on" use `aria-pressed="true|false"`. Tabs use `aria-selected`. Disabled controls have the `disabled` attribute and stay in the DOM.
+- Numbers in readouts are plain digits. Signs in readouts and working lines use the real minus sign `−` (U+2212) and `+`; a mod prints as `+3`. Input fields hold ASCII digits (`-2`).
+- Hidden means not rendered (absent from the DOM), unless the entry says otherwise.
+- The page renders after every change; the result of a roll or damage entry is in the DOM before the click handler returns (N6).
+
+## Test hook
+
+`window.__dccTracker`:
+
+| Member | Does |
+|---|---|
+| `records()` | array of all crawler records on the device (deep copies), party order |
+| `current()` | the selected crawler record (deep copy) or `null` |
+| `setRng(fn)` | replace the dice source; `fn()` returns a number in [0,1). `setRng(null)` restores `Math.random` |
+| `log(id?)` | roll log entries for crawler `id` (default: current), newest first |
+| `undoDepth()` | number of undo steps for the current crawler |
+
+`window.DCCRules` and `window.DCCPlay` are the module globals.
+
+Storage keys: `dccTracker.v1.crawler.<id>`, `dccTracker.v1.log.<id>`, `dccTracker.v1.ui`. Record shape: see "Record" at the end.
+
+## Page frame (always present)
+
+| testid | What |
+|---|---|
+| `app-title` | header title: the current crawler's name, or `Party` when none |
+| `app-sub` | header sub-line: `#<number> · <species> · <size>` and `Level N · Floor F` (only with a crawler) |
+| `save-state` | header chip: `Saved ✓` after a good write, `Not saved!` after a failed one |
+| `save-banner` | B11-AC2 banner (role=alert), shown only after a failed write. Text starts `This device can't save` |
+| `save-banner-code` | read-only textarea in the banner with the current crawler's `DCT1.` export code |
+| `save-banner-copy` | copies that code |
+| `load-problem` | shown only when a saved record couldn't be read or upgraded at load; names how many were left untouched |
+| `tab-party` `tab-status` `tab-roll` `tab-log` `tab-edit` | the five tabs (`aria-selected`). Status, Roll and Edit are `disabled` until a crawler exists |
+| `view-party` `view-status` `view-roll` `view-log` `view-edit` | the five views; only the selected one is rendered |
+| `toast` | short confirmation line after an action (e.g. `Healed 2 slots`), role=status |
+
+Phone (< 900 px): tabs are a bar fixed to the bottom. Laptop: tabs sit under the header.
+
+## 1. Party and import (`view-party`)
+
+| testid | What |
+|---|---|
+| `party-empty` | shown when no crawler is on the device |
+| `party-list` | list of crawlers |
+| `party-row` (many) | one per crawler, `data-id` = record id, `aria-current="true"` on the selected one. Tap selects it and opens Status |
+| `party-row-name` (many) | `Crawler <name>` |
+| `party-row-meta` (many) | `#<number> · <species> · Level N · Floor F` |
+| `party-row-band` (many) | health percent, e.g. `60%` (plus `Dying`/`Dead` when so) |
+| `party-row-health` (many) | `6/10 slots · 3/5 mana` |
+| `import-code` | textarea: paste one or more `DCC5.` or `DCT1.` codes, separated by spaces, commas or new lines |
+| `import-add` | adds them |
+| `import-clear` | empties the box and the message |
+| `import-msg` | result line. Errors have `data-kind="error"`, success `data-kind="ok"` |
+
+Import rules (B1):
+- All-or-nothing: every code in the box is checked first. If any is bad or old, nothing is added and `import-msg` (`data-kind="error"`) names each refused code by its position and reason. Reasons: old prefix → text contains `old` (e.g. `Not added: code 1 is an old DCC3 code`); damaged → contains `damaged`; unknown → contains `not a crawler code`. Storage and the party are untouched.
+- A `DCC5.` code builds a fresh record (`DCCPlay.fromCode`). A `DCT1.` code restores the exported record (`DCCPlay.importExport`) with a new `id`.
+- After a successful add: `import-msg` `data-kind="ok"` says `Added N crawler(s)`; the box is cleared; the last added crawler is selected.
+
+Prompts, shown one at a time in `view-party` before the crawler goes in:
+
+| testid | What |
+|---|---|
+| `dup-prompt` | B1-AC4: `<name> is already here`. Matches by name + crawler number |
+| `dup-replace` | replace the existing crawler with the code (same `id`; undo brings the old record back) |
+| `dup-keep` | ignore this code; the existing crawler is unchanged |
+| `cw-prompt` | B16-AC2: `<name>'s weapon needs damage` for a custom weapon ("GM sets the damage") |
+| `cw-die` | group of die buttons `cw-die-1d2` `cw-die-1d4` `cw-die-1d6` `cw-die-1d8` `cw-die-1d10` `cw-die-1d12` (`aria-pressed`; default `1d6`) |
+| `cw-stat-STR` `cw-stat-DEX` `cw-stat-none` | damage stat (`aria-pressed`; default STR) |
+| `cw-preview` | the attack line, e.g. `Tire Iron: d20 + 3 + STR mod to hit · 1d6 + 1d2 + STR mod` |
+| `cw-confirm` | saves the choice into `record.attacks` and adds the crawler |
+
+## 2. Status (`view-status`)
+
+| testid | What |
+|---|---|
+| `status-level` | `Level N` |
+| `status-floor` | `Floor F` |
+| `health-now` | `12/20` (health now / max health) |
+| `health-slots` | `6 of 10 slots` |
+| `health-band` | `60% · yellow`, `100% · green`, `30% · red`, `0% · dying`, `0% · dead` |
+| `health-bar` | the bar; `data-band` = `green|yellow|red|dead`; `aria-label` spells it out |
+| `health-slot` (many) | 10 slots left to right, `data-on="1"` kept / `"0"` lost, `data-index` 1–10. Text: the slot value and its percent, e.g. `2` and `10%` |
+| `mana-now` | `3/5` |
+| `evade-value` | `d20 +2` |
+| `evade-detail` | `DEX +2 · Dodge 0 · buffs 0` |
+| `dr-value` | DR number |
+| `ai-minus` `ai-value` `ai-plus` | B19-AC1. Minus is `disabled` at 0 |
+| `pop-row` | B20-AC4. Absent on Floor 1; from Floor 2 shows `pop-minus` `pop-value` `pop-plus` (never below 0) |
+| `standing-value` | total standing modifier on every d20 roll: `None`, or e.g. `−2` |
+| `standing-detail` | its parts, e.g. `−2 Minor Injury` |
+| `standing-clear` | clears the hand-set part (shown when it isn't 0) |
+| `reminders` | list of reminder chips |
+| `reminder` (many) | one per reminder, `data-name` = its text (e.g. `Minor Injury`). Injuries show their penalty |
+| `reminder-toggle` (many, inside `reminder`, injuries only) | switches the penalty on/off (`aria-pressed`). Evade-noted injuries start off ("after combat") |
+| `reminder-clear` (many, inside `reminder`) | removes it |
+| `reminder-add-kind` | select: `Minor Injury`, `Major Injury`, `Long-Term Minor Injury`, `Long-Term Major Injury`, `Fatigued`, `Held`, `Other…` |
+| `reminder-add-text` | text for `Other…` |
+| `reminder-add` | adds it (injuries added here start with the penalty on) |
+| `combat-toggle` | "In combat" switch (`aria-pressed`). Only while on do rolls spend action pips |
+| `action-pips` | pips, `data-left` = actions left |
+| `actions-left` | `2 of 2 left` / `1 of 2 left` / `3 of 3 left` after an extra action |
+| `new-round` | refills to 2, clears the extra-action and Evade-this-round marks |
+| `extra-action` | B9-AC3: +1 non-attack action for 1 AI Favor; once per round; `disabled` at 0 Favor, when bought, or Dying |
+| `open-damage` | opens the damage sheet |
+| `open-heal` | opens the Heal & rest sheet (heal part) |
+| `open-rest` | opens the same sheet scrolled to Rest |
+| `open-evade` | Roll tab with Evade picked |
+| `open-roll` | Roll tab |
+| `undo` | B3-AC5/B15-AC3: undoes the last change to this crawler; `disabled` when nothing to undo. `undo-label` inside shows what it undoes, e.g. `Take 6 slots` |
+| `attack-row` (many) | attacks and spells on the sheet, `data-name` = skill name. Shows the to-hit and damage line, e.g. `d20 +6 · 1d10 + 1d2 + 3 Bludgeoning` |
+| `attack-chip` (many) | B18-AC1 reminder chips inside a row: range text, `Two hands`, `Needs ammo`, `Once per round`, `Reload after a Major Fail`, `Target Held on a hit`, `Lose 1 slot on a hit`, `No damage stat`, `Interrupt`, `Self only` |
+| `attack-ai` (many) | B19-AC2 AI Favor tag, e.g. `AI Favor 1` or `AI Favor 1 if no Damage Effect` |
+| `attack-roll` (many) | opens Roll with that attack/spell picked (Heal's button is `status-cast-heal` instead) |
+| `status-cast-heal` | casts Heal: 1 mana, +2 slots, no roll, no tick, 1 pip in combat. `disabled` with a reason when Dying or mana < 1 |
+| `dying-banner` | B3-AC4, shown while Dying: `Dying`, `dying-count` (rounds left), text `rounds left` |
+| `dying-tick` | Clean Up tick: countdown −1 |
+| `dead-banner` | shown when the countdown reached 0: `Countdown over` … GM has the final word; Undo still works |
+| `cant-act` | shown while Dying/dead: rolls, Evade and Heal cast are locked |
+
+## 3. Roll (`view-roll`)
+
+Setup:
+
+| testid | What |
+|---|---|
+| `roll-blocked-dying` | shown instead of the roll button while Dying or dead: `A Dying crawler can't roll or spend actions` |
+| `roll-kind-attack` `roll-kind-spell` `roll-kind-skill` `roll-kind-stat` `roll-kind-evade` | what to roll (`aria-pressed`) |
+| `roll-option` (many) | choices for the kind, `data-name` = skill name / stat code (`STR`…) / `Evade`; `aria-pressed` on the picked one. Each shows its bonus (`+6`) and chips (`attack-chip`, `attack-ai`) |
+| `untrained-pick` | select of skills not on the sheet for this kind (attack: weapon and unarmed skills; skill: Utility and Passive book skills; spell: book spells). Choosing one makes it the subject |
+| `roll-blocked` | B5-AC4/B7-AC3 reason the roll can't go, e.g. `Needs 3 mana. Marcus has 2 of 5.`, `Spells can't be used untrained`, `Passive skills can't be used untrained` |
+| `cast-heal` | (spell kind) casts Heal like `status-cast-heal` |
+| `roll-adv` `roll-dis` | Advantage / Disadvantage toggles (`aria-pressed`); both on cancel |
+| `roll-mod` | number input, this roll's modifier (default 0); `roll-mod-minus` `roll-mod-plus` step it |
+| `roll-standing` | the standing modifier that will be added: `None` or `−2` |
+| `roll-target` | number input, optional target. Blank = the GM calls the degree |
+| `diff-stat` `diff-unopposed` `diff-opposed` | B6-AC1 chips: `Stat 11`, `Unopposed 12`, `Opposed 11 + mod` (Floor 1). Tapping fills `roll-target` (opposed adds `roll-opp-mod`) |
+| `roll-opp-mod` | number input, the opponent's mod for the opposed chip (default 0) |
+| `dice-app` `dice-typed` | B8: app rolls / type my own die (`aria-pressed`) |
+| `typed-d20-1` `typed-d20-2` | typed d20 values (the second only with Advantage or Disadvantage) |
+| `typed-error` | refusal for an out-of-range typed value: `A d20 shows 1 to 20…` / `A d6 shows 1 to 6…` |
+| `roll-go` | rolls. Label `Roll d20 +6` (attack/skill/stat/evade) or `Cast Fire Fingers (3 mana)` |
+| `roll-note` | after a roll that spent nothing: e.g. `No actions left this round (not blocked)` |
+
+Result (`roll-result`, shown after a roll until `roll-done`):
+
+| testid | What |
+|---|---|
+| `result-title` | what was rolled, e.g. `Warhammer`, `Longsword (untrained)`, `Strength check`, `Evade` |
+| `result-d20` (many) | each d20 face; `data-kept="1"` on the kept die, `"0"` on the dropped one |
+| `result-mode` | `Advantage: kept the higher` / `Disadvantage: kept the lower` / `Typed` … |
+| `result-working` | `14 + 3 rank + 3 STR + 1 mod − 2 standing` (terms that are 0 are left out, except the die) |
+| `result-total` | the total, digits only |
+| `result-typed` | shown when the d20 was typed: `typed` |
+| `degree-crit` `degree-amazing` `degree-success` `degree-near` `degree-fail` `degree-major` `degree-critfail` | B6 degree chips (`aria-pressed`). Natural 20 → crit picked and the rest disabled; natural 1 → critfail likewise; otherwise crit/critfail disabled. With a target the app picks the degree (the player may still change it); with none, nothing is picked until tapped |
+| `result-degree` | label of the picked degree (`Amazing Success`…) or `Tap the degree the GM calls` |
+| `ai-reroll` | B9-AC1: spend 1 AI Favor to reroll the whole d20 roll once (both dice with Adv/Dis). `disabled` on a natural 1, at 0 Favor, or after one reroll. In typed mode it uses the values now in `typed-d20-*` |
+| `tick-msg` | B7-AC1: `✓ Warhammer ticked for advancement` |
+| `untrained-msg` | B7-AC2: `Longsword added to Tried untrained` |
+| `reminder-chips` | B18-AC1 chips of the rolled attack (never block) |
+| `evade-adv-msg` | B13-AC3 (Evade, crit or amazing): `Advantage on your next attack against that mob` |
+| `evade-to-damage` | (Evade) opens the damage sheet with this degree as the Evade outcome |
+| `roll-done` | closes the result |
+
+Damage (inside `roll-result`, attack/spell only, after a hit degree: crit, amazing, success):
+
+| testid | What |
+|---|---|
+| `damage-total` | damage total, digits only |
+| `damage-working` | e.g. `1d10 [6] + 1d2 [1] + 3 STR + 1 Floor = 11`; crit `2d10 [7, 4] + 1d2 [2] + 3 STR = 16`; untrained `Untrained hit: 1 + 3 STR = 4` (`+ 1 Floor` on Amazing) |
+| `damage-die` (many) | each damage die face, `data-die` = `d10`… |
+| `damage-type-dice` | switches to typing damage dice; shows `typed-base-1…n`, `typed-rank-1…n` inputs and `damage-typed-go` |
+| `typed-base-1` … `typed-rank-1` … | typed damage dice (range-checked against the die; `typed-error` on refusal) |
+| `damage-typed-go` | uses the typed dice |
+| `noggin-prompt` | B18-AC2 after a Noggin Nocker hit: `noggin-lose` (takes 1 slot, undoable) and `noggin-skip` |
+
+## 4. Damage sheet (`sheet-damage`) and Heal & rest sheet (`sheet-heal`)
+
+Sheets are dialogs over the current view; `sheet-close` closes either.
+
+Damage:
+
+| testid | What |
+|---|---|
+| `dmg-amount` | number input (raw damage); `dmg-minus` `dmg-plus` |
+| `dmg-type` | select of damage types (for the log/undo label only) |
+| `dmg-dr` | number input, DR for this hit, starts at the sheet's DR (changing it here doesn't change the sheet) |
+| `dmg-mode-normal` `dmg-mode-resist` `dmg-mode-vuln` `dmg-mode-immune` | `aria-pressed` |
+| `evade-none` `evade-amazing` `evade-success` `evade-near` `evade-fail` `evade-major` `evade-critfail` | Evade outcome the GM called (default `evade-none`). `evade-amazing` covers natural 20 and Amazing |
+| `dmg-area` | area attack toggle: a successful Evade halves instead of avoiding |
+| `dmg-working` | the working, e.g. `14 − 2 DR = 12 → 6 slots`; with Evade first: `14 + 1 Floor = 15 · 15 − 2 DR = 13 → 6 slots`; `14 × 2 = 28 · 28 − 2 DR = 26 → 13 slots`; resist `14 − 2 DR = 12 ÷ 2 = 6 → 3 slots`; plus `slot value 2 · remainder 0 ignored` |
+| `dmg-outcome` | what applying does, e.g. `6/10 → 0/10. Dana starts Dying with 2 rounds` |
+| `dmg-apply` | `Take 6 slots` (or `Take 0 slots`; avoided → `Evaded: no damage`). Applies, closes the sheet, logs nothing |
+
+Heal & rest:
+
+| testid | What |
+|---|---|
+| `heal-amount` | number input, slots to heal; `heal-minus` `heal-plus` |
+| `heal-apply` | `Heal 2 → 8/10` |
+| `heal-cast` | Cast Heal (as `status-cast-heal`) |
+| `potion-healing` `potion-good` `potion-gold` `potion-supreme` `potion-severe` | +5, +6, +7 (and ends one Minor Injury), +8, +9 slots |
+| `potion-mana` | mana to full |
+| `potion-goodmana` | +15 mana (one round's worth; capped) |
+| `mana-amount` | number input; `mana-restore` restores that much; `mana-full` restores to max |
+| `rest-hour` `rest-short` `rest-long` `rest-day` | rests (B4-AC2), clearing the injuries they end |
+| `heal-msg` | what the last heal/rest did, including the capped part, e.g. `+2 slots → 10/10 (1 over the cap ignored)` |
+
+## 5. Edit and export (`view-edit`)
+
+Every edit applies on `change` (blur/enter) and on the −/+ buttons, goes through undo, and saves.
+
+| testid | What |
+|---|---|
+| `edit-name` `edit-no` `edit-pronouns` `edit-species` | identity text inputs |
+| `edit-level` `edit-floor` `edit-dr` `edit-evade-buff` `edit-health` `edit-mana` `edit-ai` `edit-pop` `edit-standing` | number inputs; each has `<id>-minus` and `<id>-plus` buttons. `edit-health` is slots now (0–10; 0 starts Dying, >0 ends it). `edit-mana` is capped 0–max |
+| `edit-standing-note` | text note for the hand-set standing modifier |
+| `edit-stat-STR-base` … `edit-stat-CHA-base` | unenhanced scores |
+| `edit-stat-STR-enh` … `edit-stat-CHA-enh` | enhanced scores (drive everything) |
+| `edit-stat-STR-mod` … | the mod from the enhanced score, `+3` |
+| `edit-slot-value` `edit-health-max` `edit-max-mana` `edit-evade` | derived chips: `Slot value 2`, `Health 20`, `Max mana 5`, `Evade d20 +2` |
+| `edit-skill` (many) | one per skill, `data-name`. Text: stat · kind · source, and `ticked` when ticked |
+| `edit-skill-rank` (many) | rank input (0–15) inside the row; `edit-skill-minus` / `edit-skill-plus` |
+| `edit-skill-tick` (many) | advancement tick toggle (`aria-pressed`) |
+| `edit-skill-remove` (many) | removes the skill |
+| `edit-cw-die` / `edit-cw-stat` (many, `data-name`) | selects for a custom weapon's die and damage stat |
+| `untried-chip` (many) | skills tried untrained; tap fills `add-skill-name` |
+| `add-skill-name` | text input with a list of book skills and spells |
+| `add-skill-stat` | stat select (used for a non-book skill) |
+| `add-skill-rank` | rank (default 1) |
+| `add-skill-go` | adds it; a book skill takes its book stat and kind; adding removes it from Tried untrained |
+| `add-skill-msg` | refusal, e.g. `Already on the sheet` |
+| `edit-undo` | same as `undo` |
+| `export-code` | read-only textarea: the current crawler's `DCT1.` code (no log) |
+| `export-copy` | copies it; `export-msg` reports copied or "select and copy" |
+| `remove-crawler` | asks `remove-confirm` / `remove-cancel` before deleting this crawler and its log |
+
+## 6. Log (`view-log`)
+
+| testid | What |
+|---|---|
+| `log-filter-all` | all crawlers (`aria-pressed`) |
+| `log-filter` (many) | one per crawler, `data-id` |
+| `log-empty` | no rolls yet |
+| `log-row` (many) | newest first, at most 50 per crawler; the All view shows the newest 50 overall |
+| `log-time` | `21:44` (local 24 h) |
+| `log-who` | `Dana · Warhammer` / `Dana · Warhammer damage` / `Dana · Strength check` |
+| `log-dice` | dice and terms: `Adv d20 [14, 9̶] +3 rank +3 STR +1 mod −2 standing`, `d10 [6] + d2 [1] +3 STR +1 Floor`; the dropped d20 is in `<s>` |
+| `log-total` | the total |
+| `log-degree` | the degree label (empty for damage) |
+| `log-typed` | chip `typed` when any die was typed |
+| `log-reroll` | chip `AI Favor reroll` with the first roll's dice |
+
+## Record (one per crawler, `DCCPlay.SCHEMA` = 1)
+
+```
+{ schema: 1, id: 'c…', owner: '', origin: 'DCC5.…',
+  identity: { name, no, species, size, pronouns, animal, baggage: {trauma, looseEnds, regrets}, gear: {clothing, pocket, odd} },
+  stats: { STR: {base, enh}, INT: {…}, CON: {…}, DEX: {…}, CHA: {…} },
+  skills: [ { n, rk, st, kind /* Attack|Utility|Passive|Spell */, ck, tick, src, bk /* 1 book, 0 own */ } ],
+  attacks: { '<custom weapon>': { die: '1d6', stat: 'STR'|'DEX'|'' } },
+  state: { slotsLost, mana, aiFavor, popularity, level, floor, dr, evadeBuff,
+           standing: { v, note }, dying /* null or rounds left */, dead,
+           actions, extraBought, evaded, inCombat, untried: [names],
+           reminders: [ { t, pen /* 0, -1, -2, -5 */, on } ] },
+  updated: { at: ISO time, by: 'this device' } }
+```
+
+Log entry: `{ t, cid, who, what, kind /* d20|damage */, mode, dice, kept, first /* dice before an AI Favor reroll, or null */, terms, total, degree, typed, reroll }`.

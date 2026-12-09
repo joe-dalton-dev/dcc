@@ -8,6 +8,15 @@ Spec-first tests for the DCC Crawler Tools. Every check name starts with the AC 
 node build.mjs && node --test tests/unit/*.test.mjs && python3 tests/e2e/builder/test_builder.py dist/builder.html
 ```
 
+Party Tracker (workstream B) only:
+
+```sh
+node --test tests/unit/play.test.mjs                                   # DCCPlay rules (src/rules/play.js)
+node build.mjs && python3 tests/e2e/tracker/test_tracker.py dist/tracker.html
+```
+
+`scripts/test.sh` runs every suite, the tracker ones included.
+
 Node 22 note: `node --test tests/unit/` (a bare directory) is treated as a module path and fails; use the glob above
 (or plain `node --test`, which finds `**/*.test.mjs`).
 
@@ -16,6 +25,8 @@ Node 22 note: `node --test tests/unit/` (a bare directory) is treated as a modul
 | Path | What it checks |
 |---|---|
 | `unit/rules.builder.test.mjs` | `src/rules/rules.js` API from docs/ARCHITECTURE.md: Table 1, Table 14, `stats`, `derived`, `skills`, dead ends (`heldOutside`, `clash`, `deadEnd`, `stageWarning`), `attackLine`, `problems`, `UNTRAINED_NOTE`, DCC5 `encode`/`decode` |
+| `unit/play.test.mjs` | `src/rules/play.js` (DCCPlay) API from docs/ARCHITECTURE-TRACKER.md: dice and typed dice, difficulty, degrees (natural 20/1), checks (modifier, standing, untrained), damage (Table 14, natural 20 doubles only the base die, Amazing + Floor, untrained 1 + STR, no stat for Handgun), `applyDamage` (B3-AC2 examples, resist/vuln/immune, DR), `evadeDamage` before DR, Dying, heal, rests (mana caps, injuries cleared), `spendMana`, `fromCode` vs the golden crawlers, `derive` bands and enhanced stats, DCT1 export/import (hostile and oversized input), `upgrade`, `sameCrawler`, immutability. Dice are a sequence-based fake rng or typed values |
+| `e2e/tracker/test_tracker.py` | The built tracker in headless Chromium at 1200×900 and 390×800, through the `data-testid`s in docs/TRACKER-UI.md and `window.__dccTracker` (`setRng` makes dice deterministic): B1–B20 by AC id, N1 (light/dark screenshots in `reports/tracker-shots/`), N2 (44 px targets, labels, focus), N4 hostile input, N5/B11 reload and blocked storage, N6 (< 200 ms), N8 console errors |
 | `e2e/builder/test_builder.py` | The built page in headless Chromium at 1200×900 and 390×800: the 5 golden crawlers end to end (preview, text sheet, party code, PDF), dead-end and back-edit scenarios, animal combat, roll button, party and rules tabs, PDF without a downloads API, hostile names, a seeded random sweep, console errors |
 | `golden/builder_golden.json` | The 5 golden crawlers (v1 draft shape) with hand-computed expected values from docs/RULES.md, plus open questions |
 | `support/common.py` | Offline Playwright setup: fonts, PDF libraries, downloads stub (`window.__saved`) |
@@ -28,6 +39,9 @@ Node 22 note: `node --test tests/unit/` (a bare directory) is treated as a modul
 - E2E against v1: `python3 tests/e2e/builder/test_builder.py prior-art/builder-v1-published.html`.
 
 ## Output
+
+- `reports/test_tracker.json`: same shape; every tracker check id ends with `@1200` or `@390`. Exits 1 if anything failed.
+- Unit tests against another play module: `DCC_PLAY_PATH=path/to/play.js node --test tests/unit/play.test.mjs`.
 
 - `reports/test_builder.json`: `{"suite", "passed": [...], "failed": [{"id", "detail"}]}`; the script exits 1 if anything failed.
 - `reports/pdf/`: every downloaded PDF, a PNG per page for human review, and `*-source.json` (what each PDF page held, read from its HTML just before it was drawn).

@@ -257,25 +257,25 @@ const blank=()=>({m:'',an:false,sp:'',sz:'Small',a:Array(8).fill(-1),ra:Array(10
 let dr=Object.assign(blank(),load('dccgen-draft5',{}));
 
 function previewHTML(p){
-  const st=stats(p),sk=skills(p),cm=modOf(st.CON);
+  const st=stats(p),sk=skills(p),D=R.derived(p),cm=D.slotValue;
   const atk=sk.filter(s=>s.kind==='Attack'||s.sp).map(s=>{const a=attackLine(s,st);return`<tr><td data-l="Name">${esc(s.n)}</td><td data-l="To hit">${s.rk} + ${s.sp?modOf(st.INT):stMod(s,st)}</td><td data-l="Damage">${esc(a.dmg)}</td><td data-l="Effects">${esc(a.rng)}${a.extra?', '+esc(a.extra):''}</td></tr>`}).join('');
   const rows=sk.map(s=>`<tr><td data-l="Name">${esc(s.n)}<span class="tag">${esc(s.src)}</span></td><td class="n" data-l="Rank">${s.rk}</td><td data-l="Stat & Mod" style="white-space:nowrap">${s.st==='—'?'None':esc(s.st)+(stMod(s,st)!=null?' +'+stMod(s,st):'')}</td><td data-l="Check">${esc(s.ck)}</td><td data-l="Notes">${esc(upNote(s))}</td></tr>`).join('');
-  return`<div class="pv"><div class="pvh"><span><b>Crawler ${esc(p.n||'…')}</b> · ${p.an?esc(p.sp||'Animal'):'Human'}${p.pr?' · '+esc(p.pr):''}</span><span>#${esc(p.no||'…')} · Level 1 · Floor 1</span></div>
+  return`<div class="pv"><div class="pvh"><span><b>Crawler ${esc(p.n||'…')}</b> · ${p.an?esc(p.sp||'Animal'):'Human'}${p.pr?' · '+esc(p.pr):''}</span><span>#${esc(p.no||'…')} · Level ${D.level} · Floor ${D.floor}</span></div>
   <div class="pvs">${ST.map(t=>`<span><small>${SN[t]}</small><b>${st[t]} / ${st[t]}</b><em>${t} MOD ${fmtMod(st[t])}</em></span>`).join('')}</div>
-  <div class="pvs"><span><small>Health bar</small><b>10 × ${cm}</b></span><span><small>Evade</small><b class="ev">${evadeTxt(st,sk)}</b></span><span><small>DR</small><b>0</b></span><span><small>Mana</small><b>${st.INT} / ${st.INT}</b></span><span><small>Move · Step</small><b>20 · 10</b></span><span><small>AI Favor · Size</small><b>${p.an?0:1} · ${p.an?esc(p.sz||'Small'):'Medium'}</b></span></div>
+  <div class="pvs"><span><small>Health bar</small><b>10 × ${cm}</b></span><span><small>Evade</small><b class="ev">${evadeTxt(st,sk)}</b></span><span><small>DR</small><b>${D.dr}</b></span><span><small>Mana</small><b>${D.maxMana} / ${D.maxMana}</b></span><span><small>Move · Step</small><b>${D.move} · ${D.step}</b></span><span><small>AI Favor · Size</small><b>${D.aiFavor} · ${esc(D.size)}</b></span></div>
   <h4>Attacks</h4><div class="scroll"><table class="stack"><thead><tr><th>Name</th><th>Rank + Stat Mod</th><th>Dice + Stat Mod</th><th>Effects</th></tr></thead><tbody>${atk}</tbody></table></div>
   <h4>Skills</h4><div class="scroll"><table class="stack"><thead><tr><th>Name</th><th class="n">Rank</th><th>Stat & Mod</th><th>Check Type</th><th>Notes & Upgrades</th></tr></thead><tbody>${rows}</tbody></table></div>
   <p class="note"><b>Suggested Hotlist:</b> ${hotlist(sk).map(esc).join(', ')}. <b>Popularity</b> 0.</p><p class="note"><b>Untrained skills.</b> <span id="untr">${esc(UNTR)}</span></p></div>`;
 }
 function sheetHTML(p){
-  const st=stats(p),sk=skills(p),o=order(p),cm=modOf(st.CON);
+  const st=stats(p),sk=skills(p),o=order(p),D=R.derived(p),cm=D.slotValue;
   const rows=o.map(t=>`<div class="sr"><b>${t}</b><div class="bar"><i style="width:${st[t]/6*100}%"></i></div><span class="v">${st[t]}<small>${fmtMod(st[t])}</small></span></div>`).join('');
-  const der=`<div class="der"><span>Evade<b class="ev">${evadeTxt(st,sk)}</b></span><span>Health<b>10 × ${cm} = ${10*cm}</b></span><span>Max mana<b>${st.INT}</b></span></div>`;
+  const der=`<div class="der"><span>Evade<b class="ev">${evadeTxt(st,sk)}</b></span><span>Health<b>10 × ${cm} = ${D.health}</b></span><span>Max mana<b>${D.maxMana}</b></span></div>`;
   const atk=sk.filter(s=>s.kind==='Attack'||s.sp).map(s=>{const a=attackLine(s,st);return`<li class="atk"><span><b>${esc(s.n)}</b><em>${esc(a.rng)}${a.extra?' · '+a.extra:''}</em></span><span class="ad">Hit ${a.hit}<br>Dmg ${a.dmg}</span></li>`}).join('');
   const list=sk.filter(s=>!(s.kind==='Attack'||s.sp)).map(s=>`<li><span>${esc(s.n)} <em>${s.st==='—'?'None':esc(s.st)+(stMod(s,st)!=null?' +'+stMod(s,st):'')} · ${esc(s.ck)}</em></span><span class="dots" aria-label="rank ${s.rk}">${'●'.repeat(s.rk)}</span></li>`).join('');
   const build=(p.an?(p.sp?esc(p.sp):'Animal'):'Human')+' · '+(p.m==='real'?'real-life measures':p.m==='who'?'personality questions':'pick a path');
-  return`<div class="sh"><h3>${p.n?'Crawler '+esc(p.n):'Your crawler'}</h3><div class="sub">${build} · Level 1${p.no?' · #'+esc(p.no):''}</div>${rows}${der}
-  <div class="tot"><span>Attacks</span><span>Move 20 · Step 10</span></div><ul class="sk">${atk}</ul>
+  return`<div class="sh"><h3>${p.n?'Crawler '+esc(p.n):'Your crawler'}</h3><div class="sub">${build} · Level ${D.level}${p.no?' · #'+esc(p.no):''}</div>${rows}${der}
+  <div class="tot"><span>Attacks</span><span>Move ${D.move} · Step ${D.step}</span></div><ul class="sk">${atk}</ul>
   <div class="tot"><span>Skills</span><span>${sk.length} of 11</span></div><ul class="sk">${list}</ul></div>`;
 }
 
@@ -373,15 +373,15 @@ function renderIntake(){
 
 const myCode=()=>enc(dr);
 function sheetText(p){
-  const st=stats(p),sk=skills(p),cm=modOf(st.CON),L=[];
+  const st=stats(p),sk=skills(p),D=R.derived(p),cm=D.slotValue,L=[];
   L.push('=== FRONT ===');
   L.push(`Name: Crawler ${p.n||'Unnamed'}   Race: ${p.an?(p.sp||'Animal'):'Human'}   Gender/Pronouns: ${p.pr||'-'}`);
-  L.push(`Level: 1   Crawler Number: ${p.no||'____'}   Class: none until Floor 3   Floor: 1`);
+  L.push(`Level: ${D.level}   Crawler Number: ${p.no||'____'}   Class: none until Floor 3   Floor: ${D.floor}`);
   ST.forEach(t=>L.push(`${SN[t]}: ${st[t]} / ${st[t]} (enhanced / unenhanced)   ${t} MOD ${fmtMod(st[t])}`));
-  L.push(`Health bar: 10 slots of ${cm} (${10*cm} total)`);
-  const dg=dodgeRank(sk);L.push(`Evade: d20 ${fmtMod(st.DEX)} (DEX mod)${dg?` +${dg} Dodge`:''} + 0 buffs   Move: 20   Step: 10`);
-  L.push(`Damage Resistance: 0 armor + 0 buffs = 0   AI Favor: ${p.an?0:1}   Size: ${p.an?(p.sz||'Small'):'Medium'}`);
-  L.push(`Max Mana: ${st.INT} / Current: ${st.INT}`);
+  L.push(`Health bar: 10 slots of ${cm} (${D.health} total)`);
+  const dg=D.dodge;L.push(`Evade: d20 +${D.dexMod} (DEX mod)${dg?` +${dg} Dodge`:''} + 0 buffs   Move: ${D.move}   Step: ${D.step}`);
+  L.push(`Damage Resistance: ${D.dr} armor + 0 buffs = ${D.dr}   AI Favor: ${D.aiFavor}   Size: ${D.size}`);
+  L.push(`Max Mana: ${D.maxMana} / Current: ${D.maxMana}`);
   L.push('Attacks (Name | To hit: Rank + Stat Mod | Damage: Dice + Stat Mod | Effects):');
   sk.filter(s=>s.kind==='Attack'||s.sp).forEach(s=>{const a=attackLine(s,st);L.push(`  ${s.n} | ${a.hit} | ${a.dmg} | ${a.rng}${a.extra?', '+a.extra:''}`)});
   L.push('');L.push('=== BACK ===');
@@ -431,7 +431,7 @@ td.nw{white-space:nowrap}td:last-child{border-right:0}tbody tr:last-child td{bor
 .tip{margin-top:auto;background:#141414;color:#fff;padding:6px 10px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:3px 12px;font:400 10.5px/1.28 Barlow,Arial,sans-serif}.tip b{color:#ffc929}.tip .ut{grid-column:1/-1}
 @media print{html,body{background:#fff}.bar{display:none}.pg{margin:0 auto}}`;
 function sheetPage(p){
-  const st=stats(p),sk=skills(p),cm=modOf(st.CON),e=esc;
+  const st=stats(p),sk=skills(p),D=R.derived(p),cm=D.slotValue,e=esc;
   const fld=(v,l,span)=>`<div${span?` style="grid-column:span ${span}"`:''}><div class="fl">${v===''?'&nbsp;':e(v)}</div><div class="l">${l}</div></div>`;
   const atk=sk.filter(s=>s.kind==='Attack'||s.sp).map(s=>{const a=attackLine(s,st);return`<tr><td>${e(s.n)}</td><td class="nw">${s.rk} + ${s.sp?modOf(st.INT):stMod(s,st)}</td><td>${e(a.dmg)}</td><td>${e(a.rng)}${s.sp?', '+s.sp[0]+' mana':''}</td></tr>`});
   while(atk.length<5)atk.push('<tr><td>&nbsp;</td><td></td><td></td><td></td></tr>');
@@ -440,15 +440,15 @@ function sheetPage(p){
   const hot=hotlist(sk);const inv=[p.cl?'Wearing: '+p.cl:'',p.pk,p.od].filter(Boolean);
   const wpn=(p.cb||{}).k==='weapon'?p.cb.n:'';
   return`<div class="pg"><div class="fr"></div><div class="st" style="left:19px;top:19px"></div><div class="st" style="right:19px;top:19px"></div><div class="st" style="left:19px;bottom:19px"></div><div class="st" style="right:19px;bottom:19px"></div>
-<div class="hd"><h1>Crawler<br>sheet</h1><div class="hg">${fld('Crawler '+(p.n||''),'Name',3)}${fld(p.an?(p.sp||'Animal'):'Human','Race',2)}${fld(p.pr||'','Pronouns')}${fld('1','Level')}${fld(p.no||'','Crawler number',2)}${fld('—','Class')}${fld('1','Floor')}${fld('0','Popularity')}</div></div>
+<div class="hd"><h1>Crawler<br>sheet</h1><div class="hg">${fld('Crawler '+(p.n||''),'Name',3)}${fld(p.an?(p.sp||'Animal'):'Human','Race',2)}${fld(p.pr||'','Pronouns')}${fld(String(D.level),'Level')}${fld(p.no||'','Crawler number',2)}${fld('—','Class')}${fld(String(D.floor),'Floor')}${fld('0','Popularity')}</div></div>
 <div class="mid"><div class="lc">
 <div><p class="h"><span class="c">Stats</span><span class="n">enh / unenh · mod</span></p>${ST.map(t=>`<div class="box sb"><div><b>${t}</b><small>${SN[t]}</small></div><div class="sv">${st[t]} / ${st[t]}</div><div class="sm">${fmtMod(st[t])}</div></div>`).join('')}</div>
 <div><p class="h"><span class="c">Health bar</span><span class="n">each slot = CON mod</span></p><div class="hb">${[10,20,30,40,50,60,70,80,90,100].map((x,i)=>`<div style="background:${['#f6d5d5','#f7dccf','#f8e3c9','#f8eac4','#f6efc2','#eef0c3','#e4eec6','#daebca','#d1e8cf','#c8e4d2'][i]}">${cm}<i>${x}%</i></div>`).join('')}</div></div>
 <div><p class="h"><span class="c">Defense &amp; movement</span></p><div class="box df">
-<div class="r"><span class="k">EVADE</span><span>d20 +</span>${fld(String(modOf(st.DEX)),'DEX')}<span>+</span>${fld(dodgeRank(sk)?dodgeRank(sk)+' Dodge':'','Buffs')}<span>=</span>${fld('','Total')}</div>
-<div class="r"><span class="k">DR</span>${fld('0','Armor')}<span>+</span>${fld('','Buffs')}<span>=</span>${fld('','Total')}</div>
-<div class="g4">${fld('20','Move')}${fld('10','Step')}${fld(p.an?'0':'1','AI Favor')}${fld(p.an?(p.sz||'Small'):'Medium','Size')}</div>
-<div class="r"><span class="k">MANA</span>${fld(String(st.INT),'Max (= INT)')}${fld('','Current')}</div></div></div>
+<div class="r"><span class="k">EVADE</span><span>d20 +</span>${fld(String(D.dexMod),'DEX')}<span>+</span>${fld(D.dodge?D.dodge+' Dodge':'','Buffs')}<span>=</span>${fld('','Total')}</div>
+<div class="r"><span class="k">DR</span>${fld(String(D.dr),'Armor')}<span>+</span>${fld('','Buffs')}<span>=</span>${fld('','Total')}</div>
+<div class="g4">${fld(String(D.move),'Move')}${fld(String(D.step),'Step')}${fld(String(D.aiFavor),'AI Favor')}${fld(D.size,'Size')}</div>
+<div class="r"><span class="k">MANA</span>${fld(String(D.maxMana),'Max (= INT)')}${fld('','Current')}</div></div></div>
 </div><div class="rc">
 <div><p class="h"><span class="c">Attacks</span></p><table><thead><tr><th style="width:27%">Name</th><th style="width:13%">To hit</th><th style="width:32%">Damage</th><th style="width:28%">Range, mana</th></tr></thead><tbody>${atk.join('')}</tbody></table></div>
 <div><p class="h"><span class="c">Skills</span><span class="n">check = d20 + rank + stat mod · tick ✓ when used</span></p><table><thead><tr><th style="width:24%">Name</th><th style="width:8%">Rank</th><th style="width:15%">Stat</th><th style="width:19%">Check type</th><th style="width:29%">From / notes</th><th style="width:5%">✓</th></tr></thead><tbody>${rows.join('')}</tbody></table></div>
@@ -529,7 +529,7 @@ $('v-intake').addEventListener('click',e=>{
   else if(d.an!==undefined){const an=d.an==='1';if(an!==dr.an){dr.an=an;dr.lp=blankLp();dr.cb={k:'',n:'',st:''}}}
   else if(d.sz){dr.sz=d.sz}
   else if(d.bg!==undefined&&k[0]==='e'){const L=dr.lp[+k.slice(1)],b=+d.bg;if(L.rolled==='none')delete L.rolled;if(L.b!==b){L.b=b;L.pk=[]}}
-  else if(d.roll&&k[0]==='e'){const i=+k.slice(1),L=dr.lp[i],ok=lpt(dr)[i].map((_,j)=>j).filter(j=>!deadEnd(dr,i,j));if(!ok.length){L.rolled='none';if(L.b>=0){L.b=null;L.pk=[]}}else{const r=1+ok[Math.floor(Math.random()*ok.length)];L.rolled=r;if(L.b!==r-1){L.b=r-1;L.pk=[]}}}
+  else if(d.roll&&k[0]==='e'){const i=+k.slice(1),L=dr.lp[i],ok=lpt(dr)[i].map((_,j)=>j).filter(j=>!deadEnd(dr,i,j));if(!ok.length){L.rolled='none';L.b=null;L.pk=[]}else{const r=1+ok[Math.floor(Math.random()*ok.length)];L.rolled=r;if(L.b!==r-1){L.b=r-1;L.pk=[]}}}
   else if(d.pk&&k[0]==='e'){const L=dr.lp[+k.slice(1)];if(L.pk.includes(d.pk))L.pk=L.pk.filter(x=>x!==d.pk);else{L.pk.push(d.pk);if(L.pk.length>2)L.pk.shift()}}
   else if(d.ra!==undefined&&k[0]==='r'){dr.ra[+k.slice(1)]=+d.ra;dr.ord=null;dr.step++}
   else if(d.a!==undefined&&k[0]==='q'){dr.a[+k.slice(1)]=+d.a;dr.ord=null;dr.step++}
@@ -569,7 +569,7 @@ function renderParty(){
   if(!party.length){$('pbody').innerHTML='<p style="color:var(--mut)">No crawlers yet. Paste a code above.</p>';return}
   const cs=party.map(p=>({p,st:stats(p),sk:skills(p),pr:problems(p)}));
   const smp=party.some(p=>p.smp);
-  const rows=cs.map(({p,st,pr},i)=>{const cb=p.cb||{};return`<tr><td data-l="Crawler">${esc(p.n)}<span class="tag">${p.an?esc(p.sp||'Animal'):'Human'} · Level 1 · ${p.m==='real'?'measures':'questions'}${pr.length?' · unfinished':''}</span></td>${ST.map(t=>`<td class="n" data-l="${t}">${st[t]===6?`<span class="hi">6</span>`:st[t]}</td>`).join('')}<td class="n" data-l="Health">${R.derived(p).health}</td><td data-l="Extra combat">${esc(cb.n||'-')}<span class="tag">${cb.k==='spell'?'Spell':cb.k==='fist'?'Unarmed style':cb.k==='nat'?'Natural weapon':cb.k==='weapon'?'Weapon':''}</span></td><td data-l=""><button class="x" data-sheet="${i}" aria-label="Download PDF sheet for ${esc(p.n)}">PDF</button> <button class="x" data-rm="${i}" aria-label="Remove ${esc(p.n)}">Remove</button></td></tr>`}).join('');
+  const rows=cs.map(({p,st,pr},i)=>{const cb=p.cb||{};return`<tr><td data-l="Crawler">${esc(p.n)}<span class="tag">${p.an?esc(p.sp||'Animal'):'Human'} · Level ${R.derived(p).level} · ${p.m==='real'?'measures':'questions'}${pr.length?' · unfinished':''}</span></td>${ST.map(t=>`<td class="n" data-l="${t}">${st[t]===6?`<span class="hi">6</span>`:st[t]}</td>`).join('')}<td class="n" data-l="Health">${R.derived(p).health}</td><td data-l="Extra combat">${esc(cb.n||'-')}<span class="tag">${cb.k==='spell'?'Spell':cb.k==='fist'?'Unarmed style':cb.k==='nat'?'Natural weapon':cb.k==='weapon'?'Weapon':''}</span></td><td data-l=""><button class="x" data-sheet="${i}" aria-label="Download PDF sheet for ${esc(p.n)}">PDF</button> <button class="x" data-rm="${i}" aria-label="Remove ${esc(p.n)}">Remove</button></td></tr>`}).join('');
   const own={};cs.forEach(({p,sk})=>sk.forEach(s=>{if(s.src==='Everyone')return;const key=s.n.toLowerCase();(own[key]=own[key]||{n:s.n,st:s.st,who:[]}).who.push(`${p.n.replace(' (sample)','')} ${s.rk}`)}));
   const have=Object.values(own).sort((x,y)=>x.n.localeCompare(y.n)).map(o=>`<tr><td data-l="Skill">${esc(o.n)} <span class="tag">${esc(o.st)}</span></td><td data-l="Who">${esc(o.who.join(', '))}</td></tr>`).join('');
   const gaps=USEFUL.filter(n=>!own[n.toLowerCase()]);
