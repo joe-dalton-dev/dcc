@@ -773,15 +773,15 @@ def sweep_one(p, rnd, m, an, k, stats):
         stats['ok'] += 1
 
 
-def run_sweep(b, vp):
+def run_sweep(b, vp, combos=None):
     tag = f'[{vp[0]}]'
     ctx = b.new_context(viewport={'width': vp[0], 'height': vp[1]})
     setup(ctx)
     p = ctx.new_page()
     p.set_default_timeout(8000)
     watch(p, f'sweep{tag}')
-    for m in ['who', 'real']:
-        for an in [False, True]:
+    for m, an in (combos or [(m_, a_) for m_ in ['who', 'real'] for a_ in [False, True]]):
+        if True:
             label = f'{tag} {"questions" if m == "who" else "measures"} {"animal" if an else "human"}'
             rnd = random.Random(f'{SEED}-{vp[0]}-{m}-{an}')
             stats = {'ok': 0, 'rolls': 0, 'none_left': 0, 'dead': [], 'next': [], 'roll': [], 'finish': [], 'crash': [], 'over': []}
@@ -811,19 +811,71 @@ def a8_static():
     # TODO(A8-AC2 tracker half): build every golden crawler in dist/tracker.html (workstream B) and compare with the builder.
 
 
-def main():
-    print(f'test_builder: page {PAGE}\nseed {SEED}, sweep {SWEEP_N} builds per combo and viewport', flush=True)
+PARTS = ['static', 'goldens-1200', 'goldens-390', 'nodl'] + [f'sweep-{w}-{m}-{a}' for w in (1200, 390) for m in ('who', 'real') for a in (0, 1)]
+PARTDIR = REPORTS + '/.test_builder_parts'
+
+
+def run_part(name):
+    """Run one part of the suite in this process; write its results to PARTDIR/<name>.json."""
     t0 = time.time()
     with sync_playwright() as pw:
         b = pw.chromium.launch()
-        section('A8-AC1 static', a8_static)
-        for vp in VIEWPORTS:
-            section(f'O1 goldens [{vp[0]}]', run_goldens, b, vp, pdf=True)
-        section('A6-AC3 no downloads', run_no_downloads, b)
-        for vp in VIEWPORTS:
-            section(f'O1 sweep [{vp[0]}]', run_sweep, b, vp)
+        if name == 'static':
+            section('A8-AC1 static', a8_static)
+        elif name.startswith('goldens-'):
+            w = int(name.split('-')[1])
+            vp = next(v for v in VIEWPORTS if v[0] == w)
+            section(f'O1 goldens [{w}]', run_goldens, b, vp, pdf=True)
+        elif name == 'nodl':
+            section('A6-AC3 no downloads', run_no_downloads, b)
+        elif name.startswith('sweep-'):
+            _, w, m, a = name.split('-')
+            vp = next(v for v in VIEWPORTS if v[0] == int(w))
+            section(f'O1 sweep [{w}] {m} {a}', run_sweep, b, vp, [(m, a == '1')])
         b.close()
-    check('N8: zero uncaught page errors / console errors across the run', not ERRORS, ERRORS[:5])
+    json.dump({'passed': passed, 'failed': failed, 'errors': ERRORS, 'secs': round(time.time() - t0)},
+              open(f'{PARTDIR}/{name}.json', 'w'))
+
+
+def main():
+    os.makedirs(PARTDIR, exist_ok=True)
+    part = next((a.split('=', 1)[1] for a in sys.argv[1:] if a.startswith('--part=')), None)
+    if part:
+        run_part(part)
+        return
+    workers = int(os.environ.get('DCC_WORKERS', str(max(2, os.cpu_count() or 2))))
+    print(f'test_builder: page {PAGE}\nseed {SEED}, sweep {SWEEP_N} builds per combo and viewport, {workers} workers', flush=True)
+    t0 = time.time()
+    for f in os.listdir(PARTDIR):
+        os.remove(f'{PARTDIR}/{f}')
+    # longest parts first, so the workers finish together
+    order = ['goldens-1200', 'goldens-390'] + [x for x in PARTS if x.startswith('sweep-')] + ['nodl', 'static']
+    todo, running = list(order), []
+    while todo or running:
+        while todo and len(running) < workers:
+            name = todo.pop(0)
+            running.append((name, subprocess.Popen([sys.executable, os.path.abspath(__file__), PAGE, f'--part={name}'],
+                                                   stdout=open(f'{PARTDIR}/{name}.log', 'w'), stderr=subprocess.STDOUT)))
+        time.sleep(0.5)
+        for r in [r for r in running if r[1].poll() is not None]:
+            running.remove(r)
+    errors = []
+    for name in order:
+        try:
+            d = json.load(open(f'{PARTDIR}/{name}.json'))
+        except Exception as e:  # noqa: BLE001
+            log = open(f'{PARTDIR}/{name}.log').read()[-600:] if os.path.exists(f'{PARTDIR}/{name}.log') else ''
+            check(f'O1 part {name} ran', False, f'{e}; log tail: {log}')
+            continue
+        for x in d['passed']:
+            print('PASS', x)
+        for x in d['failed']:
+            print('FAIL', x['id'], '::', x['detail'][:300])
+        passed.extend(d['passed'])
+        failed.extend(d['failed'])
+        errors.extend(d['errors'])
+        print(f'  part {name}: {d["secs"]}s', flush=True)
+    check('N8: zero uncaught page errors / console errors across the run', not errors, errors[:5])
     json.dump({'suite': 'test_builder', 'passed': passed, 'failed': failed}, open(REPORTS + '/test_builder.json', 'w'), indent=1)
     print(f'\nPASS {len(passed)}  FAIL {len(failed)}  ({time.time() - t0:.0f}s)  seed {SEED}')
     sys.exit(1 if failed else 0)

@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = dirname(fileURLToPath(import.meta.url));
 const MARKER = '/*@@RULES@@*/';
+const PLAY_MARKER = '/*@@PLAY@@*/';
 const PAGES = ['builder', 'tracker'];
 
 function fail(msg) {
@@ -35,7 +36,16 @@ for (const page of PAGES) {
   const open = html.lastIndexOf('<script', at), close = html.lastIndexOf('</script', at);
   if (open < 0 || close > open) fail(`marker in src/${page}/index.html is not inside a <script> element`);
   // split/join, not String.replace, so "$" sequences in rules.js are copied literally
-  const out = html.split(MARKER).join(rules);
+  let out = html.split(MARKER).join(rules);
+  // Optional second module for play rules (tracker): /*@@PLAY@@*/ -> src/rules/play.js
+  if (out.includes(PLAY_MARKER)) {
+    const playPath = join(ROOT, 'src/rules/play.js');
+    if (!existsSync(playPath)) fail(`src/${page}/index.html uses ${PLAY_MARKER} but src/rules/play.js is missing`);
+    const play = readFileSync(playPath, 'utf8');
+    if (/<\/script/i.test(play)) fail('src/rules/play.js contains "</script"');
+    if (out.split(PLAY_MARKER).length !== 2) fail(`${PLAY_MARKER} must appear exactly once in src/${page}/index.html`);
+    out = out.split(PLAY_MARKER).join(play);
+  }
   const dest = join(ROOT, 'dist', page + '.html');
   writeFileSync(dest, out);
   console.log(`built dist/${page}.html (${out.length} bytes)`);
