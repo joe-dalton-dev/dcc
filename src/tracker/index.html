@@ -411,13 +411,20 @@ function promptHtml() {
   <button class="btn pri" data-act="cw-confirm" ${tid('cw-confirm')}>Add ${esc(dname(q.rec))}</button></div>`;
 }
 function splitCodes(t) { return String(t || '').split(/[\s,;]+/).map(x => x.trim()).filter(Boolean); }
+const MAX_CODE = 20000, MAX_PASTE = 200000;
+const oversizeMsg = () => ({ kind: 'error', html: `<b>Not added.</b> That paste is too long to be crawler codes (over ${MAX_PASTE.toLocaleString('en')} characters). The box was cleared. Nothing else changed.` });
 function doImport() {
+  // Size limits first, before any decoding (lead fix round 1: a 2 MB paste froze the page)
+  if (ui.importText.length > MAX_PASTE || (ui.oversize && !ui.importText)) { importMsg = oversizeMsg(); ui.importText = ''; return; }
   const codes = splitCodes(ui.importText);
+  const big = codes.map((x, i) => x.length > MAX_CODE ? i + 1 : 0).filter(Boolean);
+  if (big.length) { importMsg = { kind: 'error', html: `<b>Not added.</b> ${big.map(n => `Code ${n} is too long to be a crawler code (over ${MAX_CODE.toLocaleString('en')} characters).`).join(' ')} Nothing else changed.` }; return; }
   if (!codes.length) { importMsg = { kind: 'error', html: 'Paste at least one code first. Nothing changed.' }; return; }
   const ok = [], bad = [];
   codes.forEach((code, i) => {
     try {
       let rec;
+      if (code.indexOf('DCC5.') !== 0 && code.indexOf('DCT1.') !== 0) throw new Error(/^DC[CT]\d+\./.test(code) ? 'old' : 'unknown');
       if (code.indexOf('DCT1.') === 0) { rec = P.importExport(code); rec.id = P.newId(); }
       else rec = P.fromCode(code, { id: P.newId() });
       ok.push({ rec, n: i + 1 });
@@ -425,7 +432,8 @@ function doImport() {
       const m = /^([A-Z]{2,4}\d+)\./.exec(code);
       const why = e.message === 'old' ? `is an old ${m ? esc(m[1]) : ''} code. Ask its owner to open the builder and copy a fresh code (it starts DCC5.)`
         : e.message === 'schema' ? 'comes from a newer tracker and can\'t be read here'
-        : /^DC[CT]\d+\./.test(code) ? 'is damaged (part of it is missing or changed). Copy it again' : 'is not a crawler code';
+        : e.message === 'unknown' ? 'is not a crawler code (they start DCC5. or DCT1.)'
+        : 'is damaged (part of it is missing, changed or out of range). Copy it again';
       bad.push(`Code ${i + 1} ${why}.`);
     }
   });
@@ -903,7 +911,7 @@ function sheetHtml(c) {
   <div class="g2"><div class="stp"><button aria-label="Heal minus 1" data-act="heal-step" data-d="-1" ${tid('heal-minus')}>−</button><input aria-label="Slots to heal" inputmode="numeric" data-live="sheet.amount" ${tid('heal-amount')} value="${esc(s.amount)}"><button aria-label="Heal plus 1" data-act="heal-step" data-d="1" ${tid('heal-plus')}>+</button></div><div id="live" style="display:grid">${healLive(c)}</div></div>
   <div class="li"><div><b>Cast Heal</b><span class="sm">1 mana → +2 slots · self only · Interrupt (1 action)</span>${hb ? `<span class="sm mut">${esc(hb)}</span>` : ''}</div><button class="btn gold" data-act="cast-heal" ${tid('heal-cast')} ${hb ? 'disabled' : ''}>Cast</button></div>
   <div class="h4"><h3>Potions</h3></div>
-  <div class="g2">${P2.map(([k, l, n]) => `<button class="btn col" data-act="potion" data-v="${k}" ${tid('potion-' + k)}>${l}<small>+${n} slots${k === 'gold' ? ' · mends Minor Injury' : ' → ' + Math.min(10, d.slotsNow + n) + '/10'}</small></button>`).join('')}
+  <div class="g2">${P2.map(([k, l, n]) => `<button class="btn col" data-act="potion" data-v="${k}" ${tid('potion-' + k)}>${l}<small>+${n} slots${k === 'gold' ? ' · mends Minor Injury' : k === 'severe' ? ' · mends all injuries' : ' → ' + Math.min(10, d.slotsNow + n) + '/10'}</small></button>`).join('')}
   <button class="btn col" data-act="potion" data-v="mana" ${tid('potion-mana')}>Mana Potion<small>full → ${d.maxMana}/${d.maxMana}</small></button>
   <button class="btn col" data-act="potion" data-v="goodmana" ${tid('potion-goodmana')}>Good Mana Refill<small>+15 this round → ${Math.min(d.maxMana, st.mana + 15)}/${d.maxMana}</small></button></div>
   <div class="fld"><label for="ma">Restore mana: an amount or full</label><div class="row"><input class="inp" style="width:6em" id="ma" inputmode="numeric" data-live="sheet.mana" ${tid('mana-amount')} value="${esc(s.mana)}"><button class="btn" data-act="mana-restore" ${tid('mana-restore')}>Restore</button><button class="btn" data-act="mana-full" ${tid('mana-full')}>Full</button></div></div>
@@ -1072,14 +1080,14 @@ function act(a, el) {
     case 'tab': if (el.disabled) return; ui.tab = ds.v; ui.removeAsk = false; saveUi(); window.scrollTo(0, 0); break;
     case 'sel': ui.cur = ds.id; ui.tab = 'status'; res = null; rs.name = null; rs.untr = ''; ui.removeAsk = false; ui.healMsg = ''; ui.exportMsg = ''; saveUi(); window.scrollTo(0, 0); break;
     case 'imp-add': importMsg = null; doImport(); break;
-    case 'imp-clear': ui.importText = ''; importMsg = null; break;
+    case 'imp-clear': ui.importText = ''; ui.oversize = false; importMsg = null; break;
     case 'dup-replace': prompt.q.replace = prompt.existing.id; prompt.q.dupDone = true; prompt = null; next(); break;
     case 'dup-keep': queue.shift(); ui.done.kept++; prompt = null; next(); break;
     case 'cw-die': prompt.cw.die = ds.v; break;
     case 'cw-stat': prompt.cw.stat = ds.v; break;
     case 'cw-confirm': prompt.q.rec.attacks[prompt.weapon] = { die: prompt.cw.die, stat: prompt.cw.stat === 'none' ? '' : prompt.cw.stat }; prompt = null; next(); break;
-    case 'ai': { if (!c) return; const r = clone(c); r.state.aiFavor = Math.max(0, r.state.aiFavor + +ds.d); if (r.state.aiFavor !== c.state.aiFavor) commit(r, 'AI Favor ' + c.state.aiFavor + ' → ' + r.state.aiFavor); break; }
-    case 'pop': { if (!c) return; const r = clone(c); r.state.popularity = Math.max(0, r.state.popularity + +ds.d); if (r.state.popularity !== c.state.popularity) commit(r, 'Popularity ' + c.state.popularity + ' → ' + r.state.popularity); break; }
+    case 'ai': { if (!c) return; const r = clone(c); r.state.aiFavor = clamp(r.state.aiFavor + +ds.d, 0, 999); if (r.state.aiFavor !== c.state.aiFavor) commit(r, 'AI Favor ' + c.state.aiFavor + ' → ' + r.state.aiFavor); break; }
+    case 'pop': { if (!c) return; const r = clone(c); r.state.popularity = clamp(r.state.popularity + +ds.d, 0, 999999); if (r.state.popularity !== c.state.popularity) commit(r, 'Popularity ' + c.state.popularity + ' → ' + r.state.popularity); break; }
     case 'standing-clear': { const r = clone(c); r.state.standing = { v: 0, note: '' }; commit(r, 'Clear standing modifier'); break; }
     case 'rem-toggle': { const r = clone(c), x = r.state.reminders[+ds.i]; if (!x) return; x.on = !x.on; commit(r, (x.on ? 'Start ' : 'Pause ') + x.t); break; }
     case 'rem-clear': { const r = clone(c), x = r.state.reminders[+ds.i]; if (!x) return; r.state.reminders.splice(+ds.i, 1); commit(r, 'Clear ' + x.t); break; }
@@ -1122,7 +1130,7 @@ function act(a, el) {
     case 'heal-apply': { const n = clamp(toInt(sheet.amount, 0), 0, 10); if (n >= 1) healBy(n, 'Heal ' + n); break; }
     case 'potion': {
       const v = ds.v, map = { healing: ['Healing Potion', 5], good: ['Good Healing', 6], gold: ['Gold Standard', 7], supreme: ['Supreme', 8], severe: ['Heal Severe Injury', 9] };
-      if (map[v]) healBy(map[v][1], map[v][0], v === 'gold' ? r => { const i = r.state.reminders.findIndex(x => x.t === 'Minor Injury'); if (i >= 0) r.state.reminders.splice(i, 1); return r; } : null);
+      if (map[v]) healBy(map[v][1], map[v][0], v === 'gold' ? r => { const i = r.state.reminders.findIndex(x => x.t === 'Minor Injury'); if (i >= 0) r.state.reminders.splice(i, 1); return r; } : v === 'severe' ? r => P.mendInjuries(r) : null);
       else if (v === 'mana') manaBy('full', 'Mana Potion'); else if (v === 'goodmana') manaBy(15, 'Good Mana Refill');
       break;
     }
@@ -1158,7 +1166,11 @@ document.addEventListener('click', e => {
 document.addEventListener('input', e => {
   const el = e.target, k = el.dataset && el.dataset.live; if (!k) return;
   const [a, b] = k.split('.');
-  if (a === 'importText') ui.importText = el.value;
+  if (a === 'importText') {
+    // Refuse an oversized paste at once and empty the box, so the browser never lays out megabytes of text (lead fix round 1)
+    if (el.value.length > MAX_PASTE) { el.value = ''; ui.importText = ''; ui.oversize = true; importMsg = oversizeMsg(); render(); return; }
+    ui.importText = el.value; ui.oversize = false;
+  }
   else if (a === 'rs') rs[b] = el.value;
   else if (a === 'sheet' && sheet) sheet[b] = el.value;
   else if (a === 'rem') { ui.rem[b] = el.value; if (b === 'kind') render(); }

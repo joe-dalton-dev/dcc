@@ -59,6 +59,9 @@ Phone (< 900 px): tabs are a bar fixed to the bottom. Laptop: tabs sit under the
 | `import-msg` | result line. Errors have `data-kind="error"`, success `data-kind="ok"` |
 
 Import rules (B1):
+- Size limits, checked first and before any decoding: a whole paste over 200,000 characters is refused at once (`too long`, the box is cleared); any single code over 20,000 characters is refused at once (`Code N is too long to be a crawler code`). Nothing is added.
+- Prefixes: text starting `DCC5.` or `DCT1.` is decoded; another `DCC<n>.`/`DCT<n>.` prefix is `old`; anything else is `not a crawler code`.
+- A `DCT1.` code with any field of the wrong type or out of range (e.g. `state.slotsLost` = `"lots"` or `99`) is refused as `damaged`; `DCCPlay.importExport` throws `Error('bad')` for it. Strings are capped (names 40, notes 400, `origin` 8000 and must look like a `DCC5.` code).
 - All-or-nothing: every code in the box is checked first. If any is bad or old, nothing is added and `import-msg` (`data-kind="error"`) names each refused code by its position and reason. Reasons: old prefix → text contains `old` (e.g. `Not added: code 1 is an old DCC3 code`); damaged → contains `damaged`; unknown → contains `not a crawler code`. Storage and the party are untouched.
 - A `DCC5.` code builds a fresh record (`DCCPlay.fromCode`). A `DCT1.` code restores the exported record (`DCCPlay.importExport`) with a new `id`.
 - After a successful add: `import-msg` `data-kind="ok"` says `Added N crawler(s)`; the box is cleared; the last added crawler is selected.
@@ -205,7 +208,7 @@ Heal & rest:
 | `heal-amount` | number input, slots to heal; `heal-minus` `heal-plus` |
 | `heal-apply` | `Heal 2 → 8/10` |
 | `heal-cast` | Cast Heal (as `status-cast-heal`) |
-| `potion-healing` `potion-good` `potion-gold` `potion-supreme` `potion-severe` | +5, +6, +7 (and ends one Minor Injury), +8, +9 slots |
+| `potion-healing` `potion-good` `potion-gold` `potion-supreme` `potion-severe` | +5, +6, +7 (and ends one Minor Injury), +8, +9 slots (Heal Severe Injury also mends every injury in Reminders: Minor, Major, Long-Term Minor, Long-Term Major; with undo) |
 | `potion-mana` | mana to full |
 | `potion-goodmana` | +15 mana (one round's worth; capped) |
 | `mana-amount` | number input; `mana-restore` restores that much; `mana-full` restores to max |
@@ -273,3 +276,13 @@ Every edit applies on `change` (blur/enter) and on the −/+ buttons, goes throu
 ```
 
 Log entry: `{ t, cid, who, what, kind /* d20|damage */, mode, dice, kept, first /* dice before an AI Favor reroll, or null */, terms, total, degree, typed, reroll }`.
+
+## Lead decisions applied (fix round 1, 2026-12-09)
+
+- Rests are cumulative: a long rest also ends what a short rest ends; a full day also ends what a long rest ends. Rests clear only injuries in Reminders; a hand-set standing modifier is never cleared by a rest.
+- Area attack with an Amazing or natural-20 Evade: damage halved, plus the Advantage-on-next-attack reminder.
+- Untrained attack with a natural 20: damage stays 1 + STR mod (no dice to double, no Floor: a crit is not an Amazing Success). Amazing Success on an untrained hit adds the Floor.
+- Damage while Dying: the countdown drops by 1 whenever the damage after Evade, DR and resist/vulnerable/immune is above 0, even if it marks no slot.
+- Editing an unenhanced score moves the enhanced score by the same amount.
+- Popularity is clamped at 0 (GM question pending).
+- Spell damage includes the rank die (base die + rank die + INT mod) pending a GM ruling; the builder's spell line has no rank die.
