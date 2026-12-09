@@ -272,6 +272,68 @@ with sync_playwright() as pw:
     check('B11-AC2 banner offers code', T(q, 'save-banner-code').input_value().startswith('DCT1.'))
     q.screenshot(path=os.path.join(SHOTS, 'tracker-390-nosave.png'))
     check('N8 no errors when storage blocked', not errs2, errs2)
+    check('V banner adds no sideways scroll at 390', no_hscroll(q), q.evaluate('document.documentElement.scrollWidth'))
+
+    # R-B7 storage blocked at load: banner straight away
+    ctx3 = br.new_context(viewport={'width': 390, 'height': 800}); setup(ctx3)
+    ctx3.add_init_script("Object.defineProperty(window, 'localStorage', { get() { throw new Error('SecurityError'); } });")
+    q3 = ctx3.new_page(); errs3 = watch(q3); q3.goto(URL); q3.wait_for_load_state('networkidle')
+    check('R-B7 banner at load when storage blocked', T(q3, 'save-banner').is_visible() and T(q3, 'save-state').inner_text() == 'Not saved!')
+    check('R-B7 no errors', not errs3, errs3)
+
+    # R-B2 only crawler writes fail: banner stays even though the log write works
+    ctx4 = br.new_context(viewport={'width': 390, 'height': 800}); setup(ctx4)
+    q4 = ctx4.new_page(); errs4 = watch(q4); q4.goto(URL); q4.wait_for_load_state('networkidle')
+    imp(q4, [codes['dana']])
+    q4.evaluate("(() => { const o = Storage.prototype.setItem; Storage.prototype.setItem = function (k, v) { if (String(k).startsWith('dccTracker.v1.crawler.')) throw new Error('quota'); return o.call(this, k, v); }; })()")
+    T(q4, 'tab-roll').click(); T(q4, 'roll-kind-skill').click(); T(q4, 'roll-go').click()
+    check('R-B2 failed crawler write not hidden by a good log write', T(q4, 'save-banner').is_visible() and T(q4, 'save-state').inner_text() == 'Not saved!')
+    q4.evaluate("(() => { delete Storage.prototype.setItem; })()") if False else None
+
+    # R-B3 two tabs: stale tab refuses to overwrite
+    ctx5 = br.new_context(viewport={'width': 390, 'height': 800}); setup(ctx5)
+    a1 = ctx5.new_page(); ea = watch(a1); a1.goto(URL); a1.wait_for_load_state('networkidle')
+    imp(a1, [codes['dana']])
+    b1 = ctx5.new_page(); eb = watch(b1)
+    # block storage events in tab B (registered before the page's own listener) so it stays stale
+    b1.add_init_script("window.addEventListener('storage', e => e.stopImmediatePropagation(), true)")
+    b1.goto(URL); b1.wait_for_load_state('networkidle')
+    a1.bring_to_front(); T(a1, 'tab-status').click(); T(a1, 'open-damage').click(); T(a1, 'dmg-amount').fill('8'); T(a1, 'dmg-apply').click()
+    b1.bring_to_front(); T(b1, 'tab-status').click(); T(b1, 'ai-plus').click()
+    stored = a1.evaluate("JSON.parse(localStorage.getItem(Object.keys(localStorage).find(k => k.startsWith('dccTracker.v1.crawler.'))))")
+    check('R-B3 stale tab does not overwrite', stored['state']['slotsLost'] == 4 and stored['state']['aiFavor'] == 1, stored['state'])
+    check('R-B3 stale tab shows Changed in another tab', T(b1, 'conflict-banner').is_visible() and 'Changed in another tab' in T(b1, 'conflict-banner').inner_text())
+    # a live tab C refreshes from the storage event
+    c1 = ctx5.new_page(); c1.goto(URL); c1.wait_for_load_state('networkidle')
+    a1.bring_to_front(); T(a1, 'open-heal').click(); T(a1, 'heal-amount').fill('1'); T(a1, 'heal-apply').click()
+    c1.wait_for_timeout(300)
+    check('R-B3 other tab refreshed by storage event', c1.evaluate('__dccTracker.current().state.slotsLost') == 3)
+    check('R-B3 no errors', not ea and not eb, ea + eb)
+
+    # R-B19 revive prompt, R-B9 injury prompt
+    q5 = ctx4.new_page(); q5.goto(URL)
+    q6 = br.new_context(viewport={'width': 390, 'height': 800}); setup(q6); p6 = q6.new_page(); e6 = watch(p6); p6.goto(URL); p6.wait_for_load_state('networkidle')
+    imp(p6, [codes['dana']])
+    T(p6, 'tab-status').click()
+    T(p6, 'combat-toggle').click(); T(p6, 'open-damage').click(); T(p6, 'dmg-amount').fill('2'); T(p6, 'evade-major').click(); T(p6, 'dmg-apply').click()
+    T(p6, 'combat-toggle').click()
+    check('R-B9 combat off asks to start injuries', T(p6, 'injury-prompt').is_visible())
+    T(p6, 'injury-start').click()
+    check('R-B9 injury penalty on', T(p6, 'standing-value').inner_text() == MINUS + '2', T(p6, 'standing-value').inner_text())
+    T(p6, 'tab-edit').click(); T(p6, 'edit-health').fill('0'); T(p6, 'edit-health').press('Tab')
+    T(p6, 'tab-status').click()
+    for _ in range(3):
+        if T(p6, 'dying-tick').count(): T(p6, 'dying-tick').click()
+    check('dead after countdown', p6.evaluate('__dccTracker.current().state.dead'))
+    T(p6, 'open-heal').click(); T(p6, 'rest-hour').click()
+    check('R-B19 resting a dead crawler asks first', T(p6, 'revive-prompt').is_visible() and p6.evaluate('__dccTracker.current().state.dead'))
+    T(p6, 'revive-yes').click()
+    check('R-B19 yes brings back', not p6.evaluate('__dccTracker.current().state.dead') and p6.evaluate('__dccTracker.current().state.slotsLost') == 9)
+    T(p6, 'potion-goodmana').click()
+    check('R-B11 Good Mana label', 'tap again each round' in T(p6, 'potion-goodmana').inner_text())
+    T(p6, 'sheet-close').click()
+    check('toast clears on switching crawler', (T(p6, 'tab-party').click() or True) and (p6.locator('[data-testid=party-row]').first.click() or True) and T(p6, 'toast').inner_text() == '')
+    check('R-B no errors in prompts', not e6, e6)
     br.close()
 
 print(f'{ok_n} passed, {len(bad)} failed')

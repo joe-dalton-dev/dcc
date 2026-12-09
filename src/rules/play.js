@@ -12,6 +12,9 @@ var DCCPlay = (function () {
 
   // ---------------------------------------------------------------- helpers
   function clone(o) { return JSON.parse(JSON.stringify(o)); }
+  // Own-property lookup: names like "constructor" or "__proto__" never match inherited members (review R-B5)
+  var HAS = Object.prototype.hasOwnProperty;
+  function own(o, k) { return o && typeof k === 'string' && HAS.call(o, k) ? o[k] : undefined; }
   function int(v, lo, hi, dflt) {
     var n = typeof v === 'number' ? v : (typeof v === 'string' && v.trim() !== '' ? Number(v) : NaN);
     if (!Number.isFinite(n)) return dflt;
@@ -196,7 +199,7 @@ var DCCPlay = (function () {
   // A new record from a DCC5 code [SPEC B1; data model]. Values come from DCCRules exactly as the builder preview shows them.
   function fromCode(code, opts) {
     opts = opts || {};
-    if (typeof code !== 'string' || code.length > 20000) throw new Error('bad');
+    if (typeof code !== 'string' || code.length > MAX_DCC5) throw new Error('bad');
     var p;
     try { p = R.decode(code); } catch (e) { throw new Error(e && e.message === 'old' ? 'old' : 'bad'); }
     var st = R.stats(p), sk = R.skills(p), dv = R.derived(p);
@@ -204,7 +207,7 @@ var DCCPlay = (function () {
     STATS.forEach(function (t) { stats[t] = { base: st[t], enh: st[t] }; });
     var attacks = {};
     var skills = sk.map(function (x) {
-      if (x.atk && x.atk[1] === 'GM sets') attacks[x.n] = { die: '', stat: '' };
+      if (x.atk && x.atk[1] === 'GM sets' && BAD_KEYS.indexOf(x.n) < 0) attacks[x.n] = { die: '', stat: '' };
       return { n: s(x.n, 60), rk: x.rk, st: x.st, kind: KINDS.indexOf(x.kind) >= 0 ? x.kind : 'Utility', ck: s(x.ck), tick: false, src: s(x.src), bk: x.bk || x.sp || x.n === 'Heal' ? 1 : 0 };
     });
     return {
@@ -221,19 +224,19 @@ var DCCPlay = (function () {
 
   // A crawler's book attack data: {kind:'spell'|'weapon'|'custom', baseDie, dmgStat, range, dmgType, mana, ai, aiText}
   function attackInfo(rec, sk) {
-    if (sk.kind === 'Spell' && R.SPELLS[sk.n]) {
-      var sp = R.SPELLS[sk.n];
+    var sp = own(R.SPELLS, sk.n);
+    if (sk.kind === 'Spell' && sp) {
       return { kind: 'spell', baseDie: sp[2], dmgStat: 'INT', range: sp[1], dmgType: sp[3], mana: sp[0], ai: sp[4], aiText: sp[4] ? 'AI Favor ' + sp[4] : '' };
     }
-    var b = R.SKILLS[sk.n];
+    var b = own(R.SKILLS, sk.n);
     if (b && b[3]) {
-      var a = b[3], ai = R.AI_FAVOR[sk.n];
+      var a = b[3], ai = own(R.AI_FAVOR, sk.n);
       return { kind: 'weapon', baseDie: a[1], dmgStat: a[3], range: a[0], dmgType: a[2], mana: 0, ai: ai || 0,
         aiText: ai ? 'AI Favor ' + ai + (R.FISTS.indexOf(sk.n) >= 0 ? ' if no Damage Effect' : '') : '' };
     }
     if (sk.kind === 'Attack') {
-      var c = (rec.attacks || {})[sk.n] || { die: '', stat: '' };
-      return { kind: 'custom', baseDie: c.die || '', dmgStat: c.stat || '', range: 'Melee', dmgType: '', mana: 0, ai: 0, aiText: '', unset: !c.die };
+      var c = own(rec.attacks, sk.n) || { die: '', stat: '' };
+      return { kind: 'custom', baseDie: c.die || '', dmgStat: c.stat || '', range: c.range === 'Ranged' ? 'Ranged' : 'Melee', dmgType: '', mana: 0, ai: 0, aiText: '', unset: !c.die };
     }
     return null;
   }
@@ -332,6 +335,26 @@ var DCCPlay = (function () {
     return touch(capMana(r));
   }
 
+  // Potions, Atlas sample loot, doc 11 §7: slots healed, mana restored, injuries mended
+  var POTIONS = {
+    healing: { name: 'Healing Potion', slots: 5 },
+    good: { name: 'Good Healing', slots: 6 },
+    gold: { name: 'Gold Standard', slots: 7, mends: 'Minor Injury' },
+    supreme: { name: 'Supreme', slots: 8 },
+    severe: { name: 'Heal Severe Injury', slots: 9, mendsAll: true },
+    mana: { name: 'Mana Potion', mana: 'full' },
+    goodmana: { name: 'Good Mana Refill', mana: 15, rounds: 10 }
+  };
+  // Drink a potion: a new record (heals end Dying; mana capped at max)
+  function drink(rec, id) {
+    var pt = own(POTIONS, id); if (!pt) throw new Error('potion');
+    var r = rec;
+    if (pt.slots) r = heal(r, pt.slots);
+    if (pt.mana) r = restoreMana(r, pt.mana);
+    if (pt.mends) { r = clone(r); endReminder(r, pt.mends); }
+    if (pt.mendsAll) r = mendInjuries(r);
+    return r === rec ? clone(rec) : r;
+  }
   // Heal Severe Injury potion, doc 11 §7: heals 9 slots and mends all injuries (lead fix round 1)
   var INJURY_NAMES = ['Minor Injury', 'Major Injury', 'Long-Term Minor Injury', 'Long-Term Major Injury'];
   function mendInjuries(rec) {
@@ -350,74 +373,172 @@ var DCCPlay = (function () {
     var u = typeof atob === 'function' ? atob(str) : Buffer.from(str, 'base64').toString('binary');
     return decodeURIComponent(escape(u));
   }
-  function exportCode(rec) { return 'DCT1.' + b64enc(JSON.stringify(sanitize(rec))); }
+  // The check text a skill has unless something set another (book skill, spell, Heal or own skill)
+  function ckDefault(n) {
+    var b = own(R.SKILLS, n); if (b) return b[2];
+    if (own(R.SPELLS, n)) return 'Evade';
+    return n === 'Heal' ? 'Passive, Interrupt' : 'GM decides';
+  }
+  // Export code [SPEC B11-AC3]: 'DCT1.' + base64 JSON of the record (no log). Fields the import rebuilds exactly
+  // (default check text, tick false, own-skill flag 0, Utility kind, reminder penalties) are left out to keep the code short.
+  var MAX_DCT1 = 60000, MAX_DCC5 = 20000;
+  function exportCode(rec) {
+    var r = sanitize(rec, { trusted: true });
+    r.skills = r.skills.map(function (k) {
+      var o = { n: k.n, rk: k.rk, st: k.st };
+      if (k.kind !== 'Utility') o.kind = k.kind;
+      if (k.ck !== ckDefault(k.n)) o.ck = k.ck;
+      if (k.tick) o.tick = true;
+      if (k.src) o.src = k.src;
+      if (k.bk) o.bk = 1;
+      return o;
+    });
+    r.state.reminders = r.state.reminders.map(function (x) { return x.on ? { t: x.t, on: true } : { t: x.t }; });
+    return 'DCT1.' + b64enc(JSON.stringify(r));
+  }
 
   function obj(v) { return v && typeof v === 'object' && !Array.isArray(v) ? v : null; }
-  // Strict field checks for imported records (SPEC data model, N4; lead fix round 1):
-  // a field of the wrong type or out of range THROWS Error('bad'); a missing optional field takes its default; strings are capped.
-  function bad() { return new Error('bad'); }
-  function reqInt(v, lo, hi) { if (!Number.isInteger(v) || v < lo || v > hi) throw bad(); return v; }
-  function optInt(v, lo, hi, d) { return v === undefined ? d : reqInt(v, lo, hi); }
-  function optStr(v, cap) { if (v === undefined || v === null) return ''; if (typeof v !== 'string') throw bad(); return v.slice(0, cap || 400); }
-  function optBool(v) { if (v === undefined) return false; if (typeof v !== 'boolean') throw bad(); return v; }
-  function optObj(v) { if (v === undefined || v === null) return {}; var o = obj(v); if (!o) throw bad(); return o; }
-  function optArr(v, max) { if (v === undefined || v === null) return []; if (!Array.isArray(v) || v.length > max) throw bad(); return v; }
-  function oneOf(v, list, d) { if (v === undefined) return d; if (list.indexOf(v) < 0) throw bad(); return v; }
-  function sanitize(raw) {
-    var o = obj(raw); if (!o) throw bad();
-    var id = optStr(o.id, 41);
-    if (!/^[A-Za-z0-9_-]{1,40}$/.test(id)) throw bad();
-    var idn = optObj(o.identity), bg = optObj(idn.baggage), gr = optObj(idn.gear);
-    var ss = obj(o.stats); if (!ss) throw bad();
+  // Field checks (SPEC data model, N4).
+  // strict (imports from outside, DCT1): a field of the wrong type or out of range THROWS Error('bad') (lead fix round 1).
+  // trusted (this device's own storage): never discard the crawler; clamp, default or trim and report each fix in notes (review R-B1).
+  var LIMITS = { skills: 100, reminders: 40, untried: 60, attacks: 20 };
+  var BAD_KEYS = ['__proto__', 'constructor', 'prototype'];
+  function checker(strict, notes) {
+    function fail(what, fix) { if (strict) throw new Error('bad'); notes.push(what); return fix; }
+    var c = {
+      int: function (v, lo, hi, d, what) {
+        if (v === undefined) return d;
+        if (Number.isInteger(v)) { if (v >= lo && v <= hi) return v; return fail(what + ' out of range', Math.max(lo, Math.min(hi, v))); }
+        return fail(what + ' not a whole number', d);
+      },
+      str: function (v, cap, what) {
+        if (v === undefined || v === null) return '';
+        if (typeof v !== 'string') return fail(what + ' not text', '');
+        return v.slice(0, cap || 400);
+      },
+      bool: function (v, what) { if (v === undefined) return false; if (typeof v === 'boolean') return v; return fail(what + ' not true/false', !!v); },
+      obj: function (v, what) { if (v === undefined || v === null) return {}; var o = obj(v); return o || fail(what + ' not a group', {}); },
+      arr: function (v, what) { if (v === undefined || v === null) return []; return Array.isArray(v) ? v : fail(what + ' not a list', []); },
+      one: function (v, list, d, what) { if (v === undefined) return d; return list.indexOf(v) >= 0 ? v : fail(what + ' not allowed', d); },
+      fail: fail
+    };
+    return c;
+  }
+  function sanitize(raw, opts) {
+    var strict = !(opts && opts.trusted), notes = (opts && opts.notes) || [], c = checker(strict, notes);
+    var o = obj(raw); if (!o) throw new Error('bad');
+    var id = typeof o.id === 'string' ? o.id : '';
+    if (!/^[A-Za-z0-9_-]{1,40}$/.test(id)) throw new Error('bad');
+    var idn = c.obj(o.identity, 'identity'), bg = c.obj(idn.baggage, 'baggage'), gr = c.obj(idn.gear, 'gear');
+    var ss = obj(o.stats); if (!ss) throw new Error('bad');
     var stats = {};
     STATS.forEach(function (t) {
-      var x = obj(ss[t]); if (!x) throw bad();
-      stats[t] = { base: reqInt(x.base, 0, 999), enh: reqInt(x.enh, 0, 999) };
+      var x = obj(own(ss, t)); if (!x) throw new Error('bad');
+      if (!Number.isInteger(x.base) || !Number.isInteger(x.enh)) throw new Error('bad'); // a stat can't be guessed
+      stats[t] = { base: c.int(x.base, 0, 999, 0, t), enh: c.int(x.enh, 0, 999, 0, t) };
     });
-    if (!Array.isArray(o.skills) || o.skills.length > 100) throw bad();
-    var skills = o.skills.map(function (k) {
-      k = obj(k); if (!k) throw bad();
-      var n = optStr(k.n, 60).trim(); if (!n) throw bad();
-      var bk = k.bk === undefined ? 0 : k.bk === 1 || k.bk === true ? 1 : k.bk === 0 || k.bk === false ? 0 : null;
-      if (bk === null) throw bad();
-      return { n: n, rk: reqInt(k.rk, 0, 15), st: oneOf(k.st, STATS.concat(['—', '?']), '?'),
-        kind: oneOf(k.kind, KINDS, 'Utility'), ck: optStr(k.ck), tick: optBool(k.tick), src: optStr(k.src), bk: bk };
+    var sk = c.arr(o.skills, 'skills');
+    if (o.skills === undefined && strict) throw new Error('bad');
+    if (sk.length > LIMITS.skills) sk = c.fail('more than ' + LIMITS.skills + ' skills (trimmed)', sk.slice(0, LIMITS.skills));
+    var seen = Object.create(null);
+    var skills = [];
+    sk.forEach(function (k) {
+      k = obj(k); if (!k) { c.fail('a skill entry was unreadable (dropped)'); return; }
+      var n = c.str(k.n, 60, 'skill name').trim();
+      if (!n) { c.fail('a skill had no name (dropped)'); return; }
+      if (seen[n.toLowerCase()]) { c.fail(n + ' appeared twice (kept one)'); return; }
+      seen[n.toLowerCase()] = 1;
+      var bk = k.bk === undefined ? 0 : k.bk === 1 || k.bk === true ? 1 : k.bk === 0 || k.bk === false ? 0 : c.fail(n + ' book flag', 0);
+      skills.push({ n: n, rk: c.int(k.rk, 0, 15, 0, n + ' rank'), st: c.one(k.st, STATS.concat(['—', '?']), '?', n + ' stat'),
+        kind: c.one(k.kind, KINDS, 'Utility', n + ' kind'), ck: k.ck === undefined ? ckDefault(n) : c.str(k.ck, 400, n), tick: c.bool(k.tick, n + ' tick'), src: c.str(k.src, 400, n), bk: bk });
     });
-    var attacks = {}, ao = optObj(o.attacks), ak = Object.keys(ao);
-    if (ak.length > 20) throw bad();
+    var attacks = {}, ao = c.obj(o.attacks, 'attacks'), ak = Object.keys(ao);
+    if (ak.length > LIMITS.attacks) ak = c.fail('too many custom weapons (trimmed)', ak.slice(0, LIMITS.attacks));
     ak.forEach(function (k) {
-      var a = obj(ao[k]); if (!a) throw bad();
-      attacks[k.slice(0, 60)] = { die: oneOf(a.die, [''].concat(DICE_CHOICES), ''), stat: oneOf(a.stat, [''].concat(STATS), '') };
+      if (BAD_KEYS.indexOf(k) >= 0) { c.fail('a custom weapon had a reserved name (dropped)'); return; }
+      var a = obj(ao[k]); if (!a) { c.fail('custom weapon ' + k + ' unreadable (dropped)'); return; }
+      var e = { die: c.one(a.die, [''].concat(DICE_CHOICES), '', k + ' die'), stat: c.one(a.stat, [''].concat(STATS), '', k + ' stat') };
+      if (c.one(a.range, ['Melee', 'Ranged'], 'Melee', k + ' range') === 'Ranged') e.range = 'Ranged';
+      attacks[k.slice(0, 60)] = e;
     });
-    var st = optObj(o.state), sd = optObj(st.standing);
+    var st = c.obj(o.state, 'state'), sd = c.obj(st.standing, 'standing');
+    var untried = [];
+    c.arr(st.untried, 'tried untrained').forEach(function (x) {
+      var v = c.str(x, 60, 'tried untrained').trim();
+      if (!v) return;
+      if (untried.some(function (u) { return u.toLowerCase() === v.toLowerCase(); })) { if (strict) throw new Error('bad'); return; }
+      untried.push(v);
+    });
+    if (untried.length > LIMITS.untried) untried = c.fail('tried-untrained list too long (kept the newest ' + LIMITS.untried + ')', untried.slice(-LIMITS.untried));
+    var rem = [], dup = 0;
+    c.arr(st.reminders, 'reminders').forEach(function (x) {
+      x = obj(x); if (!x) { c.fail('a reminder was unreadable (dropped)'); return; }
+      var t = c.str(x.t, 120, 'reminder').trim(); if (!t) { c.fail('an empty reminder (dropped)'); return; }
+      var pen = own(INJURIES, t) || 0;
+      if (!pen && rem.some(function (y) { return y.t === t; })) { if (!strict) dup++; return; }
+      rem.push({ t: t, pen: pen, on: c.bool(x.on, 'reminder') && !!pen });
+    });
+    if (dup) notes.push(dup + ' repeated reminder' + (dup === 1 ? '' : 's') + ' merged');
+    if (rem.length > LIMITS.reminders) { if (strict) throw new Error('bad'); rem = capReminders(rem); notes.push('more than ' + LIMITS.reminders + ' reminders (dropped the oldest notes)'); }
+    var mx = stats.INT.enh;
+    var dy = st.dying === null || st.dying === undefined ? null : c.int(st.dying, 0, 99, null, 'Dying countdown');
     var state = {
-      slotsLost: optInt(st.slotsLost, 0, 10, 0), mana: optInt(st.mana, 0, stats.INT.enh, stats.INT.enh), aiFavor: optInt(st.aiFavor, 0, 999, 0),
-      popularity: optInt(st.popularity, 0, 999999, 0), level: optInt(st.level, 1, 99, 1), floor: optInt(st.floor, 1, 99, 1), dr: optInt(st.dr, 0, 999, 0),
-      evadeBuff: optInt(st.evadeBuff, -99, 99, 0), standing: { v: optInt(sd.v, -99, 99, 0), note: optStr(sd.note) },
-      dying: st.dying === null || st.dying === undefined ? null : reqInt(st.dying, 0, 99), dead: optBool(st.dead),
-      actions: optInt(st.actions, 0, 9, 2), extraBought: optBool(st.extraBought), evaded: optBool(st.evaded), inCombat: optBool(st.inCombat),
-      untried: optArr(st.untried, 60).map(function (x) { var v = optStr(x, 60); if (!v) throw bad(); return v; }),
-      reminders: optArr(st.reminders, 40).map(function (x) {
-        x = obj(x); if (!x) throw bad();
-        var t = optStr(x.t, 120); if (!t) throw bad();
-        return { t: t, pen: INJURIES[t] || 0, on: optBool(x.on) };
-      })
+      slotsLost: c.int(st.slotsLost, 0, 10, 0, 'slots lost'), mana: c.int(st.mana, 0, mx, mx, 'mana'), aiFavor: c.int(st.aiFavor, 0, 999, 0, 'AI Favor'),
+      popularity: c.int(st.popularity, 0, 999999, 0, 'Popularity'), level: c.int(st.level, 1, 99, 1, 'Level'), floor: c.int(st.floor, 1, 99, 1, 'Floor'), dr: c.int(st.dr, 0, 999, 0, 'DR'),
+      evadeBuff: c.int(st.evadeBuff, -99, 99, 0, 'Evade buffs'), standing: { v: c.int(sd.v, -99, 99, 0, 'standing'), note: c.str(sd.note, 400, 'standing note') },
+      dying: dy, dead: c.bool(st.dead, 'dead'),
+      actions: c.int(st.actions, 0, 9, 2, 'actions'), extraBought: c.bool(st.extraBought, 'extra action'), evaded: c.bool(st.evaded, 'evaded'), inCombat: c.bool(st.inCombat, 'in combat'),
+      untried: untried, reminders: rem
     };
-    var up = optObj(o.updated);
-    var origin = optStr(o.origin, 8000);
-    if (origin && !/^DCC5\.[A-Za-z0-9+/=]*$/.test(origin)) throw bad();
+    var up = c.obj(o.updated, 'updated');
+    var origin = c.str(o.origin, 8000, 'origin');
+    if (origin && !/^DCC5\.[A-Za-z0-9+/=]*$/.test(origin)) origin = c.fail('origin code damaged (cleared)', '');
     return {
-      schema: SCHEMA, id: id, owner: optStr(o.owner, 80), origin: origin,
-      identity: { name: optStr(idn.name, 40) || 'Unnamed', no: optStr(idn.no, 40), species: optStr(idn.species, 40), size: optStr(idn.size, 20), pronouns: optStr(idn.pronouns, 40), animal: optBool(idn.animal),
-        baggage: { trauma: optStr(bg.trauma), looseEnds: optStr(bg.looseEnds), regrets: optStr(bg.regrets) },
-        gear: { clothing: optStr(gr.clothing), pocket: optStr(gr.pocket), odd: optStr(gr.odd) } },
+      schema: SCHEMA, id: id, owner: c.str(o.owner, 80, 'owner'), origin: origin,
+      identity: { name: c.str(idn.name, 40, 'name') || 'Unnamed', no: c.str(idn.no, 40, 'number'), species: c.str(idn.species, 40, 'species'), size: c.str(idn.size, 20, 'size'), pronouns: c.str(idn.pronouns, 40, 'pronouns'), animal: c.bool(idn.animal, 'animal'),
+        baggage: { trauma: c.str(bg.trauma, 400, 'trauma'), looseEnds: c.str(bg.looseEnds, 400, 'loose ends'), regrets: c.str(bg.regrets, 400, 'regrets') },
+        gear: { clothing: c.str(gr.clothing, 400, 'clothing'), pocket: c.str(gr.pocket, 400, 'pocket'), odd: c.str(gr.odd, 400, 'odd item') } },
       stats: stats, skills: skills, attacks: attacks, state: state,
-      updated: { at: optStr(up.at, 40), by: optStr(up.by, 40) }
+      updated: { at: c.str(up.at, 40, 'updated'), by: c.str(up.by, 40, 'updated by') }
     };
+  }
+  // Keep at most LIMITS.reminders: drop the oldest reminders that carry no penalty first, then the oldest of the rest
+  function capReminders(list) {
+    var out = list.slice();
+    while (out.length > LIMITS.reminders) {
+      var i = -1;
+      for (var j = 0; j < out.length; j++) if (!out[j].pen) { i = j; break; }
+      out.splice(i < 0 ? 0 : i, 1);
+    }
+    return out;
+  }
+  // Add a reminder (review R-B1): a note without a penalty is kept once per text; injuries may stack (Fatigued stacks); list capped
+  function addReminder(rec, t, on) {
+    var r = clone(rec), text = String(t || '').trim().slice(0, 120);
+    if (!text) return r;
+    var pen = own(INJURIES, text) || 0;
+    if (!pen && r.state.reminders.some(function (x) { return x.t === text; })) return r;
+    r.state.reminders.push({ t: text, pen: pen, on: !!on && !!pen });
+    r.state.reminders = capReminders(r.state.reminders);
+    return touch(r);
+  }
+  // Tried untrained [01 §3]: a de-duplicated set, newest kept when over the cap (review R-B1)
+  function addUntried(rec, name) {
+    var r = clone(rec), n = String(name || '').trim().slice(0, 60);
+    if (!n || r.state.untried.some(function (u) { return u.toLowerCase() === n.toLowerCase(); })) return r;
+    r.state.untried.push(n);
+    if (r.state.untried.length > LIMITS.untried) r.state.untried = r.state.untried.slice(-LIMITS.untried);
+    return touch(r);
+  }
+  // A record from this device's own storage (review R-B1): never discarded for breaking a limit; returns {rec, notes}
+  function loadStored(raw) {
+    var notes = [];
+    var rec = upgrade(raw, { trusted: true, notes: notes });
+    return { rec: rec, notes: notes };
   }
   // A record from a DCT1 export code; every field checked and capped. Throws Error('old') / Error('bad') / Error('schema').
   function importExport(code) {
-    if (typeof code !== 'string' || code.length > 20000) throw new Error('bad');
+    if (typeof code !== 'string' || code.length > MAX_DCT1) throw new Error('bad');
     var t = code.trim();
     if (t.indexOf('DCT1.') !== 0) throw new Error(/^DC[CT]\d+\./.test(t) ? 'old' : 'bad');
     var raw;
@@ -426,12 +547,12 @@ var DCCPlay = (function () {
   }
   // Schema upgrades (SPEC data model): older records are upgraded in place; unknown versions throw Error('schema').
   var UPGRADES = {}; // { fromVersion: function (raw) { return rawAtNextVersion; } } - none yet
-  function upgrade(raw) {
+  function upgrade(raw, opts) {
     var o = obj(raw); if (!o) throw new Error('bad');
     var v = o.schema;
     if (!Number.isInteger(v) || v < 1 || v > SCHEMA) throw new Error('schema');
     while (v < SCHEMA) { if (!UPGRADES[v]) throw new Error('schema'); o = UPGRADES[v](o); v++; }
-    return sanitize(o);
+    return sanitize(o, opts);
   }
   // Same crawler = same name and crawler number (lead decision, mockup review)
   function sameCrawler(a, b) {
@@ -446,7 +567,7 @@ var DCCPlay = (function () {
     difficulty: difficulty, degree: degree, degreeLabel: degreeLabel, isHit: isHit, check: check,
     damage: damage, applyDamage: applyDamage, evadeDamage: evadeDamage,
     fromCode: fromCode, derive: derive, attackInfo: attackInfo, heal: heal, takeSlots: takeSlots, setSlots: setSlots, tickDying: tickDying,
-    rest: rest, mendInjuries: mendInjuries, INJURY_NAMES: INJURY_NAMES, spendMana: spendMana, restoreMana: restoreMana,
+    rest: rest, mendInjuries: mendInjuries, POTIONS: POTIONS, drink: drink, addReminder: addReminder, addUntried: addUntried, loadStored: loadStored, LIMITS: LIMITS, own: own, MAX_DCT1: MAX_DCT1, MAX_DCC5: MAX_DCC5, INJURY_NAMES: INJURY_NAMES, spendMana: spendMana, restoreMana: restoreMana,
     exportCode: exportCode, importExport: importExport, upgrade: upgrade, sanitize: sanitize, sameCrawler: sameCrawler, newId: newId
   };
 })();

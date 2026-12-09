@@ -31,14 +31,16 @@ Storage keys: `dccTracker.v1.crawler.<id>`, `dccTracker.v1.log.<id>`, `dccTracke
 |---|---|
 | `app-title` | header title: the current crawler's name, or `Party` when none |
 | `app-sub` | header sub-line: `#<number> · <species> · <size>` and `Level N · Floor F` (only with a crawler) |
-| `save-state` | header chip: `Saved ✓` after a good write, `Not saved!` after a failed one |
-| `save-banner` | B11-AC2 banner (role=alert), shown only after a failed write. Text starts `This device can't save` |
+| `save-state` | header chip: `Saved ✓`, or `Not saved!` while any storage key's last write failed (each key stays failed until that same key saves again), while storage is blocked, or after a tab conflict |
+| `save-banner` | B11-AC2 banner (role=alert), shown while any write has failed, and at load when storage is blocked (a probe write fails). Text starts `This device can't save` |
 | `save-banner-code` | read-only textarea in the banner with the current crawler's `DCT1.` export code |
 | `save-banner-copy` | copies that code |
-| `load-problem` | shown only when a saved record couldn't be read or upgraded at load; names how many were left untouched |
+| `load-problem` | shown only when a saved record couldn't be parsed at all or has an unknown schema; names how many were left untouched |
+| `load-notice` | shown when a crawler from this device's storage broke a limit and was trimmed to fit (it is never discarded); lists what was fixed. `load-notice-ok` dismisses it |
+| `conflict-banner` | `Changed in another tab`: this tab's change was refused because another tab or window changed or removed the crawler since this tab read it; nothing was overwritten. `conflict-reload` reloads the page |
 | `tab-party` `tab-status` `tab-roll` `tab-log` `tab-edit` | the five tabs (`aria-selected`). Status, Roll and Edit are `disabled` until a crawler exists |
 | `view-party` `view-status` `view-roll` `view-log` `view-edit` | the five views; only the selected one is rendered |
-| `toast` | short confirmation line after an action (e.g. `Healed 2 slots`), role=status |
+| `toast` | short confirmation line after an action (e.g. `Lost 6 slots`), role=status. Replaced by the next toast, emptied after about 2.6 s and when switching crawler |
 
 Phone (< 900 px): tabs are a bar fixed to the bottom. Laptop: tabs sit under the header.
 
@@ -59,12 +61,13 @@ Phone (< 900 px): tabs are a bar fixed to the bottom. Laptop: tabs sit under the
 | `import-msg` | result line. Errors have `data-kind="error"`, success `data-kind="ok"` |
 
 Import rules (B1):
-- Size limits, checked first and before any decoding: a whole paste over 200,000 characters is refused at once (`too long`, the box is cleared); any single code over 20,000 characters is refused at once (`Code N is too long to be a crawler code`). Nothing is added.
+- Size limits, checked first and before any decoding: a whole paste over 200,000 characters is refused as soon as it is pasted (`too long`, the box is emptied so the browser never lays it out); a `DCC5.` code over 20,000 characters or a `DCT1.` code over 60,000 is refused (`Code N is too long to be a crawler code`). Nothing is added. (`DCT1.` gets 60,000 because a crawler with long campaign lists exports to about 22,000.)
 - Prefixes: text starting `DCC5.` or `DCT1.` is decoded; another `DCC<n>.`/`DCT<n>.` prefix is `old`; anything else is `not a crawler code`.
 - A `DCT1.` code with any field of the wrong type or out of range (e.g. `state.slotsLost` = `"lots"` or `99`) is refused as `damaged`; `DCCPlay.importExport` throws `Error('bad')` for it. Strings are capped (names 40, notes 400, `origin` 8000 and must look like a `DCC5.` code).
 - All-or-nothing: every code in the box is checked first. If any is bad or old, nothing is added and `import-msg` (`data-kind="error"`) names each refused code by its position and reason. Reasons: old prefix → text contains `old` (e.g. `Not added: code 1 is an old DCC3 code`); damaged → contains `damaged`; unknown → contains `not a crawler code`. Storage and the party are untouched.
 - A `DCC5.` code builds a fresh record (`DCCPlay.fromCode`). A `DCT1.` code restores the exported record (`DCCPlay.importExport`) with a new `id`.
 - After a successful add: `import-msg` `data-kind="ok"` says `Added N crawler(s)`; the box is cleared; the last added crawler is selected.
+- `import-warn`: shown with the ok message when a `DCC5.` code is unfinished in the builder (`DCCRules.problems` not empty); lists the problems; the crawler is still added.
 
 Prompts, shown one at a time in `view-party` before the crawler goes in:
 
@@ -75,7 +78,8 @@ Prompts, shown one at a time in `view-party` before the crawler goes in:
 | `dup-keep` | ignore this code; the existing crawler is unchanged |
 | `cw-prompt` | B16-AC2: `<name>'s weapon needs damage` for a custom weapon ("GM sets the damage") |
 | `cw-die` | group of die buttons `cw-die-1d2` `cw-die-1d4` `cw-die-1d6` `cw-die-1d8` `cw-die-1d10` `cw-die-1d12` (`aria-pressed`; default `1d6`) |
-| `cw-stat-STR` `cw-stat-DEX` `cw-stat-none` | damage stat (`aria-pressed`; default STR) |
+| `cw-stat-STR` `cw-stat-DEX` `cw-stat-CON` `cw-stat-INT` `cw-stat-CHA` `cw-stat-none` | damage stat (`aria-pressed`; default STR), the same choices as Edit |
+| `cw-range-melee` `cw-range-ranged` | melee or ranged (default melee), so the weapon's chip is right. Stored as `range: 'Ranged'` only when ranged |
 | `cw-preview` | the attack line, e.g. `Tire Iron: d20 + 3 + STR mod to hit · 1d6 + 1d2 + STR mod` |
 | `cw-confirm` | saves the choice into `record.attacks` and adds the crawler |
 
@@ -105,7 +109,8 @@ Prompts, shown one at a time in `view-party` before the crawler goes in:
 | `reminder-clear` (many, inside `reminder`) | removes it |
 | `reminder-add-kind` | select: `Minor Injury`, `Major Injury`, `Long-Term Minor Injury`, `Long-Term Major Injury`, `Fatigued`, `Held`, `Other…` |
 | `reminder-add-text` | text for `Other…` |
-| `reminder-add` | adds it (injuries added here start with the penalty on) |
+| `reminder-add` | adds it (injuries added here start with the penalty on). A note without a penalty is kept once per text; at most 40 reminders, the oldest notes without a penalty go first |
+| `injury-prompt` | when In combat is switched off and an injury noted by Evade is still paused: `Start the injury penalties now?` `injury-start` switches them on (undoable), `injury-skip` dismisses |
 | `combat-toggle` | "In combat" switch (`aria-pressed`). Only while on do rolls spend action pips |
 | `action-pips` | pips, `data-left` = actions left |
 | `actions-left` | `2 of 2 left` / `1 of 2 left` / `3 of 3 left` after an extra action |
@@ -136,17 +141,18 @@ Setup:
 | `roll-blocked-dying` | shown instead of the roll button while Dying or dead: `A Dying crawler can't roll or spend actions` |
 | `roll-kind-attack` `roll-kind-spell` `roll-kind-skill` `roll-kind-stat` `roll-kind-evade` | what to roll (`aria-pressed`) |
 | `roll-option` (many) | choices for the kind, `data-name` = skill name / stat code (`STR`…) / `Evade`; `aria-pressed` on the picked one. Each shows its bonus (`+6`) and chips (`attack-chip`, `attack-ai`) |
+| `roll-option` at Rank 0 | a skill at Rank 0 rolls as untrained (Disadvantage, stat mod only, no tick, untrained hit 1 + STR); a Rank-0 spell or Passive skill is blocked |
 | `untrained-pick` | select of skills not on the sheet for this kind (attack: weapon and unarmed skills; skill: Utility and Passive book skills; spell: book spells). Choosing one makes it the subject |
 | `roll-blocked` | B5-AC4/B7-AC3 reason the roll can't go, e.g. `Needs 3 mana. Marcus has 2 of 5.`, `Spells can't be used untrained`, `Passive skills can't be used untrained` |
 | `cast-heal` | (spell kind) casts Heal like `status-cast-heal` |
 | `roll-adv` `roll-dis` | Advantage / Disadvantage toggles (`aria-pressed`); both on cancel |
-| `roll-mod` | number input, this roll's modifier (default 0); `roll-mod-minus` `roll-mod-plus` step it |
+| `roll-mod` | number input, this roll's modifier (default 0); `roll-mod-minus` `roll-mod-plus` step it. Resets to 0 after every roll (the standing modifier is the persistent one) |
 | `roll-standing` | the standing modifier that will be added: `None` or `−2` |
 | `roll-target` | number input, optional target. Blank = the GM calls the degree |
 | `diff-stat` `diff-unopposed` `diff-opposed` | B6-AC1 chips: `Stat 11`, `Unopposed 12`, `Opposed 11 + mod` (Floor 1). Tapping fills `roll-target` (opposed adds `roll-opp-mod`) |
 | `roll-opp-mod` | number input, the opponent's mod for the opposed chip (default 0) |
 | `dice-app` `dice-typed` | B8: app rolls / type my own die (`aria-pressed`) |
-| `typed-d20-1` `typed-d20-2` | typed d20 values (the second only with Advantage or Disadvantage) |
+| `typed-d20-1` `typed-d20-2` | typed d20 values (the second only with Advantage or Disadvantage). Emptied after each typed roll, and not shown while a typed roll's result is open (tap Done first) |
 | `typed-error` | refusal for an out-of-range typed value: `A d20 shows 1 to 20…` / `A d6 shows 1 to 6…` |
 | `roll-go` | rolls. Label `Roll d20 +6` (attack/skill/stat/evade) or `Cast Fire Fingers (3 mana)` |
 | `roll-note` | after a roll that spent nothing: e.g. `No actions left this round (not blocked)` |
@@ -162,8 +168,9 @@ Result (`roll-result`, shown after a roll until `roll-done`):
 | `result-total` | the total, digits only |
 | `result-typed` | shown when the d20 was typed: `typed` |
 | `degree-crit` `degree-amazing` `degree-success` `degree-near` `degree-fail` `degree-major` `degree-critfail` | B6 degree chips (`aria-pressed`). Natural 20 → crit picked and the rest disabled; natural 1 → critfail likewise; otherwise crit/critfail disabled. With a target the app picks the degree (the player may still change it); with none, nothing is picked until tapped |
-| `result-degree` | label of the picked degree (`Amazing Success`…) or `Tap the degree the GM calls` |
-| `ai-reroll` | B9-AC1: spend 1 AI Favor to reroll the whole d20 roll once (both dice with Adv/Dis). `disabled` on a natural 1, at 0 Favor, or after one reroll. In typed mode it uses the values now in `typed-d20-*` |
+| `result-degree` | label of the picked degree (`Amazing Success`…) or `Tap the degree the GM calls` (the heading above the chips just says `Degree`) |
+| `ai-reroll` | B9-AC1: spend 1 AI Favor to reroll the whole d20 roll once (both dice with Adv/Dis). `disabled` on a natural 1, at 0 Favor, or after one reroll |
+| `reroll-d20-1` `reroll-d20-2` | typed mode only, on the result card: the NEW d20 (both with Adv/Dis). `ai-reroll` refuses (`reroll-error`) and spends nothing until they hold 1–20 |
 | `tick-msg` | B7-AC1: `✓ Warhammer ticked for advancement` |
 | `untrained-msg` | B7-AC2: `Longsword added to Tried untrained` |
 | `reminder-chips` | B18-AC1 chips of the rolled attack (never block) |
@@ -178,7 +185,7 @@ Damage (inside `roll-result`, attack/spell only, after a hit degree: crit, amazi
 | `damage-total` | damage total, digits only |
 | `damage-working` | e.g. `1d10 [6] + 1d2 [1] + 3 STR + 1 Floor = 11`; crit `2d10 [7, 4] + 1d2 [2] + 3 STR = 16`; untrained `Untrained hit: 1 + 3 STR = 4` (`+ 1 Floor` on Amazing) |
 | `damage-die` (many) | each damage die face, `data-die` = `d10`… |
-| `damage-type-dice` | switches to typing damage dice; shows `typed-base-1…n`, `typed-rank-1…n` inputs and `damage-typed-go` |
+| `damage-type-dice` | switches to typing damage dice; shows `typed-base-1…n`, `typed-rank-1…n` inputs and `damage-typed-go`. When the d20 was typed, a hit opens these inputs straight away and `damage-total` / the log entry appear only once they are filled |
 | `typed-base-1` … `typed-rank-1` … | typed damage dice (range-checked against the die; `typed-error` on refusal) |
 | `damage-typed-go` | uses the typed dice |
 | `noggin-prompt` | B18-AC2 after a Noggin Nocker hit: `noggin-lose` (takes 1 slot, undoable) and `noggin-skip` |
@@ -210,7 +217,8 @@ Heal & rest:
 | `heal-cast` | Cast Heal (as `status-cast-heal`) |
 | `potion-healing` `potion-good` `potion-gold` `potion-supreme` `potion-severe` | +5, +6, +7 (and ends one Minor Injury), +8, +9 slots (Heal Severe Injury also mends every injury in Reminders: Minor, Major, Long-Term Minor, Long-Term Major; with undo) |
 | `potion-mana` | mana to full |
-| `potion-goodmana` | +15 mana (one round's worth; capped) |
+| `potion-goodmana` | `+15 now, tap again each round (10 rounds)`: +15 mana per tap, capped |
+| `revive-prompt` | healing, a slot potion or any rest on a dead crawler first asks `Bring <name> back? (GM's call)`: `revive-yes` goes ahead (clears dead), `revive-no` cancels |
 | `mana-amount` | number input; `mana-restore` restores that much; `mana-full` restores to max |
 | `rest-hour` `rest-short` `rest-long` `rest-day` | rests (B4-AC2), clearing the injuries they end |
 | `heal-msg` | what the last heal/rest did, including the capped part, e.g. `+2 slots → 10/10 (1 over the cap ignored)` |
@@ -232,13 +240,13 @@ Every edit applies on `change` (blur/enter) and on the −/+ buttons, goes throu
 | `edit-skill-rank` (many) | rank input (0–15) inside the row; `edit-skill-minus` / `edit-skill-plus` |
 | `edit-skill-tick` (many) | advancement tick toggle (`aria-pressed`) |
 | `edit-skill-remove` (many) | removes the skill |
-| `edit-cw-die` / `edit-cw-stat` (many, `data-name`) | selects for a custom weapon's die and damage stat |
+| `edit-cw-die` / `edit-cw-stat` / `edit-cw-range` (many, `data-name`) | selects for a custom weapon's die, damage stat (any of the five, or none) and Melee/Ranged |
 | `untried-chip` (many) | skills tried untrained; tap fills `add-skill-name` |
 | `add-skill-name` | text input with a list of book skills and spells |
 | `add-skill-stat` | stat select (used for a non-book skill) |
 | `add-skill-rank` | rank (default 1) |
 | `add-skill-go` | adds it; a book skill takes its book stat and kind; adding removes it from Tried untrained |
-| `add-skill-msg` | refusal, e.g. `Already on the sheet` |
+| `add-skill-msg` | refusal, e.g. `Already on the sheet`, or the 100-skill limit |
 | `edit-undo` | same as `undo` |
 | `export-code` | read-only textarea: the current crawler's `DCT1.` code (no log) |
 | `export-copy` | copies it; `export-msg` reports copied or "select and copy" |
@@ -286,3 +294,14 @@ Log entry: `{ t, cid, who, what, kind /* d20|damage */, mode, dice, kept, first 
 - Editing an unenhanced score moves the enhanced score by the same amount.
 - Popularity is clamped at 0 (GM question pending).
 - Spell damage includes the rank die (base die + rank die + INT mod) pending a GM ruling; the builder's spell line has no rank die.
+
+## Fix round 2 (review-B, verify-B), 2026-12-09
+
+- Limits held at the source: reminders ≤ 40 (notes without a penalty de-duplicated), skills ≤ 100, tried-untrained a case-insensitive set ≤ 60 (oldest dropped). `DCCPlay.addReminder`, `addUntried`, `LIMITS`.
+- Records from this device's storage load through `DCCPlay.loadStored` (trusted): over-long lists are trimmed, out-of-range numbers clamped, wrong types defaulted, and a `load-notice` lists the fixes; the crawler is never discarded. A `DCT1.` code from outside stays strict (`importExport` throws).
+- Save status is per storage key; a probe write at load detects blocked storage.
+- Two tabs: a `storage` event refreshes the changed crawler (its undo history is dropped, since it no longer matches). Before writing, a crawler whose stored `updated.at` is newer than this tab's copy (or that was removed) is not overwritten: `conflict-banner`.
+- Every name-keyed lookup is an own-property lookup (`DCCPlay.own`); `__proto__`, `constructor` and `prototype` are never used as custom-weapon keys.
+- The roll log from storage is checked entry by entry (bad entries dropped) and every value is escaped.
+- Potions live in `DCCPlay.POTIONS` / `DCCPlay.drink` (doc 11 §7); rest previews are computed with `DCCPlay.rest`.
+- The export code leaves out fields the import rebuilds exactly (default check text, false ticks, own-skill flag 0, Utility kind, reminder penalties), so it stays short.

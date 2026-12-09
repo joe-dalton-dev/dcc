@@ -13,7 +13,7 @@
    COLOUR broadcast red band, white or maroon-black ground, gold for selections, black/gold label chips from the printed sheet
    TYPE Bungee display + Barlow text, Barlow Condensed for numbers
    LAYOUT phone first (390 px), tab bar at the bottom; laptop: tabs under the header, views in two columns */
-:root{color-scheme:light dark;--bg:light-dark(#fff,#150b0f);--ink:light-dark(#1a1214,#f7eef0);--mut:light-dark(#6b5a5f,#bda8af);--pan:light-dark(#f7f1f2,#21141a);--line:light-dark(#e4d6d9,#3c2731);--red:#d4163c;--deep:light-dark(#a80f2e,#8c0c26);--gold:#ffc929;--gink:#2a1d00;--blk:#141414;--grn:light-dark(#1b8a47,#2fb866);--yel:#f2b705;--hred:light-dark(#c8102e,#e8294f);--ok:light-dark(#e3f5ea,#12301f);--bad:light-dark(#fde6ea,#3a0f19);--blue:#2a6fdb}
+:root{color-scheme:light dark;--bg:light-dark(#fff,#150b0f);--ink:light-dark(#1a1214,#f7eef0);--mut:light-dark(#6b5a5f,#bda8af);--pan:light-dark(#f7f1f2,#21141a);--line:light-dark(#e4d6d9,#3c2731);--red:#d4163c;--deep:light-dark(#a80f2e,#8c0c26);--gold:#ffc929;--gink:#2a1d00;--blk:#141414;--grn:light-dark(#157a3d,#2fb866);--yel:#f2b705;--hred:light-dark(#c8102e,#e8294f);--hredt:light-dark(#c8102e,#ff6b86);--ok:light-dark(#e3f5ea,#12301f);--bad:light-dark(#fde6ea,#3a0f19);--blue:#2a6fdb}
 *{box-sizing:border-box;min-width:0}
 html,body{margin:0}
 body{background:var(--bg);color:var(--ink);font:16px/1.5 Barlow,system-ui,sans-serif;overflow-x:clip;padding-bottom:84px}
@@ -22,7 +22,8 @@ button,input,select,textarea{font:inherit;color:inherit}
 button{cursor:pointer}
 :focus-visible{outline:3px solid var(--gold);outline-offset:2px}
 p{margin:0}
-.vh{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.vh{position:absolute!important;width:1px!important;height:1px!important;padding:0!important;margin:-1px!important;border:0!important;overflow:hidden!important;clip:rect(0 0 0 0)!important;clip-path:inset(50%)!important;white-space:nowrap!important}
+body{position:relative}
 
 /* header */
 .top{background:var(--red);color:#fff;padding:14px max(3vw,14px) 12px}
@@ -33,7 +34,7 @@ p{margin:0}
 .sv{font-size:13px;font-weight:700;background:rgba(0,0,0,.25);padding:3px 9px;border-radius:999px;white-space:nowrap}
 .sv.bad{background:var(--gold);color:var(--gink)}
 .ban{display:grid;gap:8px;padding:12px max(3vw,14px);background:var(--gold);color:var(--gink);border-bottom:3px solid var(--gink)}
-.ban>*{max-width:1180px;width:100%;margin:0 auto}
+.ban>*:not(.vh){max-width:1180px;width:100%;margin:0 auto}
 .ban b{font-family:Bungee,sans-serif;font-weight:400;font-size:15px}
 .ban textarea{min-height:60px;font:600 13px/1.3 'Barlow Condensed',Barlow,sans-serif;word-break:break-all;border:2px solid var(--gink);border-radius:10px;padding:6px 8px;background:#fff;color:#1a1214}
 
@@ -93,14 +94,14 @@ select.inp{padding-right:6px}
 .stp{display:grid;grid-template-columns:44px minmax(0,1fr) 44px;align-items:stretch;border:2px solid var(--ink);border-radius:10px;overflow:hidden;background:var(--bg)}
 .stp button{min-height:44px;border:0;background:var(--pan);font-size:22px;font-weight:700;padding:0}
 .stp button:first-child{border-right:2px solid var(--ink)}.stp button:last-child{border-left:2px solid var(--ink)}
-.stp input{border:0;text-align:center;font:400 18px/1 Bungee,sans-serif;background:var(--bg);width:100%;min-height:44px;padding:0 2px}
+.stp input{border:0;text-align:center;font:400 18px/1 Bungee,sans-serif;background:var(--bg);width:100%;min-width:44px;min-height:44px;padding:0 2px}
 .tg{min-height:44px;border:2px solid var(--ink);border-radius:10px;display:flex;align-items:center;gap:10px;padding:6px 12px;font-weight:700;font-size:14px;background:var(--bg);text-align:left}
 .tg::before{content:"";width:22px;height:22px;border:2px solid currentColor;border-radius:6px;flex:none}
 .tg[aria-pressed=true]{background:var(--gold);color:var(--gink);border-color:var(--gink)}
 .tg[aria-pressed=true]::before{background:var(--gink);box-shadow:inset 0 0 0 3px var(--gold)}
 .chips{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
-.ch{font-size:13px;font-weight:700;padding:3px 9px;border-radius:999px;border:1.5px solid var(--line);background:var(--bg);white-space:nowrap}
-.ch.rm{border-color:var(--red);color:var(--hred)}
+.ch{font-size:13px;font-weight:700;padding:3px 9px;border-radius:999px;border:1.5px solid var(--line);background:var(--bg);color:var(--ink);white-space:nowrap}
+.ch.rm{border-color:var(--red);color:var(--hredt)}
 .ch.ai{border-color:var(--gink);background:var(--gold);color:var(--gink)}
 .ch.ty{border-style:dashed}
 button.ch{min-height:44px;padding:6px 12px}
@@ -109,14 +110,14 @@ button.ch{min-height:44px;padding:6px 12px}
 .hb span{height:50px;border:2px solid var(--ink);border-radius:6px;display:grid;align-content:center;justify-items:center;line-height:1;gap:3px;font-family:'Barlow Condensed',Barlow,sans-serif}
 .hb b{font-size:18px}
 .hb i{font-style:normal;font-size:11px;font-weight:600}
-.hb.green span.on{background:var(--grn);color:#fff}
+.hb.green span.on{background:var(--grn);color:light-dark(#fff,#04140a)}
 .hb.yellow span.on{background:var(--yel);color:var(--gink)}
-.hb.red span.on{background:var(--hred);color:#fff}
+.hb.red span.on{background:var(--hred);color:light-dark(#fff,#1a0006)}
 .hb span.off{border-style:dashed;border-color:var(--line);color:var(--mut);background:repeating-linear-gradient(135deg,transparent 0 5px,var(--line) 5px 6px)}
 .hbl{display:flex;justify-content:space-between;gap:8px;align-items:baseline;flex-wrap:wrap}
 .big{font:400 26px/1 Bungee,sans-serif}
 .band{font-size:12px;font-weight:700;padding:2px 8px;border-radius:999px;letter-spacing:.03em;white-space:nowrap}
-.band.yellow{background:var(--yel);color:var(--gink)}.band.red,.band.dead{background:var(--hred);color:#fff}.band.green{background:var(--grn);color:#fff}
+.band.yellow{background:var(--yel);color:var(--gink)}.band.red,.band.dead{background:var(--hred);color:light-dark(#fff,#1a0006)}.band.green{background:var(--grn);color:light-dark(#fff,#04140a)}
 .legend{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:12px;color:var(--mut)}
 .legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:4px;vertical-align:-1px}
 /* tiles */
@@ -146,8 +147,7 @@ button.li{font:inherit}
 .li[aria-pressed=true] .mut,.li[aria-current=true] .mut{color:var(--gink)}
 .li b{display:block;overflow-wrap:anywhere}
 .li .r{text-align:right;font-weight:700;white-space:nowrap}
-.li.sk{grid-template-columns:minmax(0,1fr) 132px 44px}
-@media (max-width:420px){.li.sk{grid-template-columns:minmax(0,1fr) 120px 44px}}
+.li.sk{grid-template-columns:minmax(0,1fr) 140px 44px}
 /* dice */
 .dice{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
 .d20{width:60px;height:68px;display:grid;place-items:center;background:var(--ink);color:light-dark(var(--gold),#a80f2e);font:400 24px/1 Bungee,sans-serif;clip-path:polygon(50% 0,100% 25%,100% 75%,50% 100%,0 75%,0 25%)}
@@ -155,7 +155,7 @@ button.li{font:inherit}
 .d20.n20{background:var(--gold);color:var(--gink)}
 .dd{min-width:44px;height:44px;padding:0 6px;display:grid;place-items:center;align-content:center;border:2px solid var(--ink);border-radius:9px;font:400 18px/1 Bungee,sans-serif;background:var(--bg)}
 .dd small{font:700 10px/1 Barlow,sans-serif;color:var(--mut)}
-.dd.fl{background:var(--gold);color:var(--gink)}
+.dd.fl{background:var(--gold);color:var(--gink)}.dd.fl small{color:var(--gink)}
 .work{font-family:'Barlow Condensed',Barlow,sans-serif;font-weight:600;font-size:17px;line-height:1.35;background:var(--bg);border:2px dashed var(--ink);border-radius:10px;padding:8px 10px;overflow-wrap:anywhere}
 .work b{font-family:Bungee,sans-serif;font-weight:400;font-size:18px}
 .total{display:flex;align-items:baseline;justify-content:space-between;gap:10px;flex-wrap:wrap}
@@ -227,66 +227,151 @@ let rng = Math.random;
 const rnd = () => rng();
 
 // ---------------------------------------------------------------- storage (try/catch everywhere; a failed write shows the banner)
-const KEY = 'dccTracker.v1.';
-let saveFailed = false, loadProblems = 0;
+const KEY = 'dccTracker.v1.', PROBE = KEY + 'probe';
+let saveFailed = false, loadProblems = 0, loadNotes = [], storageBlocked = false, conflict = null;
+const failed = new Set();            // keys whose last write failed (review R-B2): the banner stays until that same key saves
+const known = Object.create(null);   // id -> updated.at of the stored version this tab knows (review R-B3)
+const own = (o, k) => P.own(o, k);
 function lsGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
 function lsSet(k, v) { try { localStorage.setItem(k, v); return true; } catch (e) { return false; } }
 function lsDel(k) { try { localStorage.removeItem(k); return true; } catch (e) { return false; } }
 function lsKeys() { const out = []; try { for (let i = 0; i < localStorage.length; i++) out.push(localStorage.key(i)); } catch (e) {} return out; }
-function mark(ok) { saveFailed = !ok; }
-function saveRec(r) { mark(lsSet(KEY + 'crawler.' + r.id, JSON.stringify(r))); }
-function saveLog(id) { mark(lsSet(KEY + 'log.' + id, JSON.stringify(logs[id] || []))); }
-function saveUi() { const ok = lsSet(KEY + 'ui', JSON.stringify({ cur: ui.cur, tab: ui.tab, order: recs.map(r => r.id) })); if (!ok) saveFailed = true; }
+function settle() { saveFailed = failed.size > 0; }
+function probe() { const ok = lsSet(PROBE, '1'); if (ok) { lsDel(PROBE); failed.delete(PROBE); } else failed.add(PROBE); storageBlocked = !ok; settle(); return ok; }
+function write(k, v) {
+  const ok = lsSet(k, v);
+  if (ok) { failed.delete(k); if (failed.has(PROBE)) probe(); } else failed.add(k);
+  settle(); return ok;
+}
+function storedAt(id) {
+  const raw = lsGet(KEY + 'crawler.' + id); if (raw === null) return null;
+  try { const o = JSON.parse(raw); return o && o.updated && typeof o.updated.at === 'string' ? o.updated.at : ''; } catch (e) { return ''; }
+}
+// Another tab changed (or removed) this crawler since this tab last read or wrote it
+function stale(id) {
+  if (storageBlocked || !Object.prototype.hasOwnProperty.call(known, id)) return false;
+  const at = storedAt(id);
+  return at === null || at > known[id];
+}
+function saveRec(r) {
+  if (stale(r.id)) { conflict = { id: r.id, name: r.identity.name }; return false; }
+  const ok = write(KEY + 'crawler.' + r.id, JSON.stringify(r));
+  if (ok) known[r.id] = r.updated.at;
+  return ok;
+}
+function saveLog(id) { return write(KEY + 'log.' + id, JSON.stringify(logs[id] || [])); }
+function saveUi() { return write(KEY + 'ui', JSON.stringify({ cur: ui.cur, tab: ui.tab, order: recs.map(r => r.id) })); }
+// Roll log entries from storage: checked field by field, bad ones dropped (review R-B8)
+function cleanEntry(e) {
+  if (!e || typeof e !== 'object' || Array.isArray(e)) return null;
+  const int = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
+  const str = (v, n) => typeof v === 'string' ? v.slice(0, n) : null;
+  const d20s = v => Array.isArray(v) && v.length >= 1 && v.length <= 2 && v.every(x => int(x, 1, 20));
+  if (e.kind !== 'd20' && e.kind !== 'damage') return null;
+  if (typeof e.t !== 'number' || !isFinite(e.t) || typeof e.total !== 'number' || !isFinite(e.total)) return null;
+  const who = str(e.who, 40), what = str(e.what, 80), terms = str(e.terms === undefined ? '' : e.terms, 300);
+  if (who === null || what === null || terms === null) return null;
+  const out = { id: str(e.id, 40) || 'l' + e.t, t: e.t, cid: str(e.cid, 40) || '', who, what, kind: e.kind, mode: '', dice: [], kept: null, first: null, firstKept: null, terms, total: e.total,
+    degree: typeof e.degree === 'string' && P.DEGREES.some(d => d.label === e.degree) ? e.degree : '', typed: e.typed === true, reroll: e.reroll === true, mod: int(e.mod, -999, 999) ? e.mod : 0 };
+  if (e.kind === 'd20') {
+    if (['normal', 'adv', 'dis'].indexOf(e.mode) < 0 || !d20s(e.dice)) return null;
+    out.mode = e.mode; out.dice = e.dice.slice(); out.kept = int(e.kept, 1, 20) ? e.kept : e.dice[0];
+    if (e.first !== null && e.first !== undefined) { if (!d20s(e.first)) return null; out.first = e.first.slice(); out.firstKept = int(e.firstKept, 1, 20) ? e.firstKept : e.first[0]; }
+  }
+  return out;
+}
+function readLog(id) {
+  const raw = lsGet(KEY + 'log.' + id); if (raw === null) return null;
+  try { const l = JSON.parse(raw); return Array.isArray(l) ? l.slice(0, 50).map(cleanEntry).filter(Boolean) : []; } catch (e) { return []; }
+}
 
 // ---------------------------------------------------------------- state
-let recs = [], logs = {}, undos = {};
-const ui = { tab: 'party', cur: null, logFilter: 'all', importText: '', removeAsk: false, healMsg: '', exportMsg: '', addSkill: { name: '', stat: '?', rank: '1', msg: '' }, rem: { kind: 'Minor Injury', text: '' } };
+let recs = [], logs = Object.create(null), undos = Object.create(null);
+const ui = { tab: 'party', cur: null, logFilter: 'all', importText: '', removeAsk: false, healMsg: '', exportMsg: '', addSkill: { name: '', stat: '?', rank: '1', msg: '' }, rem: { kind: 'Minor Injury', text: '' }, injAsk: null, revive: null };
 let importMsg = null, queue = [], prompt = null, sheet = null, res = null;
-const rs = { kind: 'attack', name: null, untr: '', adv: false, dis: false, mod: '0', target: '', opp: '0', typed: false, t1: '', t2: '', err: '', note: '' };
+const rs = { kind: 'attack', name: null, untr: '', adv: false, dis: false, mod: '0', target: '', opp: '0', typed: false, t1: '', t2: '', r1: '', r2: '', err: '', rerr: '', note: '' };
 
 function load() {
+  probe();   // review R-B7: say at once when this device can't save
   let u = {};
   try { u = JSON.parse(lsGet(KEY + 'ui') || '{}') || {}; } catch (e) { u = {}; }
   const found = [];
   lsKeys().filter(k => k && k.indexOf(KEY + 'crawler.') === 0).forEach(k => {
-    try { found.push(P.upgrade(JSON.parse(lsGet(k)))); } catch (e) { loadProblems++; }
+    let raw;
+    try { raw = JSON.parse(lsGet(k)); } catch (e) { loadProblems++; return; }
+    try {
+      // This device's own records are never discarded for breaking a limit: trimmed with a notice (review R-B1)
+      const L = P.loadStored(raw);
+      found.push(L.rec); known[L.rec.id] = L.rec.updated.at;
+      if (L.notes.length) { loadNotes.push(L.rec.identity.name + ': ' + L.notes.join('; ')); saveRec(L.rec); }
+    } catch (e) { loadProblems++; }
   });
   const order = Array.isArray(u.order) ? u.order : [];
   found.sort((a, b) => { const ia = order.indexOf(a.id), ib = order.indexOf(b.id); return (ia < 0 ? 1e9 : ia) - (ib < 0 ? 1e9 : ib); });
   recs = found;
-  recs.forEach(r => { try { const l = JSON.parse(lsGet(KEY + 'log.' + r.id) || '[]'); logs[r.id] = Array.isArray(l) ? l.slice(0, 50) : []; } catch (e) { logs[r.id] = []; } });
+  recs.forEach(r => { logs[r.id] = readLog(r.id) || []; });
   ui.cur = recs.some(r => r.id === u.cur) ? u.cur : (recs[0] ? recs[0].id : null);
   ui.tab = ['party', 'status', 'roll', 'log', 'edit'].indexOf(u.tab) >= 0 && (ui.cur || u.tab === 'party' || u.tab === 'log') ? u.tab : (ui.cur ? 'status' : 'party');
 }
 const cur = () => recs.find(r => r.id === ui.cur) || null;
 
-// Every change to a crawler goes through here: undo keeps the previous record, then it saves straight away (B11-AC1, B3-AC5, B15-AC3)
+// Every change to a crawler goes through here: undo keeps the previous record, then it saves straight away (B11-AC1, B3-AC5, B15-AC3).
+// A crawler changed in another tab is never overwritten (review R-B3): the change is refused and the conflict banner offers Reload.
 function commit(next, label) {
+  if (stale(next.id)) { conflict = { id: next.id, name: next.identity.name }; return false; }
   const i = recs.findIndex(r => r.id === next.id);
   if (i >= 0) { (undos[next.id] = undos[next.id] || []).push({ rec: recs[i], label }); if (undos[next.id].length > 100) undos[next.id].shift(); recs[i] = next; }
   else recs.push(next);
   next.updated = { at: new Date().toISOString(), by: 'this device' };
   saveRec(next);
+  return true;
 }
 function undo() {
   const c = cur(); if (!c) return;
   const st = undos[c.id]; if (!st || !st.length) return;
+  if (stale(c.id)) { conflict = { id: c.id, name: c.identity.name }; return; }
   const u = st.pop(); const i = recs.findIndex(r => r.id === c.id);
-  recs[i] = u.rec; saveRec(u.rec); res = null;
+  const back = clone(u.rec); back.updated = { at: new Date().toISOString(), by: 'this device' };
+  recs[i] = back; saveRec(back); res = null;
   toast('Undone: ' + u.label);
 }
+function freshLog(cid) { if (!storageBlocked) { const l = readLog(cid); if (l) logs[cid] = l; } return logs[cid] = logs[cid] || []; }
 function addLog(cid, e) {
-  const l = logs[cid] = logs[cid] || [];
+  const l = freshLog(cid);
   e.id = 'l' + Date.now().toString(36) + Math.floor(Math.random() * 1e6).toString(36);
   e.t = Date.now(); e.cid = cid;
   l.unshift(e); if (l.length > 50) l.length = 50;
   saveLog(cid); return e;
 }
-function updLog(cid, id, patch) { const e = (logs[cid] || []).find(x => x.id === id); if (e) { Object.assign(e, patch); saveLog(cid); } }
-function dropLog(cid, id) { if (!logs[cid]) return; logs[cid] = logs[cid].filter(x => x.id !== id); saveLog(cid); }
+function updLog(cid, id, patch) { const e = freshLog(cid).find(x => x.id === id); if (e) { Object.assign(e, patch); saveLog(cid); } }
+function dropLog(cid, id) { logs[cid] = freshLog(cid).filter(x => x.id !== id); saveLog(cid); }
+// Two tabs (review R-B3): another tab's change refreshes this one
+window.addEventListener('storage', e => {
+  if (!e.key || e.key.indexOf(KEY) !== 0) return;
+  if (e.key.indexOf(KEY + 'crawler.') === 0) {
+    const id = e.key.slice((KEY + 'crawler.').length), i = recs.findIndex(r => r.id === id);
+    if (e.newValue === null) {
+      if (i >= 0) { recs.splice(i, 1); delete logs[id]; delete undos[id]; delete known[id]; if (ui.cur === id) { ui.cur = recs[0] ? recs[0].id : null; res = null; sheet = null; } }
+    } else {
+      try {
+        const L = P.loadStored(JSON.parse(e.newValue));
+        if (i >= 0) recs[i] = L.rec; else { recs.push(L.rec); logs[id] = readLog(id) || []; }
+        known[id] = L.rec.updated.at; undos[id] = [];
+      } catch (x) { return; }
+    }
+    if (conflict && conflict.id === id) conflict = null;
+    toast('Updated from another tab');
+    render();
+  } else if (e.key.indexOf(KEY + 'log.') === 0) {
+    const id = e.key.slice((KEY + 'log.').length);
+    if (recs.some(r => r.id === id)) { logs[id] = readLog(id) || []; if (ui.tab === 'log') render(); }
+  }
+});
 
+// Toast: replaced by the next one, gone after a few seconds or when switching crawler
 let toastT = 0;
-function toast(t) { const el = $('toast'); el.textContent = t; el.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove('on'), 2600); }
+function toast(t) { const el = $('toast'); el.textContent = t; el.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(clearToast, 2600); }
+function clearToast() { clearTimeout(toastT); const el = $('toast'); el.classList.remove('on'); el.textContent = ''; }
 
 // ---------------------------------------------------------------- rules helpers for the page
 const dname = c => 'Crawler ' + c.identity.name;
@@ -304,7 +389,7 @@ function chipsFor(c, sk) {
     else if (l === 'once per round') out.push({ t: 'Once per round', rm: 1 });
     else out.push({ t: p[0].toUpperCase() + p.slice(1) });
   });
-  const n = (R.NOTES[sk.n] || [''])[0] || '';
+  const n = (own(R.NOTES, sk.n) || [''])[0] || '';
   if (/Needs ammunition/.test(n)) out.push({ t: 'Needs ammo', rm: 1 });
   if (/Once per round/.test(n) && !out.some(x => x.t === 'Once per round')) out.push({ t: 'Once per round', rm: 1 });
   if (/Reload after a Major Fail/.test(n)) out.push({ t: 'Reload after a Major Fail', rm: 1 });
@@ -356,15 +441,17 @@ function restoreFocus(k) {
 }
 
 function headerHtml(c) {
-  return `<div class="in"><div class="r1"><h1 ${tid('app-title')}>${c ? esc(dname(c)) : 'Party'}</h1><span class="sv${saveFailed ? ' bad' : ''}" ${tid('save-state')}>${saveFailed ? 'Not saved!' : 'Saved ✓'}</span></div>
+  return `<div class="in"><div class="r1"><h1 ${tid('app-title')}>${c ? esc(dname(c)) : 'Party'}</h1><span class="sv${saveFailed || conflict ? ' bad' : ''}" ${tid('save-state')}>${saveFailed || conflict ? 'Not saved!' : 'Saved ✓'}</span></div>
   ${c ? `<div class="r1" ${tid('app-sub')}><small>#${esc(c.identity.no || '—')} · ${esc(c.identity.species || '—')} · ${esc(c.identity.size || '')}</small><small><b><span ${tid('status-level')}>Level ${c.state.level}</span> · <span ${tid('status-floor')}>Floor ${c.state.floor}</span></b></small></div>` : `<small>${recs.length} crawler${recs.length === 1 ? '' : 's'} on this device</small>`}</div>`;
 }
 function bannerHtml(c) {
   let h = '';
   if (saveFailed) {
-    h += `<div class="ban" role="alert" ${tid('save-banner')}><b>This device can't save</b><p class="sm">Changes last only until this page closes.${c ? ` Copy ${esc(sname(c))}'s export code now and paste it back in Party next time.` : ''}</p>
+    h += `<div class="ban" role="alert" ${tid('save-banner')}><b>This device can't save</b><p class="sm">${storageBlocked ? 'Storage is blocked here, so crawlers from earlier visits can\'t be read either. ' : ''}Changes last only until this page closes.${c ? ` Copy ${esc(sname(c))}'s export code now and paste it back in Party next time.` : ''}</p>
     ${c ? `<label class="vh" for="sbc">Export code</label><textarea id="sbc" readonly ${tid('save-banner-code')}>${esc(P.exportCode(c))}</textarea><div class="row"><button class="btn pri" data-act="banner-copy" ${tid('save-banner-copy')}>Copy export code</button></div>` : ''}</div>`;
   }
+  if (conflict) h += `<div class="ban" role="alert" ${tid('conflict-banner')}><b>Changed in another tab</b><p class="sm">${esc(conflict.name)} was changed or removed in another tab or window on this device. This tab's last change was not saved, so nothing was overwritten. Reload to see the latest.</p><div class="row"><button class="btn pri" data-act="conflict-reload" ${tid('conflict-reload')}>Reload</button></div></div>`;
+  if (loadNotes.length) h += `<div class="ban" role="status" ${tid('load-notice')}><b>Some saved data was trimmed to fit</b><p class="sm">${loadNotes.map(esc).join('<br>')}</p><div class="row"><button class="btn" data-act="notice-ok" ${tid('load-notice-ok')}>OK</button></div></div>`;
   if (loadProblems) h += `<div class="ban" role="alert" ${tid('load-problem')}><b>${loadProblems} saved crawler${loadProblems === 1 ? '' : 's'} couldn't be read</b><p class="sm">They were left untouched on this device.</p></div>`;
   return h;
 }
@@ -387,6 +474,7 @@ function partyHtml(c) {
   h += `<div class="col"><div class="h4"><h2>Add crawlers</h2></div>
   <div class="fld"><label for="imp">Paste DCC5 or DCT1 codes</label><textarea class="inp${importMsg && importMsg.kind === 'error' ? ' err' : ''}" id="imp" data-live="importText" ${tid('import-code')} placeholder="DCC5.…" spellcheck="false" autocomplete="off">${esc(ui.importText)}</textarea><small class="mut sm">One or several, any order. Codes stay on this device.</small></div>
   ${importMsg ? `<div class="msg${importMsg.kind === 'ok' ? ' okm' : ''}" data-kind="${importMsg.kind}" ${tid('import-msg')} role="status">${importMsg.html}</div>` : ''}
+  ${importMsg && importMsg.warn ? `<div class="msg gm" ${tid('import-warn')}><b>Unfinished in the builder</b>, added anyway: ${importMsg.warn.map(esc).join('<br>')}</div>` : ''}
   <div class="row"><button class="btn pri grow" data-act="imp-add" ${tid('import-add')} ${prompt ? 'disabled' : ''}>Add to party</button><button class="btn" data-act="imp-clear" ${tid('import-clear')}>Clear box</button></div>
   <p class="sm mut">After import the tracker owns the crawler: ranks, level and gear change in Edit, not the builder.</p></div></div>`;
   return h;
@@ -402,23 +490,26 @@ function promptHtml() {
   }
   const w = prompt.weapon, sk = q.rec.skills.find(s => s.n === w), cw = prompt.cw;
   const dieB = P.DICE_CHOICES.map(d => `<button aria-pressed="${cw.die === d}" data-act="cw-die" data-v="${d}" ${tid('cw-die-' + d)}>${d.slice(1)}</button>`).join('');
-  const stB = [['STR', 'STR'], ['DEX', 'DEX'], ['none', 'None']].map(([v, l]) => `<button aria-pressed="${cw.stat === v}" data-act="cw-stat" data-v="${v}" ${tid('cw-stat-' + v)}>${l}</button>`).join('');
+  const stB = [['STR', 'STR'], ['DEX', 'DEX'], ['CON', 'CON'], ['INT', 'INT'], ['CHA', 'CHA'], ['none', 'None']].map(([v, l]) => `<button aria-pressed="${cw.stat === v}" data-act="cw-stat" data-v="${v}" ${tid('cw-stat-' + v)}>${l}</button>`).join('');
+  const rgB = [['Melee', 'melee'], ['Ranged', 'ranged']].map(([v, k]) => `<button aria-pressed="${cw.range === v}" data-act="cw-range" data-v="${v}" ${tid('cw-range-' + k)}>${v}</button>`).join('');
   return `<div class="card" ${tid('cw-prompt')} role="group" aria-label="Custom weapon damage"><div class="h4"><h3>${esc(q.rec.identity.name)}'s weapon needs damage</h3></div>
   <p class="sm">The builder said <b>${esc(w)}</b>: "GM sets the damage". Ask your GM once; you can change it later in Edit.</p>
   <div class="fld"><span class="lbl">Damage die</span><div class="seg" ${tid('cw-die')} style="grid-template-columns:repeat(6,minmax(0,1fr));grid-auto-flow:row">${dieB}</div></div>
-  <div class="fld"><span class="lbl">Damage stat</span><div class="seg">${stB}</div></div>
+  <div class="fld"><span class="lbl">Damage stat</span><div class="seg" style="grid-template-columns:repeat(3,minmax(0,1fr));grid-auto-flow:row">${stB}</div></div>
+  <div class="fld"><span class="lbl">Melee or ranged</span><div class="seg">${rgB}</div></div>
   <div class="work" ${tid('cw-preview')}>${esc(w)}: d20 + ${sk ? sk.rk : 3} + ${esc(sk && R.STATS.indexOf(sk.st) >= 0 ? sk.st : 'STR')} mod to hit · <b>${esc(cw.die)} + ${esc(R.rankDie(sk ? sk.rk : 3))}${cw.stat !== 'none' ? ' + ' + esc(cw.stat) + ' mod' : ''}</b></div>
   <button class="btn pri" data-act="cw-confirm" ${tid('cw-confirm')}>Add ${esc(dname(q.rec))}</button></div>`;
 }
 function splitCodes(t) { return String(t || '').split(/[\s,;]+/).map(x => x.trim()).filter(Boolean); }
-const MAX_CODE = 20000, MAX_PASTE = 200000;
+const MAX_PASTE = 200000;
+const maxFor = code => code.indexOf('DCT1.') === 0 ? P.MAX_DCT1 : P.MAX_DCC5;
 const oversizeMsg = () => ({ kind: 'error', html: `<b>Not added.</b> That paste is too long to be crawler codes (over ${MAX_PASTE.toLocaleString('en')} characters). The box was cleared. Nothing else changed.` });
 function doImport() {
   // Size limits first, before any decoding (lead fix round 1: a 2 MB paste froze the page)
   if (ui.importText.length > MAX_PASTE || (ui.oversize && !ui.importText)) { importMsg = oversizeMsg(); ui.importText = ''; return; }
   const codes = splitCodes(ui.importText);
-  const big = codes.map((x, i) => x.length > MAX_CODE ? i + 1 : 0).filter(Boolean);
-  if (big.length) { importMsg = { kind: 'error', html: `<b>Not added.</b> ${big.map(n => `Code ${n} is too long to be a crawler code (over ${MAX_CODE.toLocaleString('en')} characters).`).join(' ')} Nothing else changed.` }; return; }
+  const big = codes.map((x, i) => x.length > maxFor(x) ? i + 1 : 0).filter(Boolean);
+  if (big.length) { importMsg = { kind: 'error', html: `<b>Not added.</b> ${big.map(n => `Code ${n} is too long to be a crawler code (over ${maxFor(codes[n - 1]).toLocaleString('en')} characters).`).join(' ')} Nothing else changed.` }; return; }
   if (!codes.length) { importMsg = { kind: 'error', html: 'Paste at least one code first. Nothing changed.' }; return; }
   const ok = [], bad = [];
   codes.forEach((code, i) => {
@@ -427,7 +518,10 @@ function doImport() {
       if (code.indexOf('DCC5.') !== 0 && code.indexOf('DCT1.') !== 0) throw new Error(/^DC[CT]\d+\./.test(code) ? 'old' : 'unknown');
       if (code.indexOf('DCT1.') === 0) { rec = P.importExport(code); rec.id = P.newId(); }
       else rec = P.fromCode(code, { id: P.newId() });
-      ok.push({ rec, n: i + 1 });
+      let warn = null;
+      // An unfinished crawler still imports, with the builder's own problem list as a warning (review R-B14)
+      if (code.indexOf('DCC5.') === 0) { try { const pr = R.problems(R.decode(code)); if (pr.length) warn = rec.identity.name + ': ' + pr.join(' '); } catch (x) {} }
+      ok.push({ rec, n: i + 1, warn });
     } catch (e) {
       const m = /^([A-Z]{2,4}\d+)\./.exec(code);
       const why = e.message === 'old' ? `is an old ${m ? esc(m[1]) : ''} code. Ask its owner to open the builder and copy a fresh code (it starts DCC5.)`
@@ -449,12 +543,13 @@ function next() {
       q.dupDone = true;
     }
     const w = Object.keys(q.rec.attacks || {}).find(k => !q.rec.attacks[k].die);
-    if (w) { prompt = { type: 'cw', q, weapon: w, cw: { die: '1d6', stat: 'STR' } }; return; }
+    if (w) { prompt = { type: 'cw', q, weapon: w, cw: { die: '1d6', stat: 'STR', range: 'Melee' } }; return; }
     if (q.replace) {
       const old = recs.find(r => r.id === q.replace);
       q.rec.id = old.id; commit(q.rec, 'Replace from code'); ui.done.replaced++;
     } else { recs.push(q.rec); q.rec.updated = { at: new Date().toISOString(), by: 'this device' }; saveRec(q.rec); logs[q.rec.id] = []; ui.done.added++; }
     ui.cur = q.rec.id; res = null;
+    if (q.warn) ui.done.warn = (ui.done.warn || []).concat(q.warn);
     queue.shift();
   }
   prompt = null;
@@ -462,7 +557,7 @@ function next() {
   if (d.added) parts.push(`Added ${d.added} crawler${d.added === 1 ? '' : 's'}`);
   if (d.replaced) parts.push(`replaced ${d.replaced}`);
   if (d.kept) parts.push(`kept ${d.kept} as ${d.kept === 1 ? 'it was' : 'they were'}`);
-  importMsg = { kind: 'ok', html: esc(parts.join(', ') || 'Nothing added') + '.' };
+  importMsg = { kind: 'ok', html: esc(parts.join(', ') || 'Nothing added') + '.', warn: d.warn || null };
   if (d.added || d.replaced) ui.importText = '';
   saveUi();
 }
@@ -494,6 +589,7 @@ function statusHtml(c) {
     <div class="tile wide${d.standing ? ' redb' : ''}"><div><small>Standing modifier</small><div class="sm"><b ${tid('standing-value')} style="font:inherit;font-weight:700">${d.standing ? sg(d.standing) : 'None'}</b> <span ${tid('standing-detail')}>${d.standingParts.map(p => esc(sg(p.v) + ' ' + p.t)).join(' · ')}</span>${d.standing ? ' · every d20 roll' : ''}</div></div>${st.standing.v ? `<button class="btn" data-act="standing-clear" ${tid('standing-clear')}>Clear</button>` : `<button class="btn" data-act="tab" data-v="edit">Set</button>`}</div>
   </div>
   ${remindersHtml(c)}</div><div class="col">
+  ${ui.injAsk === c.id ? `<div class="card gold" ${tid('injury-prompt')} role="group" aria-label="Injuries after combat"><p><b>Combat is over. Start the injury penalties now?</b> ${esc(st.reminders.filter(x => x.pen && !x.on).map(x => x.t + ' ' + sg(x.pen)).join(', '))} on every check.</p><div class="g2"><button class="btn red" data-act="inj-start" ${tid('injury-start')}>Yes, start them</button><button class="btn" data-act="inj-skip" ${tid('injury-skip')}>Not now</button></div></div>` : ''}
   <div class="card"><div class="h4"><h3>Actions this round</h3><button class="tg" aria-pressed="${!!st.inCombat}" data-act="combat" ${tid('combat-toggle')}>In combat</button></div>
     ${cantAct(c) ? `<div class="pips" aria-label="Actions locked"><span class="pip" style="opacity:.35"></span><span class="pip" style="opacity:.35"></span><span class="sm mut">actions locked</span></div><span class="vh" ${tid('action-pips')} data-left="${st.actions}"></span><span class="vh" ${tid('actions-left')}>${st.actions} of ${2 + (st.extraBought ? 1 : 0)} left</span>`
       : `<div class="pips" aria-label="${st.actions} actions left" ${tid('action-pips')} data-left="${st.actions}">${Array.from({ length: Math.max(st.actions, 2 + (st.extraBought ? 1 : 0)) }, (_, i) => `<span class="pip${i < st.actions ? ' f' : ''}"></span>`).join('')}<span class="num" ${tid('actions-left')}>${st.actions} of ${2 + (st.extraBought ? 1 : 0)} left</span></div>`}
@@ -570,7 +666,7 @@ function subject(c) {
   if (rs.untr && (k === 'attack' || k === 'skill' || k === 'spell')) {
     const n = rs.untr;
     if (k === 'spell') return { kind: k, name: n, title: n, untrained: true, blocked: 'Spells can\'t be used untrained (a scroll still works: ask the GM).' };
-    const b = R.SKILLS[n]; if (!b) return null;
+    const b = own(R.SKILLS, n); if (!b) return null;
     if (b[1] === 'Passive' || b[0] === '—') return { kind: k, name: n, title: n, untrained: true, blocked: 'Passive skills can\'t be used untrained.' };
     const sm = statModOf(c, b[0]);
     return { kind: k, name: n, title: n + ' (untrained)', untrained: true, statKey: b[0], statMod: sm, rank: 0, isAttack: k === 'attack', terms: [[sm, b[0]]] };
@@ -582,6 +678,12 @@ function subject(c) {
   const sk = o.sk, info = P.attackInfo(c, sk);
   const stKey = sk.kind === 'Spell' ? 'INT' : sk.st;
   const sm = statModOf(c, stKey);
+  // A skill at Rank 0 has no ranks: it is untrained [01 §3] (review R-B6)
+  if (sk.rk === 0) {
+    if (sk.kind === 'Spell') return { kind: k, name: sk.n, title: sk.n, sk, untrained: true, blocked: 'Rank 0: spells can\'t be used untrained (a scroll still works: ask the GM).' };
+    if (sk.kind === 'Passive' || R.STATS.indexOf(stKey) < 0) return { kind: k, name: sk.n, title: sk.n, sk, untrained: true, blocked: 'Rank 0: Passive skills can\'t be used untrained.' };
+    return { kind: k, name: sk.n, title: sk.n + ' (untrained, rank 0)', sk, info, untrained: true, statKey: stKey, statMod: sm, rank: 0, isAttack: k === 'attack', terms: [[sm, stKey]] };
+  }
   const out = { kind: k, name: sk.n, title: sk.n, sk, info, statKey: stKey, statMod: sm, rank: sk.rk, isAttack: k === 'attack' || k === 'spell', terms: [[sk.rk, 'rank'], [sm, R.STATS.indexOf(stKey) >= 0 ? stKey : '']] };
   if (k === 'spell' && info) {
     out.mana = info.mana; out.isSpell = true;
@@ -630,7 +732,9 @@ function rollHtml(c) {
   <label class="sm" for="om">mod</label><input class="inp" id="om" style="width:4.5em" inputmode="numeric" data-live="rs.opp" ${tid('roll-opp-mod')} value="${esc(rs.opp)}"></div></div>
   <div class="fld"><span class="lbl">Dice</span><div class="seg"><button aria-pressed="${!rs.typed}" data-act="dice" data-v="app" ${tid('dice-app')}>App rolls</button><button aria-pressed="${rs.typed}" data-act="dice" data-v="typed" ${tid('dice-typed')}>Type my own die</button></div></div>`;
   const mode = rollMode(sj);
-  if (rs.typed) setup += `<div class="g2"><div class="fld"><label for="t1">d20 rolled</label><input class="inp num${rs.err ? ' err' : ''}" id="t1" inputmode="numeric" data-live="rs.t1" ${tid('typed-d20-1')} value="${esc(rs.t1)}"></div>${mode !== 'normal' ? `<div class="fld"><label for="t2">second d20</label><input class="inp num${rs.err ? ' err' : ''}" id="t2" inputmode="numeric" data-live="rs.t2" ${tid('typed-d20-2')} value="${esc(rs.t2)}"></div>` : ''}</div>`;
+  const typedOpen = res && res.cid === c.id && res.typedMode;
+  if (rs.typed && typedOpen) setup += `<p class="sm mut">Typed dice for the next roll: tap Done on the result first.</p>`;
+  if (rs.typed && !typedOpen) setup += `<div class="g2"><div class="fld"><label for="t1">d20 rolled</label><input class="inp num${rs.err ? ' err' : ''}" id="t1" inputmode="numeric" data-live="rs.t1" ${tid('typed-d20-1')} value="${esc(rs.t1)}"></div>${mode !== 'normal' ? `<div class="fld"><label for="t2">second d20</label><input class="inp num${rs.err ? ' err' : ''}" id="t2" inputmode="numeric" data-live="rs.t2" ${tid('typed-d20-2')} value="${esc(rs.t2)}"></div>` : ''}</div>`;
   if (rs.err) setup += `<div class="msg" ${tid('typed-error')} role="alert">${esc(rs.err)}</div>`;
   if (cantAct(c)) setup += `<div class="card warn" ${tid('roll-blocked-dying')}><p class="sm"><b>A Dying crawler can't roll or spend actions.</b> Heal them first (Status → Heal).</p></div>`;
   else if (sj) {
@@ -668,15 +772,17 @@ function doRoll() {
   if (sj.kind === 'attack' || sj.kind === 'spell') note = spendPip(r);
   if (sj.kind === 'evade' && !r.state.evaded) { note = spendPip(r); if (r.state.inCombat) r.state.evaded = true; }
   // Advancement tick [02 §8]: any check with a skill on the sheet; never Passive skills or Heal (B7-AC1)
-  if (sj.sk && sj.sk.kind !== 'Passive' && sj.sk.n !== 'Heal') { const s = r.skills.find(x => x.n === sj.sk.n); if (s && !s.tick) { s.tick = true; } ticked = sj.sk.n; }
-  // Tried untrained, Floors 1-2 [01 §3] (B7-AC2)
-  if (sj.untrained) { if (r.state.untried.indexOf(sj.name) < 0) r.state.untried.push(sj.name); untr = sj.name; }
+  if (sj.sk && !sj.untrained && sj.sk.kind !== 'Passive' && sj.sk.n !== 'Heal') { const s = r.skills.find(x => x.n === sj.sk.n); if (s && !s.tick) { s.tick = true; } ticked = sj.sk.n; }
+  // Tried untrained, Floors 1-2 [01 §3] (B7-AC2): a de-duplicated, capped set
+  if (sj.untrained && !sj.sk) { r = P.addUntried(r, sj.name); untr = sj.name; }
   if (JSON.stringify(r.state) !== JSON.stringify(c.state) || JSON.stringify(r.skills) !== JSON.stringify(c.skills)) commit(r, label);
   rs.note = note;
   const target = rs.target === '' ? null : toInt(rs.target, null);
   const terms = termText(sj.terms, mod, d.standing);
+  // The per-roll modifier resets after every roll (the standing modifier is the persistent one); typed values are cleared (R-B4)
+  rs.mod = '0'; rs.t1 = ''; rs.t2 = ''; rs.r1 = ''; rs.r2 = ''; rs.rerr = '';
   res = { cid: c.id, sj: { kind: sj.kind, name: sj.name, title: sj.title, untrained: !!sj.untrained, isAttack: !!sj.isAttack, isSpell: !!sj.isSpell, rank: sj.rank, statMod: sj.statMod, terms: sj.terms, skn: sj.sk ? sj.sk.n : null },
-    chk, mod, standing: d.standing, target, typed: !!typed, rerolled: false, first: null, ticked, untr, degree: null, dmg: null, dmgLog: null, dmgTyping: false, dmgErr: '', noggin: null, advRem: false, terms };
+    chk, mod, standing: d.standing, target, typed: !!typed, typedMode: !!rs.typed, rerolled: false, first: null, ticked, untr, degree: null, dmg: null, dmgLog: null, dmgTyping: false, dmgErr: '', noggin: null, advRem: false, terms };
   autoDegree();
   const e = addLog(c.id, { who: sname(c), what: sj.title, kind: 'd20', mode: chk.roll.mode, dice: chk.roll.dice, kept: chk.roll.kept, first: null, terms, total: chk.total, degree: res.degree ? P.degreeLabel(res.degree) : '', typed: !!typed, reroll: false, mod });
   res.logId = e.id;
@@ -694,9 +800,20 @@ function afterDegree() {
   updLog(c.id, res.logId, { degree: res.degree ? P.degreeLabel(res.degree) : '' });
   if (!res.sj.isAttack) return;
   if (P.isHit(res.degree)) {
-    if (!res.dmg) rollDamage(c, null);
+    if (!res.dmg) {
+      const sp = dmgSpec(c);
+      if (res.typedMode && sp && !sp.untrained && !sp.unset) { res.dmg = { pending: true, spec: sp, parts: [] }; res.dmgTyping = true; res.dmgErr = ''; }
+      else rollDamage(c, null);
+    } else if (res.dmg.pending) { res.dmg.spec = dmgSpec(c) || res.dmg.spec; }
     else recomputeDamage(c);
-  } else if (res.dmg) { dropLog(c.id, res.dmgLog); res.dmg = null; res.dmgLog = null; res.noggin = null; }
+  } else if (res.dmg) { if (res.dmgLog) dropLog(c.id, res.dmgLog); res.dmg = null; res.dmgLog = null; res.noggin = null; res.dmgTyping = false; }
+}
+// The damage dice a hit needs: base die (count doubled on a natural 20) and the rank die; flat parts need no die
+function dieSlots(sp, crit) {
+  const out = [], b = parseDie(sp.baseDie), r = parseDie(sp.rankDie);
+  if (b.sides) out.push({ label: 'base', sides: b.sides, count: b.n * (crit ? 2 : 1) });
+  if (r.sides) out.push({ label: 'rank', sides: r.sides, count: r.n });
+  return out;
 }
 function dmgSpec(c) {
   const sj = res.sj;
@@ -713,11 +830,11 @@ function rollDamage(c, typed) {
   const dm = P.damage(o);
   res.dmg = Object.assign(dm, { spec: sp, typed: !!typed });
   res.noggin = res.sj.skn === 'Noggin Nocker' ? 'ask' : null;
-  const e = addLog(c.id, { who: sname(c), what: res.sj.title.replace(' (untrained)', '') + ' damage', kind: 'damage', mode: '', dice: [], kept: null, first: null, terms: dmgTerms(res.dmg, c), total: dm.total, degree: '', typed: !!typed, reroll: false });
+  const e = addLog(c.id, { who: sname(c), what: res.sj.title.replace(/ \(untrained.*\)$/, '') + ' damage', kind: 'damage', mode: '', dice: [], kept: null, first: null, terms: dmgTerms(res.dmg, c), total: dm.total, degree: '', typed: !!typed, reroll: false });
   res.dmgLog = e.id;
 }
 function recomputeDamage(c) {
-  const dm = res.dmg; if (!dm || dm.unset) return;
+  const dm = res.dmg; if (!dm || dm.unset || dm.pending) return;
   const sp = dm.spec;
   const typed = dm.untrained ? undefined : { base: (dm.parts.find(p => p.label === 'base') || { rolls: undefined }).rolls, rank: (dm.parts.find(p => p.label === 'rank') || { rolls: undefined }).rolls };
   if (typed) { if (!typed.base || !typed.base.length) delete typed.base; if (!typed.rank || !typed.rank.length) delete typed.rank; }
@@ -734,16 +851,21 @@ function aiReroll() {
   const c = cur(); if (!c || !res || res.cid !== c.id) return;
   if (res.rerolled || c.state.aiFavor < 1 || res.chk.natural === 1 || cantAct(c)) return;
   let typed = null;
-  rs.err = '';
+  rs.rerr = '';
   const mode = res.chk.roll.mode;
-  if (rs.typed) { try { typed = typedD20(null, mode); } catch (e) { rs.err = D20MSG; return; } }
+  // Typed mode asks for the NEW die (both dice with Adv/Dis) before the Favor is spent (review R-B4)
+  if (res.typedMode) {
+    const vals = [rs.r1].concat(mode !== 'normal' ? [rs.r2] : []).map(v => String(v).trim() === '' ? NaN : Number(v));
+    if (!P.validateTyped(vals, 20)) { rs.rerr = mode !== 'normal' ? 'Type both new d20s (1 to 20) first.' : 'Type the new d20 (1 to 20) first.'; return; }
+    typed = vals;
+  }
   // AI Favor reroll [01 §6]: once per check, not on a natural 1; with Adv/Dis the whole roll is rerolled and kept the same way (GM ruling)
   const chk = P.check({ rank: res.sj.rank, statMod: res.sj.statMod, mod: res.mod, standing: res.standing, adv: mode === 'adv', dis: mode === 'dis', rng: rnd, typed });
   chk.untrained = res.sj.untrained;
   const r = clone(c); r.state.aiFavor--; commit(r, 'AI Favor reroll');
   res.first = res.chk.roll; res.chk = chk; res.rerolled = true; res.typed = res.typed || !!typed;
   if (res.dmgLog) dropLog(c.id, res.dmgLog);
-  res.dmg = null; res.dmgLog = null; res.noggin = null;
+  res.dmg = null; res.dmgLog = null; res.noggin = null; res.dmgTyping = false; rs.r1 = ''; rs.r2 = '';
   autoDegree();
   updLog(c.id, res.logId, { first: res.first.dice, firstKept: res.first.kept, mode: chk.roll.mode, dice: chk.roll.dice, kept: chk.roll.kept, total: chk.total, reroll: true, typed: res.typed, degree: res.degree ? P.degreeLabel(res.degree) : '' });
   if (res.degree) afterDegree();
@@ -762,13 +884,15 @@ function resultHtml(c) {
   <div class="dice" aria-label="${esc(modeTxt)}: rolled ${roll.dice.join(' and ')}, kept ${roll.kept}">${d20Faces(roll)}<span class="sm mut" ${tid('result-mode')}>${esc(modeTxt)}${R0.typed ? '' : ''}</span>${R0.typed ? `<span class="ch ty" ${tid('result-typed')}>typed</span>` : ''}</div>
   <div class="work" ${tid('result-working')}>${esc(roll.kept + (R0.terms ? ' ' + R0.terms : ''))}</div>
   <div class="total"><span class="mut">Total${R0.target !== null ? ' vs target ' + R0.target : ''}</span><span class="t" ${tid('result-total')}>${chk.total}</span></div>
-  <div class="h4"><h3>${R0.target !== null || nat === 20 || nat === 1 ? 'Degree' : 'Tap the degree the GM calls'}</h3></div>
+  <div class="h4"><h3>Degree</h3></div>
   <div class="deg" role="group" aria-label="Degree">${P.DEGREES.map(g => {
     const locked = nat === 20 || nat === 1 ? g.id !== R0.degree : (g.id === 'crit' || g.id === 'critfail');
     const lab = { crit: 'Critical Hit<br><small>nat 20 only</small>', amazing: 'Amazing', success: 'Success', near: 'Near Miss', fail: 'Fail', major: 'Major Fail', critfail: 'Critical Fail<br><small>nat 1 only</small>' }[g.id];
     return `<button aria-pressed="${R0.degree === g.id}" data-act="degree" data-v="${g.id}" ${tid('degree-' + g.id)} ${locked ? 'disabled' : ''}>${lab}</button>`;
   }).join('')}</div>
   <p class="sm" ${tid('result-degree')}><b>${R0.degree ? esc(P.degreeLabel(R0.degree)) : 'Tap the degree the GM calls'}</b>${R0.degree && R0.target !== null && nat !== 20 && nat !== 1 ? ' · picked by the app from the target' : nat === 20 || nat === 1 ? ' · a natural ' + nat + ' always wins' : ''}</p>
+  ${R0.typedMode && !R0.rerolled && c.state.aiFavor >= 1 && nat !== 1 && !cantAct(c) ? `<div class="g2"><div class="fld"><label for="rr1">New d20 for a reroll</label><input class="inp num" id="rr1" inputmode="numeric" data-live="rs.r1" ${tid('reroll-d20-1')} value="${esc(rs.r1)}"></div>${roll.mode !== 'normal' ? `<div class="fld"><label for="rr2">second new d20</label><input class="inp num" id="rr2" inputmode="numeric" data-live="rs.r2" ${tid('reroll-d20-2')} value="${esc(rs.r2)}"></div>` : ''}</div>` : ''}
+  ${rs.rerr ? `<div class="msg" ${tid('reroll-error')} role="alert">${esc(rs.rerr)}</div>` : ''}
   <div class="row"><button class="btn grow" data-act="ai-reroll" ${tid('ai-reroll')} ${R0.rerolled || c.state.aiFavor < 1 || nat === 1 || cantAct(c) ? 'disabled' : ''}>AI Favor reroll<small>&nbsp;· ${c.state.aiFavor} left${nat === 1 ? ' · not on a natural 1' : R0.rerolled ? ' · used' : ''}</small></button></div>`;
   if (R0.ticked) h += `<div class="msg gm" ${tid('tick-msg')}>✓ ${esc(R0.ticked)} ticked for advancement.</div>`;
   if (R0.untr) h += `<div class="msg okm" ${tid('untrained-msg')}>${esc(R0.untr)} added to Tried untrained (${c.state.untried.length} so far: ${esc(c.state.untried.join(', '))}). Pick one for Rank 1 at the end of the session.</div>`;
@@ -791,7 +915,9 @@ function damageHtml(c) {
   let h = `<hr class="sp"><div class="h4"><h3>Damage</h3></div>`;
   if (dm.unset) return h + `<p class="msg">The damage for ${esc(res.sj.name)} isn't set yet. Set its die in Edit, then roll again.</p>`;
   const sp = dm.spec;
-  if (dm.untrained) {
+  if (dm.pending) {
+    h += `<p class="sm">Type the damage dice you rolled${res.degree === 'crit' ? ' (natural 20: roll the base die twice)' : ''}. The total shows once they're in.</p>`;
+  } else if (dm.untrained) {
     h += `<div class="work" ${tid('damage-working')}>Untrained hit: 1 ${esc(sgs(sp.statMod))} STR${dm.floorAdded ? ' + ' + dm.floorAdded + ' Floor' : ''} = <b>${dm.total}</b>, no die, whatever the weapon</div>`;
   } else {
     const faces = dm.parts.map(p => p.rolls.length ? p.rolls.map(v => `<span class="dd" ${tid('damage-die')} data-die="d${parseDie(p.die).sides}">${v}<small>d${parseDie(p.die).sides}</small></span>`).join('<span>+</span>') : `<span class="dd">${esc(p.die)}<small>rank</small></span>`).join('<span>+</span>');
@@ -799,13 +925,13 @@ function damageHtml(c) {
     const w = dm.parts.map(p => p.rolls.length ? `${p.die} [${p.rolls.join(', ')}]` : `${p.die}`).join(' + ') + (sp.label ? ` ${sgs(sp.statMod)} ${sp.label}` : '') + (dm.floorAdded ? ` + ${dm.floorAdded} Floor` : '');
     h += `<div class="work" ${tid('damage-working')}>${res.degree === 'crit' ? 'base die doubled: ' : ''}${esc(w)} = <b>${dm.total}</b></div>`;
   }
-  h += `<div class="total"><span class="mut">${res.degree === 'crit' ? 'Critical Hit: only the base die doubles' : res.degree === 'amazing' ? `Amazing adds the Floor (${c.state.floor})` : 'Damage'}${dm.typed ? ' · typed' : ''}</span><span class="t" ${tid('damage-total')}>${dm.total}</span></div>`;
+  if (!dm.pending) h += `<div class="total"><span class="mut">${res.degree === 'crit' ? 'Critical Hit: only the base die doubles' : res.degree === 'amazing' ? `Amazing adds the Floor (${c.state.floor})` : 'Damage'}${dm.typed ? ' · typed' : ''}</span><span class="t" ${tid('damage-total')}>${dm.total}</span></div>`;
   if (sp.dmgType) h += `<div class="chips"><span class="ch">${esc(sp.dmgType)}</span></div>`;
   if (!dm.untrained) {
-    if (!res.dmgTyping) h += `<button class="btn" data-act="dmg-typeswitch" ${tid('damage-type-dice')}>Type damage dice</button>`;
-    else {
+    h += `<button class="btn" data-act="dmg-typeswitch" ${tid('damage-type-dice')}>Type damage dice</button>`;
+    if (res.dmgTyping) {
       const ins = [];
-      dm.parts.forEach(p => { if (!p.rolls.length) return; const sd = parseDie(p.die).sides; p.rolls.forEach((v, i) => ins.push(`<div class="fld"><label for="td-${p.label}-${i}">d${sd} (${p.label === 'base' ? 'base die' : 'rank die'})</label><input class="inp num" id="td-${p.label}-${i}" inputmode="numeric" ${tid(`typed-${p.label}-${i + 1}`)} data-tdmg="${p.label}" data-i="${i}" value=""></div>`)); });
+      dieSlots(sp, res.degree === 'crit').forEach(p => { for (let i = 0; i < p.count; i++) ins.push(`<div class="fld"><label for="td-${p.label}-${i}">d${p.sides} (${p.label === 'base' ? 'base die' : 'rank die'})</label><input class="inp num" id="td-${p.label}-${i}" inputmode="numeric" ${tid(`typed-${p.label}-${i + 1}`)} data-tdmg="${p.label}" data-sides="${p.sides}" data-i="${i}" value=""></div>`); });
       h += `<div class="g2">${ins.join('')}</div>${res.dmgErr ? `<div class="msg" ${tid('typed-error')} role="alert">${esc(res.dmgErr)}</div>` : ''}<button class="btn pri" data-act="dmg-typed-go" ${tid('damage-typed-go')}>Use these dice</button>`;
     }
   }
@@ -817,7 +943,7 @@ function typedDamageGo() {
   const c = cur(); if (!c || !res || !res.dmg) return;
   const vals = { base: [], rank: [] }; let bad = null;
   document.querySelectorAll('[data-tdmg]').forEach(el => {
-    const part = res.dmg.parts.find(p => p.label === el.dataset.tdmg), sd = parseDie(part.die).sides;
+    const sd = +el.dataset.sides;
     const v = String(el.value).trim() === '' ? NaN : Number(el.value);
     if (!P.validateTyped([v], sd)) bad = bad || `A d${sd} shows 1 to ${sd}. Check the die and type it again.`;
     vals[el.dataset.tdmg].push(v);
@@ -827,8 +953,12 @@ function typedDamageGo() {
   const typed = {}; if (vals.base.length) typed.base = vals.base; if (vals.rank.length) typed.rank = vals.rank;
   const sp = res.dmg.spec;
   const nd = P.damage(Object.assign({}, sp, { crit: res.degree === 'crit', amazing: res.degree === 'amazing', floor: c.state.floor, typed }));
+  const wasPending = res.dmg.pending;
   res.dmg = Object.assign(nd, { spec: sp, typed: true });
-  updLog(c.id, res.dmgLog, { terms: dmgTerms(res.dmg, c), total: nd.total, typed: true });
+  if (wasPending) {
+    res.noggin = res.sj.skn === 'Noggin Nocker' ? 'ask' : null;
+    res.dmgLog = addLog(c.id, { who: sname(c), what: res.sj.title.replace(/ \(untrained.*\)$/, '') + ' damage', kind: 'damage', mode: '', dice: [], kept: null, first: null, terms: dmgTerms(res.dmg, c), total: nd.total, degree: '', typed: true, reroll: false }).id;
+  } else updLog(c.id, res.dmgLog, { terms: dmgTerms(res.dmg, c), total: nd.total, typed: true });
 }
 
 // ---------------------------------------------------------------- 4 sheets: damage (B3, B13) and heal & rest (B4, B5-AC5, B20-AC2)
@@ -869,8 +999,8 @@ function applyDamageSheet() {
   if (dying(c)) { if (k.a.afterMode > 0) r = P.takeSlots(c, Math.max(1, slots)); }
   else r = P.takeSlots(c, slots);
   r = clone(r);
-  if (k.e && k.e.injury) r.state.reminders.push({ t: k.e.injury, pen: P.INJURIES[k.e.injury], on: false });
-  if (k.e && k.e.advantageNext) r.state.reminders.push({ t: 'Advantage on next attack vs that mob', pen: 0, on: false });
+  if (k.e && k.e.injury) r = P.addReminder(r, k.e.injury, false);
+  if (k.e && k.e.advantageNext) r = P.addReminder(r, 'Advantage on next attack vs that mob', false);
   const ty = sheet.dtype && sheet.dtype !== '—' ? ' ' + sheet.dtype.toLowerCase() : '';
   commit(r, `Take ${slots} slot${slots === 1 ? '' : 's'} (${k.amount}${ty})`);
   sheet = null;
@@ -899,21 +1029,23 @@ function sheetHtml(c) {
     <div id="live" style="display:grid;gap:14px">${dmgLive(c)}</div></div></div></div>`;
   }
   const s = sheet;
-  const P2 = [['healing', 'Healing Potion', 5], ['good', 'Good Healing', 6], ['gold', 'Gold Standard', 7], ['supreme', 'Supreme', 8], ['severe', 'Heal Severe Injury', 9]];
   const hb = healBlockReason(c);
-  const rests = [['hour', 'Calm hour', `+1 slot, +5 mana → ${Math.min(10, d.slotsNow + 1)}/10 · ${Math.min(d.maxMana, st.mana + 5)}/${d.maxMana}`, ''],
-    ['short', 'Short rest · 2 h', `+5 slots, +${Math.floor(d.maxMana / 2)} mana (half of ${d.maxMana}, down) → ${Math.min(10, d.slotsNow + 5)}/10 · ${Math.min(d.maxMana, st.mana + Math.floor(d.maxMana / 2))}/${d.maxMana}`, 'Ends a Minor Injury'],
-    ['long', 'Long rest · 8 h', `Full: 10/10 · ${d.maxMana}/${d.maxMana}`, 'Ends Fatigued, a Major Injury, a Long-Term Minor Injury'],
-    ['day', 'Full day · 30 h', `Full: 10/10 · ${d.maxMana}/${d.maxMana}`, 'Also ends a Long-Term Major Injury']];
+  // Rest previews come from DCCPlay.rest itself, so the preview and the result can't drift apart (review R-B13)
+  const pv = k => { const r = P.rest(c, k), e = P.derive(r); return `→ ${e.slotsNow}/10 · ${r.state.mana}/${e.maxMana} mana`; };
+  const rests = [['hour', 'Calm hour', `+1 slot, +5 mana ${pv('hour')}`, ''],
+    ['short', 'Short rest · 2 h', `+5 slots, +${Math.floor(d.maxMana / 2)} mana (half of ${d.maxMana}, down) ${pv('short')}`, 'Ends a Minor Injury'],
+    ['long', 'Long rest · 8 h', `Full ${pv('long')}`, 'Also ends Fatigued, a Major Injury, a Long-Term Minor Injury'],
+    ['day', 'Full day · 30 h', `Full ${pv('day')}`, 'Also ends a Long-Term Major Injury']];
+  const potSub = (k, pt) => pt.slots ? `+${pt.slots} slots${pt.mends ? ' · mends ' + pt.mends : pt.mendsAll ? ' · mends all injuries' : ' → ' + Math.min(10, d.slotsNow + pt.slots) + '/10'}`
+    : pt.mana === 'full' ? `full → ${d.maxMana}/${d.maxMana}` : `+${pt.mana} now, tap again each round (${pt.rounds} rounds)`;
   return `<div class="ov" data-act="ov"><div class="sh" role="dialog" aria-modal="true" aria-labelledby="shh" ${tid('sheet-heal')}><div class="ah"><h2 id="shh">Heal &amp; rest</h2><span class="sv">${esc(sname(c))} · ${d.slotsNow}/10 · ${st.mana}/${d.maxMana} mana</span><button class="btn" data-act="sheet-close" ${tid('sheet-close')} aria-label="Close">✕</button></div><div class="pc">
+  ${ui.revive ? `<div class="card warn" ${tid('revive-prompt')} role="alertdialog" aria-label="Bring back"><p><b>Bring ${esc(sname(c))} back? (GM's call)</b> The Dying countdown is over. Only go ahead if the GM has ruled ${esc(sname(c))} alive.</p><div class="g2"><button class="btn red" data-act="revive-yes" ${tid('revive-yes')}>Yes, bring back</button><button class="btn" data-act="revive-no" ${tid('revive-no')}>No</button></div></div>` : ''}
   ${ui.healMsg ? `<div class="msg okm" ${tid('heal-msg')} role="status">${esc(ui.healMsg)}</div>` : ''}
   <div class="h4"><h3>Heal slots</h3></div>
   <div class="g2"><div class="stp"><button aria-label="Heal minus 1" data-act="heal-step" data-d="-1" ${tid('heal-minus')}>−</button><input aria-label="Slots to heal" inputmode="numeric" data-live="sheet.amount" ${tid('heal-amount')} value="${esc(s.amount)}"><button aria-label="Heal plus 1" data-act="heal-step" data-d="1" ${tid('heal-plus')}>+</button></div><div id="live" style="display:grid">${healLive(c)}</div></div>
   <div class="li"><div><b>Cast Heal</b><span class="sm">1 mana → +2 slots · self only · Interrupt (1 action)</span>${hb ? `<span class="sm mut">${esc(hb)}</span>` : ''}</div><button class="btn gold" data-act="cast-heal" ${tid('heal-cast')} ${hb ? 'disabled' : ''}>Cast</button></div>
   <div class="h4"><h3>Potions</h3></div>
-  <div class="g2">${P2.map(([k, l, n]) => `<button class="btn col" data-act="potion" data-v="${k}" ${tid('potion-' + k)}>${l}<small>+${n} slots${k === 'gold' ? ' · mends Minor Injury' : k === 'severe' ? ' · mends all injuries' : ' → ' + Math.min(10, d.slotsNow + n) + '/10'}</small></button>`).join('')}
-  <button class="btn col" data-act="potion" data-v="mana" ${tid('potion-mana')}>Mana Potion<small>full → ${d.maxMana}/${d.maxMana}</small></button>
-  <button class="btn col" data-act="potion" data-v="goodmana" ${tid('potion-goodmana')}>Good Mana Refill<small>+15 this round → ${Math.min(d.maxMana, st.mana + 15)}/${d.maxMana}</small></button></div>
+  <div class="g2">${Object.keys(P.POTIONS).map(k => { const pt = P.POTIONS[k]; return `<button class="btn col" data-act="potion" data-v="${k}" ${tid('potion-' + k)}>${esc(pt.name)}<small>${esc(potSub(k, pt))}</small></button>`; }).join('')}</div>
   <div class="fld"><label for="ma">Restore mana: an amount or full</label><div class="row"><input class="inp" style="width:6em" id="ma" inputmode="numeric" data-live="sheet.mana" ${tid('mana-amount')} value="${esc(s.mana)}"><button class="btn" data-act="mana-restore" ${tid('mana-restore')}>Restore</button><button class="btn" data-act="mana-full" ${tid('mana-full')}>Full</button></div></div>
   <p class="sm mut">Never over 10 slots or max mana (INT ${d.maxMana}). The capped part is shown, not hidden.</p>
   <div class="h4" id="rest-h"><h3>Rest</h3></div>
@@ -936,10 +1068,21 @@ function manaBy(n, label) {
   commit(r, label);
   ui.healMsg = `${label}: +${gain} mana → ${r.state.mana}/${d.maxMana}${want > gain ? ` (${want - gain} over the cap ignored)` : ''}`;
 }
+// Potions from DCCPlay.POTIONS (doc 11 §7), with what was capped and what was mended
+function doPotion(id) {
+  const c = cur(), pt = own(P.POTIONS, id); if (!c || !pt) return;
+  const r = P.drink(c, id), b = P.derive(c), a = P.derive(r), parts = [];
+  if (pt.slots) { const over = Math.max(0, pt.slots - (a.slotsNow - b.slotsNow)); parts.push(`+${pt.slots} slot${pt.slots === 1 ? '' : 's'} → ${a.slotsNow}/10${over ? ` (${over} over the cap ignored)` : ''}`); }
+  if (pt.mana) { const gain = r.state.mana - c.state.mana, want = pt.mana === 'full' ? gain : pt.mana; parts.push(`+${gain} mana → ${r.state.mana}/${a.maxMana}${want > gain ? ` (${want - gain} over the cap ignored)` : ''}${pt.rounds ? `; tap again each round (${pt.rounds} rounds)` : ''}`); }
+  const gone = c.state.reminders.length - r.state.reminders.length;
+  if (gone) parts.push(`mended ${gone} injur${gone === 1 ? 'y' : 'ies'}`);
+  commit(r, pt.name);
+  ui.healMsg = `${pt.name}: ${parts.join(', ')}`;
+}
 function doRest(kind) {
   const c = cur(); if (!c) return;
   const r = P.rest(c, kind), d = P.derive(r);
-  const ended = c.state.reminders.map(x => x.t).filter(t => P.INJURIES[t] !== undefined);
+  const ended = c.state.reminders.map(x => x.t).filter(t => own(P.INJURIES, t) !== undefined);
   const left = r.state.reminders.map(x => x.t);
   const gone = []; ended.forEach(t => { const i = left.indexOf(t); if (i >= 0) left.splice(i, 1); else gone.push(t); });
   const names = { hour: 'Calm hour', short: 'Short rest', long: 'Long rest', day: 'Full day' };
@@ -968,12 +1111,12 @@ function editHtml(c) {
   </div><div class="col">
   <div class="h4"><h3>Skills (${c.skills.length})</h3></div>
   <div class="ls">${c.skills.map(s => {
-    const cw = c.attacks && c.attacks[s.n];
+    const cw = own(c.attacks, s.n);
     return `<div class="li sk" ${tid('edit-skill')} data-name="${esc(s.n)}"><div><b>${esc(s.n)}</b><span class="sm mut">${esc(s.st)} · ${esc(s.kind)} · ${esc(s.src || 'added here')}${s.tick ? ' · ticked' : ''}</span>
     ${s.kind !== 'Passive' && s.n !== 'Heal' ? `<div><button class="ch" aria-pressed="${s.tick}" data-act="skill-tick" data-name="${esc(s.n)}" ${tid('edit-skill-tick')}>${s.tick ? '✓ Ticked' : 'Not ticked'}</button></div>` : ''}
-    ${cw ? `<div class="row"><label class="vh" for="cwd-${esc(s.n)}">Damage die</label><select class="inp" style="width:auto" id="cwd-${esc(s.n)}" data-cw="die" data-name="${esc(s.n)}" ${tid('edit-cw-die')}>${['', ...P.DICE_CHOICES].map(x => `<option value="${x}"${cw.die === x ? ' selected' : ''}>${x || 'die?'}</option>`).join('')}</select><label class="vh" for="cws-${esc(s.n)}">Damage stat</label><select class="inp" style="width:auto" id="cws-${esc(s.n)}" data-cw="stat" data-name="${esc(s.n)}" ${tid('edit-cw-stat')}>${[['', 'no stat'], ['STR', 'STR'], ['DEX', 'DEX'], ['CON', 'CON'], ['INT', 'INT'], ['CHA', 'CHA']].map(([v, l]) => `<option value="${v}"${cw.stat === v ? ' selected' : ''}>${l}</option>`).join('')}</select></div>` : ''}</div>
+    ${cw ? `<div class="row"><label class="vh" for="cwd-${esc(s.n)}">Damage die</label><select class="inp" style="width:auto" id="cwd-${esc(s.n)}" data-cw="die" data-name="${esc(s.n)}" ${tid('edit-cw-die')}>${['', ...P.DICE_CHOICES].map(x => `<option value="${x}"${cw.die === x ? ' selected' : ''}>${x || 'die?'}</option>`).join('')}</select><label class="vh" for="cws-${esc(s.n)}">Damage stat</label><select class="inp" style="width:auto" id="cws-${esc(s.n)}" data-cw="stat" data-name="${esc(s.n)}" ${tid('edit-cw-stat')}>${[['', 'no stat'], ['STR', 'STR'], ['DEX', 'DEX'], ['CON', 'CON'], ['INT', 'INT'], ['CHA', 'CHA']].map(([v, l]) => `<option value="${v}"${cw.stat === v ? ' selected' : ''}>${l}</option>`).join('')}</select><label class="vh" for="cwr-${esc(s.n)}">Melee or ranged</label><select class="inp" style="width:auto" id="cwr-${esc(s.n)}" data-cw="range" data-name="${esc(s.n)}" ${tid('edit-cw-range')}>${['Melee', 'Ranged'].map(v => `<option${(cw.range === 'Ranged' ? 'Ranged' : 'Melee') === v ? ' selected' : ''}>${v}</option>`).join('')}</select></div>` : ''}</div>
     <div class="stp"><button aria-label="${esc(s.n)} rank minus 1" data-act="skill-step" data-name="${esc(s.n)}" data-d="-1" ${tid('edit-skill-minus')}>−</button><input aria-label="${esc(s.n)} rank" inputmode="numeric" data-rank="${esc(s.n)}" data-name="${esc(s.n)}" ${tid('edit-skill-rank')} value="${s.rk}"><button aria-label="${esc(s.n)} rank plus 1" data-act="skill-step" data-name="${esc(s.n)}" data-d="1" ${tid('edit-skill-plus')}>+</button></div>
-    <button class="btn" style="padding:0;color:var(--hred)" aria-label="Remove ${esc(s.n)}" data-act="skill-remove" data-name="${esc(s.n)}" ${tid('edit-skill-remove')}>✕</button></div>`;
+    <button class="btn" style="padding:0;color:var(--hredt)" aria-label="Remove ${esc(s.n)}" data-act="skill-remove" data-name="${esc(s.n)}" ${tid('edit-skill-remove')}>✕</button></div>`;
   }).join('')}</div>
   <div class="card"><div class="h4"><h3>Add a skill</h3></div>
   ${st.untried.length ? `<div class="chips"><span class="sm mut">Tried untrained:</span>${st.untried.map(n => `<button class="ch ai" data-act="untried" data-name="${esc(n)}" ${tid('untried-chip')}>${esc(n)}</button>`).join('')}</div>` : ''}
@@ -1034,20 +1177,21 @@ function addSkill() {
   const c = cur(); if (!c) return;
   const a = ui.addSkill, raw = String(a.name || '').trim().slice(0, 60);
   if (!raw) { a.msg = 'Type a skill or spell name.'; return; }
-  const bookN = R.book(raw), spellN = R.SPELL_NAMES.find(n => n.toLowerCase() === raw.toLowerCase());
+  const bookN = R.SKILL_NAMES.find(n => n.toLowerCase() === raw.toLowerCase()), spellN = R.SPELL_NAMES.find(n => n.toLowerCase() === raw.toLowerCase());
   const name = bookN || spellN || raw;
   if (c.skills.some(s => s.n.toLowerCase() === name.toLowerCase())) { a.msg = 'Already on the sheet. Change its rank above.'; return; }
+  if (c.skills.length >= P.LIMITS.skills) { a.msg = `A sheet holds at most ${P.LIMITS.skills} skills. Remove one first.`; return; }
   const rk = clamp(toInt(a.rank, 1), 0, 15);
   let s;
   if (spellN) s = { n: spellN, rk, st: 'INT', kind: 'Spell', ck: 'Evade', tick: false, src: 'Added in tracker', bk: 1 };
-  else if (bookN) { const b = R.SKILLS[bookN]; s = { n: bookN, rk, st: b[0], kind: b[1], ck: b[2], tick: false, src: 'Added in tracker', bk: 1 }; }
+  else if (bookN) { const b = own(R.SKILLS, bookN); s = { n: bookN, rk, st: b[0], kind: b[1], ck: b[2], tick: false, src: 'Added in tracker', bk: 1 }; }
   else s = { n: name, rk, st: R.STATS.indexOf(a.stat) >= 0 ? a.stat : '?', kind: 'Utility', ck: 'GM decides', tick: false, src: 'Added in tracker', bk: 0 };
   const r = clone(c); r.skills.push(s); r.state.untried = r.state.untried.filter(n => n.toLowerCase() !== name.toLowerCase());
   commit(r, 'Add ' + name + ' at Rank ' + rk);
   ui.addSkill = { name: '', stat: '?', rank: '1', msg: '' };
 }
 function addReminder(c, t, on, label) {
-  const r = clone(c); r.state.reminders.push({ t, pen: P.INJURIES[t] || 0, on: !!on && !!P.INJURIES[t] }); commit(r, label || 'Reminder: ' + t);
+  const r = P.addReminder(c, t, on); if (JSON.stringify(r.state.reminders) !== JSON.stringify(c.state.reminders)) commit(r, label || 'Reminder: ' + t);
 }
 async function copyText(text, el) {
   try { await navigator.clipboard.writeText(text); return 'Copied.'; }
@@ -1064,7 +1208,7 @@ function logHtml() {
   const tm = t => { const d = new Date(t); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
   const dice = e => {
     if (e.kind !== 'd20') return esc(e.terms);
-    const ds = (arr, kept, mode) => { const ki = arr.length > 1 ? (mode === 'adv' ? arr.indexOf(Math.max.apply(null, arr)) : arr.indexOf(Math.min.apply(null, arr))) : 0; return '[' + arr.map((v, i) => i === ki ? v : `<s>${v}</s>`).join(', ') + ']'; };
+    const ds = (arr, kept, mode) => { const ki = arr.length > 1 ? (mode === 'adv' ? arr.indexOf(Math.max.apply(null, arr)) : arr.indexOf(Math.min.apply(null, arr))) : 0; return '[' + arr.map((v, i) => i === ki ? esc(v) : `<s>${esc(v)}</s>`).join(', ') + ']'; };
     const pre = e.mode === 'adv' ? 'Adv ' : e.mode === 'dis' ? 'Dis ' : '';
     return `${pre}d20 ${e.first ? ds(e.first, e.firstKept, e.mode) + ` → <span class="ch ai" ${tid('log-reroll')}>AI Favor reroll</span> ` : ''}${ds(e.dice, e.kept, e.mode)}${e.typed ? ` <span class="ch ty" ${tid('log-typed')}>typed</span>` : ''} ${esc(e.terms)}`;
   };
@@ -1076,23 +1220,35 @@ function logHtml() {
 // ---------------------------------------------------------------- events
 function act(a, el) {
   const c = cur(), ds = el.dataset;
+  // Healing or resting a dead crawler asks first: the GM has the final word (lead decision, review R-B19)
+  const heals = a === 'heal-apply' || a === 'rest' || (a === 'potion' && own(P.POTIONS, ds.v) && own(P.POTIONS, ds.v).slots);
+  if (heals && c && c.state.dead && !ui.reviveOk) { ui.revive = { a, v: ds.v }; render(); return; }
   switch (a) {
     case 'tab': if (el.disabled) return; ui.tab = ds.v; ui.removeAsk = false; saveUi(); window.scrollTo(0, 0); break;
-    case 'sel': ui.cur = ds.id; ui.tab = 'status'; res = null; rs.name = null; rs.untr = ''; ui.removeAsk = false; ui.healMsg = ''; ui.exportMsg = ''; saveUi(); window.scrollTo(0, 0); break;
+    case 'sel': clearToast(); ui.injAsk = null; ui.revive = null; ui.cur = ds.id; ui.tab = 'status'; res = null; rs.name = null; rs.untr = ''; ui.removeAsk = false; ui.healMsg = ''; ui.exportMsg = ''; saveUi(); window.scrollTo(0, 0); break;
     case 'imp-add': importMsg = null; doImport(); break;
     case 'imp-clear': ui.importText = ''; ui.oversize = false; importMsg = null; break;
     case 'dup-replace': prompt.q.replace = prompt.existing.id; prompt.q.dupDone = true; prompt = null; next(); break;
     case 'dup-keep': queue.shift(); ui.done.kept++; prompt = null; next(); break;
     case 'cw-die': prompt.cw.die = ds.v; break;
     case 'cw-stat': prompt.cw.stat = ds.v; break;
-    case 'cw-confirm': prompt.q.rec.attacks[prompt.weapon] = { die: prompt.cw.die, stat: prompt.cw.stat === 'none' ? '' : prompt.cw.stat }; prompt = null; next(); break;
+    case 'cw-range': prompt.cw.range = ds.v; break;
+    case 'cw-confirm': { const e = { die: prompt.cw.die, stat: prompt.cw.stat === 'none' ? '' : prompt.cw.stat }; if (prompt.cw.range === 'Ranged') e.range = 'Ranged'; prompt.q.rec.attacks[prompt.weapon] = e; prompt = null; next(); break; }
     case 'ai': { if (!c) return; const r = clone(c); r.state.aiFavor = clamp(r.state.aiFavor + +ds.d, 0, 999); if (r.state.aiFavor !== c.state.aiFavor) commit(r, 'AI Favor ' + c.state.aiFavor + ' → ' + r.state.aiFavor); break; }
     case 'pop': { if (!c) return; const r = clone(c); r.state.popularity = clamp(r.state.popularity + +ds.d, 0, 999999); if (r.state.popularity !== c.state.popularity) commit(r, 'Popularity ' + c.state.popularity + ' → ' + r.state.popularity); break; }
     case 'standing-clear': { const r = clone(c); r.state.standing = { v: 0, note: '' }; commit(r, 'Clear standing modifier'); break; }
     case 'rem-toggle': { const r = clone(c), x = r.state.reminders[+ds.i]; if (!x) return; x.on = !x.on; commit(r, (x.on ? 'Start ' : 'Pause ') + x.t); break; }
     case 'rem-clear': { const r = clone(c), x = r.state.reminders[+ds.i]; if (!x) return; r.state.reminders.splice(+ds.i, 1); commit(r, 'Clear ' + x.t); break; }
     case 'rem-add': { const k = ui.rem.kind, t = k === 'Other…' ? String(ui.rem.text).trim().slice(0, 120) : k; if (!t) return; addReminder(c, t, true); ui.rem.text = ''; break; }
-    case 'combat': { const r = clone(c); r.state.inCombat = !r.state.inCombat; if (r.state.inCombat) { r.state.actions = 2; r.state.extraBought = false; r.state.evaded = false; } commit(r, r.state.inCombat ? 'Combat on' : 'Combat off'); break; }
+    case 'combat': {
+      const r = clone(c); r.state.inCombat = !r.state.inCombat; if (r.state.inCombat) { r.state.actions = 2; r.state.extraBought = false; r.state.evaded = false; }
+      commit(r, r.state.inCombat ? 'Combat on' : 'Combat off');
+      // Injuries noted by Evade start "after combat": ask once when combat ends (review R-B9)
+      ui.injAsk = !r.state.inCombat && r.state.reminders.some(x => x.pen && !x.on) ? c.id : null;
+      break;
+    }
+    case 'inj-start': { const r = clone(c); r.state.reminders.forEach(x => { if (x.pen && !x.on) x.on = true; }); commit(r, 'Start injury penalties'); ui.injAsk = null; break; }
+    case 'inj-skip': ui.injAsk = null; break;
     case 'new-round': { const r = clone(c); r.state.actions = 2; r.state.extraBought = false; r.state.evaded = false; commit(r, 'New round'); break; }
     case 'extra': { if (c.state.aiFavor < 1 || c.state.extraBought || cantAct(c)) return; const r = clone(c); r.state.aiFavor--; r.state.actions++; r.state.extraBought = true; commit(r, '+1 action for 1 AI Favor'); toast('+1 action: non-attack only'); break; }
     case 'open-damage': ui.healMsg = ''; openDamage(); break;
@@ -1119,7 +1275,7 @@ function act(a, el) {
     case 'noggin-lose': { res.noggin = 'done'; commit(P.takeSlots(c, 1), 'Noggin Nocker: lose 1 slot'); toast('Lost 1 slot (Noggin Nocker)'); break; }
     case 'noggin-skip': res.noggin = 'skip'; break;
     case 'evade-to-damage': openDamage(res && res.degree ? (res.degree === 'crit' ? 'amazing' : res.degree) : 'none'); break;
-    case 'sheet-close': sheet = null; break;
+    case 'sheet-close': sheet = null; ui.revive = null; break;
     case 'ov': if (el !== evTarget) return; sheet = null; break;
     case 'dmg-step': sheet.amount = String(clamp(toInt(sheet.amount, 0) + +ds.d, 0, 99999)); break;
     case 'dmg-mode': sheet.mode = ds.v; break;
@@ -1128,12 +1284,7 @@ function act(a, el) {
     case 'dmg-apply': applyDamageSheet(); break;
     case 'heal-step': sheet.amount = String(clamp(toInt(sheet.amount, 0) + +ds.d, 0, 10)); break;
     case 'heal-apply': { const n = clamp(toInt(sheet.amount, 0), 0, 10); if (n >= 1) healBy(n, 'Heal ' + n); break; }
-    case 'potion': {
-      const v = ds.v, map = { healing: ['Healing Potion', 5], good: ['Good Healing', 6], gold: ['Gold Standard', 7], supreme: ['Supreme', 8], severe: ['Heal Severe Injury', 9] };
-      if (map[v]) healBy(map[v][1], map[v][0], v === 'gold' ? r => { const i = r.state.reminders.findIndex(x => x.t === 'Minor Injury'); if (i >= 0) r.state.reminders.splice(i, 1); return r; } : v === 'severe' ? r => P.mendInjuries(r) : null);
-      else if (v === 'mana') manaBy('full', 'Mana Potion'); else if (v === 'goodmana') manaBy(15, 'Good Mana Refill');
-      break;
-    }
+    case 'potion': doPotion(ds.v); break;
     case 'mana-restore': { const n = clamp(toInt(sheet.mana, 0), 0, 9999); if (n > 0) manaBy(n, 'Restore ' + n + ' mana'); break; }
     case 'mana-full': manaBy('full', 'Restore mana to full'); break;
     case 'rest': doRest(ds.v); break;
@@ -1152,6 +1303,10 @@ function act(a, el) {
       ui.cur = recs[0] ? recs[0].id : null; ui.tab = 'party'; ui.removeAsk = false; res = null; if (ui.logFilter === id) ui.logFilter = 'all'; saveUi(); toast('Removed'); break;
     }
     case 'log-filter': ui.logFilter = ds.id; break;
+    case 'conflict-reload': location.reload(); return;
+    case 'revive-yes': { const rv = ui.revive; ui.revive = null; if (!rv) break; ui.reviveOk = true; try { act(rv.a, { dataset: { act: rv.a, v: rv.v } }); } finally { ui.reviveOk = false; } return; }
+    case 'revive-no': ui.revive = null; break;
+    case 'notice-ok': loadNotes = []; break;
     default: return;
   }
   render();
@@ -1184,7 +1339,7 @@ document.addEventListener('change', e => {
   if (ds.edit) { editField(ds.edit, el.value); render(); }
   else if (ds.stat) { editStat(ds.stat, ds.which, el.value); render(); }
   else if (ds.rank) { const v = clamp(toInt(el.value, 0), 0, 15); editSkill(ds.rank, s => { const w = s.n === 'Heal' ? Math.min(1, v) : v; if (w === s.rk) return false; s.rk = w; }, ds.rank + ' rank → ' + v); render(); }
-  else if (ds.cw) { const c = cur(); const r = clone(c); r.attacks[ds.name] = Object.assign({}, r.attacks[ds.name], { [ds.cw]: el.value }); commit(r, ds.name + ' damage ' + ds.cw); render(); }
+  else if (ds.cw) { const c = cur(); const r = clone(c); r.attacks[ds.name] = Object.assign({}, own(r.attacks, ds.name), { [ds.cw]: el.value }); if (ds.cw === 'range' && el.value !== 'Ranged') delete r.attacks[ds.name].range; commit(r, ds.name + ' damage ' + ds.cw); render(); }
   else if (ds.change === 'untr') { rs.untr = el.value; rs.err = ''; render(); }
   else if (ds.live === 'addSkill.stat' || ds.live === 'sheet.dtype') { /* already stored on input */ }
 });
