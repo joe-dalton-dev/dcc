@@ -532,8 +532,9 @@ Objective: every response from every site carries the plan's headers, so nothing
   - `Cross-Origin-Opener-Policy: same-origin`
   - `Cross-Origin-Resource-Policy: same-origin`
   - `X-Frame-Options: DENY`
-- AC2. Table and staging responses also carry `Cache-Control: no-store` and `X-Robots-Tag: noindex, nofollow`, replacing any value from the assets binding.
+- AC2. Table and staging responses also carry `Cache-Control: no-store, no-transform` and `X-Robots-Tag: noindex, nofollow`, replacing any value from the assets binding.
 - AC3. No response carries any `Access-Control-*` header, even when the request sends `Origin`.
+- AC5. Every response carries `no-transform` in `Cache-Control`, so Cloudflare's edge never rewrites a page (it would otherwise inject the Web Analytics script, which the CSP blocks; seen live on 10 Dec 2026). Demo responses (and responses for an unknown site) carry `Cache-Control: public, max-age=0, must-revalidate, no-transform`, replacing any value from the assets binding.
 - AC4. `scripts/check-headers.mjs` checks a live URL against `securityHeaders(site)` and is what the deploy smoke tests and the uptime check run.
 
 ### E2. Requests the Worker accepts

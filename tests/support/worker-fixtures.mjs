@@ -19,9 +19,14 @@ export const BASE_HEADERS = Object.freeze({
   'Cross-Origin-Resource-Policy': 'same-origin',
   'X-Frame-Options': 'DENY',
 });
-export const PRIVATE_EXTRA = Object.freeze({ 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex, nofollow' });
+export const PRIVATE_EXTRA = Object.freeze({
+  'Cache-Control': 'no-store, no-transform',
+  'X-Robots-Tag': 'noindex, nofollow',
+});
+// E1-AC5 (added 10 Dec 2026 by the lead): no-transform everywhere, so the edge never rewrites a page.
+export const DEMO_EXTRA = Object.freeze({ 'Cache-Control': 'public, max-age=0, must-revalidate, no-transform' });
 export const expectedHeaders = (site) =>
-  site === 'table' || site === 'staging' ? { ...BASE_HEADERS, ...PRIVATE_EXTRA } : { ...BASE_HEADERS };
+  site === 'table' || site === 'staging' ? { ...BASE_HEADERS, ...PRIVATE_EXTRA } : { ...BASE_HEADERS, ...DEMO_EXTRA };
 
 /** E1-AC1..AC3 on a Response: every expected header with its exact value, and no Access-Control-* header. */
 export function assertE1(res, site, label = '') {

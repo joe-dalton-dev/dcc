@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import {
   BASE_HEADERS,
   PRIVATE_EXTRA,
+  DEMO_EXTRA,
   TEAM,
   AUD_TABLE,
   AUD_STAGING,
@@ -61,8 +62,8 @@ async function call(site, path, init = {}, opts = {}) {
 }
 
 // ---------------------------------------------------------------- securityHeaders(site)
-test('E1-AC1: securityHeaders("demo") is exactly the eight E1 headers with the spec values', () => {
-  assert.deepEqual({ ...securityHeaders('demo') }, { ...BASE_HEADERS });
+test('E1-AC1 E1-AC5: securityHeaders("demo") is exactly the eight E1 headers plus the demo Cache-Control', () => {
+  assert.deepEqual({ ...securityHeaders('demo') }, { ...BASE_HEADERS, ...DEMO_EXTRA });
 });
 
 for (const site of ['table', 'staging']) {
@@ -79,10 +80,27 @@ test('E1-AC1: securityHeaders returns a plain object of string values', () => {
   }
 });
 
-test('E1-AC2: the demo headers carry no Cache-Control and no X-Robots-Tag', () => {
+test('E1-AC2: the demo headers carry no X-Robots-Tag', () => {
   const names = Object.keys(securityHeaders('demo')).map((k) => k.toLowerCase());
-  assert.ok(!names.includes('cache-control'));
   assert.ok(!names.includes('x-robots-tag'));
+});
+
+test("E1-AC5: every site's Cache-Control includes no-transform", () => {
+  for (const site of ['demo', 'table', 'staging', undefined]) {
+    const cc = securityHeaders(site)['Cache-Control'] ?? '';
+    assert.ok(
+      cc
+        .split(',')
+        .map((x) => x.trim())
+        .includes('no-transform'),
+      `${site}: ${cc}`,
+    );
+  }
+});
+
+test("E1-AC5: on the demo the assets binding's Cache-Control is replaced by the no-transform value", async () => {
+  const { res } = await call('demo', '/');
+  assert.equal(res.headers.get('Cache-Control'), DEMO_EXTRA['Cache-Control']);
 });
 
 test('E1-AC3: securityHeaders never lists an Access-Control-* header', () => {
@@ -144,7 +162,7 @@ for (const site of ['table', 'staging']) {
   test(`E1-AC2: on ${site} the assets binding's Cache-Control and X-Robots-Tag are replaced, not added to`, async () => {
     const { res } = await call(site, '/');
     assert.equal(res.status, 200);
-    assert.equal(res.headers.get('Cache-Control'), 'no-store');
+    assert.equal(res.headers.get('Cache-Control'), 'no-store, no-transform');
     assert.equal(res.headers.get('X-Robots-Tag'), 'noindex, nofollow');
   });
 }
