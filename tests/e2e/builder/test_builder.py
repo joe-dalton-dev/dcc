@@ -1062,6 +1062,77 @@ def run_n2(b, vp=(390, 800)):
     ctx.close()
 
 
+AXE_PATHS = [ROOT + '/vendor/node_modules/axe-core/axe.min.js']
+try:
+    import axe_playwright_python as _axe_pkg
+    AXE_PATHS.append(os.path.join(os.path.dirname(_axe_pkg.__file__), 'axe.min.js'))
+except ImportError:
+    pass
+AXE = next((x for x in AXE_PATHS if os.path.exists(x)), None)
+AXE_RUN = """async () => { const r = await axe.run(document, {resultTypes: ['violations']});
+  return r.violations.filter(x => x.impact === 'serious' || x.impact === 'critical')
+    .map(x => ({id: x.id, impact: x.impact, help: x.help, nodes: x.nodes.map(n => ({target: n.target.join(' '), html: n.html.slice(0, 200)}))})); }"""
+
+
+def run_axe(b, vp):
+    """N2 (plan step 5, review M1): axe-core on each main builder screen, light and dark; fails on serious or critical
+    violations (colour contrast included), as the tracker's scan does. Every violation found is also written in full to
+    reports/axe-builder-<width>.json (rule id, impact, element, screen, scheme, width)."""
+    w = vp[0]
+    found = []
+    if not check(f'N2 axe-core available (vendor/node_modules/axe-core or pip axe-playwright-python) @{w}', AXE is not None, AXE_PATHS):
+        return
+    d = GOLD[1]['draft']  # golden 1: human, questions path, book backgrounds, Warhammer
+    for scheme in ('light', 'dark'):
+        ctx = b.new_context(viewport={'width': vp[0], 'height': vp[1]}, color_scheme=scheme)
+        setup(ctx)
+        p = ctx.new_page()
+        p.set_default_timeout(8000)
+        watch(p, f'axe-{scheme}@{w}')
+
+        def scan(screen):
+            p.add_script_tag(path=AXE)
+            v = p.evaluate(AXE_RUN)
+            for x in v:
+                for n in x['nodes']:
+                    found.append({'rule': x['id'], 'impact': x['impact'], 'help': x['help'], 'element': n['target'], 'html': n['html'],
+                                  'screen': screen, 'scheme': scheme, 'width': w})
+            check(f'N2 axe: {screen} ({scheme}) has no serious or critical violations @{w}', not v,
+                  '; '.join(f"{x['id']} ({x['impact']}) x{len(x['nodes'])}: {' | '.join(n['target'] for n in x['nodes'][:3])}" for x in v)[:700])
+
+        def flow():
+            reset(p)
+            scan('start, method choice')
+            start(p, d['m'], d['an'])
+            scan('questions step')
+            answer(p, d['m'], d['a'])
+            do_stage(p, 0, d['lp'][0])
+            scan('life path step')
+            click_forward(p)
+            for i in (1, 2, 3):
+                do_stage(p, i, d['lp'][i])
+                click_forward(p)
+            click_forward(p)  # stats
+            p.click(f'#card [data-cb="{d["cb"]["k"]}"]')
+            scan('combat step')
+            do_combat_pick(p, d['cb'])
+            click_forward(p)
+            fill_finish(p, d)
+            p.wait_for_selector('#card .pv')
+            scan('preview (#card .pv)')
+            p.click('#toParty')
+            p.click('#t-party')
+            p.wait_for_selector('#v-party.on #pbody table')
+            scan('party tab')
+            p.click('#t-rules')
+            p.wait_for_selector('#v-rules.on')
+            scan('GM rules tab (#v-rules)')
+        section(f'N2 axe ({scheme}) @{w}', flow)
+        ctx.close()
+    os.makedirs(REPORTS, exist_ok=True)
+    json.dump({'width': w, 'violations': found}, open(f'{REPORTS}/axe-builder-{w}.json', 'w'), indent=1)
+
+
 def run_no_downloads(b, vp=(1200, 900)):
     tag = f'[{vp[0]}]'
     """A6-AC3: no downloads stub (window.claude absent); fonts and libraries still routed offline."""
@@ -1231,7 +1302,7 @@ def a8_static():
     # TODO(A8-AC2 tracker half): build every golden crawler in dist/tracker.html (workstream B) and compare with the builder.
 
 
-PARTS = ['static', 'goldens-1200', 'goldens-390', 'nodl', 'hostile-1200', 'hostile-390', 'dupes-1200'] + [f'sweep-{w}-{m}-{a}' for w in (1200, 390) for m in ('who', 'real') for a in (0, 1)]
+PARTS = ['static', 'goldens-1200', 'goldens-390', 'nodl', 'hostile-1200', 'hostile-390', 'dupes-1200', 'axe-1200', 'axe-390'] + [f'sweep-{w}-{m}-{a}' for w in (1200, 390) for m in ('who', 'real') for a in (0, 1)]
 # one folder per run, so two runs at once (e.g. builder and verifier) don't mix their parts
 PARTDIR = os.environ.get('DCC_PARTDIR') or f'{REPORTS}/.test_builder_parts/run-{os.getpid()}'
 
@@ -1256,6 +1327,9 @@ def run_part(name):
             section(f'N4 hostile [{w}]', run_hostile, b, next(v for v in VIEWPORTS if v[0] == w), w == 1200)
         elif name == 'dupes-1200':
             section('R-A3 R-A4 [1200]', run_dupes, b, VIEWPORTS[0])
+        elif name.startswith('axe-'):
+            w = int(name.split('-')[1])
+            section(f'N2 axe [{w}]', run_axe, b, next(v for v in VIEWPORTS if v[0] == w))
         elif name.startswith('sweep-'):
             _, w, m, a = name.split('-')
             vp = next(v for v in VIEWPORTS if v[0] == int(w))
@@ -1275,7 +1349,7 @@ def main():
     print(f'test_builder: page {PAGE}\nseed {SEED}, sweep {SWEEP_N} builds per combo and viewport, {workers} workers', flush=True)
     t0 = time.time()
     # longest parts first, so the workers finish together
-    order = ['goldens-1200', 'goldens-390', 'dupes-1200', 'hostile-1200', 'hostile-390'] + [x for x in PARTS if x.startswith('sweep-')] + ['nodl', 'static']
+    order = ['goldens-1200', 'goldens-390', 'dupes-1200', 'hostile-1200', 'hostile-390'] + [x for x in PARTS if x.startswith('sweep-')] + ['axe-1200', 'axe-390', 'nodl', 'static']
     todo, running = list(order), []
     while todo or running:
         while todo and len(running) < workers:
