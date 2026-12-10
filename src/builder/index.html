@@ -14,7 +14,7 @@
    COLOUR broadcast red band, white (or deep maroon-black) ground, gold for selections and highlights
    TYPE Bungee display + Barlow text
    LAYOUT laptop: card left, sticky sheet right; phone: slim sticky stat strip, card, then sheet */
-:root{color-scheme:light dark;--bg:light-dark(#fff,#150b0f);--ink:light-dark(#1a1214,#f7eef0);--mut:light-dark(#6b5a5f,#bda8af);--pan:light-dark(#f7f1f2,#21141a);--line:light-dark(#e4d6d9,#3c2731);--red:#d4163c;--redtx:light-dark(var(--red),#e9294f);--deep:light-dark(#a80f2e,#8c0c26);--gold:#ffc929;--gink:#2a1d00}
+:root{color-scheme:light dark;--bg:light-dark(#fff,#150b0f);--ink:light-dark(#1a1214,#f7eef0);--mut:light-dark(#6b5a5f,#bda8af);--pan:light-dark(#f7f1f2,#21141a);--line:light-dark(#e4d6d9,#3c2731);--red:#d4163c;--redtx:light-dark(var(--red),#eb3d60);--deep:light-dark(#a80f2e,#8c0c26);--gold:#ffc929;--gink:#2a1d00}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 html,body{margin:0}
@@ -102,7 +102,7 @@ button{cursor:pointer}
 .der span{background:var(--bg);border-radius:10px;padding:8px 10px;font-size:13px;color:var(--mut);display:grid}
 .der b{font-size:17px;color:var(--ink);white-space:nowrap}
 .orow{display:grid;grid-template-columns:2.4em minmax(0,1fr) auto auto;gap:10px;align-items:center;padding:10px 12px;border:2px solid var(--line);border-radius:12px;background:var(--pan)}
-.big{font-family:Bungee,sans-serif;font-size:28px;color:var(--red);text-align:center}
+.big{font-family:Bungee,sans-serif;font-size:28px;color:var(--redtx);text-align:center}
 .mv{width:44px;height:44px;border-radius:10px;border:2px solid var(--ink);background:var(--bg);font-size:15px;padding:0}
 .mv:disabled{opacity:.25;cursor:default}
 .rk{font-weight:700;white-space:nowrap;color:var(--mut)}
@@ -170,7 +170,7 @@ button{cursor:pointer}
 .sk{list-style:none;margin:0;padding:0;display:grid;gap:6px}
 .sk li{display:flex;justify-content:space-between;gap:10px;font-size:15px}
 .sk em{font-style:normal;color:var(--mut);font-size:13px}
-.dots{white-space:nowrap;letter-spacing:2px;color:var(--red)}
+.dots{white-space:nowrap;letter-spacing:2px;color:var(--redtx)}
 .note{font-size:14px;color:var(--mut);margin-top:10px}
 </style>
 
