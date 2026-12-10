@@ -9,7 +9,16 @@ const withoutPrompt = (g) => Object.fromEntries(Object.entries(g).filter(([k]) =
 
 export default [
   {
-    ignores: ['node_modules/**', 'vendor/**', 'dist/**', 'reports/**', 'coverage/**', 'prior-art/**', 'design/**'],
+    ignores: [
+      'node_modules/**',
+      '**/.wrangler/**',
+      'vendor/**',
+      'dist/**',
+      'reports/**',
+      'coverage/**',
+      'prior-art/**',
+      'design/**',
+    ],
   },
   js.configs.recommended,
   {
@@ -53,6 +62,12 @@ export default [
         jspdf: 'readonly',
       },
     },
+  },
+  {
+    // The Worker: ES modules on Web APIs only (Request, Response, fetch, crypto, atob, TextDecoder), which the
+    // service-worker globals cover without Node or DOM names.
+    files: ['src/worker/**/*.js'],
+    languageOptions: { ecmaVersion: 2022, sourceType: 'module', globals: { ...globals.serviceworker } },
   },
   {
     files: ['**/*.cjs'],

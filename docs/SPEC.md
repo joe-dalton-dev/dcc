@@ -502,3 +502,88 @@ One record per crawler. Anything derivable (mods, slot value, max mana, Evade, a
 - An AI Favor reroll with Advantage or Disadvantage rerolls the whole roll (both d20s), keeping higher or lower as before.
 - Rests clear the injuries they end, automatically, with undo: short rest ends a Minor Injury; long rest ends a Major Injury and a Long-Term Minor Injury and all Fatigued; a full day ends a Long-Term Major Injury.
 - Lead decisions (GM may overrule): a natural 20 does not also add the Floor (only the single highest degree applies); the Health Bar is coloured as a whole by current health (green ≥ 70%, yellow 40–60%, red 10–30%, lost slots grey); a duplicate crawler is matched by name + crawler number, and Replace resets it to the code; a Dying countdown reaching 0 marks the crawler dead (undo available; GM has the final word); an untrained hit gets +Floor on an Amazing Success like any hit; the roll log keeps 50 entries per crawler; Popularity is hidden on Floor 1; action pips are spent automatically by rolls only while an "In combat" switch is on.
+
+---
+
+## Workstream E: Cloudflare foundation (plan Phase 1)
+
+Source: the plan, Phase 1, and the GM's go-ahead of 10 December 2026. Phase 1 deploys **holding pages**, not the tools: the builder and tracker reach the demo in Phase 2, on live state. Already done by hand before this workstream (checked 10 Dec 2026): the three Workers `dcc-demo`, `dcc-table` and `dcc-staging` exist with their custom domains, workers.dev and preview URLs are off, and Access (one-time PIN, 24 h, HttpOnly and SameSite=Lax cookies) protects table and staging.
+
+### Interfaces
+
+- `src/worker/index.js`: the one Worker for all three sites. `export default { fetch(request, env, ctx) }`, plus `export function createHandler(deps)` returning `fetch(request, env, ctx)`, where `deps` may supply `fetch` (used for the Access keys) and `now()` (milliseconds) for tests.
+- `env`: `SITE` is `demo`, `table` or `staging`. `ASSETS` is the static assets binding. Table and staging also have `ACCESS_TEAM_DOMAIN` (a host name such as `little-flower-b346.cloudflareaccess.com`) and `ACCESS_AUD` (the Access application's audience tag). `MAINTENANCE` is optional; the value `on` turns maintenance on.
+- `src/worker/headers.js`: `securityHeaders(site)` returns a plain object of header name to value, for that site, exactly as E1 lists.
+- `src/worker/access.js`: `createKeyStore({ teamDomain, fetch, now })` returns `{ getKey(kid) }`, resolving to a `CryptoKey` or `null`; `verifyAccessJwt(token, { teamDomain, aud, keyStore, now })` resolves to `{ ok: true, email }` or `{ ok: false, reason }` and never throws.
+- `wrangler/demo.json`, `wrangler/table.json`, `wrangler/staging.json`: one Wrangler config per site.
+- `src/site/`: the holding page (`index.html`), the maintenance page (`maintenance.html`), `site.css` and self-hosted font files. `node build.mjs` copies it to `dist/site/`, which is every Worker's assets directory.
+- `scripts/check-headers.mjs <url> <site>`: fetches the URL and exits 0 only if the response carries exactly the E1 headers for that site; exit 1 lists each missing or wrong header; exit 2 on bad arguments or a network failure.
+
+### E1. Security headers
+
+Objective: every response from every site carries the plan's headers, so nothing is served without them.
+
+- AC1. Every response, whatever its status (200, 304, 403, 404, 405, 500, 503), carries:
+  - `Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'; require-trusted-types-for 'script'; upgrade-insecure-requests`
+  - `Strict-Transport-Security: max-age=31536000; includeSubDomains`
+  - `X-Content-Type-Options: nosniff`
+  - `Referrer-Policy: no-referrer`
+  - `Permissions-Policy: accelerometer=(), browsing-topics=(), camera=(), geolocation=(), gyroscope=(), magnetometer=(), microphone=(), payment=(), usb=()`
+  - `Cross-Origin-Opener-Policy: same-origin`
+  - `Cross-Origin-Resource-Policy: same-origin`
+  - `X-Frame-Options: DENY`
+- AC2. Table and staging responses also carry `Cache-Control: no-store` and `X-Robots-Tag: noindex, nofollow`, replacing any value from the assets binding.
+- AC3. No response carries any `Access-Control-*` header, even when the request sends `Origin`.
+- AC4. `scripts/check-headers.mjs` checks a live URL against `securityHeaders(site)` and is what the deploy smoke tests and the uptime check run.
+
+### E2. Requests the Worker accepts
+
+- AC1. Order of checks: on table and staging, the Access check (E3) comes first; then the method (AC2); then maintenance (AC3); then the static asset.
+- AC2. Only `GET` and `HEAD` are served. Any other method gets 405 with `Allow: GET, HEAD`.
+- AC3. With `MAINTENANCE` = `on`, every request that passed AC1–AC2 gets status 503, `Retry-After: 3600`, and the body of `/maintenance.html`, except the page's own files (`/site.css`, `/favicon.svg` and anything under `/fonts/`), which are still served so the maintenance page shows styled. Any other value, or none, means off.
+- AC4. An unknown or missing `SITE` gets 500 with a generic body and no asset is served (fails closed).
+- AC6. An error thrown inside the Worker (for example by the assets binding) gives 500 `Server error` with the E1 headers for that site, never Cloudflare's own error page.
+- AC5. Error bodies are short generic text (`Forbidden`, `Method not allowed`, `Server error`) and never echo the request, a token or a reason.
+
+### E3. Access token check (table and staging)
+
+Objective: the Worker itself verifies Cloudflare Access on every request, including static files, so a forged header or a route around Access gets nothing.
+
+- AC1. The token is read from the `Cf-Access-Jwt-Assertion` request header only. Missing, empty or invalid → 403 `Forbidden`.
+- AC2. A token is valid only if all hold: three base64url parts; header `alg` is exactly `RS256` (`none`, `HS256` and anything else refused); header `kid` names a key from the team's key set; the RSASSA-PKCS1-v1_5 SHA-256 signature verifies; `iss` equals `https://<ACCESS_TEAM_DOMAIN>`; `aud` (a string or an array) contains `ACCESS_AUD`; `exp` is in the future; `nbf` and `iat`, when present, are no more than 60 s in the future. A malformed part (bad base64url, not JSON) is refused, never thrown.
+- AC3. The key set is fetched from `https://<ACCESS_TEAM_DOMAIN>/cdn-cgi/access/certs` (its `keys` array of RSA JWKs) and kept for 10 minutes. A `kid` not in the kept set triggers at most one refetch per 60 seconds. A failed or malformed fetch means no key, so the request is refused (fails closed).
+- AC4. If `ACCESS_TEAM_DOMAIN` or `ACCESS_AUD` is missing or empty on table or staging, every request gets 403.
+- AC5. On the demo, no Access check runs and the Access variables are ignored.
+- AC6. Nothing is logged that contains the token.
+
+### E4. Config guard
+
+Objective: the build fails if a config change could expose table data to the demo or route around Access.
+
+- AC1. `wrangler/demo.json`, `wrangler/table.json` and `wrangler/staging.json` are valid JSON with `name` `dcc-demo`, `dcc-table`, `dcc-staging`; `main` pointing to `src/worker/index.js`; `vars.SITE` matching; `workers_dev: false`; `preview_urls: false`; and `routes` holding exactly one entry, `{ "pattern": "<host>", "custom_domain": true }`, for `dcc.joedalton.us`, `table.dcc.joedalton.us` and `staging.dcc.joedalton.us` in that order.
+- AC2. Each has `assets` with `directory` resolving to `dist/site`, `binding` `ASSETS` and `run_worker_first: true` (so every file passes E1, and on table and staging E3).
+- AC3. The demo config has no `d1_databases`, `durable_objects`, `kv_namespaces`, `r2_buckets`, `services`, `queues`, `hyperdrive`, `vectorize` or `analytics_engine_datasets`, no `ACCESS_*` vars, and does not contain the id or name of any table or staging resource anywhere in the file (`8428a23e-cb8f-4076-942c-30c533a47a9c`, `aa1f001e-b495-43ad-9dd1-5e881e1c1b42`, `dcc-table`, `dcc-staging`).
+- AC4. Table binds D1 `DB` to `dcc-table` (`8428a23e-cb8f-4076-942c-30c533a47a9c`) only; staging binds `DB` to `dcc-staging` (`aa1f001e-b495-43ad-9dd1-5e881e1c1b42`) only; neither file contains the other's database id.
+- AC5. Table and staging set `ACCESS_TEAM_DOMAIN` to `little-flower-b346.cloudflareaccess.com`, and `ACCESS_AUD` to `e5561b155be14e542934c6de159821740365bd762f4ca140c6fca54c7a3808df` (table) and `9e38f543c8e77683c37e3954e0f608fbf449ea4376e85e9dcf914f4a96ec7070` (staging). The audience tags are not secret.
+- AC6. CI step 3 runs `wrangler deploy --dry-run` for all three configs, so a config Wrangler rejects fails the build.
+
+### E5. Holding and maintenance pages
+
+- AC1. `dist/site/index.html` says the tools are coming soon, in the black, gold and red game-show style with Bungee and Barlow, light and dark. `maintenance.html` says the site is resting and to come back later.
+- AC2. No inline `<script>` or `<style>`, no `style=` attributes, no event-handler attributes, and no URL to another origin: the pages load only same-origin CSS and fonts, so they work under the E1 policy with zero CSP violations.
+- AC3. No game name, logo or book text; the content check passes on `dist/site`.
+- AC4. axe-core reports no violations at 390 px and 1200 px in light and dark mode; no sideways scroll at 390 px; zero console errors.
+- AC5. The font files carry their licence (SIL Open Font License) alongside them in `src/site/fonts/`.
+
+### E6. Deploys and operations
+
+- AC1. `.github/workflows/deploy.yml`: after CI passes on a push to `main`, deploy staging, then smoke-test it. Production is started by hand from `main` with a release tag (`v1.2.3`): a gate job with no secrets checks that the tag's commit is on `main` and passed CI, then the table and demo deploy in the GitHub environment `production` (which needs the GM's approval and allows only `main`), and both are smoke-tested. The workflow file always comes from `main`, so a tag on an unmerged commit can't change the checks (review finding M2). Pull requests never deploy and never see the deploy secrets.
+- AC2. Smoke tests: the demo passes `check-headers.mjs`; an unsigned request to table and staging is redirected to the Access login (302 to `little-flower-b346.cloudflareaccess.com`) or refused, never served.
+- AC3. Actions pinned to commit hashes; `permissions: contents: read`; the token is used only in deploy steps; no `pull_request_target`.
+- AC4. `.github/workflows/maintenance.yml` (manual, `production` environment) turns the demo's maintenance on or off in one step, by setting or deleting the `MAINTENANCE` secret.
+- AC5. `.github/workflows/uptime.yml` checks `https://dcc.joedalton.us/` every 15 minutes with `check-headers.mjs`, and fails (so GitHub emails the owner) when it is down or a header is missing.
+- AC6. `docs/RUNBOOK.md`: deploy, roll back (`wrangler rollback`) and the rehearsal record, maintenance on and off, rotating the deploy token, and who to contact. Rollback is rehearsed on staging before Phase 1 is signed off.
+
+### E coverage
+
+`src/worker/access.js` 100% of lines and branches (links and tokens, plan "Testing in the pipeline"); `src/worker/headers.js` and `src/worker/index.js` 95%.

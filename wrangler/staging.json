@@ -1,0 +1,37 @@
+{
+  "name": "dcc-staging",
+  "main": "../src/worker/index.js",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [
+    {
+      "pattern": "staging.dcc.joedalton.us",
+      "custom_domain": true
+    }
+  ],
+  "assets": {
+    "directory": "../dist/site",
+    "binding": "ASSETS",
+    "run_worker_first": true
+  },
+  "vars": {
+    "SITE": "staging",
+    "ACCESS_TEAM_DOMAIN": "little-flower-b346.cloudflareaccess.com",
+    "ACCESS_AUD": "9e38f543c8e77683c37e3954e0f608fbf449ea4376e85e9dcf914f4a96ec7070"
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "dcc-staging",
+      "database_id": "aa1f001e-b495-43ad-9dd1-5e881e1c1b42"
+    }
+  ],
+  "observability": {
+    "enabled": true,
+    "logs": {
+      "enabled": true,
+      "invocation_logs": false
+    }
+  }
+}

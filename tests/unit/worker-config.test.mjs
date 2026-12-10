@@ -1,0 +1,156 @@
+// Unit tests for SPEC workstream E4 (config guard), AC1 to AC5: the three Wrangler configs in wrangler/ are read as
+// data (JSON.parse) at run time and checked against the spec. Paths in a config (main, assets.directory) are resolved
+// relative to the config file's own directory, as Wrangler does. AC6 (wrangler deploy --dry-run in CI) is not here.
+// Every test name starts with the AC id it checks.
+// Run: node --test tests/unit/worker-config.test.mjs
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import path from 'node:path';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const ROOT = path.resolve(here, '../..');
+const DIR = path.join(ROOT, 'wrangler');
+
+const SITES = {
+  demo: { name: 'dcc-demo', host: 'dcc.joedalton.us' },
+  table: { name: 'dcc-table', host: 'table.dcc.joedalton.us' },
+  staging: { name: 'dcc-staging', host: 'staging.dcc.joedalton.us' },
+};
+const TABLE_DB = { name: 'dcc-table', id: '8428a23e-cb8f-4076-942c-30c533a47a9c' };
+const STAGING_DB = { name: 'dcc-staging', id: 'aa1f001e-b495-43ad-9dd1-5e881e1c1b42' };
+const TEAM = 'little-flower-b346.cloudflareaccess.com';
+const AUD = {
+  table: 'e5561b155be14e542934c6de159821740365bd762f4ca140c6fca54c7a3808df',
+  staging: '9e38f543c8e77683c37e3954e0f608fbf449ea4376e85e9dcf914f4a96ec7070',
+};
+const FORBIDDEN_BINDINGS = [
+  'd1_databases',
+  'durable_objects',
+  'kv_namespaces',
+  'r2_buckets',
+  'services',
+  'queues',
+  'hyperdrive',
+  'vectorize',
+  'analytics_engine_datasets',
+];
+
+const file = (site) => path.join(DIR, `${site}.json`);
+const text = (site) => readFileSync(file(site), 'utf8');
+const conf = (site) => JSON.parse(text(site));
+const resolved = (site, p) => path.resolve(path.dirname(file(site)), p);
+
+/** Every [keyPath, value] in a JSON value, depth first. */
+function* walk(v, at = []) {
+  if (v && typeof v === 'object') {
+    for (const [k, x] of Object.entries(v)) {
+      yield [[...at, k], x];
+      yield* walk(x, [...at, k]);
+    }
+  }
+}
+
+// ---------------------------------------------------------------- AC1
+for (const [site, want] of Object.entries(SITES)) {
+  test(`E4-AC1: wrangler/${site}.json is valid JSON`, () => {
+    assert.doesNotThrow(() => JSON.parse(text(site)));
+    assert.equal(typeof conf(site), 'object');
+    assert.ok(conf(site) && !Array.isArray(conf(site)));
+  });
+
+  test(`E4-AC1: wrangler/${site}.json has name ${want.name}`, () => {
+    assert.equal(conf(site).name, want.name);
+  });
+
+  test(`E4-AC1: wrangler/${site}.json main points to src/worker/index.js`, () => {
+    const c = conf(site);
+    assert.equal(typeof c.main, 'string');
+    assert.equal(resolved(site, c.main), path.join(ROOT, 'src/worker/index.js'));
+  });
+
+  test(`E4-AC1: wrangler/${site}.json vars.SITE is ${site}`, () => {
+    assert.equal(conf(site).vars?.SITE, site);
+  });
+
+  test(`E4-AC1: wrangler/${site}.json has workers_dev false and preview_urls false`, () => {
+    assert.equal(conf(site).workers_dev, false);
+    assert.equal(conf(site).preview_urls, false);
+  });
+
+  test(`E4-AC1: wrangler/${site}.json routes is exactly [{ pattern: "${want.host}", custom_domain: true }]`, () => {
+    assert.deepEqual(conf(site).routes, [{ pattern: want.host, custom_domain: true }]);
+    assert.equal(conf(site).route, undefined, 'no singular route key');
+  });
+
+  // ---------------------------------------------------------------- AC2
+  test(`E4-AC2: wrangler/${site}.json assets: directory dist/site, binding ASSETS, run_worker_first true`, () => {
+    const a = conf(site).assets;
+    assert.ok(a && typeof a === 'object', 'assets is an object');
+    assert.equal(typeof a.directory, 'string');
+    assert.equal(resolved(site, a.directory), path.join(ROOT, 'dist/site'));
+    assert.equal(a.binding, 'ASSETS');
+    assert.equal(a.run_worker_first, true);
+  });
+}
+
+// ---------------------------------------------------------------- AC3 demo isolation
+test('E4-AC3: the demo config has none of the forbidden binding kinds, at any depth', () => {
+  const found = [...walk(conf('demo'))]
+    .filter(([p]) => FORBIDDEN_BINDINGS.includes(p[p.length - 1]))
+    .map(([p]) => p.join('.'));
+  assert.deepEqual(found, []);
+});
+
+test('E4-AC3: the demo config has no ACCESS_* vars', () => {
+  const found = [...walk(conf('demo'))].filter(([p]) => /^ACCESS_/i.test(p[p.length - 1])).map(([p]) => p.join('.'));
+  assert.deepEqual(found, []);
+});
+
+for (const s of [TABLE_DB.id, STAGING_DB.id, 'dcc-table', 'dcc-staging']) {
+  test(`E4-AC3: the demo config does not contain "${s}" anywhere`, () => {
+    assert.ok(!text('demo').toLowerCase().includes(s.toLowerCase()));
+  });
+}
+
+// ---------------------------------------------------------------- AC4 databases
+for (const [site, db, other] of [
+  ['table', TABLE_DB, STAGING_DB],
+  ['staging', STAGING_DB, TABLE_DB],
+]) {
+  test(`E4-AC4: ${site} binds D1 DB to ${db.name} (${db.id}) only`, () => {
+    const d1 = conf(site).d1_databases;
+    assert.ok(Array.isArray(d1), 'd1_databases is an array');
+    assert.equal(d1.length, 1, 'exactly one D1 binding');
+    assert.equal(d1[0].binding, 'DB');
+    assert.equal(d1[0].database_name, db.name);
+    assert.equal(d1[0].database_id, db.id);
+  });
+
+  test(`E4-AC4: ${site} does not contain the ${other.name} database id`, () => {
+    assert.ok(!text(site).toLowerCase().includes(other.id));
+  });
+}
+
+// ---------------------------------------------------------------- AC5 Access vars
+for (const site of ['table', 'staging']) {
+  test(`E4-AC5: ${site} sets ACCESS_TEAM_DOMAIN to ${TEAM}`, () => {
+    assert.equal(conf(site).vars?.ACCESS_TEAM_DOMAIN, TEAM);
+  });
+  test(`E4-AC5: ${site} sets ACCESS_AUD to its audience tag`, () => {
+    assert.equal(conf(site).vars?.ACCESS_AUD, AUD[site]);
+  });
+}
+
+test('E4-AC5: table and staging audience tags are not swapped', () => {
+  assert.ok(!text('table').includes(AUD.staging));
+  assert.ok(!text('staging').includes(AUD.table));
+});
+
+test('E4-AC1: the three configs are the only Worker names and hosts, in order demo, table, staging', () => {
+  const names = ['demo', 'table', 'staging'].map((s) => conf(s).name);
+  assert.deepEqual(names, ['dcc-demo', 'dcc-table', 'dcc-staging']);
+  const hosts = ['demo', 'table', 'staging'].map((s) => conf(s).routes?.[0]?.pattern);
+  assert.deepEqual(hosts, ['dcc.joedalton.us', 'table.dcc.joedalton.us', 'staging.dcc.joedalton.us']);
+});

@@ -1,0 +1,81 @@
+// The one Worker for all three sites (spec E1-E3). Plain ES module, Web APIs only, no dependencies.
+// env.SITE: demo | table | staging. env.ASSETS: the static assets binding (dist/site).
+// Table and staging: env.ACCESS_TEAM_DOMAIN and env.ACCESS_AUD. env.MAINTENANCE === 'on' turns maintenance on.
+import { securityHeaders } from './headers.js';
+import { createKeyStore, verifyAccessJwt } from './access.js';
+
+const SITES = new Set(['demo', 'table', 'staging']);
+const METHODS = new Set(['GET', 'HEAD']);
+// The maintenance page's own files stay served during maintenance (E2-AC3).
+const MAINTENANCE_FILES = /^\/(?:site\.css|favicon\.svg|fonts\/[^/]+)$/;
+
+// Copy into a new Response so the headers are mutable, drop any CORS header (E1-AC3), then set E1's headers,
+// which replace any value from the assets binding (E1-AC2).
+function finish(site, response, extra = {}) {
+  const out = new Response(response.body, response);
+  for (const name of [...out.headers.keys()]) {
+    if (name.toLowerCase().startsWith('access-control-')) out.headers.delete(name);
+  }
+  for (const [name, value] of Object.entries({ ...securityHeaders(site), ...extra })) out.headers.set(name, value);
+  return out;
+}
+
+// Short generic bodies only (E2-AC5): never the request, a token or a reason.
+function text(site, body, status, extra) {
+  return finish(site, new Response(body, { status, headers: { 'Content-Type': 'text/plain; charset=utf-8' } }), extra);
+}
+
+export function createHandler(deps = {}) {
+  const fetchKeys = deps.fetch ?? ((input, init) => fetch(input, init));
+  const now = deps.now ?? (() => Date.now());
+  const keyStores = new Map(); // per team domain, kept for the life of the isolate
+
+  function keyStoreFor(teamDomain) {
+    if (!keyStores.has(teamDomain)) keyStores.set(teamDomain, createKeyStore({ teamDomain, fetch: fetchKeys, now }));
+    return keyStores.get(teamDomain);
+  }
+
+  return async function handle(request, env, ctx) {
+    try {
+      return await route(request, env, ctx);
+    } catch {
+      // A thrown error would let Cloudflare answer with no E1 headers; answer a generic 500 instead.
+      return text(SITES.has(env?.SITE) ? env.SITE : undefined, 'Server error', 500);
+    }
+  };
+
+  async function route(request, env) {
+    const site = env.SITE;
+    if (!SITES.has(site)) return text(site, 'Server error', 500); // E2-AC4: fails closed
+
+    if (site !== 'demo') {
+      // E3: Access first, on every request, static files included.
+      const teamDomain = env.ACCESS_TEAM_DOMAIN;
+      const aud = env.ACCESS_AUD;
+      if (!teamDomain || !aud) return text(site, 'Forbidden', 403);
+      const result = await verifyAccessJwt(request.headers.get('Cf-Access-Jwt-Assertion'), {
+        teamDomain,
+        aud,
+        keyStore: keyStoreFor(teamDomain),
+        now,
+      });
+      if (!result.ok) return text(site, 'Forbidden', 403);
+    }
+
+    if (!METHODS.has(request.method)) return text(site, 'Method not allowed', 405, { Allow: 'GET, HEAD' });
+
+    if (env.MAINTENANCE === 'on' && !MAINTENANCE_FILES.test(new URL(request.url).pathname)) {
+      const page = await env.ASSETS.fetch(new Request(new URL('/maintenance.html', request.url)));
+      return finish(site, new Response(page.body, { status: 503, headers: page.headers }), { 'Retry-After': '3600' });
+    }
+
+    return finish(site, await env.ASSETS.fetch(request));
+  }
+}
+
+const handle = createHandler();
+export default {
+  fetch(request, env, ctx) {
+    return handle(request, env, ctx);
+  },
+};

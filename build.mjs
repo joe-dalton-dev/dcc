@@ -1,7 +1,8 @@
-// node build.mjs -> dist/builder.html (and dist/tracker.html when src/tracker/index.html exists)
+// node build.mjs -> dist/builder.html (and dist/tracker.html when src/tracker/index.html exists),
+// and dist/site/ (the Workers' static assets, spec E5): a plain recursive copy of src/site/, files only.
 // Replaces the marker /*@@RULES@@*/ (inside a <script>) with the full text of src/rules/rules.js.
 // No other transformation, no dependencies (docs/ARCHITECTURE.md, Build).
-import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs';
+import { readFileSync, writeFileSync, existsSync, mkdirSync, readdirSync, copyFileSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -52,3 +53,22 @@ for (const page of PAGES) {
   built++;
 }
 if (!built) fail('no pages built');
+
+// dist/site/: copied byte for byte, no transformation. Cleared first so a file removed from src/site/ is not deployed.
+function copyFiles(from, to) {
+  mkdirSync(to, { recursive: true });
+  let files = 0;
+  for (const entry of readdirSync(from, { withFileTypes: true })) {
+    const src = join(from, entry.name), dest = join(to, entry.name);
+    if (entry.isDirectory()) files += copyFiles(src, dest);
+    else if (entry.isFile()) {
+      copyFileSync(src, dest);
+      files++;
+    }
+  }
+  return files;
+}
+const siteSrc = join(ROOT, 'src/site');
+if (!existsSync(join(siteSrc, 'index.html'))) fail('missing src/site/index.html');
+rmSync(join(ROOT, 'dist/site'), { recursive: true, force: true });
+console.log(`built dist/site/ (${copyFiles(siteSrc, join(ROOT, 'dist/site'))} files)`);

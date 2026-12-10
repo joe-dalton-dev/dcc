@@ -1,0 +1,33 @@
+# Spec E6-AC5: an outside check of the public demo every 15 minutes.
+# A failed run makes GitHub email the repository owner. No secrets, read-only.
+name: Uptime
+
+on:
+  schedule:
+    - cron: '7,22,37,52 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  demo:
+    name: dcc.joedalton.us is up with every header
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/check-headers.mjs
+            src/worker/headers.js
+            src/worker/package.json
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+      - name: Up (HTTP 200 or the maintenance page) and every header present
+        run: |
+          code="$(curl -s -o /dev/null --max-time 20 -w '%{http_code}' --retry 2 --retry-all-errors https://dcc.joedalton.us/)"
+          case "$code" in 200 | 503) echo "demo answers $code" ;; *) echo "demo answers $code"; exit 1 ;; esac
+          node scripts/check-headers.mjs https://dcc.joedalton.us/ demo
