@@ -12,6 +12,7 @@ On GitHub, go to **Settings → Actions → General**:
 
 - **Workflow permissions:** choose **Read repository contents and packages permissions**.
 - Untick **Allow GitHub Actions to create and approve pull requests**.
+- **Actions permissions:** tick **Require actions to be pinned to a full-length commit SHA**. Every action in the workflow is already pinned this way, so this only stops an unpinned action from being added later.
 - **Approval for running fork pull request workflows from contributors:** choose **Require approval for all external contributors**. On a public repo this stops a stranger's pull request from running CI without your say.
 
 The workflow already asks for read-only access, and only the CodeQL job adds `security-events: write`. These settings make read-only the default for any workflow added later.
@@ -66,13 +67,13 @@ gh api -X POST repos/joe-dalton-dev/dcc/rulesets --input .github/settings/rulese
 
 What the ruleset does on the default branch (`main`):
 
-| Rule                         | Effect                                                                                                                                                          |
-| ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Pull request required        | No direct pushes to `main`. 0 approvals needed, since you are the only maintainer and GitHub won't let you approve your own PR. Review threads must be resolved |
-| Required status checks       | Every CI job must pass on the PR's latest commit, and the branch must be up to date with `main`. These are plan steps 1 to 6 plus the `CI passed` summary       |
-| Code scanning results        | CodeQL must have analysed the PR, with no new alerts of high or critical security severity, and no errors                                                       |
-| No force pushes, no deletion | `main`'s history can't be rewritten or removed                                                                                                                  |
-| No bypass list               | Not even an admin can merge a red PR. In an emergency you can switch the ruleset to "Disabled" in the same screen, and that is logged                           |
+| Rule                         | Effect                                                                                                                                                                                                                                             |
+| ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Pull request required        | No direct pushes to `main`. 0 approvals needed, since you are the only maintainer and GitHub won't let you approve your own PR. Review threads must be resolved. **Squash merge only**, so every commit on `main` is one that passed CI as a whole |
+| Required status checks       | Every CI job must pass on the PR's latest commit, and the branch must be up to date with `main`. These are plan steps 1 to 6 plus the `CI passed` summary                                                                                          |
+| Code scanning results        | CodeQL must have analysed the PR, with no new alerts of high or critical security severity, and no errors                                                                                                                                          |
+| No force pushes, no deletion | `main`'s history can't be rewritten or removed                                                                                                                                                                                                     |
+| No bypass list               | Not even an admin can merge a red PR. In an emergency you can switch the ruleset to "Disabled" in the same screen, and that is logged                                                                                                              |
 
 Required check names, which must match the job names in `.github/workflows/ci.yml`:
 

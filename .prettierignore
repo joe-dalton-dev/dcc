@@ -15,5 +15,14 @@ design/
 # Phase 2 moves the inline page scripts into files; those files get formatted then, and these lines come out.
 src/
 build.mjs
-tests/
 docs/
+tests/e2e/
+tests/golden/
+tests/support/
+tests/README.md
+tests/unit/play.test.mjs
+tests/unit/rules.builder.test.mjs
+# Test files added from Phase 0 on are formatted and checked.
+# Test fixtures are byte-exact on purpose (one is deliberately invalid JSON).
+tests/content/fixtures/
+tests/coverage/fixtures/

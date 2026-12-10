@@ -15,6 +15,7 @@ export default [
   {
     rules: {
       // Catch-and-replace is deliberate: errors are mapped to generic 'bad' / 'old' so internals never reach the screen.
+      // Unused parameters are allowed: event handlers and callbacks keep the full signature they are called with.
       'no-unused-vars': ['error', { args: 'none', caughtErrors: 'none' }],
       'no-empty': ['error', { allowEmptyCatch: true }],
       'preserve-caught-error': 'off',

@@ -17,7 +17,11 @@ function templates() {
   const src = path.join(ROOT, 'src');
   return readdirSync(src, { withFileTypes: true })
     .filter((d) => d.isDirectory() && existsSync(path.join(src, d.name, 'index.html')))
-    .map((d) => ({ page: d.name, file: `src/${d.name}/index.html`, html: readFileSync(path.join(src, d.name, 'index.html'), 'utf8') }));
+    .map((d) => ({
+      page: d.name,
+      file: `src/${d.name}/index.html`,
+      html: readFileSync(path.join(src, d.name, 'index.html'), 'utf8'),
+    }));
 }
 const lockPackages = () => JSON.parse(readFileSync(path.join(ROOT, 'vendor/package-lock.json'), 'utf8')).packages || {};
 
@@ -35,7 +39,9 @@ function versionProblems(pages, packages) {
     for (const u of libUrls(p.html)) {
       const entry = packages[`node_modules/${u.lib}`];
       if (!entry || !entry.version) {
-        out.push(`${p.file} loads ${u.lib} ${u.version} (${u.url}) but vendor/package-lock.json has no node_modules/${u.lib}: add it to vendor/ so CI audits it`);
+        out.push(
+          `${p.file} loads ${u.lib} ${u.version} (${u.url}) but vendor/package-lock.json has no node_modules/${u.lib}: add it to vendor/ so CI audits it`,
+        );
       } else if (entry.version !== u.version) {
         out.push(`${p.file} loads ${u.lib} ${u.version} but vendor/package-lock.json has ${entry.version}`);
       }
@@ -52,7 +58,8 @@ function cmpVersion(a, b) {
     if (n.length !== 3 || n.some((x) => !Number.isInteger(x) || x < 0)) throw new Error(`not a version: ${v}`);
     return { n, pre: pre !== undefined };
   };
-  const x = parse(a), y = parse(b);
+  const x = parse(a),
+    y = parse(b);
   for (let i = 0; i < 3; i++) if (x.n[i] !== y.n[i]) return x.n[i] < y.n[i] ? -1 : 1;
   if (x.pre !== y.pre) return x.pre ? -1 : 1;
   return 0;
@@ -73,12 +80,20 @@ test('A6-AC5 the builder page loads jsPDF 4.2.1 or later and html2canvas 1.4.1',
   const h2c = urls.filter((u) => u.lib === 'html2canvas');
   assert.ok(jspdf.length > 0, 'the builder page does not load jsPDF from cdnjs');
   assert.ok(h2c.length > 0, 'the builder page does not load html2canvas from cdnjs');
-  for (const u of jspdf) assert.ok(cmpVersion(u.version, '4.2.1') >= 0, `the builder page loads jsPDF ${u.version}; A6-AC5 needs 4.2.1 or later (${u.url})`);
-  for (const u of h2c) assert.equal(u.version, '1.4.1', `the builder page loads html2canvas ${u.version}; A6-AC5 needs 1.4.1 (${u.url})`);
+  for (const u of jspdf)
+    assert.ok(
+      cmpVersion(u.version, '4.2.1') >= 0,
+      `the builder page loads jsPDF ${u.version}; A6-AC5 needs 4.2.1 or later (${u.url})`,
+    );
+  for (const u of h2c)
+    assert.equal(u.version, '1.4.1', `the builder page loads html2canvas ${u.version}; A6-AC5 needs 1.4.1 (${u.url})`);
 });
 
 test('A6-AC5 a page loading a library the vendor lockfile does not contain fails with a clear message', () => {
-  const page = { file: 'src/example/index.html', html: '<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/4.2.1/jspdf.umd.min.js"></script>' };
+  const page = {
+    file: 'src/example/index.html',
+    html: '<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/4.2.1/jspdf.umd.min.js"></script>',
+  };
   const problems = versionProblems([page], { 'node_modules/html2canvas': { version: '1.4.1' } });
   assert.equal(problems.length, 1, problems.join('\n'));
   assert.match(problems[0], /src\/example\/index\.html loads jspdf 4\.2\.1/);

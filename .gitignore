@@ -4,4 +4,4 @@ reports/
 __pycache__/
 *.pyc
 node_modules/
-coverage/
+/coverage/
