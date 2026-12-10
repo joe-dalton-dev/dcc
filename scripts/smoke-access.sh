@@ -4,7 +4,7 @@
 set -euo pipefail
 url="${1:?usage: smoke-access.sh <url>}"
 host="${ACCESS_HOST:-little-flower-b346.cloudflareaccess.com}"
-read -r code location < <(curl -s -o /dev/null -w '%{http_code} %{redirect_url}\n' "$url")
+read -r code location < <(curl -s -o /dev/null --max-time 20 -w '%{http_code} %{redirect_url}\n' "$url")
 case "$code" in
   302 | 303 | 307)
     if [[ "$location" == "https://$host/"* ]]; then echo "ok: $url -> Access login ($code)"; exit 0; fi

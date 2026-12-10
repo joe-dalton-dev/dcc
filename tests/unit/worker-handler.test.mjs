@@ -378,3 +378,26 @@ test('E3-AC1: the default export refuses table requests without a token (no netw
   assert.equal(res.status, 403);
   assert.equal(env.ASSETS.calls.length, 0);
 });
+
+// ---------------------------------------------------------------- E2-AC6 (review finding M1, added by the lead)
+for (const site of ['demo', 'table', 'staging']) {
+  test(`E2-AC6: ${site} answers 500 with every header when the assets binding throws or is missing`, async () => {
+    for (const assets of [
+      { fetch: () => Promise.reject(new Error('boom')) },
+      {
+        fetch: () => {
+          throw new Error('boom');
+        },
+      },
+      undefined,
+    ]) {
+      const { handler, env } = setup(site);
+      env.ASSETS = assets;
+      const headers = site === 'demo' ? {} : { 'Cf-Access-Jwt-Assertion': await good(site) };
+      const res = await handler(req('/', { headers }), env, ctx());
+      assert.equal(res.status, 500);
+      assert.equal(await body(res), 'Server error');
+      assertE1(res, site);
+    }
+  });
+}

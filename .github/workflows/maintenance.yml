@@ -25,6 +25,7 @@ env:
 jobs:
   switch:
     name: Maintenance ${{ inputs.state }}
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     environment: production
@@ -54,7 +55,7 @@ jobs:
         run: |
           want=200; [ "$STATE" = on ] && want=503
           for _ in $(seq 12); do
-            code="$(curl -s -o /dev/null -w '%{http_code}' https://dcc.joedalton.us/)"
+            code="$(curl -s -o /dev/null --max-time 20 -w '%{http_code}' https://dcc.joedalton.us/)"
             [ "$code" = "$want" ] && { echo "demo answers $code"; exit 0; }
             sleep 5
           done

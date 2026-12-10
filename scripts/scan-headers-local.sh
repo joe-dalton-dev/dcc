@@ -4,14 +4,16 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
-[ -d dist/site ] || node build.mjs
+node build.mjs >/dev/null
 export WRANGLER_SEND_METRICS=false
 pids=()
-cleanup() { for p in "${pids[@]}"; do kill "$p" 2>/dev/null || true; done; }
+# Each wrangler dev runs in its own process group, so cleanup stops wrangler and workerd, not just npx.
+cleanup() { for p in "${pids[@]}"; do kill -- "-$p" 2>/dev/null || true; done; }
 trap cleanup EXIT
 
 start() { # site port
-  npx wrangler dev -c "wrangler/$1.json" --local --port "$2" --ip 127.0.0.1 >"/tmp/wrangler-$1.log" 2>&1 &
+  if curl -s -o /dev/null --max-time 2 "http://127.0.0.1:$2/"; then echo "port $2 is already in use"; return 1; fi
+  setsid npx wrangler dev -c "wrangler/$1.json" --local --port "$2" --ip 127.0.0.1 >"/tmp/wrangler-$1.log" 2>&1 &
   pids+=($!)
   for _ in $(seq 60); do
     if curl -s -o /dev/null "http://127.0.0.1:$2/"; then return 0; fi
@@ -22,7 +24,7 @@ start() { # site port
 
 expect() { # site url status
   local code
-  code=$(curl -s -o /dev/null -w '%{http_code}' "$2")
+  code=$(curl -s -o /dev/null --max-time 20 -w '%{http_code}' "$2")
   if [ "$code" != "$3" ]; then echo "FAIL $1 $2: HTTP $code, expected $3"; return 1; fi
   node scripts/check-headers.mjs "$2" "$1"
 }

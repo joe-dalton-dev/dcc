@@ -542,6 +542,7 @@ Objective: every response from every site carries the plan's headers, so nothing
 - AC2. Only `GET` and `HEAD` are served. Any other method gets 405 with `Allow: GET, HEAD`.
 - AC3. With `MAINTENANCE` = `on`, every request that passed AC1–AC2 gets status 503, `Retry-After: 3600`, and the body of `/maintenance.html`, except the page's own files (`/site.css`, `/favicon.svg` and anything under `/fonts/`), which are still served so the maintenance page shows styled. Any other value, or none, means off.
 - AC4. An unknown or missing `SITE` gets 500 with a generic body and no asset is served (fails closed).
+- AC6. An error thrown inside the Worker (for example by the assets binding) gives 500 `Server error` with the E1 headers for that site, never Cloudflare's own error page.
 - AC5. Error bodies are short generic text (`Forbidden`, `Method not allowed`, `Server error`) and never echo the request, a token or a reason.
 
 ### E3. Access token check (table and staging)
@@ -576,7 +577,7 @@ Objective: the build fails if a config change could expose table data to the dem
 
 ### E6. Deploys and operations
 
-- AC1. `.github/workflows/deploy.yml`: after CI passes on a push to `main`, deploy staging, then smoke-test it. On a tag `v*`, deploy table then demo in the GitHub environment `production` (which needs the GM's approval), then smoke-test both. Pull requests never deploy and never see the deploy secrets.
+- AC1. `.github/workflows/deploy.yml`: after CI passes on a push to `main`, deploy staging, then smoke-test it. Production is started by hand from `main` with a release tag (`v1.2.3`): a gate job with no secrets checks that the tag's commit is on `main` and passed CI, then the table and demo deploy in the GitHub environment `production` (which needs the GM's approval and allows only `main`), and both are smoke-tested. The workflow file always comes from `main`, so a tag on an unmerged commit can't change the checks (review finding M2). Pull requests never deploy and never see the deploy secrets.
 - AC2. Smoke tests: the demo passes `check-headers.mjs`; an unsigned request to table and staging is redirected to the Access login (302 to `little-flower-b346.cloudflareaccess.com`) or refused, never served.
 - AC3. Actions pinned to commit hashes; `permissions: contents: read`; the token is used only in deploy steps; no `pull_request_target`.
 - AC4. `.github/workflows/maintenance.yml` (manual, `production` environment) turns the demo's maintenance on or off in one step, by setting or deleting the `MAINTENANCE` secret.

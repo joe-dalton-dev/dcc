@@ -36,6 +36,15 @@ export function createHandler(deps = {}) {
   }
 
   return async function handle(request, env, ctx) {
+    try {
+      return await route(request, env, ctx);
+    } catch {
+      // A thrown error would let Cloudflare answer with no E1 headers; answer a generic 500 instead.
+      return text(SITES.has(env?.SITE) ? env.SITE : undefined, 'Server error', 500);
+    }
+  };
+
+  async function route(request, env) {
     const site = env.SITE;
     if (!SITES.has(site)) return text(site, 'Server error', 500); // E2-AC4: fails closed
 
@@ -61,7 +70,7 @@ export function createHandler(deps = {}) {
     }
 
     return finish(site, await env.ASSETS.fetch(request));
-  };
+  }
 }
 
 const handle = createHandler();
