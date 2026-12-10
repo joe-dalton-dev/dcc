@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "about": "Fixture: the default denylist under --root.",
+  "scan": ["notes"],
+  "entries": [
+    {
+      "term": "Glimmerwick",
+      "category": "gear"
+    }
+  ]
+}

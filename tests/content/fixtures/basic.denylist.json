@@ -1,13 +1,8 @@
 {
   "version": 1,
   "about": "Fixture denylist for tests/unit/check-content.test.mjs. Invented terms only.",
-  "scan": [
-    "tree",
-    "missing-dir"
-  ],
-  "exclude": [
-    "tree/skipme"
-  ],
+  "scan": ["tree", "missing-dir"],
+  "exclude": ["tree/skipme"],
   "allow": [
     {
       "phrase": "Zorbulon Dance",
@@ -31,9 +26,7 @@
     {
       "term": "Glimmerwick",
       "category": "gear",
-      "only": [
-        "tree/code/"
-      ]
+      "only": ["tree/code/"]
     }
   ],
   "extra_key": "extra keys are ignored"

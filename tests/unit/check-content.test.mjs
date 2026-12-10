@@ -110,7 +110,7 @@ test('C2-AC1 match lines go to stdout, nothing about matches goes to stderr', ()
 });
 
 // ---------------------------------------------------------------- C2-AC2 matching rules
-test('C2-AC2 matching ignores letter case; the line shows the term as the denylist writes it', () => {
+test('C2-AC1 C2-AC2 matching ignores letter case; a term is printed as the denylist writes it, not as found', () => {
   const res = fixture('tree/code/creatures.js', 'tree/code/items.mjs');
   const m = matches(res);
   assert.ok(m.includes('tree/code/creatures.js:2:6: "Zorbulon" (monster)'), 'ZORBULON matches Zorbulon\n' + show(res));
@@ -128,6 +128,23 @@ test('C2-AC2 whole words only: "rat" does not match inside "ratio" or "pirate", 
     'line 3 has only "ratio" and "pirate"\n' + show(res),
   );
   assert.deepEqual(rats, CREATURES.filter((l) => l.includes('"rat"')).sort(), show(res));
+});
+
+test('C2-AC2 word characters are Unicode letters, marks and digits; `_`, `-` and `.` are boundaries', () => {
+  // words/boundaries.txt: rat-like, _rat_, rat.js, ratio, Ärat, rat9, 9rat, rat + combining acute, "a rat_9 b"
+  const res = fixture('words/boundaries.txt');
+  assert.equal(res.status, 1, show(res));
+  assert.deepEqual(
+    matches(res),
+    [
+      'words/boundaries.txt:1:1: "rat" (critter)', // rat-like
+      'words/boundaries.txt:2:2: "rat" (critter)', // _rat_
+      'words/boundaries.txt:3:1: "rat" (critter)', // rat.js
+      'words/boundaries.txt:9:3: "rat" (critter)', // a rat_9 b
+    ],
+    'not ratio, Ärat (letter), rat9 / 9rat (digit) or rat with a combining mark\n' + show(res),
+  );
+  assert.deepEqual(summary(res), { matches: 4, files: 1, scanned: 1 }, show(res));
 });
 
 test('C2-AC2 a space in a term matches any run of spaces, tabs or hyphens; joined words do not match', () => {
@@ -173,6 +190,20 @@ test('C2-AC5 paths under `exclude` are never read', () => {
   assert.deepEqual(summary(res), { matches: 24, files: 16, scanned: 17 }, show(res));
 });
 
+test('C2-AC5 `exclude` always wins: an excluded file passed directly is never read, nor counted as scanned', () => {
+  const res = fixture('tree/skipme/hidden.js');
+  assert.equal(res.status, 0, show(res));
+  assert.deepEqual(matches(res), [], show(res));
+  assert.deepEqual(summary(res), { matches: 0, files: 0, scanned: 0 }, show(res));
+});
+
+test('C2-AC5 `exclude` always wins: an excluded folder passed directly is never read', () => {
+  const res = fixture('tree/skipme', 'tree/docs/clean.txt');
+  assert.equal(res.status, 0, show(res));
+  assert.ok(!res.stdout.includes('tree/skipme/'), show(res));
+  assert.deepEqual(summary(res), { matches: 0, files: 0, scanned: 1 }, show(res));
+});
+
 test('C2-AC5 a scan path that does not exist is listed as skipped, not an error', () => {
   const res = fixture('no-such-dir', 'tree/docs/clean.txt');
   assert.equal(res.status, 0, show(res));
@@ -206,6 +237,7 @@ for (const [label, file] of [
   ['a missing denylist file', path.join(FIX, 'does-not-exist.denylist.json')],
   ['a denylist that is not JSON', path.join(FIX, 'not-json.denylist.json')],
   ['a denylist with no `entries`', path.join(FIX, 'no-entries.denylist.json')],
+  ['a denylist with an empty `entries` list', path.join(FIX, 'empty-entries.denylist.json')],
   ['a denylist entry with no `term`', path.join(FIX, 'no-term.denylist.json')],
 ]) {
   test(`C2-AC6 ${label} exits 2 with a message on stderr, never 0`, () => {
@@ -241,6 +273,19 @@ test('C2-AC7 --denylist overrides the default; without --root, paths are relativ
   const res = run(['--denylist', BASIC, 'tests/content/fixtures/loose/direct.txt']);
   assert.equal(res.status, 1, show(res));
   assert.deepEqual(matches(res), ['tests/content/fixtures/loose/direct.txt:1:22: "Zorbulon" (monster)'], show(res));
+});
+
+test('C2-AC7 a --denylist path relative to the current directory works (not resolved against --root)', () => {
+  const res = run(['--denylist', 'tests/content/fixtures/basic.denylist.json', '--root', FIX, 'loose/direct.txt']);
+  assert.equal(res.status, 1, show(res));
+  assert.deepEqual(matches(res), ['loose/direct.txt:1:22: "Zorbulon" (monster)'], show(res));
+});
+
+test('C2-AC7 without --denylist, the denylist is <root>/content/denylist.json', () => {
+  const res = run(['--root', path.join(FIX, 'altroot')]);
+  assert.equal(res.status, 1, show(res));
+  assert.deepEqual(matches(res), ['notes/a.txt:1:3: "Glimmerwick" (gear)'], show(res));
+  assert.deepEqual(summary(res), { matches: 1, files: 1, scanned: 1 }, show(res));
 });
 
 test('C2-AC7 --root changes what paths and `only` prefixes are relative to', () => {
