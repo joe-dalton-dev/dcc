@@ -16,12 +16,18 @@ const COMMON = {
   'X-Frame-Options': 'DENY',
 };
 
+// E1-AC5: no-transform on every response, so Cloudflare's edge never rewrites a page
+// (for example, injecting the Web Analytics script, which the CSP would block).
+const DEMO = {
+  'Cache-Control': 'public, max-age=0, must-revalidate, no-transform',
+};
+
 // E1-AC2: the private sites are never cached or indexed.
 const PRIVATE = {
-  'Cache-Control': 'no-store',
+  'Cache-Control': 'no-store, no-transform',
   'X-Robots-Tag': 'noindex, nofollow',
 };
 
 export function securityHeaders(site) {
-  return site === 'table' || site === 'staging' ? { ...COMMON, ...PRIVATE } : { ...COMMON };
+  return site === 'table' || site === 'staging' ? { ...COMMON, ...PRIVATE } : { ...COMMON, ...DEMO };
 }
