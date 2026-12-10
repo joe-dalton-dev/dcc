@@ -1,0 +1,48 @@
+{
+  "version": 1,
+  "about": "Fixture denylist for tests/unit/check-content.test.mjs. Invented terms only.",
+  "scan": [
+    "tree",
+    "missing-dir"
+  ],
+  "exclude": [
+    "tree/skipme"
+  ],
+  "allow": [
+    {
+      "phrase": "Zorbulon Dance",
+      "why": "fixture: an invented mechanic whose name holds a denied word"
+    }
+  ],
+  "entries": [
+    {
+      "term": "Zorbulon",
+      "category": "monster"
+    },
+    {
+      "term": "Quaxle Tonic",
+      "category": "item",
+      "source": "fixture"
+    },
+    {
+      "term": "rat",
+      "category": "critter"
+    },
+    {
+      "term": "Glimmerwick",
+      "category": "gear",
+      "only": [
+        "tree/code/"
+      ]
+    },
+    {
+      "term": "Snorf-Gadget",
+      "category": "gear"
+    },
+    {
+      "term": "Mog's Lantern",
+      "category": "item"
+    }
+  ],
+  "extra_key": "extra keys are ignored"
+}

@@ -133,9 +133,13 @@ with sync_playwright() as pw:
     T(p, 'tab-status').click()
     T(p, 'open-heal').click(); T(p, 'heal-amount').fill('1'); T(p, 'heal-apply').click()
     check('B4-AC1 heal ends Dying', T(p, 'dying-banner').count() == 0 and p.evaluate('__dccTracker.current().state.dying') is None)
-    T(p, 'potion-supreme').click()
-    check('B20-AC2 potion +8 → 9/10', p.evaluate('10-__dccTracker.current().state.slotsLost') == 9)
-    T(p, 'potion-healing').click()
+    HEAL_IDS = {'heal-amount', 'heal-minus', 'heal-plus', 'heal-apply', 'heal-cast', 'mana-amount', 'mana-restore', 'mana-full',
+                'rest-hour', 'rest-short', 'rest-long', 'rest-day', 'heal-msg', 'sheet-close'}
+    ids = set(p.evaluate("[...document.querySelectorAll('[data-testid=sheet-heal] [data-testid]')].map(e => e.dataset.testid)"))
+    check('C1-AC1 heal sheet holds only the listed controls', ids == HEAL_IDS, sorted(ids ^ HEAL_IDS))
+    T(p, 'heal-amount').fill('8'); T(p, 'heal-apply').click()
+    check('C1-AC2 heal 8 → 9/10', p.evaluate('10-__dccTracker.current().state.slotsLost') == 9)
+    T(p, 'heal-amount').fill('5'); T(p, 'heal-apply').click()
     check('B4-AC1 never over 10, cap shown', p.evaluate('__dccTracker.current().state.slotsLost') == 0 and 'over the cap' in T(p, 'heal-msg').inner_text(), T(p, 'heal-msg').inner_text())
     T(p, 'sheet-close').click()
 
@@ -329,8 +333,8 @@ with sync_playwright() as pw:
     check('R-B19 resting a dead crawler asks first', T(p6, 'revive-prompt').is_visible() and p6.evaluate('__dccTracker.current().state.dead'))
     T(p6, 'revive-yes').click()
     check('R-B19 yes brings back', not p6.evaluate('__dccTracker.current().state.dead') and p6.evaluate('__dccTracker.current().state.slotsLost') == 9)
-    T(p6, 'potion-goodmana').click()
-    check('R-B11 Good Mana label', 'tap again each round' in T(p6, 'potion-goodmana').inner_text())
+    T(p6, 'mana-amount').fill('15'); T(p6, 'mana-restore').click()
+    check('C1-AC2 mana by amount, capped at max', p6.evaluate('(c => c.state.mana === c.stats.INT.enh)(__dccTracker.current())') and 'mana →' in T(p6, 'heal-msg').inner_text(), T(p6, 'heal-msg').inner_text())
     T(p6, 'sheet-close').click()
     check('toast clears on switching crawler', (T(p6, 'tab-party').click() or True) and (p6.locator('[data-testid=party-row]').first.click() or True) and T(p6, 'toast').inner_text() == '')
     check('R-B no errors in prompts', not e6, e6)

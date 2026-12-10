@@ -215,10 +215,7 @@ Heal & rest:
 | `heal-amount` | number input, slots to heal; `heal-minus` `heal-plus` |
 | `heal-apply` | `Heal 2 → 8/10` |
 | `heal-cast` | Cast Heal (as `status-cast-heal`) |
-| `potion-healing` `potion-good` `potion-gold` `potion-supreme` `potion-severe` | +5, +6, +7 (and ends one Minor Injury), +8, +9 slots (Heal Severe Injury also mends every injury in Reminders: Minor, Major, Long-Term Minor, Long-Term Major; with undo) |
-| `potion-mana` | mana to full |
-| `potion-goodmana` | `+15 now, tap again each round (10 rounds)`: +15 mana per tap, capped |
-| `revive-prompt` | healing, a slot potion or any rest on a dead crawler first asks `Bring <name> back? (GM's call)`: `revive-yes` goes ahead (clears dead), `revive-no` cancels |
+| `revive-prompt` | healing or any rest on a dead crawler first asks `Bring <name> back? (GM's call)`: `revive-yes` goes ahead (clears dead), `revive-no` cancels |
 | `mana-amount` | number input; `mana-restore` restores that much; `mana-full` restores to max |
 | `rest-hour` `rest-short` `rest-long` `rest-day` | rests (B4-AC2), clearing the injuries they end |
 | `heal-msg` | what the last heal/rest did, including the capped part, e.g. `+2 slots → 10/10 (1 over the cap ignored)` |
@@ -303,5 +300,9 @@ Log entry: `{ t, cid, who, what, kind /* d20|damage */, mode, dice, kept, first 
 - Two tabs: a `storage` event refreshes the changed crawler (its undo history is dropped, since it no longer matches). Before writing, a crawler whose stored `updated.at` is newer than this tab's copy (or that was removed) is not overwritten: `conflict-banner`.
 - Every name-keyed lookup is an own-property lookup (`DCCPlay.own`); `__proto__`, `constructor` and `prototype` are never used as custom-weapon keys.
 - The roll log from storage is checked entry by entry (bad entries dropped) and every value is escaped.
-- Potions live in `DCCPlay.POTIONS` / `DCCPlay.drink` (doc 11 §7); rest previews are computed with `DCCPlay.rest`.
+- Health and mana come back by amount through `DCCPlay.heal` and `DCCPlay.restoreMana` (no preset items, C1); rest previews are computed with `DCCPlay.rest`.
 - The export code leaves out fields the import rebuilds exactly (default check text, false ticks, own-skill flag 0, Utility kind, reminder penalties), so it stays short.
+
+## Workstream C (content cleanup), 2026-12-10
+
+- C1: the heal sheet's preset buttons are gone (their testids are removed, with the lead's knowledge). The sheet keeps `heal-amount` `heal-minus` `heal-plus` `heal-apply`, `heal-cast`, `mana-amount` `mana-restore` `mana-full`, `rest-hour` `rest-short` `rest-long` `rest-day` and `heal-msg` (plus `sheet-close` and, on a dead crawler, the `revive-*` prompt). Healing by amount never ends an injury.

@@ -1,0 +1,709 @@
+{
+  "version": 1,
+  "about": "Names of the game's characters, monsters and items, which the GM excluded from the whole build on 10 Dec 2026 (project doc 12). Checked by scripts/check-content.mjs, spec C2. Owned by the lead: terms come from the private project docs 06 and 08-11.",
+  "scan": ["src", "scripts", "tests", "dist"],
+  "exclude": ["tests/content/fixtures"],
+  "allow": [
+    {
+      "phrase": "Goblin Explosives",
+      "why": "a skill from the book's skill list; skills are mechanics and stay (GM, 10 Dec 2026)"
+    },
+    {
+      "phrase": "Dungeon Crawler Carl",
+      "why": "the game's title in page metadata; whether it stays is open with the GM. Allowed until decided, so that the character name stays denied everywhere else"
+    }
+  ],
+  "left_out": [
+    {
+      "term": "Ghost",
+      "why": "an NPC's name, but a common English word, and the CSS class .btn.ghost"
+    },
+    {
+      "term": "Rat",
+      "why": "a monster, but a common English word (also inside 'pirate', 'rate')"
+    },
+    {
+      "term": "spell names (Dirt Clod, Fire Fingers, Frost Scar, Shock Treatment, Soul Collector)",
+      "why": "open with the GM whether starting spells count as items; today they are treated as mechanics"
+    }
+  ],
+  "entries": [
+    {
+      "term": "Carl",
+      "category": "character",
+      "source": "doc 11 §9, doc 08 §8"
+    },
+    {
+      "term": "Princess Donut",
+      "category": "character",
+      "source": "doc 11 §9, doc 08 §8"
+    },
+    {
+      "term": "Katia",
+      "category": "character",
+      "source": "doc 11 §9, doc 08 §8"
+    },
+    {
+      "term": "Mordecai",
+      "category": "character",
+      "source": "doc 11 §9, doc 08 §8"
+    },
+    {
+      "term": "Daniel Bautista",
+      "category": "character",
+      "source": "doc 11 §9, doc 08 §8"
+    },
+    {
+      "term": "Bautista",
+      "category": "character",
+      "source": "doc 11 §9, doc 08 §8"
+    },
+    {
+      "term": "Brandon Andrews",
+      "category": "character",
+      "source": "doc 11 §9, doc 08 §8"
+    },
+    {
+      "term": "Chris Andrews",
+      "category": "character",
+      "source": "doc 11 §9, doc 08 §8"
+    },
+    {
+      "term": "Yolanda Martinez",
+      "category": "character",
+      "source": "doc 11 §9, doc 08 §8"
+    },
+    {
+      "term": "Elle McGibbons",
+      "category": "character",
+      "source": "doc 11 §9, doc 08 §8"
+    },
+    {
+      "term": "McGibbons",
+      "category": "character",
+      "source": "doc 11 §9, doc 08 §8"
+    },
+    {
+      "term": "Meadow Lark",
+      "category": "character",
+      "source": "doc 11 §9, doc 08 §8"
+    },
+    {
+      "term": "Brynhild's Daughters",
+      "category": "character",
+      "source": "doc 11 §9, doc 08 §8"
+    },
+    {
+      "term": "Selina Poe Deveraux",
+      "category": "character",
+      "source": "doc 11 §9, doc 08 §8"
+    },
+    {
+      "term": "Selina Poe",
+      "category": "character",
+      "source": "doc 11 §9, doc 08 §8"
+    },
+    {
+      "term": "Mad Driscoll",
+      "category": "character",
+      "source": "doc 11 §9, doc 08 §8"
+    },
+    {
+      "term": "Driscoll",
+      "category": "character",
+      "source": "doc 11 §9, doc 08 §8"
+    },
+    {
+      "term": "Odette",
+      "category": "character",
+      "source": "docs 09 and 11 (show hosts)"
+    },
+    {
+      "term": "Ripper Wonton",
+      "category": "character",
+      "source": "docs 09 and 11 (show hosts)"
+    },
+    {
+      "term": "Prince Maestro",
+      "category": "character",
+      "source": "docs 09 and 11 (show hosts)"
+    },
+    {
+      "term": "Prince Stalwart",
+      "category": "character",
+      "source": "docs 09 and 11 (show hosts)"
+    },
+    {
+      "term": "Princess Formidable",
+      "category": "character",
+      "source": "docs 09 and 11 (show hosts)"
+    },
+    {
+      "term": "Rosetta Thagra",
+      "category": "character",
+      "source": "docs 09 and 11 (show hosts)"
+    },
+    {
+      "term": "Uptown Hal",
+      "category": "character",
+      "source": "docs 09 and 11 (show hosts)"
+    },
+    {
+      "term": "Helene Jbarska",
+      "category": "character",
+      "source": "docs 09 and 11 (show hosts)"
+    },
+    {
+      "term": "Monty Winter",
+      "category": "character",
+      "source": "docs 09 and 11 (show hosts)"
+    },
+    {
+      "term": "Magnificent Troy",
+      "category": "character",
+      "source": "docs 09 and 11 (show hosts)"
+    },
+    {
+      "term": "Huanxin Jinx",
+      "category": "character",
+      "source": "docs 09 and 11 (show hosts)"
+    },
+    {
+      "term": "Shrak",
+      "category": "character",
+      "source": "docs 09 and 11 (show hosts)"
+    },
+    {
+      "term": "Jegbarth",
+      "category": "character",
+      "source": "docs 09 and 11 (show hosts)"
+    },
+    {
+      "term": "Borant",
+      "category": "character",
+      "source": "docs 08, 09, 11 (organisations)"
+    },
+    {
+      "term": "Bopca",
+      "category": "character",
+      "source": "docs 08, 09, 11 (organisations)"
+    },
+    {
+      "term": "Skull Empire",
+      "category": "character",
+      "source": "docs 08, 09, 11 (organisations)"
+    },
+    {
+      "term": "Titan Conglomerate",
+      "category": "character",
+      "source": "docs 08, 09, 11 (organisations)"
+    },
+    {
+      "term": "Icon Industries",
+      "category": "character",
+      "source": "docs 08, 09, 11 (organisations)"
+    },
+    {
+      "term": "Syndicate Standard",
+      "category": "character",
+      "source": "docs 08, 09, 11 (organisations)"
+    },
+    {
+      "term": "Dungeon Crawler After Hours",
+      "category": "character",
+      "source": "doc 09 Table 9, doc 11 §3 (shows)"
+    },
+    {
+      "term": "Death Watch Extreme Dungeon Mayhem",
+      "category": "character",
+      "source": "doc 09 Table 9, doc 11 §3 (shows)"
+    },
+    {
+      "term": "Dungeon Crawl Tactics",
+      "category": "character",
+      "source": "doc 09 Table 9, doc 11 §3 (shows)"
+    },
+    {
+      "term": "Dungeon Sidekicks",
+      "category": "character",
+      "source": "doc 09 Table 9, doc 11 §3 (shows)"
+    },
+    {
+      "term": "Plenty of Plenty",
+      "category": "character",
+      "source": "doc 09 Table 9, doc 11 §3 (shows)"
+    },
+    {
+      "term": "Shadow Boxer",
+      "category": "character",
+      "source": "doc 09 Table 9, doc 11 §3 (shows)"
+    },
+    {
+      "term": "Hot in the Dungeon",
+      "category": "character",
+      "source": "doc 09 Table 9, doc 11 §3 (shows)"
+    },
+    {
+      "term": "Danger Zone with Ripper Wonton",
+      "category": "character",
+      "source": "doc 09 Table 9, doc 11 §3 (shows)"
+    },
+    {
+      "term": "Dungeon Crawler World",
+      "category": "character",
+      "source": "doc 09 Table 9, doc 11 §3 (shows)"
+    },
+    {
+      "term": "Goblin",
+      "category": "monster",
+      "source": "docs 08 and 10"
+    },
+    {
+      "term": "Goblin Engineer",
+      "category": "monster",
+      "source": "docs 08 and 10"
+    },
+    {
+      "term": "Bomb Bard",
+      "category": "monster",
+      "source": "docs 08 and 10"
+    },
+    {
+      "term": "Shamanka",
+      "category": "monster",
+      "source": "docs 08 and 10"
+    },
+    {
+      "term": "Goblin Chieftain",
+      "category": "monster",
+      "source": "docs 08 and 10"
+    },
+    {
+      "term": "Bad Llama",
+      "category": "monster",
+      "source": "docs 08 and 10"
+    },
+    {
+      "term": "Rot Sticker",
+      "category": "monster",
+      "source": "docs 08 and 10"
+    },
+    {
+      "term": "Scatterer",
+      "category": "monster",
+      "source": "docs 08 and 10"
+    },
+    {
+      "term": "Brood Guardian",
+      "category": "monster",
+      "source": "docs 08 and 10"
+    },
+    {
+      "term": "Brindle Grub",
+      "category": "monster",
+      "source": "docs 08 and 10"
+    },
+    {
+      "term": "Brindled Vespa",
+      "category": "monster",
+      "source": "docs 08 and 10"
+    },
+    {
+      "term": "Kobold",
+      "category": "monster",
+      "source": "docs 08 and 10"
+    },
+    {
+      "term": "Kobold Rider",
+      "category": "monster",
+      "source": "docs 08 and 10"
+    },
+    {
+      "term": "Danger Dingo",
+      "category": "monster",
+      "source": "docs 08 and 10"
+    },
+    {
+      "term": "Rage Elemental",
+      "category": "monster",
+      "source": "docs 08 and 10"
+    },
+    {
+      "term": "Troglodyte",
+      "category": "monster",
+      "source": "docs 08 and 10"
+    },
+    {
+      "term": "Ball of Swine",
+      "category": "monster",
+      "source": "docs 08 and 10"
+    },
+    {
+      "term": "Tuskling",
+      "category": "monster",
+      "source": "docs 08 and 10"
+    },
+    {
+      "term": "The Hoarder",
+      "category": "monster",
+      "source": "docs 08 and 10"
+    },
+    {
+      "term": "Prosperity Prophet",
+      "category": "monster",
+      "source": "docs 08 and 10"
+    },
+    {
+      "term": "Beloved Mimic",
+      "category": "monster",
+      "source": "docs 08 and 10"
+    },
+    {
+      "term": "Krakaren",
+      "category": "monster",
+      "source": "docs 08 and 10"
+    },
+    {
+      "term": "The Juicer",
+      "category": "monster",
+      "source": "docs 08 and 10"
+    },
+    {
+      "term": "Werehound",
+      "category": "monster",
+      "source": "docs 08 and 10"
+    },
+    {
+      "term": "Frenzied Gerbil",
+      "category": "monster",
+      "source": "docs 08 and 10"
+    },
+    {
+      "term": "Gobblin' Gator",
+      "category": "monster",
+      "source": "docs 08 and 10"
+    },
+    {
+      "term": "Gobblin Gator",
+      "category": "monster",
+      "source": "docs 08 and 10"
+    },
+    {
+      "term": "Gnawtria",
+      "category": "monster",
+      "source": "docs 08 and 10"
+    },
+    {
+      "term": "Rayzer",
+      "category": "monster",
+      "source": "docs 08 and 10"
+    },
+    {
+      "term": "Riff Roughers",
+      "category": "monster",
+      "source": "docs 08 and 10"
+    },
+    {
+      "term": "Riff Rougher",
+      "category": "monster",
+      "source": "docs 08 and 10"
+    },
+    {
+      "term": "Scat Thug",
+      "category": "monster",
+      "source": "docs 08 and 10"
+    },
+    {
+      "term": "Trash Princess",
+      "category": "monster",
+      "source": "docs 08 and 10"
+    },
+    {
+      "term": "Crib Daddy",
+      "category": "monster",
+      "source": "docs 08 and 10"
+    },
+    {
+      "term": "Hide-Hitter",
+      "category": "monster",
+      "source": "docs 08 and 10"
+    },
+    {
+      "term": "Clurichaun",
+      "category": "monster",
+      "source": "docs 08 and 10"
+    },
+    {
+      "term": "Bogbricks",
+      "category": "monster",
+      "source": "docs 08 and 10"
+    },
+    {
+      "term": "Bogbrick",
+      "category": "monster",
+      "source": "docs 08 and 10"
+    },
+    {
+      "term": "Healing Potion",
+      "category": "item",
+      "source": "docs 08 and 11 §5, §7"
+    },
+    {
+      "term": "Mana Potion",
+      "category": "item",
+      "source": "docs 08 and 11 §5, §7"
+    },
+    {
+      "term": "Good Healing",
+      "category": "item",
+      "source": "docs 08 and 11 §5, §7"
+    },
+    {
+      "term": "Gold Standard",
+      "category": "item",
+      "source": "docs 08 and 11 §5, §7"
+    },
+    {
+      "term": "Supreme Healing",
+      "category": "item",
+      "source": "docs 08 and 11 §5, §7"
+    },
+    {
+      "term": "Heal Severe Injury",
+      "category": "item",
+      "source": "docs 08 and 11 §5, §7"
+    },
+    {
+      "term": "Good Mana Refill",
+      "category": "item",
+      "source": "docs 08 and 11 §5, §7"
+    },
+    {
+      "term": "Heal Pet Potion",
+      "category": "item",
+      "source": "docs 08 and 11 §5, §7"
+    },
+    {
+      "term": "Reptile Repose",
+      "category": "item",
+      "source": "docs 08 and 11 §5, §7"
+    },
+    {
+      "term": "Crawler Biscuit",
+      "category": "item",
+      "source": "docs 08 and 11 §5, §7"
+    },
+    {
+      "term": "Crawler Biscuits",
+      "category": "item",
+      "source": "docs 08 and 11 §5, §7"
+    },
+    {
+      "term": "Pet Biscuit",
+      "category": "item",
+      "source": "docs 08 and 11 §5, §7"
+    },
+    {
+      "term": "Mana Toast",
+      "category": "item",
+      "source": "docs 08 and 11 §5, §7"
+    },
+    {
+      "term": "Murder Dozer",
+      "category": "item",
+      "source": "docs 08 and 11 §5, §7"
+    },
+    {
+      "term": "Copper Chopper",
+      "category": "item",
+      "source": "docs 08 and 11 §5, §7"
+    },
+    {
+      "term": "Hat Couture",
+      "category": "item",
+      "source": "docs 08 and 11 §5, §7"
+    },
+    {
+      "term": "Helping Handwraps",
+      "category": "item",
+      "source": "docs 08 and 11 §5, §7"
+    },
+    {
+      "term": "Overcompensating Kobold",
+      "category": "item",
+      "source": "docs 08 and 11 §5, §7"
+    },
+    {
+      "term": "Exit Strategy Cloak",
+      "category": "item",
+      "source": "docs 08 and 11 §5, §7"
+    },
+    {
+      "term": "Ash Cult",
+      "category": "item",
+      "source": "docs 08 and 11 §5, §7"
+    },
+    {
+      "term": "Crimson Spiderlord",
+      "category": "item",
+      "source": "docs 08 and 11 §5, §7"
+    },
+    {
+      "term": "Wire Stalkers",
+      "category": "item",
+      "source": "docs 08 and 11 §5, §7"
+    },
+    {
+      "term": "Rift Leeches",
+      "category": "item",
+      "source": "docs 08 and 11 §5, §7"
+    },
+    {
+      "term": "Blood Farmers",
+      "category": "item",
+      "source": "docs 08 and 11 §5, §7"
+    },
+    {
+      "term": "Speck of Many Things",
+      "category": "item",
+      "source": "docs 08 and 11 §5, §7"
+    },
+    {
+      "term": "All-Business Bugaboo",
+      "category": "item",
+      "source": "docs 08 and 11 §5, §7"
+    },
+    {
+      "term": "Halo of Temporary Permission",
+      "category": "item",
+      "source": "docs 08 and 11 §5, §7"
+    },
+    {
+      "term": "Ledger of Minor Sins",
+      "category": "item",
+      "source": "docs 08 and 11 §5, §7"
+    },
+    {
+      "term": "Unanswered Prayer",
+      "category": "item",
+      "source": "docs 08 and 11 §5, §7"
+    },
+    {
+      "term": "Scroll of Upgrade",
+      "category": "item",
+      "source": "docs 08 and 11 §5, §7"
+    },
+    {
+      "term": "Pet Carrier",
+      "category": "item",
+      "source": "docs 08 and 11 §5, §7"
+    },
+    {
+      "term": "Lucky Bastard",
+      "category": "item",
+      "source": "docs 08 and 11 §5, §7"
+    },
+    {
+      "term": "Benefactor Box",
+      "category": "item",
+      "source": "docs 08 and 11 §5, §7"
+    },
+    {
+      "term": "potion",
+      "category": "item",
+      "source": "GM decision 10 Dec 2026: no potions in the build",
+      "only": ["src/", "scripts/", "dist/"]
+    },
+    {
+      "term": "potions",
+      "category": "item",
+      "source": "GM decision 10 Dec 2026: no potions in the build",
+      "only": ["src/", "scripts/", "dist/"]
+    },
+    {
+      "term": "Donut",
+      "category": "character",
+      "source": "docs 09 and 11 (left out at first as common words; added after the Phase 0 review, 0 matches in the repo)"
+    },
+    {
+      "term": "Imani",
+      "category": "character",
+      "source": "docs 09 and 11 (left out at first as common words; added after the Phase 0 review, 0 matches in the repo)"
+    },
+    {
+      "term": "Lexis",
+      "category": "character",
+      "source": "docs 09 and 11 (left out at first as common words; added after the Phase 0 review, 0 matches in the repo)"
+    },
+    {
+      "term": "Tucker",
+      "category": "character",
+      "source": "docs 09 and 11 (left out at first as common words; added after the Phase 0 review, 0 matches in the repo)"
+    },
+    {
+      "term": "Kevin",
+      "category": "character",
+      "source": "docs 09 and 11 (left out at first as common words; added after the Phase 0 review, 0 matches in the repo)"
+    },
+    {
+      "term": "Jack",
+      "category": "character",
+      "source": "docs 09 and 11 (left out at first as common words; added after the Phase 0 review, 0 matches in the repo)"
+    },
+    {
+      "term": "Maestro",
+      "category": "character",
+      "source": "docs 09 and 11 (left out at first as common words; added after the Phase 0 review, 0 matches in the repo)"
+    },
+    {
+      "term": "Mimic",
+      "category": "monster",
+      "source": "docs 08 and 10 (added after the Phase 0 review, 0 matches in the repo)"
+    },
+    {
+      "term": "Llama",
+      "category": "monster",
+      "source": "docs 08 and 10 (added after the Phase 0 review, 0 matches in the repo)"
+    },
+    {
+      "term": "Juicer",
+      "category": "monster",
+      "source": "docs 08 and 10 (added after the Phase 0 review, 0 matches in the repo)"
+    },
+    {
+      "term": "Hoarder",
+      "category": "monster",
+      "source": "docs 08 and 10 (added after the Phase 0 review, 0 matches in the repo)"
+    },
+    {
+      "term": "Mongo",
+      "category": "character",
+      "source": "the books; not in the project docs' extracts but well known (lead, Phase 0 review)"
+    },
+    {
+      "term": "Zev",
+      "category": "character",
+      "source": "the books; not in the project docs' extracts but well known (lead, Phase 0 review)"
+    },
+    {
+      "term": "Lucia Mar",
+      "category": "character",
+      "source": "the books; not in the project docs' extracts but well known (lead, Phase 0 review)"
+    },
+    {
+      "term": "Hekla",
+      "category": "character",
+      "source": "the books; not in the project docs' extracts but well known (lead, Phase 0 review)"
+    },
+    {
+      "term": "Prepotente",
+      "category": "character",
+      "source": "the books; not in the project docs' extracts but well known (lead, Phase 0 review)"
+    },
+    {
+      "term": "Florin",
+      "category": "character",
+      "source": "the books; not in the project docs' extracts but well known (lead, Phase 0 review)"
+    }
+  ]
+}

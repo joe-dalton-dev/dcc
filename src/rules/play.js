@@ -327,40 +327,15 @@ var DCCPlay = (function () {
     var r = clone(rec); r.state.mana -= k;
     return touch(r);
   }
-  // Restore mana (potions, SPEC B20-AC2): an amount or 'full'; never above max (INT) [04 §3]
+  // Restore mana (SPEC B20-AC2, C1-AC2): an amount or 'full'; never above max (INT) [04 §3]
   function restoreMana(rec, n) {
     var r = clone(rec);
     r.state.mana = n === 'full' ? r.stats.INT.enh : r.state.mana + int(n, 0, 9999, 0);
     return touch(capMana(r));
   }
 
-  // Potions, Atlas sample loot, doc 11 §7: slots healed, mana restored, injuries mended
-  var POTIONS = {
-    healing: { name: 'Healing Potion', slots: 5 },
-    good: { name: 'Good Healing', slots: 6 },
-    gold: { name: 'Gold Standard', slots: 7, mends: 'Minor Injury' },
-    supreme: { name: 'Supreme', slots: 8 },
-    severe: { name: 'Heal Severe Injury', slots: 9, mendsAll: true },
-    mana: { name: 'Mana Potion', mana: 'full' },
-    goodmana: { name: 'Good Mana Refill', mana: 15, rounds: 10 }
-  };
-  // Drink a potion: a new record (heals end Dying; mana capped at max)
-  function drink(rec, id) {
-    var pt = own(POTIONS, id); if (!pt) throw new Error('potion');
-    var r = rec;
-    if (pt.slots) r = heal(r, pt.slots);
-    if (pt.mana) r = restoreMana(r, pt.mana);
-    if (pt.mends) { r = clone(r); endReminder(r, pt.mends); }
-    if (pt.mendsAll) r = mendInjuries(r);
-    return r === rec ? clone(rec) : r;
-  }
-  // Heal Severe Injury potion, doc 11 §7: heals 9 slots and mends all injuries (lead fix round 1)
+  // Injury reminder names (Minor, Major and the two Long-Term ones) [04 §2]
   var INJURY_NAMES = ['Minor Injury', 'Major Injury', 'Long-Term Minor Injury', 'Long-Term Major Injury'];
-  function mendInjuries(rec) {
-    var r = clone(rec);
-    r.state.reminders = r.state.reminders.filter(function (x) { return INJURY_NAMES.indexOf(x.t) < 0; });
-    return touch(r);
-  }
 
   // ---------------------------------------------------------------- export / import [SPEC B11-AC3, data model]
 
@@ -566,7 +541,7 @@ var DCCPlay = (function () {
     difficulty: difficulty, degree: degree, degreeLabel: degreeLabel, isHit: isHit, check: check,
     damage: damage, applyDamage: applyDamage, evadeDamage: evadeDamage,
     fromCode: fromCode, derive: derive, attackInfo: attackInfo, heal: heal, takeSlots: takeSlots, setSlots: setSlots, tickDying: tickDying,
-    rest: rest, mendInjuries: mendInjuries, POTIONS: POTIONS, drink: drink, addReminder: addReminder, addUntried: addUntried, loadStored: loadStored, LIMITS: LIMITS, own: own, MAX_DCT1: MAX_DCT1, MAX_DCC5: MAX_DCC5, INJURY_NAMES: INJURY_NAMES, spendMana: spendMana, restoreMana: restoreMana,
+    rest: rest, addReminder: addReminder, addUntried: addUntried, loadStored: loadStored, LIMITS: LIMITS, own: own, MAX_DCT1: MAX_DCT1, MAX_DCC5: MAX_DCC5, INJURY_NAMES: INJURY_NAMES, spendMana: spendMana, restoreMana: restoreMana,
     exportCode: exportCode, importExport: importExport, upgrade: upgrade, sanitize: sanitize, sameCrawler: sameCrawler, newId: newId
   };
 })();

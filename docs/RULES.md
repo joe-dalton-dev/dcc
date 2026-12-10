@@ -71,8 +71,8 @@ Condensed from the DCC RPG project docs 01–04, 11 and 12 (GM rulings). Doc and
 - Green 100–66%, yellow 66–33%, red 33–0%.
 - Popularity tracked from Floor 2; everyone starts at 0.
 
-## Potions (Atlas, sample loot) [11 §7]
-- Healing Potion 5 slots; Good Healing 6; Gold Standard 7 (+ mends a Minor Injury); Supreme 8; Heal Severe Injury 9. Mana Potion: full. Good Mana Refill: 15 mana per round for 10 rounds.
+## Healing items (GM, 10 Dec 2026)
+- The tools ship no potions or other preset items. Health is healed by a number of slots (B4: never above 10, at least 1 slot ends Dying) and mana is restored by an amount or to full (never above max). The GM decides what any item they hand out does.
 
 ## Advancement [02 §8]
 - Tick a skill whenever you attempt a check with it, success or fail. Passive skills mostly don't get ticks.

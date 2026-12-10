@@ -93,6 +93,8 @@ tests/unit/             node:test unit tests for the rules modules
 tests/e2e/<page>/       Playwright (Python) browser checks against dist/<page>.html
 tests/golden/           golden crawlers, hand-checked against the rules docs
 scripts/test.sh         build plus every suite; exit 0 only if all pass
+scripts/check-content.mjs  the content denylist check (spec C2)
+content/denylist.json   the game's names that must not appear; lead-owned, terms from project docs 06, 08-11
 vendor/                 test-only libraries: fonts, PDF libs, axe-core (npm ci in vendor/)
 .github/workflows/ci.yml   the pipeline
 .github/settings/       prepared GitHub settings (rulesets, Renovate), applied by the GM by hand
@@ -104,7 +106,7 @@ reports/                test output (git-ignored); verify-*.md and review-*.md a
 
 ```bash
 npm ci && (cd vendor && npm ci)    # dev tools; test-only browser libraries
-npm run lint                       # ESLint, Prettier check and Python lint
+npm run lint                       # ESLint, Prettier, Python lint and the content denylist check
 npm run test:unit                  # unit tests with enforced coverage, per rules module
 node build.mjs                     # build both pages into dist/
 bash scripts/test.sh               # build, unit tests and both browser suites (needs Playwright + Chromium); not lint, coverage or security
@@ -114,7 +116,7 @@ bash scripts/test.sh               # build, unit tests and both browser suites (
 
 Job names carry the plan's step numbers. Each step needs the one before it, so a failure stops everything after it.
 
-1. `1 Lint, format and content`: ESLint, Prettier and ruff. The content denylist check joins this step with the content cleanup (spec C2).
+1. `1 Lint, format and content`: ESLint, Prettier, ruff and the content denylist check (spec C2). The build job also runs the content check on `dist/`.
 2. `2 Unit tests and coverage`: 95% of lines and branches per rules module (`scripts/coverage.mjs`, with thresholds in `package.json`).
 3. `3 Build`.
 4. (Integration tests in Cloudflare's local runtime: from Phase 2, once Workers exist.)

@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "scan": ["tree"],
+  "entries": [
+    {
+      "term": "Zorbulon",
+      "category": "monster"
+    },
+    {
+      "category": "item"
+    }
+  ]
+}

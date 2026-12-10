@@ -19,6 +19,8 @@ tests/e2e/builder/      Playwright (Python, sync API) against dist/builder.html
 tests/e2e/tracker/      Playwright against dist/tracker.html (workstream B)
 tests/support/common.py shared Playwright setup (fonts, PDF libs, downloads stub)
 scripts/test.sh         builds, then runs every suite; exit code 0 only if all pass
+scripts/check-content.mjs  content denylist check (spec C2); reads content/denylist.json
+content/denylist.json   the game's names that must not appear (lead-owned data, spec C2)
 reports/                JSON results written by test runs (git-ignored)
 prior-art/              the published v1 builder and the lead's draft patch: reference only
 vendor/node_modules     html2canvas 1.4.1, jspdf 4.2.1, axe-core, @fontsource fonts (for tests only)
@@ -110,6 +112,35 @@ Keep every id, class and `data-*` attribute that v1 has. New or changed markup:
 - Viewports: 1200×900 and 390×800 (N1). Collect `pageerror` and console errors (except `net::` resource errors) and fail N8 on any.
 - Randomised tests use a fixed seed printed at the start.
 - Unit tests: `node --test tests/unit/`, using `node:test` and `node:assert/strict`, `require('../../src/rules/rules.js')` via `createRequire`.
+
+## Content check contract (`scripts/check-content.mjs`, spec C2)
+
+Node ES module, no dependencies, no network.
+
+```
+node scripts/check-content.mjs [--denylist <file>] [--root <dir>] [path ...]
+```
+
+- Defaults: `--root` is the repository root, and `--denylist` is `<root>/content/denylist.json`. A `--denylist` value given on the command line is relative to the current directory. With no paths, it scans the denylist's `scan` list. Scan paths are relative to `--root`.
+- `exclude` always wins. An excluded path is never read, even when it is passed directly as an argument.
+- A term is printed as the denylist writes it, not as found in the file.
+- Word characters are Unicode letters, marks and digits. Anything else, including `_`, `-` and `.`, is a boundary, and so is a change from a lowercase to an uppercase letter (camelCase). Plural and possessive endings, separators and apostrophes follow spec C2-AC2.
+- A path may be a directory, which is walked recursively, or a file. `exclude` prefixes, relative to `--root`, are never read.
+- Each match prints one line to stdout: `<path relative to root>:<line>:<column>: "<term>" (<category>)`, with 1-based line and column.
+- Skipped scan paths print `skipped (missing): <path>`, and skipped symbolic links print `skipped (symlink): <path>`. Symbolic links are never followed.
+- `scan`, `exclude` and `only` paths are normalised (`./x/`, `/x/`, `x` and `x/y/..` all mean `x`). An `exclude` that normalises to the whole root, or a scan path outside `--root`, is a denylist or usage error (exit 2). In the denylist, a leading `/` means "from the root". On the command line, an absolute path is a real filesystem path: inside `--root` it is used, and outside it is an error.
+- Text extensions are listed in spec C2-AC5, matched case-insensitively.
+- The last line is a summary: `content check: <n> match(es) in <files> file(s), <scanned> file(s) scanned`.
+- Exit codes: 0 when there are no matches, 1 when there is at least one, and 2 on a usage or denylist error, with the message on stderr.
+- Denylist JSON:
+  - `version` (1);
+  - `scan` (paths);
+  - `exclude` (path prefixes);
+  - `allow` (`[{phrase, why}]`);
+  - `entries` (`[{term, category, source?, only?}]`).
+
+  Extra keys are ignored: for example, `left_out` lists terms deliberately not denied, with their reasons. `only` holds path prefixes, relative to `--root`. A missing or empty `entries` list is a denylist error (exit 2).
+- npm script `check:content` runs it with the defaults. `npm run lint` includes it.
 
 ## Coverage gate contract (`scripts/coverage.mjs`, plan "Testing in the pipeline", step 2)
 
