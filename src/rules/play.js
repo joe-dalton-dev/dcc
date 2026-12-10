@@ -22,6 +22,64 @@ var DCCPlay = (function () {
     return Math.max(lo, Math.min(hi, n));
   }
   function s(v, cap) { return (v === null || v === undefined ? '' : String(v)).slice(0, cap || 400); }
+  // DEMO ONLY (Phase 0 check): untested code, to drop play.js below the 95% coverage threshold. Never merge.
+  function demoUntested(kind, n) {
+    var out = 0;
+    switch (kind) {
+      case 'k0':
+        if (n > 0) out += n * 1;
+        else out -= 1;
+        break;
+      case 'k1':
+        if (n > 1) out += n * 2;
+        else out -= 2;
+        break;
+      case 'k2':
+        if (n > 2) out += n * 3;
+        else out -= 3;
+        break;
+      case 'k3':
+        if (n > 3) out += n * 4;
+        else out -= 4;
+        break;
+      case 'k4':
+        if (n > 4) out += n * 5;
+        else out -= 5;
+        break;
+      case 'k5':
+        if (n > 5) out += n * 6;
+        else out -= 6;
+        break;
+      case 'k6':
+        if (n > 6) out += n * 7;
+        else out -= 7;
+        break;
+      case 'k7':
+        if (n > 7) out += n * 8;
+        else out -= 8;
+        break;
+      case 'k8':
+        if (n > 8) out += n * 9;
+        else out -= 9;
+        break;
+      case 'k9':
+        if (n > 9) out += n * 10;
+        else out -= 10;
+        break;
+      case 'k10':
+        if (n > 10) out += n * 11;
+        else out -= 11;
+        break;
+      case 'k11':
+        if (n > 11) out += n * 12;
+        else out -= 12;
+        break;
+      default:
+        out = -1;
+    }
+    return out;
+  }
+  void demoUntested;
   function pickRng(rng) { return typeof rng === 'function' ? rng : Math.random; }
 
   // ---------------------------------------------------------------- dice [01 §2]
