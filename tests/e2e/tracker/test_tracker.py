@@ -1646,13 +1646,17 @@ def t_r2_mana_high_max(page):
 
 HEAL_SHEET_CONTROLS = {'heal-amount', 'heal-minus', 'heal-plus', 'heal-apply', 'heal-cast',
                        'mana-amount', 'mana-restore', 'mana-full', 'rest-hour', 'rest-short', 'rest-long', 'rest-day'}
-SHEET_CLOSE = 'sheet-close'  # docs/TRACKER-UI.md section 4: closes either sheet; allowed in the heal sheet, not required
+# allowed in the heal sheet, not required: sheet-close (docs/TRACKER-UI.md section 4, closes either sheet) and heal-msg (C1-AC1 lists it;
+# it only shows after a heal or rest)
+HEAL_SHEET_OPTIONAL = {'sheet-close', 'heal-msg'}
+# C1-AC1 (d234b12): what counts as an interactive element
+INTERACTIVE = ('button, input, select, textarea, a, [data-act], [role="button"], [role="link"], [role="menuitem"], [tabindex]')
 
 
 def heal_sheet_controls(page):
-    """data-testid of every button, input, select and textarea inside sheet-heal ('(none)' when it has no testid)."""
-    return page.evaluate("""() => { const s = document.querySelector('[data-testid="sheet-heal"]');
-        return s ? [...s.querySelectorAll('button, input, select, textarea')].map(e => e.getAttribute('data-testid') || '(none)') : null; }""")
+    """data-testid of every interactive element inside sheet-heal ('(none)' when it has no testid)."""
+    return page.evaluate("""(sel) => { const s = document.querySelector('[data-testid="sheet-heal"]');
+        return s ? [...s.querySelectorAll(sel)].map(e => e.getAttribute('data-testid') || '(none)') : null; }""", INTERACTIVE)
 
 
 def t_c1_heal_sheet(page):
@@ -1663,7 +1667,7 @@ def t_c1_heal_sheet(page):
     open_heal(page)
     ids = heal_sheet_controls(page)
     got = set(ids or [])
-    extra = sorted(got - HEAL_SHEET_CONTROLS - {SHEET_CLOSE})
+    extra = sorted(got - HEAL_SHEET_CONTROLS - HEAL_SHEET_OPTIONAL)
     missing = sorted(HEAL_SHEET_CONTROLS - got)
     dupes = sorted({i for i in (ids or []) if ids.count(i) > 1})
     check('C1-AC1 the heal sheet holds exactly the listed controls (heal, Cast Heal, restore mana, four rests) and no others',
@@ -1676,6 +1680,22 @@ def t_c1_heal_sheet(page):
     check('C1-AC1 heal-msg in the heal sheet says what the heal did (+2 slots, capped at 10/10)',
           shown(msg) and '10/10' in txt(msg) and cur(page)['state']['slotsLost'] == 0, f'heal-msg {txt(msg)!r}, state {cur(page)["state"]["slotsLost"]}')
     close_sheet(page)
+
+
+def t_c1_cant_act(page):
+    """C1-AC6: the Can't act card says any healing ends Dying (by amount, an ally's healing, or an item the GM hands out),
+    so an ally is not named as the only way, and no potion is named."""
+    fresh(page, [2])
+    select(page, 'Marcus')
+    edit(page, 'edit-health', 0)  # 0 slots starts Dying (B15)
+    tab(page, 'status')
+    card = T(page, 'cant-act')
+    t = txt(card)
+    check("C1-AC6 the Can't act card shows while Dying", shown(card) and cur(page)['state']['dying'] is not None, t)
+    check("C1-AC6 the Can't act card says healing ends Dying", re.search(r'heal', t, re.I) and re.search(r'ends? Dying', t, re.I), t)
+    check("C1-AC6 the Can't act card names healing by amount, an ally's healing and an item the GM hands out",
+          re.search(r'amount', t, re.I) and re.search(r'\bally|\ballies', t, re.I) and re.search(r'\bitem', t, re.I) and 'GM' in t, t)
+    check("C1-AC6 the Can't act card names no potion", not re.search(r'potion', t, re.I), t)
 
 
 INJURIES = ['Minor Injury', 'Major Injury', 'Long-Term Minor Injury', 'Long-Term Major Injury']
@@ -1858,6 +1878,7 @@ def main():
                 section('R-B16', t_r2_mana_high_max, page)
                 section('C1-AC1', t_c1_heal_sheet, page)
                 section('C1-AC4', t_c1_injuries, page)
+                section('C1-AC6', t_c1_cant_act, page)
                 section('V-N3', t_r2_toast_and_mod, page)
                 if vp[0] == 1200:  # the slow play-built long-list run once
                     section('R-B1', t_r2_long_lists_ui, page)

@@ -7,7 +7,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 
@@ -57,9 +58,37 @@ const ITEMS = [
   'tree/code/items.mjs:2:4: "Quaxle Tonic" (item)', // tab, other case
   'tree/code/items.mjs:3:4: "Quaxle Tonic" (item)', // hyphen
   'tree/code/items.mjs:4:4: "Quaxle Tonic" (item)', // a run of space, hyphen, space, tab, space
+  'tree/code/items.mjs:5:4: "Quaxle Tonic" (item)', // "QuaxleTonic": a PascalCase join (C2-AC2 as of d234b12)
 ];
 const NOTES = ['tree/docs/notes.md:4:3: "Zorbulon" (monster)'];
-const EXTS = ['js', 'mjs', 'cjs', 'html', 'css', 'json', 'md', 'py', 'sh', 'txt', 'yml', 'yaml', 'svg'];
+// C2-AC5 text extensions (as of d234b12): one tree/ext/sample.<ext> each, plus upper.TS and upper.HTML
+const EXTS = [
+  'js',
+  'mjs',
+  'cjs',
+  'jsx',
+  'ts',
+  'tsx',
+  'mts',
+  'cts',
+  'html',
+  'htm',
+  'css',
+  'json',
+  'jsonc',
+  'json5',
+  'toml',
+  'xml',
+  'md',
+  'py',
+  'sh',
+  'txt',
+  'csv',
+  'yml',
+  'yaml',
+  'svg',
+  'webmanifest',
+];
 const EXT_COL = {
   js: 4,
   mjs: 4,
@@ -74,8 +103,24 @@ const EXT_COL = {
   yml: 4,
   yaml: 4,
   svg: 48,
+  jsx: 4,
+  ts: 4,
+  tsx: 4,
+  mts: 4,
+  cts: 4,
+  htm: 4,
+  jsonc: 4,
+  json5: 4,
+  toml: 3,
+  xml: 4,
+  csv: 3,
+  webmanifest: 12,
 };
-const EXT_LINES = EXTS.map((e) => `tree/ext/sample.${e}:1:${EXT_COL[e]}: "Zorbulon" (monster)`);
+const EXT_LINES = [
+  ...EXTS.map((e) => `tree/ext/sample.${e}:1:${EXT_COL[e]}: "Zorbulon" (monster)`),
+  'tree/ext/upper.HTML:1:4: "Zorbulon" (monster)',
+  'tree/ext/upper.TS:1:4: "Zorbulon" (monster)',
+];
 const ALL_TREE = [...CREATURES, ...ITEMS, ...NOTES, ...EXT_LINES].sort();
 
 // ---------------------------------------------------------------- C2-AC1 output and exit codes
@@ -83,7 +128,7 @@ test('C2-AC1 each match prints `path:line:column: "term" (category)`, then a one
   const res = fixture('tree/code');
   assert.equal(res.status, 1, show(res));
   assert.deepEqual(matches(res), [...CREATURES, ...ITEMS].sort(), show(res));
-  assert.deepEqual(summary(res), { matches: 10, files: 2, scanned: 2 }, show(res));
+  assert.deepEqual(summary(res), { matches: 11, files: 2, scanned: 2 }, show(res));
 });
 
 test('C2-AC1 no match: exit 0, no match lines, and the summary still printed', () => {
@@ -98,8 +143,8 @@ test('C2-AC1 C2-AC7 with no paths it scans the denylist `scan` list (relative to
   assert.equal(res.status, 1, show(res));
   assert.deepEqual(matches(res), ALL_TREE, show(res));
   assert.deepEqual(skipped(res), ['skipped (missing): missing-dir'], show(res));
-  // 17 text files read: creatures.js, items.mjs, notes.md, clean.txt and 13 in tree/ext; 16 of them have matches
-  assert.deepEqual(summary(res), { matches: 24, files: 16, scanned: 17 }, show(res));
+  // 31 text files read: creatures.js, items.mjs, notes.md, clean.txt and 27 in tree/ext; 30 of them have matches
+  assert.deepEqual(summary(res), { matches: 39, files: 30, scanned: 31 }, show(res));
 });
 
 test('C2-AC1 match lines go to stdout, nothing about matches goes to stderr', () => {
@@ -147,20 +192,78 @@ test('C2-AC2 word characters are Unicode letters, marks and digits; `_`, `-` and
   assert.deepEqual(summary(res), { matches: 4, files: 1, scanned: 1 }, show(res));
 });
 
-test('C2-AC2 a space in a term matches any run of spaces, tabs or hyphens; joined words do not match', () => {
+// words/forms.txt, one form per line (NBSP is U+00A0, ’ is U+2019); every match starts before any non-ASCII character
+const FORMS = [
+  'words/forms.txt:1:1: "Zorbulon" (monster)', // Zorbulons
+  'words/forms.txt:2:1: "Zorbulon" (monster)', // Zorbulones
+  'words/forms.txt:3:1: "Zorbulon" (monster)', // Zorbulon's
+  'words/forms.txt:4:1: "Zorbulon" (monster)', // Zorbulon’s
+  'words/forms.txt:5:3: "Zorbulon" (monster)', // doZorbulon
+  'words/forms.txt:6:1: "Zorbulon" (monster)', // zorbulonList
+  'words/forms.txt:7:1: "Zorbulon" (monster)', // ZorbulonEngine
+  'words/forms.txt:8:1: "Quaxle Tonic" (item)', // quaxleTonic
+  // 9 Zorbulonx, 10 xzorbulon: no match
+  'words/forms.txt:11:1: "Quaxle Tonic" (item)', // Quaxle<NBSP>Tonic
+  'words/forms.txt:12:1: "Quaxle Tonic" (item)', // Quaxle&nbsp;Tonic
+  'words/forms.txt:13:1: "Quaxle Tonic" (item)', // Quaxle_Tonic
+  'words/forms.txt:14:1: "Quaxle Tonic" (item)', // Quaxle-Tonic
+  'words/forms.txt:15:1: "Quaxle Tonic" (item)', // Quaxle_-&nbsp;<NBSP> <TAB>-Tonic
+  'words/forms.txt:16:1: "Snorf-Gadget" (gear)', // Snorf Gadget: a hyphenated term in its spaced form
+  'words/forms.txt:17:1: "Snorf-Gadget" (gear)', // snorf_gadget
+  'words/forms.txt:18:1: "Mog\'s Lantern" (item)', // Mog’s Lantern: a straight apostrophe in the term, curly in the file
+  'words/forms.txt:19:1: "Mog\'s Lantern" (item)', // mog's lantern
+  // 20 quaxletonic, 21 "ratio pirate Ärat rat9": no match
+  'words/forms.txt:22:5: "Zorbulon" (monster)', // the Zorbulon’s den
+];
+const formsRun = () => fixture('words/forms.txt');
+const formLines = (res, nums) =>
+  matches(res).filter((l) => nums.includes(Number(/^words\/forms\.txt:(\d+):/.exec(l)?.[1])));
+const expectedLines = (nums) =>
+  FORMS.filter((l) => nums.includes(Number(/^words\/forms\.txt:(\d+):/.exec(l)[1]))).sort();
+
+test("C2-AC2 plurals and possessives match: Zorbulons, Zorbulones, Zorbulon's, Zorbulon’s", () => {
+  const res = formsRun();
+  assert.deepEqual(formLines(res, [1, 2, 3, 4, 22]), expectedLines([1, 2, 3, 4, 22]), show(res));
+});
+
+test('C2-AC2 camelCase and PascalCase joins are word boundaries: doZorbulon, zorbulonList, ZorbulonEngine, quaxleTonic', () => {
+  const res = formsRun();
+  assert.deepEqual(formLines(res, [5, 6, 7, 8]), expectedLines([5, 6, 7, 8]), show(res));
+});
+
+test('C2-AC2 lowercase on both sides is not a camel boundary: Zorbulonx, xzorbulon and quaxletonic do not match', () => {
+  const res = formsRun();
+  assert.deepEqual(formLines(res, [9, 10, 20]), [], show(res));
+});
+
+test('C2-AC2 separators between words: NBSP, &nbsp;, _, - and runs of them; a hyphenated term matches its spaced form', () => {
+  const res = formsRun();
+  const nums = [11, 12, 13, 14, 15, 16, 17];
+  assert.deepEqual(formLines(res, nums), expectedLines(nums), show(res));
+});
+
+test('C2-AC2 an apostrophe in a term matches a straight or a curly apostrophe', () => {
+  const res = formsRun();
+  assert.deepEqual(formLines(res, [18, 19]), expectedLines([18, 19]), show(res));
+});
+
+test('C2-AC2 the forms file as a whole: every expected match and nothing else (ratio, pirate, Ärat, rat9 stay clean)', () => {
+  const res = formsRun();
+  assert.equal(res.status, 1, show(res));
+  assert.deepEqual(matches(res), [...FORMS].sort(), show(res));
+  assert.deepEqual(summary(res), { matches: 18, files: 1, scanned: 1 }, show(res));
+});
+
+test('C2-AC2 a space in a term matches any run of spaces, tabs or hyphens, and a PascalCase join (QuaxleTonic)', () => {
   const res = fixture('tree/code/items.mjs');
   assert.deepEqual(matches(res), ITEMS, show(res));
-  assert.ok(
-    !matches(res).some((l) => l.startsWith('tree/code/items.mjs:5:')),
-    '"QuaxleTonic" is one word\n' + show(res),
-  );
 });
 
 test('C2-AC2 a term split across two lines is not matched (files are checked line by line)', () => {
   const res = fixture('tree/code/items.mjs');
   const lines67 = matches(res).filter((l) => /^tree\/code\/items\.mjs:[67]:/.test(l));
   assert.deepEqual(lines67, [], show(res));
-  assert.deepEqual(summary(res), { matches: 4, files: 1, scanned: 1 }, show(res));
+  assert.deepEqual(summary(res), { matches: 5, files: 1, scanned: 1 }, show(res));
 });
 
 // ---------------------------------------------------------------- C2-AC3 allow phrases
@@ -187,7 +290,7 @@ test('C2-AC5 paths under `exclude` are never read', () => {
   const res = fixture('tree');
   assert.ok(!res.stdout.includes('tree/skipme'), show(res));
   assert.equal(res.status, 1, show(res));
-  assert.deepEqual(summary(res), { matches: 24, files: 16, scanned: 17 }, show(res));
+  assert.deepEqual(summary(res), { matches: 39, files: 30, scanned: 31 }, show(res));
 });
 
 test('C2-AC5 `exclude` always wins: an excluded file passed directly is never read, nor counted as scanned', () => {
@@ -225,11 +328,85 @@ test('C2-AC5 binary files and files outside the text extensions are skipped', ()
   assert.deepEqual(summary(res), { matches: 0, files: 0, scanned: 0 }, show(res));
 });
 
-test('C2-AC5 every text extension (.js .mjs .cjs .html .css .json .md .py .sh .txt .yml .yaml .svg) is checked', () => {
+// ---------------------------------------------------------------- C2-AC5 path normalisation and symbolic links
+/** A temporary folder, removed after the test */
+function tempDir(t) {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'dcc-content-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  return dir;
+}
+const PATH_FORMS = {
+  './x/': (p) => `./${p}/`,
+  '/x/': (p) => `/${p}/`,
+  x: (p) => p,
+  'x/y/..': (p) => `${p}/y/..`,
+};
+for (const [label, f] of Object.entries(PATH_FORMS)) {
+  test(`C2-AC5 scan, exclude and only paths written as ${label} mean the same path`, (t) => {
+    const dl = path.join(tempDir(t), 'denylist.json');
+    writeFileSync(
+      dl,
+      JSON.stringify({
+        version: 1,
+        scan: [f('tree/code'), f('tree/docs')],
+        exclude: [f('tree/docs')],
+        entries: [
+          { term: 'Zorbulon', category: 'monster' },
+          { term: 'Glimmerwick', category: 'gear', only: [f('tree/code')] },
+        ],
+      }),
+    );
+    const res = run(['--denylist', dl, '--root', FIX]);
+    assert.equal(res.status, 1, show(res));
+    // no allow list here, so "The Zorbulon Dance" (line 5) and "zorbulon DANCE" (line 6) match too; tree/docs is excluded
+    assert.deepEqual(
+      matches(res),
+      [
+        'tree/code/creatures.js:2:6: "Zorbulon" (monster)',
+        'tree/code/creatures.js:5:8: "Zorbulon" (monster)',
+        'tree/code/creatures.js:6:25: "Zorbulon" (monster)',
+        'tree/code/creatures.js:6:4: "Zorbulon" (monster)',
+        'tree/code/creatures.js:7:4: "Glimmerwick" (gear)',
+      ],
+      show(res),
+    );
+    assert.deepEqual(skipped(res), [], show(res));
+    assert.deepEqual(summary(res), { matches: 5, files: 1, scanned: 2 }, show(res));
+  });
+}
+
+test('C2-AC5 symbolic links are never followed (made at test time; skipped where the OS cannot make them)', (t) => {
+  const dir = tempDir(t);
+  mkdirSync(path.join(dir, 'real'));
+  mkdirSync(path.join(dir, 'scan'));
+  writeFileSync(path.join(dir, 'real', 'target.txt'), 'A Zorbulon behind a link.\n');
+  writeFileSync(path.join(dir, 'scan', 'plain.txt'), 'Nothing to see here.\n');
+  try {
+    symlinkSync(path.join(dir, 'real'), path.join(dir, 'scan', 'linkdir'), 'dir');
+    symlinkSync(path.join(dir, 'real', 'target.txt'), path.join(dir, 'scan', 'linkfile.txt'), 'file');
+  } catch (e) {
+    t.skip(`this OS cannot create symbolic links here (${e.code || e.message}); C2-AC5 symlink case not checked`);
+    return;
+  }
+  const dl = path.join(dir, 'denylist.json');
+  writeFileSync(
+    dl,
+    JSON.stringify({ version: 1, scan: ['scan'], entries: [{ term: 'Zorbulon', category: 'monster' }] }),
+  );
+  const res = run(['--denylist', dl, '--root', dir]);
+  assert.equal(res.status, 0, 'neither the linked folder nor the linked file is read\n' + show(res));
+  assert.deepEqual(matches(res), [], show(res));
+  assert.deepEqual(summary(res), { matches: 0, files: 0, scanned: 1 }, show(res));
+  const direct = run(['--denylist', dl, '--root', dir, 'scan/linkfile.txt', 'scan/linkdir']);
+  assert.notEqual(direct.status, 2, show(direct));
+  assert.deepEqual(matches(direct), [], 'a link passed directly is not followed either\n' + show(direct));
+});
+
+test('C2-AC5 every text extension is checked, case-insensitively (.TS and .HTML too)', () => {
   const res = fixture('tree/ext');
   assert.equal(res.status, 1, show(res));
   assert.deepEqual(matches(res), [...EXT_LINES].sort(), show(res));
-  assert.deepEqual(summary(res), { matches: 13, files: 13, scanned: 13 }, show(res));
+  assert.deepEqual(summary(res), { matches: 27, files: 27, scanned: 27 }, show(res));
 });
 
 // ---------------------------------------------------------------- C2-AC6 bad denylists

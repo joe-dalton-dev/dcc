@@ -4,7 +4,7 @@
 // Every expected value comes from those docs; every test name starts with its requirement id
 // ("N4" hostile input, "DM" data model: DCT1 export code, upgrades, field validation and caps).
 // Dice go through an injected rng only; where a test checks the default rng (Math.random) it stubs it.
-// Potions (DCCPlay.POTIONS, DCCPlay.drink) are deliberately not tested: the GM removes them in Phase 0.
+// There are no potions (spec C1, GM 10 Dec 2026): health and mana come back through heal and restoreMana (see content.c1.test.mjs).
 // Run: node --test tests/unit/*.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
