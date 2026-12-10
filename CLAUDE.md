@@ -91,6 +91,8 @@ tests/unit/             node:test unit tests for the rules modules
 tests/e2e/<page>/       Playwright (Python) browser checks against dist/<page>.html
 tests/golden/           golden crawlers, hand-checked against the rules docs
 scripts/test.sh         build plus every suite; exit 0 only if all pass
+scripts/check-content.mjs  the content denylist check (spec C2)
+content/denylist.json   the game's names that must not appear; lead-owned, terms from project docs 06, 08-11
 vendor/                 test-only libraries: fonts, PDF libs, axe-core (npm ci in vendor/)
 .github/workflows/ci.yml   the pipeline
 .github/settings/       prepared GitHub settings (rulesets, Renovate), applied by the GM by hand
@@ -102,7 +104,7 @@ reports/                test output (git-ignored; verify and review reports are 
 
 ```bash
 npm ci && (cd vendor && npm ci)    # dev tools; test-only browser libraries
-npm run lint                       # ESLint, Prettier check and Python lint
+npm run lint                       # ESLint, Prettier, Python lint and the content denylist check
 npm run test:unit                  # unit tests with enforced coverage
 node build.mjs                     # build both pages into dist/
 bash scripts/test.sh               # everything, as in CI (needs Playwright + Chromium)

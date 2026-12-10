@@ -19,6 +19,8 @@ tests/e2e/builder/      Playwright (Python, sync API) against dist/builder.html
 tests/e2e/tracker/      Playwright against dist/tracker.html (workstream B)
 tests/support/common.py shared Playwright setup (fonts, PDF libs, downloads stub)
 scripts/test.sh         builds, then runs every suite; exit code 0 only if all pass
+scripts/check-content.mjs  content denylist check (spec C2); reads content/denylist.json
+content/denylist.json   the game's names that must not appear (lead-owned data, spec C2)
 reports/                JSON results written by test runs (git-ignored)
 prior-art/              the published v1 builder and the lead's draft patch: reference only
 vendor/node_modules     html2canvas 1.4.1, jspdf 2.5.1, @fontsource fonts (for tests only)
@@ -110,3 +112,27 @@ Keep every id, class and `data-*` attribute that v1 has. New or changed markup:
 - Viewports: 1200×900 and 390×800 (N1). Collect `pageerror` and console errors (except `net::` resource errors) and fail N8 on any.
 - Randomised tests use a fixed seed printed at the start.
 - Unit tests: `node --test tests/unit/`, using `node:test` and `node:assert/strict`, `require('../../src/rules/rules.js')` via `createRequire`.
+
+## Content check contract (`scripts/check-content.mjs`, spec C2)
+
+Node ES module, no dependencies, no network.
+
+```
+node scripts/check-content.mjs [--denylist <file>] [--root <dir>] [path ...]
+```
+
+- Defaults: `--denylist content/denylist.json`, `--root` the repository root. With no paths, it scans the denylist's `scan` list. Paths are relative to `--root`.
+- A path may be a directory, which is walked recursively, or a file. `exclude` prefixes, relative to `--root`, are never read.
+- Each match prints one line to stdout: `<path relative to root>:<line>:<column>: "<term>" (<category>)`, with 1-based line and column.
+- Skipped scan paths print `skipped (missing): <path>`.
+- The last line is a summary: `content check: <n> match(es) in <files> file(s), <scanned> file(s) scanned`.
+- Exit codes: 0 when there are no matches, 1 when there is at least one, and 2 on a usage or denylist error, with the message on stderr.
+- Denylist JSON:
+  - `version` (1);
+  - `scan` (paths);
+  - `exclude` (path prefixes);
+  - `allow` (`[{phrase, why}]`);
+  - `entries` (`[{term, category, source?, only?}]`).
+
+  Extra keys are ignored. `only` holds path prefixes, relative to `--root`.
+- npm script `check:content` runs it with the defaults. `npm run lint` includes it.

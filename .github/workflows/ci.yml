@@ -72,6 +72,9 @@ jobs:
         with:
           node-version: ${{ env.NODE_VERSION }}
       - run: node build.mjs
+      # Spec C2-AC8: the built pages carry none of the game's characters, items or monsters.
+      - name: Content check on the built pages
+        run: node scripts/check-content.mjs dist
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: dist

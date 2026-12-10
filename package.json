@@ -6,7 +6,7 @@
     "node": ">=22.12"
   },
   "scripts": {
-    "lint": "npm run lint:js && npm run lint:format && npm run lint:py",
+    "lint": "npm run lint:js && npm run lint:format && npm run lint:py && npm run check:content",
     "lint:js": "eslint .",
     "lint:format": "prettier --check .",
     "lint:py": "ruff check .",
@@ -14,7 +14,8 @@
     "test:unit:rules": "node --test --experimental-test-coverage --test-coverage-include=src/rules/rules.js --test-coverage-lines=95 --test-coverage-branches=95 tests/unit/*.test.mjs",
     "test:unit:play": "node --test --experimental-test-coverage --test-coverage-include=src/rules/play.js --test-coverage-lines=95 --test-coverage-branches=95 tests/unit/*.test.mjs",
     "build": "node build.mjs",
-    "test": "bash scripts/test.sh"
+    "test": "bash scripts/test.sh",
+    "check:content": "node scripts/check-content.mjs"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",

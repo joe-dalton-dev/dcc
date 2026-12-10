@@ -172,11 +172,64 @@ Must have: B1–B8, B11, B13–B16, B18–B20, and the data model. Can slip: B9,
 - AC1. Plus and minus buttons change AI Favor; it never goes below 0.
 - AC2. Attacks and spells that list an AI Favor number show it as a tag. The app awards nothing by itself.
 
-### B20. Gear, potions and Popularity
+### B20. Gear, healing items and Popularity
 - AC1. Each stat has an unenhanced and an enhanced score. The enhanced score drives the mod, slot value, max mana and Evade.
-- AC2. "Heal N slots" and "restore mana" (an amount, or full) cover every Atlas potion.
+- AC2. "Heal N slots" and "restore mana" (an amount, or full) cover any healing or mana item the GM hands out. There are no preset potions (C1, GM 10 Dec 2026).
 - AC3. The Health Bar is green from 100% to 66%, yellow to 33% and red below, and each slot also shows its percentage, so colour is never the only signal.
 - AC4. Popularity is a counter with plus and minus, shown from Floor 2.
+
+---
+
+## Workstream C: Content cleanup (plan Phase 0)
+
+Source: the plan "DCC Crawler Tools: Public Demo on Cloudflare", Phase 0, and the GM's decisions of 10 December 2026, recorded in project doc 12:
+- the game's characters, items and monsters are excluded from both sites, the private table included;
+- the build ships no sample monsters and no potions;
+- the tracker's potion buttons come out, and health and mana are restored by amount;
+- skills, backgrounds, debuffs and Popularity are mechanics and stay.
+
+Still open with the GM, so not part of this workstream:
+- the game's title in page metadata;
+- a fourth sample crawler;
+- whether the starting spell names count as items.
+
+### C1. No potions in the tracker
+
+Objective: health and mana come back by amount, with no preset potions.
+
+- AC1. The heal sheet has no potion buttons. It keeps "Heal N slots" (`heal-amount`, `heal-minus`, `heal-plus`, `heal-apply`), Cast Heal (`heal-cast`), "Restore mana" by an amount or to full (`mana-amount`, `mana-restore`, `mana-full`), the four rests and `heal-msg`. Together these cover any potion the GM hands out.
+- AC2. `DCCPlay` exports no potion table and no drink function. `heal(record, slots)` and `restoreMana(record, amount | 'full')` are the ways health and mana come back, with the same caps as before: slots never above 10, mana never above max (INT) or below 0, and at least 1 slot healed ends Dying (B4).
+- AC3. Healing a dead crawler by amount, or resting, still asks `Bring <name> back? (GM's call)` first (`revive-prompt`, `revive-yes`, `revive-no`).
+- AC4. Injuries end through the rests that end them (unchanged), or when the player clears the reminder by hand (`reminder-clear`). Nothing ends an injury as a side effect of healing by amount.
+- AC5. Every other workstream B check still passes, at 390 px and 1200 px, light and dark, with zero console errors.
+
+### C2. Content denylist check
+
+Objective: none of the game's characters, items or monsters can reach the code, sample data, tests or built pages unnoticed.
+
+- AC1. `node scripts/check-content.mjs` reads the denylist `content/denylist.json` and reports every match in the paths it names. A match is printed as `path:line:column: "<term>" (<category>)`, the run ends with a one-line summary, and it exits 1 when there is any match and 0 when there is none.
+- AC2. Matching ignores letter case and needs a whole-word match: a term is not matched inside a longer word ("rat" does not match "ratio" or "pirate"). A space inside a term matches any run of spaces, tabs or hyphens between the words. Files are checked line by line, so a term split across two lines is not matched.
+- AC3. A phrase in the denylist's `allow` list is blanked out before matching, case-insensitively. Example: the skill "Goblin Explosives" is a mechanic and stays, even though "Goblin" is denied.
+- AC4. An entry with an `only` list of path prefixes is checked only in those paths. Example: the generic word "potion" is denied in shipped code (`src/`, `scripts/`, `dist/`) but may appear in test names and prose.
+- AC5. Paths under `exclude` are never read. A scan path that does not exist is listed as skipped, not as an error. Binary files (anything outside the text extensions .js .mjs .cjs .html .css .json .md .py .sh .txt .yml .yaml .svg) are skipped.
+- AC6. The check exits 2 with a clear message when the denylist is missing or malformed: not JSON, no `entries`, or an entry without a `term`. It never exits 0 in that case.
+- AC7. `--denylist <file>` and `--root <dir>` override the defaults, and extra arguments replace the scan paths, so tests can point it at fixtures. A file passed directly as a scan path is checked even if it is not under a default path.
+- AC8. CI runs the check on the sources in step 1 (`npm run lint`) and on the built pages in step 3. The repository is clean: the check passes on `src/`, `scripts/`, `tests/` and `dist/`.
+- AC9. The denylist holds the names in project docs 06 and 08 to 11: notable crawlers and NPCs, show hosts, monsters and bosses, and named items, potions and gear. Terms that would also match generic English or a kept mechanic are left out or paired with an `allow` phrase, and the denylist says why for each.
+
+### Denylist file format (`content/denylist.json`)
+
+```json
+{
+  "version": 1,
+  "scan": ["src", "scripts", "tests", "dist"],
+  "exclude": ["tests/content/fixtures"],
+  "allow": [{ "phrase": "Goblin Explosives", "why": "skill name, a mechanic (doc 12, 10 Dec 2026)" }],
+  "entries": [{ "term": "Healing Potion", "category": "item" }, { "term": "potion", "category": "item", "only": ["src/", "scripts/", "dist/"] }]
+}
+```
+
+The lead owns this file, because its terms come from the private project docs. Tests use their own fixture denylists under `tests/content/fixtures/`, never this file's terms.
 
 ---
 
