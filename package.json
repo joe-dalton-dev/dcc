@@ -1,0 +1,26 @@
+{
+  "name": "dcc-crawler-tools",
+  "private": true,
+  "license": "MIT",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "scripts": {
+    "lint": "npm run lint:js && npm run lint:format && npm run lint:py",
+    "lint:js": "eslint .",
+    "lint:format": "prettier --check .",
+    "lint:py": "ruff check .",
+    "test:unit": "npm run test:unit:rules && npm run test:unit:play",
+    "test:unit:rules": "node scripts/coverage.mjs --file src/rules/rules.js --lines 95 --branches 95",
+    "test:unit:play": "node scripts/coverage.mjs --file src/rules/play.js --lines 95 --branches 95",
+    "build": "node build.mjs",
+    "test": "bash scripts/test.sh"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "eslint": "10.16.0",
+    "eslint-plugin-html": "8.2.1",
+    "globals": "17.15.0",
+    "prettier": "3.10.2"
+  }
+}

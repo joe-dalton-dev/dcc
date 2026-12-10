@@ -21,7 +21,7 @@ tests/support/common.py shared Playwright setup (fonts, PDF libs, downloads stub
 scripts/test.sh         builds, then runs every suite; exit code 0 only if all pass
 reports/                JSON results written by test runs (git-ignored)
 prior-art/              the published v1 builder and the lead's draft patch: reference only
-vendor/node_modules     html2canvas 1.4.1, jspdf 2.5.1, @fontsource fonts (for tests only)
+vendor/node_modules     html2canvas 1.4.1, jspdf 4.2.1, axe-core, @fontsource fonts (for tests only)
 ```
 
 Ownership: the test writer writes only under `tests/`. The builder writes only `src/`, `build.mjs` and `scripts/`. Nobody but the lead runs `git commit`.
@@ -29,7 +29,7 @@ Ownership: the test writer writes only under `tests/`. The builder writes only `
 ## Build
 
 - `node build.mjs` reads each `src/<page>/index.html`, replaces the exact marker `/*@@RULES@@*/` (which sits inside a `<script>` element) with the full text of `src/rules/rules.js`, and writes `dist/<page>.html`. No other transformation, no npm dependencies.
-- Pages stay single-file (N7): all CSS and JS inline; only Google Fonts and the two PDF libraries (cdnjs html2canvas 1.4.1, jspdf 2.5.1 UMD) load from outside, exactly as in the v1 builder.
+- Pages stay single-file (N7): all CSS and JS inline; only Google Fonts and the two PDF libraries (cdnjs html2canvas 1.4.1, jspdf 4.2.1 UMD (2.5.1 until Phase 0, see spec A6-AC5)) load from outside, exactly as in the v1 builder.
 - The published page runs inside the Claude artifact viewer. Downloads use `await window.claude.use('downloads')` then `.save({filename, data})` exactly as v1 does. Never rely on `localStorage` without try/catch.
 
 ## Rules module contract (`src/rules/rules.js`)
@@ -110,3 +110,19 @@ Keep every id, class and `data-*` attribute that v1 has. New or changed markup:
 - Viewports: 1200×900 and 390×800 (N1). Collect `pageerror` and console errors (except `net::` resource errors) and fail N8 on any.
 - Randomised tests use a fixed seed printed at the start.
 - Unit tests: `node --test tests/unit/`, using `node:test` and `node:assert/strict`, `require('../../src/rules/rules.js')` via `createRequire`.
+
+## Coverage gate contract (`scripts/coverage.mjs`, plan "Testing in the pipeline", step 2)
+
+Node ES module, no dependencies, no network. It wraps Node's built-in test coverage, so that a coverage threshold can never pass by accident.
+
+```
+node scripts/coverage.mjs --file <path> --lines <n> --branches <n> [--tests <file> ...]
+```
+
+- `--file`: the one source file whose coverage is enforced, relative to the current directory. It is normalised (`./src/a.js`, `src//a.js` and `src/x/../a.js` all mean `src/a.js`). If it does not exist, the gate prints `coverage gate: <path> not found` to stderr and exits 2. It never passes on a missing file.
+- If the test run passes but no test loaded the file, so that the coverage report has no entry for it, the gate prints `coverage gate: <path> was not loaded by any test` to stderr and exits 1. A file no test loads never passes as "100%".
+- `--lines`, `--branches`: whole numbers from 0 to 100. Missing or invalid values exit 2.
+- `--tests`: the test files to run, which may be repeated. The default is every `tests/unit/*.test.mjs`. If no test file is found, it exits 2.
+- Otherwise it runs `node --test --experimental-test-coverage --test-coverage-include=<file> --test-coverage-lines=<n> --test-coverage-branches=<n> <tests>` and passes the output through. It exits 0 only when every test passes, both thresholds are met, and the file was loaded. Otherwise it exits non-zero.
+- Its first line is `coverage gate: <path> lines >= <n>% branches >= <n>%`.
+- The thresholds live in `package.json` (`test:unit:*` scripts). Lowering one needs the GM's approval, recorded in the PR.

@@ -3,7 +3,7 @@ Usage: python3 scripts/smoke_builder.py [dist/builder.html]
 Walks a human questions-path build and an animal build to Finish, checks dead-end backgrounds,
 the roll button, back-edit warnings, Level 1 / Evade+Dodge / untrained note in every format,
 PDF downloads (and that nothing on the PDF page is cut off), a v1 party code, and 390 px width."""
-import sys, os, json, base64, random
+import sys, os, base64, random
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, 'tests', 'support'))
 from common import setup  # read-only use of the shared Playwright setup

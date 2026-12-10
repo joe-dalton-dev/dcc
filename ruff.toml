@@ -1,0 +1,8 @@
+# Python lint for the Playwright browser checks and smoke scripts (CI step 1).
+# Correctness only: syntax errors (E9) and pyflakes (F): undefined names, unused imports, redefinitions.
+# The accepted test code uses a dense style, so style rules stay off; Prettier does not cover Python.
+target-version = "py312"
+extend-exclude = ["prior-art", "vendor", "dist", "reports", "node_modules"]
+
+[lint]
+select = ["E9", "F"]

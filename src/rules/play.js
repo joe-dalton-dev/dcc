@@ -22,7 +22,6 @@ var DCCPlay = (function () {
     return Math.max(lo, Math.min(hi, n));
   }
   function s(v, cap) { return (v === null || v === undefined ? '' : String(v)).slice(0, cap || 400); }
-  function signed(n) { return n < 0 ? MINUS + ' ' + (-n) : '+ ' + n; }
   function pickRng(rng) { return typeof rng === 'function' ? rng : Math.random; }
 
   // ---------------------------------------------------------------- dice [01 §2]

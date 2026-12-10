@@ -65,6 +65,7 @@ Root cause (reproduced, confirmed by the GM): after no-double-dipping, some back
 - AC2. Each page renders fonts, stats, Health Bar, attacks and up to 15 skills with nothing cut off, on A4 and Letter.
 - AC3. Where downloads are unavailable, the button explains what to do instead and the page doesn't break.
 - AC4. Values on the PDF match the preview for all golden crawlers.
+- AC5. (Phase 0, GM 10 Dec 2026) The PDF libraries the builder page loads are free of known advisories: jsPDF 4.2.1 or later (was 2.5.1, which has critical and high advisories) and html2canvas 1.4.1. The page loads the same versions as `vendor/package-lock.json`, which CI audits, so the browser checks test what the page loads. A test fails if the version in a page's library URL differs from the vendor lockfile.
 
 ### A7. Evade includes Dodge
 - AC1. A crawler with Dodge shows Evade as d20 + DEX mod + its Dodge rank on the preview, PDF and text sheet.
@@ -419,7 +420,7 @@ One record per crawler. Anything derivable (mods, slot value, max mana, Evade, a
 | ID | Requirement | Check |
 |---|---|---|
 | N1 | Works on a 390 px phone and a 1200 px laptop, light and dark mode | Screenshots at both sizes and themes |
-| N2 | Tap targets ≥ 44 px; visible focus; every control labelled; no colour-only meaning | axe-core + keyboard run |
+| N2 | Tap targets ≥ 44 px; visible focus; every control labelled; no colour-only meaning. Text, including text glyphs such as the builder's rank dots, meets 4.5:1 contrast on its background in light and dark mode (Phase 0 review) | axe-core + keyboard run + a computed-contrast check for glyph text that axe skips |
 | N3 | Black, gold and red game-show look, Bungee and Barlow | Screenshot review vs builder |
 | N4 | Typed names and notes escaped; codes validated field by field and capped | Hostile-input tests |
 | N5 | A failed save is shown, never silent; reload keeps state | Reload test; storage-blocked test |

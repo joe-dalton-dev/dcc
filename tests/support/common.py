@@ -1,5 +1,7 @@
-import os,base64
-V='/home/claude/dcc/vendor/node_modules'
+import os
+# repository root from this file's own location (tests/support/common.py), so any checkout path works
+ROOT=os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+V=os.path.join(ROOT,'vendor','node_modules')
 FONTS={'bungee-400':f'{V}/@fontsource/bungee/files/bungee-latin-400-normal.woff2',
  'barlow-400':f'{V}/@fontsource/barlow/files/barlow-latin-400-normal.woff2',
  'barlow-600':f'{V}/@fontsource/barlow/files/barlow-latin-600-normal.woff2',

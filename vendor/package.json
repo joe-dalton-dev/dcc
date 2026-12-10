@@ -13,7 +13,8 @@
     "@fontsource/barlow": "^5.3.1",
     "@fontsource/barlow-condensed": "^5.3.1",
     "@fontsource/bungee": "^5.3.1",
+    "axe-core": "^4.14.1",
     "html2canvas": "^1.4.1",
-    "jspdf": "^2.5.1"
+    "jspdf": "4.2.1"
   }
 }
