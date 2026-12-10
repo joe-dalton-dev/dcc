@@ -430,6 +430,81 @@ test('C2-AC6 a usage error (--denylist with no file) exits 2 with a message on s
   assert.ok(res.stderr.trim().length > 0, show(res));
 });
 
+// ---------------------------------------------------------------- C2-AC6 slips that would switch the check off
+/** A denylist in a temp folder: the fixture terms, scanning `tree`, with the given changes */
+function tempDenylist(t, changes) {
+  const dl = path.join(tempDir(t), 'denylist.json');
+  const base = { version: 1, scan: ['tree'], entries: [{ term: 'Zorbulon', category: 'monster' }] };
+  writeFileSync(dl, JSON.stringify({ ...base, ...changes }));
+  return dl;
+}
+
+for (const ex of ['.', '/', '', 'src/..', './']) {
+  test(`C2-AC6 an exclude that normalises to the whole root (${JSON.stringify(ex)}) exits 2 with a message on stderr`, (t) => {
+    const res = run(['--denylist', tempDenylist(t, { exclude: [ex] }), '--root', FIX]);
+    assert.equal(res.status, 2, show(res));
+    assert.ok(res.stderr.trim().length > 0, show(res));
+  });
+}
+
+test('C2-AC6 a scan path outside --root in the denylist (../loose) exits 2 with a message on stderr', (t) => {
+  // --root is tree/, and ../loose (fixtures/loose) holds a match: it must be an error, never read or skipped quietly
+  const res = run(['--denylist', tempDenylist(t, { scan: ['code', '../loose'] }), '--root', path.join(FIX, 'tree')]);
+  assert.equal(res.status, 2, show(res));
+  assert.ok(res.stderr.trim().length > 0, show(res));
+});
+
+test('C2-AC6 a scan path outside --root on the command line (../x, or x/../../y) exits 2 with a message on stderr', () => {
+  for (const arg of ['../loose/direct.txt', 'code/../../loose/direct.txt']) {
+    const res = run(['--denylist', BASIC, '--root', path.join(FIX, 'tree'), arg]);
+    assert.equal(res.status, 2, `${arg}\n` + show(res));
+    assert.ok(res.stderr.trim().length > 0, `${arg}\n` + show(res));
+  }
+});
+
+test('C2-AC6 an absolute scan path outside --root on the command line exits 2 with a message on stderr', () => {
+  const res = run(['--denylist', BASIC, '--root', path.join(FIX, 'tree'), path.join(FIX, 'loose', 'direct.txt')]);
+  assert.equal(res.status, 2, show(res));
+  assert.ok(res.stderr.trim().length > 0, show(res));
+});
+
+test('C2-AC6 a skipped symbolic link prints `skipped (symlink): <path>`, met in a walk or passed directly', (t) => {
+  const dir = tempDir(t);
+  mkdirSync(path.join(dir, 'real'));
+  mkdirSync(path.join(dir, 'scan'));
+  writeFileSync(path.join(dir, 'real', 'target.txt'), 'A Zorbulon behind a link.\n');
+  writeFileSync(path.join(dir, 'scan', 'plain.txt'), 'Nothing to see here.\n');
+  try {
+    symlinkSync(path.join(dir, 'real'), path.join(dir, 'scan', 'linkdir'), 'dir');
+    symlinkSync(path.join(dir, 'real', 'target.txt'), path.join(dir, 'scan', 'linkfile.txt'), 'file');
+  } catch (e) {
+    t.skip(`this OS cannot create symbolic links here (${e.code || e.message}); C2-AC6 symlink line not checked`);
+    return;
+  }
+  const dl = path.join(dir, 'denylist.json');
+  writeFileSync(
+    dl,
+    JSON.stringify({ version: 1, scan: ['scan'], entries: [{ term: 'Zorbulon', category: 'monster' }] }),
+  );
+  const links = (res) => res.lines.filter((l) => l.startsWith('skipped (symlink): ')).sort();
+  const walked = run(['--denylist', dl, '--root', dir]);
+  assert.equal(walked.status, 0, show(walked));
+  assert.deepEqual(
+    links(walked),
+    ['skipped (symlink): scan/linkdir', 'skipped (symlink): scan/linkfile.txt'],
+    'met in a walk\n' + show(walked),
+  );
+  assert.deepEqual(summary(walked), { matches: 0, files: 0, scanned: 1 }, show(walked));
+  const direct = run(['--denylist', dl, '--root', dir, 'scan/linkfile.txt', 'scan/linkdir']);
+  assert.equal(direct.status, 0, show(direct));
+  assert.deepEqual(
+    links(direct),
+    ['skipped (symlink): scan/linkdir', 'skipped (symlink): scan/linkfile.txt'],
+    'passed directly\n' + show(direct),
+  );
+  assert.deepEqual(summary(direct), { matches: 0, files: 0, scanned: 0 }, show(direct));
+});
+
 // ---------------------------------------------------------------- C2-AC7 overrides
 test('C2-AC7 extra arguments replace the scan paths', () => {
   const res = fixture('tree/docs');

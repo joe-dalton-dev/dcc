@@ -128,7 +128,7 @@ node scripts/check-content.mjs [--denylist <file>] [--root <dir>] [path ...]
 - A path may be a directory, which is walked recursively, or a file. `exclude` prefixes, relative to `--root`, are never read.
 - Each match prints one line to stdout: `<path relative to root>:<line>:<column>: "<term>" (<category>)`, with 1-based line and column.
 - Skipped scan paths print `skipped (missing): <path>`, and skipped symbolic links print `skipped (symlink): <path>`. Symbolic links are never followed.
-- `scan`, `exclude` and `only` paths are normalised (`./x/`, `/x/`, `x` and `x/y/..` all mean `x`). An `exclude` that normalises to the whole root, or a scan path outside `--root`, is a denylist or usage error (exit 2).
+- `scan`, `exclude` and `only` paths are normalised (`./x/`, `/x/`, `x` and `x/y/..` all mean `x`). An `exclude` that normalises to the whole root, or a scan path outside `--root`, is a denylist or usage error (exit 2). In the denylist, a leading `/` means "from the root". On the command line, an absolute path is a real filesystem path: inside `--root` it is used, and outside it is an error.
 - Text extensions are listed in spec C2-AC5, matched case-insensitively.
 - The last line is a summary: `content check: <n> match(es) in <files> file(s), <scanned> file(s) scanned`.
 - Exit codes: 0 when there are no matches, 1 when there is at least one, and 2 on a usage or denylist error, with the message on stderr.
