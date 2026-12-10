@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Browser tests for the Party Tracker stage 1 (SPEC workstream B, B1-B20, N1, N2, N4, N5, N6, N8).
+"""Browser tests for the Party Tracker stage 1 (SPEC workstream B, B1-B20, N1, N2, N4, N5, N6, N8) and C1 (health and mana by amount).
 
 Usage: python3 tests/e2e/tracker/test_tracker.py [dist/tracker.html]
 Env:   DCC_SEED (default 20261209; dice are driven by window.__dccTracker.setRng, the seed only labels the run)
@@ -559,20 +559,8 @@ def t_heal_rest(page):
     check('B4-AC3 mana never over max', cur(page)['state']['mana'] == 6, cur(page)['state']['mana'])
     edit(page, 'edit-mana', -3)
     check('B4-AC3 mana never below 0', cur(page)['state']['mana'] == 0, cur(page)['state']['mana'])
-    # B20-AC2 potions
-    for tid, add in [('potion-healing', 5), ('potion-good', 6), ('potion-gold', 7), ('potion-supreme', 8), ('potion-severe', 9)]:
-        edit(page, 'edit-health', 1)
-        open_heal(page)
-        T(page, tid).click()
-        close_sheet(page)
-        check(f'B20-AC2 {tid} heals {add} slots (capped at 10)', 10 - cur(page)['state']['slotsLost'] == min(10, 1 + add), cur(page)['state']['slotsLost'])
-    add_reminder(page, 'Minor Injury')
-    edit(page, 'edit-health', 1)
-    open_heal(page)
-    T(page, 'potion-gold').click()
-    close_sheet(page)
-    check('B20-AC2 Gold Standard mends a Minor Injury', 'Minor Injury' not in reminder_names(cur(page)), reminder_names(cur(page)))
-    for tid, start, want in [('potion-mana', 0, 6), ('potion-goodmana', 0, 6), ('mana-full', 1, 6)]:
+    # B20-AC2 C1: health and mana come back by amount (no preset potions)
+    for tid, start, want in [('mana-full', 1, 6)]:
         edit(page, 'edit-mana', start)
         open_heal(page)
         T(page, tid).click()
@@ -1580,7 +1568,7 @@ def t_r2_heal_dead(page):
         for _ in range(3):
             T(page, 'dying-tick').click()
         check('B3-AC4 crawler is dead before the heal test', cur(page)['state'].get('dead') is True)
-        for what in ('heal-apply', 'rest-hour', 'potion-healing'):
+        for what in ('heal-apply', 'rest-hour'):
             open_heal(page)
             if what == 'heal-apply':
                 fill(T(page, 'heal-amount'), 2)
@@ -1592,6 +1580,23 @@ def t_r2_heal_dead(page):
             if shown(T(page, 'revive-no')):
                 T(page, 'revive-no').click()
             check(f'B4-AC1 R-B19 {what}: No keeps the crawler dead', cur(page)['state'].get('dead') is True and cur(page)['state']['slotsLost'] == 10)
+            close_sheet(page)
+        # C1-AC3: healing by amount, or any of the four rests, asks "Bring <name> back? (GM's call)" first
+        for what in ('heal-apply', 'rest-hour', 'rest-short', 'rest-long', 'rest-day'):
+            open_heal(page)
+            if what == 'heal-apply':
+                fill(T(page, 'heal-amount'), 2)
+            T(page, what).click()
+            st = cur(page)['state']
+            p = txt(T(page, 'revive-prompt'))
+            asked = (st.get('dead') is True and st['slotsLost'] == 10 and "Bring Rex back? (GM's call)" in p
+                     and shown(T(page, 'revive-yes')) and shown(T(page, 'revive-no')))
+            if shown(T(page, 'revive-no')):
+                T(page, 'revive-no').click()
+            st = cur(page)['state']
+            check(f"C1-AC3 {what} on a dead crawler asks \"Bring Rex back? (GM's call)\"; No keeps the crawler dead",
+                  asked and st.get('dead') is True and st['slotsLost'] == 10 and not shown(T(page, 'revive-prompt')),
+                  f'prompt {p!r}, dead {st.get("dead")}, slotsLost {st["slotsLost"]}, dialogs {dialogs}')
             close_sheet(page)
         open_heal(page)
         fill(T(page, 'heal-amount'), 2)
@@ -1622,16 +1627,95 @@ def t_r2_unfinished(page):
     check('B1-AC1 R-B14 unfinished code is still imported', any(r['identity']['name'] == 'Unfin' for r in recs(page)), msg)
 
 
-def t_r2_goodmana(page):
-    """B20-AC2 R-B16: Good Mana Refill gives +15 on a crawler whose max mana is above 15."""
+def t_r2_mana_high_max(page):
+    """B20-AC2 B4-AC3 R-B16 (scenario kept without the potion, C1): restoring mana by amount on a crawler whose max mana is above 15."""
     fresh(page, [2])
     select(page, 'Marcus')
     edit(page, 'edit-stat-INT-enh', 20)
     edit(page, 'edit-mana', 0)
     open_heal(page)
-    T(page, 'potion-goodmana').click()
+    fill(T(page, 'mana-amount'), 15)
+    T(page, 'mana-restore').click()
     close_sheet(page)
-    check('B20-AC2 R-B16 Good Mana Refill restores 15 mana (max 20)', cur(page)['state']['mana'] == 15, cur(page)['state']['mana'])
+    check('B20-AC2 R-B16 restore 15 mana by amount gives 15 (max 20)', cur(page)['state']['mana'] == 15, cur(page)['state']['mana'])
+    open_heal(page)
+    T(page, 'mana-full').click()
+    close_sheet(page)
+    check('B20-AC2 B4-AC3 R-B16 restore to full gives max mana 20', cur(page)['state']['mana'] == 20, cur(page)['state']['mana'])
+
+
+HEAL_SHEET_CONTROLS = {'heal-amount', 'heal-minus', 'heal-plus', 'heal-apply', 'heal-cast',
+                       'mana-amount', 'mana-restore', 'mana-full', 'rest-hour', 'rest-short', 'rest-long', 'rest-day'}
+SHEET_CLOSE = 'sheet-close'  # docs/TRACKER-UI.md section 4: closes either sheet; allowed in the heal sheet, not required
+
+
+def heal_sheet_controls(page):
+    """data-testid of every button, input, select and textarea inside sheet-heal ('(none)' when it has no testid)."""
+    return page.evaluate("""() => { const s = document.querySelector('[data-testid="sheet-heal"]');
+        return s ? [...s.querySelectorAll('button, input, select, textarea')].map(e => e.getAttribute('data-testid') || '(none)') : null; }""")
+
+
+def t_c1_heal_sheet(page):
+    """C1-AC1: the heal sheet holds the listed controls and no others (no preset potion buttons); heal-msg shows what a heal did."""
+    fresh(page, [2])
+    select(page, 'Marcus')  # slot 2, max mana 6, has Heal
+    edit(page, 'edit-health', 9)
+    open_heal(page)
+    ids = heal_sheet_controls(page)
+    got = set(ids or [])
+    extra = sorted(got - HEAL_SHEET_CONTROLS - {SHEET_CLOSE})
+    missing = sorted(HEAL_SHEET_CONTROLS - got)
+    dupes = sorted({i for i in (ids or []) if ids.count(i) > 1})
+    check('C1-AC1 the heal sheet holds exactly the listed controls (heal, Cast Heal, restore mana, four rests) and no others',
+          ids is not None and not extra and not missing and not dupes, f'controls {ids}; extra {extra}; missing {missing}; duplicated {dupes}')
+    check('C1-AC1 no potion control anywhere on the page', page.locator('[data-testid^="potion"]').count() == 0,
+          page.evaluate("""() => [...document.querySelectorAll('[data-testid^="potion"]')].map(e => e.getAttribute('data-testid'))"""))
+    fill(T(page, 'heal-amount'), 2)
+    T(page, 'heal-apply').click()
+    msg = page.locator('[data-testid="sheet-heal"] [data-testid="heal-msg"]')
+    check('C1-AC1 heal-msg in the heal sheet says what the heal did (+2 slots, capped at 10/10)',
+          shown(msg) and '10/10' in txt(msg) and cur(page)['state']['slotsLost'] == 0, f'heal-msg {txt(msg)!r}, state {cur(page)["state"]["slotsLost"]}')
+    close_sheet(page)
+
+
+INJURIES = ['Minor Injury', 'Major Injury', 'Long-Term Minor Injury', 'Long-Term Major Injury']
+
+
+def t_c1_injuries(page):
+    """C1-AC4: nothing ends an injury as a side effect of healing by amount (or Cast Heal, or restoring mana); reminder-clear does."""
+    fresh(page, [2])
+    select(page, 'Marcus')  # max mana 6, has Heal
+    for kind in INJURIES:
+        add_reminder(page, kind)
+    check('C1-AC4 four injuries are in Reminders before healing', sorted(reminder_names(cur(page))) == sorted(INJURIES), reminder_names(cur(page)))
+    edit(page, 'edit-health', 3)
+    open_heal(page)
+    fill(T(page, 'heal-amount'), 5)
+    T(page, 'heal-apply').click()
+    close_sheet(page)
+    s = cur(page)['state']
+    check('C1-AC4 healing by amount leaves every injury in Reminders', s['slotsLost'] == 2 and sorted(reminder_names(cur(page))) == sorted(INJURIES),
+          f'slotsLost {s["slotsLost"]}, reminders {reminder_names(cur(page))}')
+    open_heal(page)
+    T(page, 'heal-cast').click()
+    close_sheet(page)
+    s = cur(page)['state']
+    check('C1-AC4 Cast Heal leaves every injury in Reminders', s['slotsLost'] == 0 and s['mana'] == 5 and sorted(reminder_names(cur(page))) == sorted(INJURIES),
+          f'slotsLost {s["slotsLost"]}, mana {s["mana"]}, reminders {reminder_names(cur(page))}')
+    edit(page, 'edit-mana', 0)
+    open_heal(page)
+    fill(T(page, 'mana-amount'), 2)
+    T(page, 'mana-restore').click()
+    close_sheet(page)
+    open_heal(page)
+    T(page, 'mana-full').click()
+    close_sheet(page)
+    check('C1-AC4 restoring mana (an amount, then full) leaves every injury in Reminders',
+          cur(page)['state']['mana'] == 6 and sorted(reminder_names(cur(page))) == sorted(INJURIES), f'mana {cur(page)["state"]["mana"]}, reminders {reminder_names(cur(page))}')
+    tab(page, 'status')
+    page.locator('[data-testid="reminder"][data-name="Minor Injury"] [data-testid="reminder-clear"]').first.click()
+    check('C1-AC4 reminder-clear ends that injury by hand and leaves the others', sorted(reminder_names(cur(page))) == sorted(INJURIES[1:]),
+          reminder_names(cur(page)))
 
 
 AXE_PATHS = [ROOT + '/vendor/node_modules/axe-core/axe.min.js']
@@ -1771,7 +1855,9 @@ def main():
                 section('R-B6', t_r2_rank0, page)
                 section('R-B19', t_r2_heal_dead, page)
                 section('R-B14', t_r2_unfinished, page)
-                section('R-B16', t_r2_goodmana, page)
+                section('R-B16', t_r2_mana_high_max, page)
+                section('C1-AC1', t_c1_heal_sheet, page)
+                section('C1-AC4', t_c1_injuries, page)
                 section('V-N3', t_r2_toast_and_mod, page)
                 if vp[0] == 1200:  # the slow play-built long-list run once
                     section('R-B1', t_r2_long_lists_ui, page)
