@@ -8,7 +8,8 @@ Every check id starts with the AC id it covers. Exit code 1 if any check failed.
 """
 import sys, os, re, json, base64, random, subprocess, time, traceback
 
-ROOT = '/home/claude/dcc'
+# repository root from this file's own location (tests/e2e/<page>/), so any checkout path works
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 sys.path.insert(0, ROOT + '/tests/support')
 from common import setup  # noqa: E402
 from playwright.sync_api import sync_playwright  # noqa: E402

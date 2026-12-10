@@ -13,9 +13,10 @@ visible text the spec requires. Expected values are hand-computed from docs/RULE
   Sam    (golden 3) STR 6 +3, CON 2 +1 (slot 1), DEX 3 +2, Dodge 2 (Evade +4), Handgun rk 3, Tuba Swing (custom), mana 5
   Whiskers (golden 4, animal, AI Favor 0), Dana (golden 5) Pugilism "AI Favor 2 if no Damage Effect"
 """
-import sys, os, re, json, base64, subprocess, time, traceback, copy
+import sys, os, re, json, base64, subprocess, traceback, copy
 
-ROOT = '/home/claude/dcc'
+# repository root from this file's own location (tests/e2e/<page>/), so any checkout path works
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 sys.path.insert(0, ROOT + '/tests/support')
 from common import setup  # noqa: E402
 from playwright.sync_api import sync_playwright  # noqa: E402
@@ -461,6 +462,7 @@ def t_dying(page):
     fresh(page, [1])
     select(page, 'Rex')  # CON 6 -> mod 3, slot 3
     w = open_damage(page, 30, dr=0)
+    check('B3-AC3 working for 30 damage, DR 0, slot value 3: 30 − 0 DR = 30 → 10 slots', '30' in w and '10 slots' in w, w)
     out = txt(T(page, 'dmg-outcome'))
     check('B3-AC4 outcome warns Dying with 3 rounds', 'Dying' in out and '3' in out, out)
     T(page, 'dmg-apply').click()
@@ -1063,6 +1065,11 @@ def t_log(page):
     check('B10-AC1 row has time, dice, total and degree', re.fullmatch(r'\d\d:\d\d', txt(second.locator('[data-testid="log-time"]'))) is not None
           and '14' in txt(second.locator('[data-testid="log-dice"]')) and txt(second.locator('[data-testid="log-total"]')) == '19'
           and 'Success' in txt(second.locator('[data-testid="log-degree"]')), txt(second))
+    # damage row (B5-AC2: base die + rank die (rank 3 -> 1d2, Table 14) + STR mod 2): its total is the dice shown plus 2
+    fd = txt(first.locator('[data-testid="log-dice"]'))
+    fdice = [int(x) for x in re.findall(r'\[(\d+)\]', fd)]
+    check('B10-AC1 damage row has time, the d10 and d2 dice and a total of dice + 2 STR', re.fullmatch(r'\d\d:\d\d', txt(first.locator('[data-testid="log-time"]'))) is not None
+          and 'd10' in fd and 'd2' in fd and len(fdice) == 2 and num(txt(first.locator('[data-testid="log-total"]'))) == sum(fdice) + 2, txt(first))
     # cap at 50 per crawler
     pick(page, 'stat', 'STR')
     setup_roll(page)
