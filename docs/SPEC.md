@@ -588,3 +588,195 @@ Objective: the build fails if a config change could expose table data to the dem
 ### E coverage
 
 `src/worker/access.js` 100% of lines and branches (links and tokens, plan "Testing in the pipeline"); `src/worker/headers.js` and `src/worker/index.js` 95%.
+
+---
+
+## Workstream F: Public demo with live game state (plan Phase 2)
+
+Source: the plan, Phase 2, its threat and control table and "Testing in the pipeline"; workstreams A, B and E. Phase 2 puts the stage 1 builder and tracker on the demo app and runs the tracker on server-held party state. Four slices, in order F1 → F2 → F3 → F4. Each is tested, reviewed and deployed **to staging** before the next starts. The demo and table are released by the GM (GM, 10 Dec 2026: overnight work goes to staging only; one release to production in the morning).
+
+### Decisions (lead, under the GM's standing authority of 10 Dec 2026; the GM may overrule)
+
+- **URLs.** `/` demo home page; `/builder/` the builder; `/tracker/` the tracker in this-device mode (stage 1, unchanged) with a "Start a live party" button; `/p/<partyId>` the tracker in party mode; the API under `/api/`. A party id is the Durable Object id: 64 lowercase hex characters from `newUniqueId()`.
+- **Both tracker modes stay.** This-device mode keeps stage 1's `localStorage` behaviour and works offline. Party mode keeps no crawler data on the device. Crawlers move into a party only through the party's import box (`DCT1.` or `DCC5.` codes). The builder stays client-only.
+- **Op model: fine-grained intent ops, applied on the server** by the shared reducer `DCCActions.applyOp`. The server rolls app dice and recomputes everything with the rules modules. Whole-record replace is rejected: it can't tell a forged roll from an edit. This-device mode runs the same reducer with a local random source.
+- **Versions.** Party `version` goes up by 1 per applied op; each crawler has `ver` (the party version at its last change). Every crawler op carries `base`; a mismatch is rejected `stale` with no change and no automatic retry. Party ops (import, claim, release, remove, rename) are checked on meaning. Every op carries a client `opId`; a repeated `opId` from the same seat returns the stored outcome without applying again.
+- **Order and durability.** The Party object's message handler is synchronous from reading state to writing it (`ctx.storage.sql`, no `await` between), so ops apply one at a time in arrival order; the output gate holds replies until the write is durable.
+- **Shared modules.** `src/rules/rules.js` and `src/rules/play.js` keep their paths and format (so their coverage gates keep working). New modules in the same format: `src/rules/samples.js` (`DCCSamples`) and `src/rules/actions.js` (`DCCActions`). `node build.mjs` joins the four files, unchanged and in that order, into `dist/site/js/dcc-rules.js` (classic script for the pages) and `dist/lib/dcc-rules.mjs` (the same text plus `export { DCCRules, DCCPlay, DCCSamples, DCCActions };`) for the Worker.
+- **Validation:** zod, the one runtime dependency, exact pin, Worker only. Strict objects (unknown keys refused). Crawler records still pass `DCCPlay.sanitize` strictly.
+- **Staging runs the demo app** in Phase 2 (`APP=demo`), behind Access, with its own Durable Object namespaces. The table gets `APP=holding`.
+- **Static files** keep `run_worker_first: true` for now (every file gets E1 headers); revisit if the free quota gets tight.
+- **Game name:** the served pages carry no `claude:search` meta tag and no game name. The single-file test pages may keep theirs until the GM decides the open item.
+- **CSP:** `trusted-types dcc-html default` may be added to E1-AC1 if F1 needs it, plus exact `sha256-` style hashes for constant library strings if PDF export needs them. Never `'unsafe-inline'` or `'unsafe-eval'`.
+- **Admin delete:** no public HTTP endpoint. `scripts/admin-delete-party.sh <env> <partyId>` (a Workflow trigger, or the fallback the builder finds workable on the Free plan, documented in the runbook).
+- **Deferred:** the bestiary's "create your first monster" prompt (Phase 4b); Turnstile, WAF and 90-day idle deletion (Phase 3). Until then party creation is limited by the usage cap and per-address limits in F4.
+- **Kept:** the single-file `dist/builder.html` and `dist/tracker.html` as test artifacts.
+
+### Interfaces
+
+- `src/rules/samples.js` (`DCCSamples`): `DRAFTS`, the three builder sample drafts (Dana, Marcus, Sam), moved out of `src/builder`; `codes()` returns their `DCC5.` codes via `DCCRules.encode`.
+- `src/rules/actions.js` (`DCCActions`): `applyOp(state, op, ctx)` returns `{ state, changed: [cid], log: [entry], result }` or throws `Error(code)`. `state` is `{ version, crawlers: [{ rec, ver, owner }], logs: { cid: [entry] }, undo: { cid: [{ rec, label, by }] } }`; `ctx` is `{ rng, now, actor: { role, seat, label } }`. Pure: never mutates input; dice only from `ctx.rng`, time only from `ctx.now`; no authorisation. `OPS` lists the op types. `newState(records, now)`.
+- `src/shared/dom.js` (`DCCDom`, served as `/js/dom.js`): `html(el, markup)` through the `dcc-html` Trusted Types policy; `scriptUrl(path)` passes only the two vendored PDF library paths.
+- Page files: `src/builder/builder.js`, `builder.css`, `pdf.css`; `src/tracker/tracker.js`, `tracker.css`, `local.js` (this-device store), `party.js` (party store: WebSocket, resend, reconnect). Both stores expose `apply(op) → Promise<result>`, `subscribe(fn)`, `status()`.
+- `src/worker/index.js`: routes, plus `export { Party, Usage }` (and the admin class if used).
+- `src/worker/tokens.js`: `newSecret()` (16 random bytes, base64url); `hashSecret(s)` → SHA-256 hex; `safeEqual(a, b)` constant time; `importSessionKey(b64)`; `signSession({ partyId, role, seat, epoch }, key)` → `1.<g|p>.<seat>.<epoch>.<sig>` with `sig` = base64url HMAC-SHA-256 of `1|partyId|role|seat|epoch`; `verifySession(value, partyId, key)` → `{ ok: true, role, seat, epoch }` or `{ ok: false }`, never throws; `cookieName(partyId)` → `__Host-dcc-<partyId>`; `setCookie(name, value)`, `clearCookie(name)`.
+- `src/worker/schema.js` (zod): `MAX_MESSAGE_BYTES`, `parseClientMessage(text)`, `parseSessionBody(body)`, `parseOp(obj)`, each → `{ ok: true, value }` or `{ ok: false, code: 'invalid' | 'too_big' }`; size checked before `JSON.parse`.
+- `src/worker/party/authz.js`: pure `authorize(actor, op, view)` → `{ ok: true }` or `{ ok: false, code }`.
+- `src/worker/party/object.js` (`Party`, SQLite-backed, Hibernation API). Called only by the Worker, which passes the checked identity in internal headers (`X-DCC-Role`, `X-DCC-Seat`, `X-DCC-Epoch`); the object never sees a cookie, so Phase 3 can pass an Access identity instead.
+- `src/worker/usage.js` (`Usage`, one instance named `usage`).
+- `env` (demo, and staging in Phase 2): `PARTY`, `USAGE` (Durable Object namespaces); `APP` (`demo`; table `holding`); `ORIGIN` (`https://dcc.joedalton.us` or staging's); `USAGE_LIMITS` JSON `{"workerRequests":100000,"doRequests":100000,"rowsWritten":100000,"rowsRead":5000000}`; `BUSY_SHARE` `"0.5"`; `SESSION_KEY` secret (32 random bytes, base64url).
+- Wrangler (demo, staging): `durable_objects.bindings` `[{ "name": "PARTY", "class_name": "Party" }, { "name": "USAGE", "class_name": "Usage" }]`, no `script_name`; `migrations: [{ "tag": "v1", "new_sqlite_classes": ["Party", "Usage"] }]`. The table gets `APP=holding` and no Durable Object binding in Phase 2.
+
+### Party state
+
+One Party object per party; SQLite tables:
+
+| Table | Holds |
+|---|---|
+| `meta(k, v)` | `schema` 1, `partyId`, `name` (max 40), `version`, `created`, `lastActive`, `gmHash`, `inviteHash`, `gmEpoch`, `inviteEpoch`, failed-exchange window |
+| `crawlers(id, ord, ver, owner, rec)` | One crawler record (data model above) as JSON; `owner` is the claiming seat or `''` |
+| `logs(id, cid, t, entry)` | Roll log entries (stage 1 shape plus `by`), at most 50 per crawler |
+| `undo(cid, seq, label, by, rec)` | Previous records, at most 20 per crawler |
+| `seats(seat, role, epoch, crawler, created)` | One row per device that traded a link |
+| `ops(key, version, outcome, t)` | `key` = `seat:opId`; the last 1,000 outcomes |
+
+- `lastActive` is updated by every applied op and link exchange; Phase 3 adds an `alarm()` for 90-day idle deletion with no schema change.
+- A new party starts with the three samples (`DCCSamples.codes()` through `DCCPlay.fromCode`).
+- No seat id is ever sent to a client. Snapshots give each crawler `claimed: true|false` and the viewer `you: { role, crawlerId|null }`. `by` is `GM` or the acting crawler's name.
+
+### HTTP routes
+
+Every non-GET route needs an `Origin` header exactly equal to `ORIGIN` and `Content-Type: application/json`, else 403 or 415; bodies over 4 KiB get 413. Error bodies are `{"error":"<code>"}`. No `Access-Control-*` header ever; `OPTIONS` gets 405.
+
+| Route | Who | Does |
+|---|---|---|
+| `GET /p/<id>` | anyone | The tracker page; no party lookup |
+| `POST /api/parties` | anyone | Creates a party: 201 `{ partyId, gmSecret, inviteSecret }` and the GM cookie |
+| `GET /api/parties/<id>/me` | cookie | 200 `{ role, crawlerId, name }`; 401 without a valid session; 404 unknown party |
+| `POST /api/parties/<id>/session` | anyone | Body `{ kind: 'gm'|'join', secret }`; match → 200 `{ role }` and the cookie; miss → 403 |
+| `POST /api/parties/<id>/links/<gm|invite>` | GM | New secret, returned once: 200 `{ secret }`; bumps that link's epoch; a GM reset also sends the caller a new GM cookie |
+| `DELETE /api/parties/<id>` | GM | Deletes all party storage, closes every socket with 4004, clears the cookie |
+| `GET /api/parties/<id>/ws` (Upgrade) | cookie | The WebSocket |
+
+Links: `https://<origin>/p/<id>#gm=<secret>` and `#join=<secret>`. Cookie: `__Host-dcc-<partyId>=<value>; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=34560000` (the link epoch, not the cookie age, ends a session).
+
+### Message protocol (JSON text frames)
+
+Client → server: `op` (`opId` 8–40 chars `[A-Za-z0-9_-]`, `type`, `cid` and `base` for crawler ops, then the op's fields); `resync` (no fields); the bare string `ping` (answered `pong` by the hibernation auto-response).
+
+Server → client: `snapshot` (`version`, `party { id, name }`, `crawlers [{ rec, ver, claimed }]`, `logs { cid: [entry] }`, `you { role, crawlerId }`, `caps`); `event` (`version`, `by`, `crawlers [{ rec, ver, claimed }]`, `removed [cid]`, `log [entry]`, `party?`); `ack` (`opId`, `version`, `result`, `dup?`); `rejected` (`opId`, `code` ∈ `stale`, `forbidden`, `invalid`, `too_big`, `rate`, `cap`, `taken`, `mana`, `dying`, `not_found`, `busy`).
+
+Close codes: 4001 signed out (link reset), 4004 party deleted, 4008 rate, 4009 party full, 1009 too big, 4029 busy.
+
+Op types (the contract; adding one needs the lead to amend this table):
+
+| Type | Who | Fields | Stage 1 AC |
+|---|---|---|---|
+| `roll` | owner, GM | `kind` (`skill`, `attack`, `spell`, `stat`, `evade`), `name`, `untrained`, `adv`, `dis`, `mod` (−99..99), `target` (0..99 or null), `typed?: { d20: [1–2 values 1..20] }` | B5–B8, B13, B14 |
+| `degree` | owner, GM | `logId`, `degree` (a `DEGREES` id); a hit rolls damage on the server unless the roll was typed | B6-AC3, B5-AC3 |
+| `damageTyped` | owner, GM | `logId`, `base: [ints]`, `rank: [ints]` | B8 |
+| `reroll` | owner, GM | `logId` | B9-AC1 |
+| `evadeResult` | owner, GM | `logId`, `degree`, `amount` (0..9999), `area`, `mode` | B13 |
+| `damage` | owner, GM | `amount` (0..9999), `mode` (`normal`, `resist`, `vuln`, `immune`) | B3 |
+| `heal`, `restoreMana`, `rest`, `dyingTick` | owner, GM | `slots` 1..10; `amount` 1..999 or `'full'`; `kind` `hour`/`short`/`long`/`day` | B4, B20-AC2, B3-AC4 |
+| `round` | owner, GM | `action`: `combatOn`, `combatOff`, `newRound`, `extraAction` | B9-AC2/3 |
+| `adjust` | owner, GM | `field` (`aiFavor` or `popularity`), `delta` ±1; Popularity never below 0 (GM ruling) | B19, B20-AC4 |
+| `edit` | owner, GM | `field` from a closed list (B15-AC1 fields, stat base and enhanced, identity text, `skillRank:<name>`), `value`, range-checked per field | B15 |
+| `skillAdd`, `skillRemove` | owner, GM | `name`, `stat`, `rank` | B15-AC2 |
+| `reminderAdd`, `reminderToggle`, `reminderClear` | owner, GM | `text`, `on`; `index` | B18 |
+| `customWeapon` | owner, GM | `name`, `die`, `stat`, `range` | B16-AC2 |
+| `undo` | owner (own last change only), GM | `cid`, `base` | B3-AC5 |
+| `import` | GM | `codes` (1–4 strings) | B1 |
+| `remove`, `release` | GM | `cid` | |
+| `claim` | player with no crawler | `cid` (must be unclaimed) | |
+| `rename` | GM | `name` (1–40) | |
+
+No op carries dice values, a total, a kept die, a natural or a degree for an app roll; those come only from `applyOp` on the server.
+
+### Caps (per party)
+
+| Cap | Value | When exceeded |
+|---|---|---|
+| Crawlers | 12 | `import` rejected `cap` |
+| Seats | 40 | Exchange answers 409 `full` |
+| Open connections | 20 | Upgrade answers 429 `full` |
+| Client message size | 128 KiB, checked before parsing | `rejected too_big`; a second within 60 s closes 1009 |
+| Messages per connection | 30 per 10 s (token bucket in the socket attachment) | `rejected rate`; three within 60 s closes 4008 |
+| Codes per import | 4; `DCC5.` ≤ 20,000 chars, `DCT1.` ≤ 60,000 | `rejected invalid` |
+| Failed link exchanges | 20 per hour | 429 `rate` |
+| Roll log, undo, remembered opIds | 50 per crawler, 20 per crawler, 1,000 | Oldest dropped |
+
+### F1. Pages on the demo app
+
+Objective: the builder and tracker are served as files under the E1 policy with no inline code, and behave exactly as stage 1.
+
+- AC1. `node build.mjs` writes `dist/site/` with: `index.html` (home: links to the builder and tracker, game-show style), `holding.html`, `maintenance.html`, `site.css`, `favicon.svg`; `builder/{index.html, builder.js, builder.css, pdf.css}`; `tracker/{index.html, tracker.js, tracker.css}`; `js/{dcc-rules.js, dom.js}`; `vendor/{html2canvas.min.js, jspdf.umd.min.js}`; `fonts/` (Bungee 400, Barlow 400/600/700, Barlow Condensed 600/700, `OFL.txt`); plus `dist/lib/dcc-rules.mjs`, and the single-file `dist/builder.html` and `dist/tracker.html` for the regression run. Vendor files are byte-identical to the pinned `vendor/node_modules` versions (`tests/unit/vendor-versions.test.mjs` extended).
+- AC2. No served HTML has an inline `<script>` or `<style>`, a `style=` attribute, an event-handler attribute, or a URL to another origin. Markup the scripts render has no `style=` or event-handler attributes; dynamic sizes and colours go through CSSOM (`el.style.setProperty`).
+- AC3. Trusted Types: markup reaches the DOM only through `DCCDom.html`, script URLs only through `DCCDom.scriptUrl`. ESLint refuses `innerHTML`, `outerHTML`, `insertAdjacentHTML`, `document.write`, `srcdoc` and assigning `.src` on a script element outside `src/shared/dom.js`.
+- AC4. During the whole served suite no request goes to another origin.
+- AC5. PDF download works when served under the demo headers with zero CSP violations, and passes the stage 1 sheet checks (A6). Remedies for a library violation, in this order: avoid the code path; an exact `sha256-` hash for a constant library string; a `default` Trusted Types policy passing only that exact constant. Never `'unsafe-inline'` or `'unsafe-eval'`. A header change amends E1-AC1 (and its tests and `check-headers.mjs`).
+- AC6. Downloads: with `window.claude` present the page behaves as today; without it, files are saved through a `Blob` and `<a download>`.
+- AC7. Behaviour unchanged: every id, `data-*` and `data-testid` stays. The existing builder and tracker suites pass against the single-file pages (file mode) and in served mode against `tests/support/serve.py` (serves `dist/site` with the demo E1 headers; `--base-url http://localhost:<port>/builder/` or `/tracker/`; no `window.claude` stub, no font or CDN routes, downloads via Playwright's download event, fails on any `securitypolicyviolation`). `scripts/test.sh` runs both modes.
+- AC8. Routing: with `APP=demo` the Worker serves `/`, `/builder/`, `/tracker/` and their files; with `APP=holding` it serves `holding.html` at `/` plus `site.css`, `favicon.svg`, `/fonts/*` and the maintenance page, and 404 for everything else. E1, E2-AC3 and E3 apply on every route. The holding page's `/` content moves to `holding.html`.
+- AC9. Content: served pages carry no `claude:search` meta tag and no game name; the builder's samples come from `DCCSamples`, still exactly three, decoding to the same crawlers (golden check); no monsters, no potions; `check-content` passes on `dist/`.
+- AC10. axe-core: no violations on the home page, builder and tracker at 390 px and 1200 px, light and dark; no sideways scroll at 390 px; zero console errors.
+- AC11. F1 deploys to staging (`APP=demo` there); demo and table keep `APP=holding` until the GM's release.
+
+### F2. Shared play actions
+
+- AC1. `DCCActions.applyOp` implements every op in the op table with the stage 1 behaviour of the listed ACs, including the mockup-review rulings and doc 12 rulings (Popularity floor 0; AI Favor by the GM only). Pure, `ctx.rng` and `ctx.now` only.
+- AC2. Refusals are `Error(code)` with the `rejected` codes; a refused op leaves state unchanged (property test over random op sequences).
+- AC3. Each applied op adds 1 to `version` and sets `ver` on every crawler it changed; a crawler op whose `base` is not the crawler's `ver` throws `stale`.
+- AC4. App dice only from `ctx.rng`; typed values range-checked (B8-AC2) and logged `typed: true`; totals, degrees and damage computed from `DCCPlay`/`DCCRules` on the stored record, never read from the op.
+- AC5. Log entries keep the stage 1 shape plus `by`, at most 50 per crawler; undo keeps 20 per crawler; a player's `undo` reverts only that seat's own last change.
+- AC6. The tracker's this-device mode makes every crawler change through `LocalStore.apply` → `applyOp`; the `__dccTracker` test hook (including `setRng`) works as before; all tracker checks pass in both modes.
+- AC7. Property tests: slots lost stay 0..10; mana stays 0..max; `version` only rises; a stale op never changes state; the same seeded op sequence gives the same state.
+- AC8. `dist/lib/dcc-rules.mjs` imports in Node as an ES module and in the Workers runtime, and `applyOp` gives the same result there as in the page for a fixed seed.
+
+### F3. Party server
+
+- AC1. `POST /api/parties` creates a party with the three samples and returns a GM secret and an invite secret, once; only their SHA-256 hashes are stored; the creator receives the GM cookie.
+- AC2. Session exchange compares hashes with `safeEqual`; a match sets the `__Host-` cookie with exactly the attributes above; a miss gives 403 and sets nothing; after 20 misses in an hour, 429. The party id is checked against `^[0-9a-f]{64}$` before `idFromString`; a party with no `meta` row gives 404 and nothing is written.
+- AC3. Missing or wrong `Origin`, a non-JSON content type, or a body over 4 KiB is refused (403, 415, 413) before any party lookup, for every POST, DELETE and WebSocket upgrade. No `Access-Control-*` header.
+- AC4. Resetting a link bumps its epoch and closes every socket that used it with 4001; old-epoch cookies are refused (401; upgrade refused). An invite reset releases every claim. A GM reset gives the caller a new GM cookie.
+- AC5. A cookie with a bad signature, for another party, under another key, or with an unknown role is refused; a cookie is still valid 7 days later if its link wasn't reset (clock injected).
+- AC6. On upgrade the object checks role, epoch and the connection cap, accepts the socket via `ctx.acceptWebSocket` (tagged by role and epoch) and sends a `snapshot`; no per-connection state in memory except the socket attachment.
+- AC7. Ops apply one at a time in arrival order; the sender gets `ack` or `rejected`; every open socket gets the `event`.
+- AC8. A repeated `opId` from the same seat gets the stored outcome with `dup: true` and is never applied twice; replaying 100 recorded ops after a simulated drop equals applying each once.
+- AC9. State survives an object restart (evict and reopen in the integration runtime; snapshot unchanged).
+- AC10. `authorize` checks every op with the role and seat from the Worker-checked cookie, never from the message: a player sends crawler ops only for its own crawler and may `claim` once, only an unclaimed crawler; the GM may do everything except `claim`; refusals are `forbidden` (or `taken`) with no change.
+- AC11. App dice are rolled in the object with `crypto.getRandomValues`; no deployed code path accepts a seed; an op carrying a dice value, total, kept die, natural or degree for an app roll is refused `invalid`; typed dice are accepted and logged `typed: true`.
+- AC12. Every message and body is checked by `schema.js`: wrong JSON, unknown keys, wrong types, out-of-range or oversized input give `invalid` or `too_big` with no change.
+- AC13. A crafted `DCC5.` or `DCT1.` code (oversized, wrong shape, `<script>` or `<img onerror>` in a name) is refused or stored as plain text within the B1 limits.
+- AC14. Every cap in the caps table is enforced with the stated outcome.
+- AC15. A GM `DELETE` removes all party storage (`ctx.storage.deleteAll()`) and closes every socket with 4004; afterwards `/me` and the old links give 404.
+- AC16. `scripts/admin-delete-party.sh <env> <partyId>` deletes a party the same way, with no public HTTP route; it checks the id shape first. How it reaches the object is documented in the runbook.
+- AC17. Nothing logged contains a link secret, its hash, a cookie value or `SESSION_KEY` (integration test capturing every `console` method across create, exchange, reset, WebSocket and delete; a unit test fails on any `console.*` call in `src/worker/` outside an allowlist of fixed messages).
+
+### F4. Live party in the tracker and the usage cap
+
+- AC1. Before UI work, `docs/TRACKER-UI.md` gains a "Party mode" section with testids `party-start`, `party-links`, `link-gm`, `link-invite`, `link-reset-gm`, `link-reset-invite`, `party-delete`, `party-delete-confirm`, `claim` (many), `conn-state`, `stale-banner`, `signed-out`, `party-missing`, `party-busy`, and the hook `window.__dccParty = { status(), version(), dropSocket(), dropAfterNextSend() }`.
+- AC2. "Start a live party" on `/tracker/` creates a party and opens `/p/<id>` as GM; the page shows the GM link ("Keep this private") and the invite link; only the invite link is kept on the device (`dccParty.v1.invite.<partyId>`).
+- AC3. Opening a link: the page reads the fragment, trades it once, then removes it with `history.replaceState` whether the exchange succeeded or not. A second device opening the invite link joins as a player, sees `claim` on each unclaimed crawler, and after claiming acts only on that crawler; others are read-only.
+- AC4. Two devices (separate browser contexts against `wrangler dev`): a change on one shows on the other within 1 s (95th percentile and maximum recorded).
+- AC5. Two devices acting on the same crawler from the same `ver`: one applies, the other shows `stale-banner` with the current state; nothing is overwritten.
+- AC6. While disconnected, `conn-state` says `Reconnecting…` and state-changing controls are disabled; on reconnect the page resends each unacknowledged op with the same `opId`, then applies the snapshot; with `dropAfterNextSend()` the change appears exactly once on both devices.
+- AC7. A party survives a browser restart (cookies saved and reloaded), a server restart (`wrangler dev --persist-to`) and a return through the GM link in a fresh context.
+- AC8. A link reset shows `signed-out` on every device that used it; a deleted party shows `party-missing`; names with markup show as text on both devices with no CSP violation.
+- AC9. Usage counting: each isolate counts its requests and flushes to `Usage` every 50 requests or 30 s via `ctx.waitUntil`; each Party object counts messages (at 20 per Durable Object request) and rows read and written, flushed at most every 30 s; `Usage` keeps one row per metric per UTC day; each isolate caches the busy flag for 60 s; busy when any metric reaches `BUSY_SHARE` × its limit or a Durable Object call fails with a daily-limit error. Party creation is also limited to 10 per address per hour (`CF-Connecting-IP`, hashed, kept in `Usage`).
+- AC10. While busy: pages answer 503 with `busy.html` ("busy, back tomorrow") and `Retry-After` to 00:00 UTC (its own files still served); `POST /api/parties` and upgrades answer 503 `busy`; open sockets close 4029. On staging with low limits, a scripted load turns staging busy.
+- AC11. `check-headers.mjs` passes on `/`, `/builder/`, `/tracker/` and an `/api` error response; CPU time per message on staging is recorded in `docs/RUNBOOK.md`, which also gains: setting and rotating `SESSION_KEY`, the admin delete command, the usage thresholds, reading party counts.
+
+### F coverage and tests
+
+| Code | Runner | Minimum |
+|---|---|---|
+| `src/rules/actions.js`, `src/rules/samples.js` | `scripts/coverage.mjs` | 95% lines and branches |
+| `src/worker/tokens.js` | `scripts/coverage.mjs` | 100% lines and branches |
+| `src/worker/party/authz.js` (table test: every role × every op type) | `scripts/coverage.mjs` | 100% branches |
+| `src/worker/schema.js` | `scripts/coverage.mjs` | 95% |
+| `src/worker/party/object.js`, `src/worker/usage.js` | Vitest with `@cloudflare/vitest-pool-workers` | 90% |
+| `src/worker/index.js` | both | 95% |
+| Page scripts (`builder.js`, `tracker.js`, `local.js`, `party.js`, `dom.js`) | Chromium V8 coverage from the served suites | 80% from F4 |
+
+CI step 4 `4 Integration (Workers)` runs Vitest in the Workers runtime after step 3 (no network). Step 5 gains `5 Browser (party)` against `wrangler dev --local` on `localhost`. Unit tests stay under a minute with no network.
