@@ -141,6 +141,7 @@ node scripts/check-content.mjs [--denylist <file>] [--root <dir>] [path ...]
 
   Extra keys are ignored: for example, `left_out` lists terms deliberately not denied, with their reasons. `only` holds path prefixes, relative to `--root`. A missing or empty `entries` list is a denylist error (exit 2).
 - npm script `check:content` runs it with the defaults. `npm run lint` includes it.
+
 ## Coverage gate contract (`scripts/coverage.mjs`, plan "Testing in the pipeline", step 2)
 
 Node ES module, no dependencies, no network. It wraps Node's built-in test coverage, so that a coverage threshold can never pass by accident.
