@@ -25,10 +25,6 @@
     {
       "term": "spell names (Dirt Clod, Fire Fingers, Frost Scar, Shock Treatment, Soul Collector)",
       "why": "open with the GM whether starting spells count as items; today they are treated as mechanics"
-    },
-    {
-      "term": "Ghost, Rat",
-      "why": "kept out: both are common English words (Ghost is also the CSS class .btn.ghost); with plural and camelCase matching they would flag ordinary text"
     }
   ],
   "entries": [
