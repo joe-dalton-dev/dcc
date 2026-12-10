@@ -26,6 +26,7 @@ Project docs 08, 10 and 11 (and the mockup canvas) still show the game's monster
   - 4a, 4b, 4c: the rest of the DM tooling.
   - 5: showcase and launch.
   - Work one phase at a time, and stop at the end of each for the GM's sign-off.
+- **Status (10 Dec 2026):** Phase 0's PRs are signed off by the GM and squash-merged: #1 (CLAUDE.md and the CI pipeline) and #4 (content cleanup and the denylist check). Still to apply, and not covered by that sign-off: the `main` ruleset, secret scanning with push protection, and the Renovate config in `.github/settings/`. Demo PRs #2 and #3 stay open until branch protection is on. Phase 1 has not started.
 - **Security design:** the plan's threat and control table is the contract. Key points:
   - strict CSP with Trusted Types, and no CORS;
   - `__Host-` cookies, exact-origin checks on every state-changing request and WebSocket upgrade;
