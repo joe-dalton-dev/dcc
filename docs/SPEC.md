@@ -420,7 +420,7 @@ One record per crawler. Anything derivable (mods, slot value, max mana, Evade, a
 | ID | Requirement | Check |
 |---|---|---|
 | N1 | Works on a 390 px phone and a 1200 px laptop, light and dark mode | Screenshots at both sizes and themes |
-| N2 | Tap targets ≥ 44 px; visible focus; every control labelled; no colour-only meaning | axe-core + keyboard run |
+| N2 | Tap targets ≥ 44 px; visible focus; every control labelled; no colour-only meaning. Text, including text glyphs such as the builder's rank dots, meets 4.5:1 contrast on its background in light and dark mode (Phase 0 review) | axe-core + keyboard run + a computed-contrast check for glyph text that axe skips |
 | N3 | Black, gold and red game-show look, Bungee and Barlow | Screenshot review vs builder |
 | N4 | Typed names and notes escaped; codes validated field by field and capped | Hostile-input tests |
 | N5 | A failed save is shown, never silent; reload keeps state | Reload test; storage-blocked test |

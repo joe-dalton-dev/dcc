@@ -159,8 +159,8 @@ jobs:
       # Fail this check on findings, so it can be a required status check. Fail-closed:
       # no SARIF output, or a SARIF file that can't be read, also fails.
       # A finding counts when its level is error or warning, or when its rule carries a
-      # security-severity of 4.0 (medium) or more, whatever its level. Results suppressed
-      # in the source (a reviewed, visible `// codeql[...]` comment) don't count.
+      # security-severity of 4.0 (medium) or more, whatever its level. Only results suppressed
+      # in the source and accepted (a visible `// codeql[...]` comment) don't count, and each is logged.
       - name: Fail on findings
         run: |
           node -e '
@@ -173,7 +173,10 @@ jobs:
               for (const run of s.runs || []) {
                 const rules = [...(run.tool.driver.rules || []), ...(run.tool.extensions || []).flatMap((e) => e.rules || [])];
                 for (const r of run.results || []) {
-                  if ((r.suppressions || []).some((x) => x.status !== "rejected")) continue;
+                  if ((r.suppressions || []).some((x) => x.kind === "inSource" && (x.status || "accepted") === "accepted")) {
+                    console.log(`suppressed in source: ${r.ruleId} ${r.message.text}`);
+                    continue;
+                  }
                   const rule = rules.find((x) => x.id === r.ruleId) || {};
                   const level = r.level || (rule.defaultConfiguration || {}).level || "warning";
                   const sev = parseFloat((rule.properties || {})["security-severity"] || "0");

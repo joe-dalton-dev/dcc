@@ -119,9 +119,10 @@ Node ES module, no dependencies, no network. It wraps Node's built-in test cover
 node scripts/coverage.mjs --file <path> --lines <n> --branches <n> [--tests <file> ...]
 ```
 
-- `--file`: the one source file whose coverage is enforced, relative to the current directory. If it does not exist, the gate prints `coverage gate: <path> not found` to stderr and exits 2. It never passes on a missing file.
+- `--file`: the one source file whose coverage is enforced, relative to the current directory. It is normalised (`./src/a.js`, `src//a.js` and `src/x/../a.js` all mean `src/a.js`). If it does not exist, the gate prints `coverage gate: <path> not found` to stderr and exits 2. It never passes on a missing file.
+- If the test run passes but no test loaded the file, so that the coverage report has no entry for it, the gate prints `coverage gate: <path> was not loaded by any test` to stderr and exits 1. A file no test loads never passes as "100%".
 - `--lines`, `--branches`: whole numbers from 0 to 100. Missing or invalid values exit 2.
 - `--tests`: the test files to run, which may be repeated. The default is every `tests/unit/*.test.mjs`. If no test file is found, it exits 2.
-- Otherwise it runs `node --test --experimental-test-coverage --test-coverage-include=<file> --test-coverage-lines=<n> --test-coverage-branches=<n> <tests>`, passes the output through, and exits with that run's exit code: 0 only when every test passes and both thresholds are met.
+- Otherwise it runs `node --test --experimental-test-coverage --test-coverage-include=<file> --test-coverage-lines=<n> --test-coverage-branches=<n> <tests>` and passes the output through. It exits 0 only when every test passes, both thresholds are met, and the file was loaded. Otherwise it exits non-zero.
 - Its first line is `coverage gate: <path> lines >= <n>% branches >= <n>%`.
 - The thresholds live in `package.json` (`test:unit:*` scripts). Lowering one needs the GM's approval, recorded in the PR.
