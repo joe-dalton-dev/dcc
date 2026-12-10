@@ -35,8 +35,9 @@ fi
 for t in "${e2e[@]}"; do
   page="$(basename "$(dirname "$t")")"
   target="$ROOT/dist/$page.html"
+  [ "$page" = site ] && target="$ROOT/dist/site"
   echo "-- $t  ($target)"
-  if [ ! -f "$target" ]; then echo "missing $target"; record "$t" FAIL; continue; fi
+  if [ ! -e "$target" ]; then echo "missing $target"; record "$t" FAIL; continue; fi
   if python3 "$t" "$target"; then record "$t" PASS; else record "$t" FAIL; fi
 done
 

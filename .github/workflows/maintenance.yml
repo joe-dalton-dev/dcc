@@ -1,0 +1,61 @@
+# Spec E6-AC4: the demo's maintenance switch, one step from the Actions tab (or phone).
+# It sets or deletes the MAINTENANCE secret on dcc-demo. Wrangler then deploys a new version
+# with the same code, so it takes effect within seconds and needs no build.
+name: Demo maintenance
+
+on:
+  workflow_dispatch:
+    inputs:
+      state:
+        description: Maintenance on or off
+        type: choice
+        options: ['on', 'off']
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+env:
+  WRANGLER_SEND_METRICS: 'false'
+
+jobs:
+  switch:
+    name: Maintenance ${{ inputs.state }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: production
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci --no-audit --no-fund --ignore-scripts
+      - name: Switch
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          STATE: ${{ inputs.state }}
+        run: |
+          if [ "$STATE" = on ]; then
+            printf on | npx wrangler secret put MAINTENANCE --name dcc-demo
+          else
+            npx wrangler secret delete MAINTENANCE --name dcc-demo --force
+          fi
+      - name: Check the demo answers as expected
+        env:
+          STATE: ${{ inputs.state }}
+        run: |
+          want=200; [ "$STATE" = on ] && want=503
+          for _ in $(seq 12); do
+            code="$(curl -s -o /dev/null -w '%{http_code}' https://dcc.joedalton.us/)"
+            [ "$code" = "$want" ] && { echo "demo answers $code"; exit 0; }
+            sleep 5
+          done
+          echo "demo answers $code, expected $want"; exit 1
