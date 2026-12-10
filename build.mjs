@@ -1,65 +1,100 @@
-// node build.mjs -> dist/builder.html (and dist/tracker.html when src/tracker/index.html exists),
-// and dist/site/ (the Workers' static assets, spec E5): a plain recursive copy of src/site/, files only.
-// Replaces the marker /*@@RULES@@*/ (inside a <script>) with the full text of src/rules/rules.js.
-// No other transformation, no dependencies (docs/ARCHITECTURE.md, Build).
+// node build.mjs: builds everything the sites and the tests use (spec F1-AC1). No dependencies, no network.
+//
+//   dist/site/                 the Workers' static assets (spec E5, F1)
+//     index.html, holding.html, maintenance.html, site.css, favicon.svg, fonts/   copied from src/site/
+//     builder/  index.html builder.js builder.css pdf.css                          copied from src/builder/
+//     tracker/  index.html tracker.js tracker.css                                  copied from src/tracker/
+//     js/dcc-rules.js   the shared rules modules joined, unchanged and in order (RULES_MODULES)
+//     js/dom.js         src/shared/dom.js
+//     vendor/           the PDF libraries, byte for byte from vendor/node_modules (pinned by vendor/package-lock.json)
+//   dist/lib/dcc-rules.mjs     the same text as js/dcc-rules.js plus one export line, for the Worker
+//   dist/builder.html, dist/tracker.html
+//                              single-file pages for the regression suites (file mode): the served page with its
+//                              stylesheets and scripts inlined; fonts and PDF libraries from site/ beside them
+//
+// Every file is copied byte for byte; only the single-file pages are assembled. The build fails on anything that
+// would break the served pages' rules (spec F1-AC2): inline script or style, style= or on*= attributes, a URL to
+// another origin.
 import { readFileSync, writeFileSync, existsSync, mkdirSync, readdirSync, copyFileSync, rmSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = dirname(fileURLToPath(import.meta.url));
-const MARKER = '/*@@RULES@@*/';
-const PLAY_MARKER = '/*@@PLAY@@*/';
-const PAGES = ['builder', 'tracker'];
+const DIST = join(ROOT, 'dist');
+const SITE = join(DIST, 'site');
+
+// The shared modules, in load order. Each is a plain script defining one global (and module.exports under Node).
+// Extension point: Workstream F2 adds 'src/rules/actions.js' (DCCActions) at the end of both lists.
+const RULES_MODULES = ['src/rules/rules.js', 'src/rules/play.js', 'src/rules/samples.js'];
+const RULES_GLOBALS = ['DCCRules', 'DCCPlay', 'DCCSamples'];
+
+// The served pages and their files (spec F1-AC1, Interfaces)
+const PAGES = {
+  builder: ['index.html', 'builder.js', 'builder.css', 'pdf.css'],
+  tracker: ['index.html', 'tracker.js', 'tracker.css'],
+};
+
+// Self-hosted PDF libraries: served path -> file in vendor/node_modules (byte-identical copies)
+const VENDOR = {
+  'html2canvas.min.js': 'html2canvas/dist/html2canvas.min.js',
+  'jspdf.umd.min.js': 'jspdf/dist/jspdf.umd.min.js',
+};
+// The single-file page of each listed page loads these (from site/vendor/) ahead of its own script
+const INLINE_VENDOR = { builder: Object.keys(VENDOR) };
+
+const SITE_REQUIRED = ['index.html', 'holding.html', 'maintenance.html', 'site.css', 'favicon.svg'];
+const FONTS = [
+  'bungee-latin-400-normal.woff2',
+  'barlow-latin-400-normal.woff2',
+  'barlow-latin-600-normal.woff2',
+  'barlow-latin-700-normal.woff2',
+  'barlow-condensed-latin-600-normal.woff2',
+  'barlow-condensed-latin-700-normal.woff2',
+  'OFL.txt',
+];
 
 function fail(msg) {
   console.error('build failed: ' + msg);
   process.exit(1);
 }
-
-const rulesPath = join(ROOT, 'src/rules/rules.js');
-if (!existsSync(rulesPath)) fail('missing src/rules/rules.js');
-const rules = readFileSync(rulesPath, 'utf8');
-if (/<\/script/i.test(rules)) fail('src/rules/rules.js contains "</script", which would end the inline script early');
-
-mkdirSync(join(ROOT, 'dist'), { recursive: true });
-let built = 0;
-for (const page of PAGES) {
-  const src = join(ROOT, 'src', page, 'index.html');
-  if (!existsSync(src)) {
-    if (page === 'builder') fail('missing src/builder/index.html');
-    continue;
-  }
-  const html = readFileSync(src, 'utf8');
-  const count = html.split(MARKER).length - 1;
-  if (count === 0) fail(`marker ${MARKER} not found in src/${page}/index.html`);
-  if (count > 1) fail(`marker ${MARKER} appears ${count} times in src/${page}/index.html (expected once)`);
-  const at = html.indexOf(MARKER);
-  const open = html.lastIndexOf('<script', at), close = html.lastIndexOf('</script', at);
-  if (open < 0 || close > open) fail(`marker in src/${page}/index.html is not inside a <script> element`);
-  // split/join, not String.replace, so "$" sequences in rules.js are copied literally
-  let out = html.split(MARKER).join(rules);
-  // Optional second module for play rules (tracker): /*@@PLAY@@*/ -> src/rules/play.js
-  if (out.includes(PLAY_MARKER)) {
-    const playPath = join(ROOT, 'src/rules/play.js');
-    if (!existsSync(playPath)) fail(`src/${page}/index.html uses ${PLAY_MARKER} but src/rules/play.js is missing`);
-    const play = readFileSync(playPath, 'utf8');
-    if (/<\/script/i.test(play)) fail('src/rules/play.js contains "</script"');
-    if (out.split(PLAY_MARKER).length !== 2) fail(`${PLAY_MARKER} must appear exactly once in src/${page}/index.html`);
-    out = out.split(PLAY_MARKER).join(play);
-  }
-  const dest = join(ROOT, 'dist', page + '.html');
-  writeFileSync(dest, out);
-  console.log(`built dist/${page}.html (${out.length} bytes)`);
-  built++;
+const rel = (p) => relative(ROOT, p);
+function read(path, enc = 'utf8') {
+  if (!existsSync(path)) fail(`missing ${rel(path)}`);
+  return readFileSync(path, enc);
 }
-if (!built) fail('no pages built');
 
-// dist/site/: copied byte for byte, no transformation. Cleared first so a file removed from src/site/ is not deployed.
+// ---------------------------------------------------------------- checks on the served HTML (spec F1-AC2)
+const OTHER_ORIGIN = /^(?:[a-z][a-z0-9+.-]*:|\/\/)/i;
+function checkServedHtml(file, html) {
+  const problems = [];
+  for (const m of html.matchAll(/<script\b([^>]*)>/gi)) {
+    if (!/\bsrc\s*=/i.test(m[1])) problems.push('an inline <script>');
+  }
+  if (/<style\b/i.test(html)) problems.push('an inline <style>');
+  for (const m of html.matchAll(/<[a-z][^>]*>/gi)) {
+    const tag = m[0];
+    if (/\sstyle\s*=/i.test(tag)) problems.push(`a style= attribute: ${tag.slice(0, 80)}`);
+    if (/\son[a-z]+\s*=/i.test(tag)) problems.push(`an event-handler attribute: ${tag.slice(0, 80)}`);
+    for (const a of tag.matchAll(/\s(?:src|href|action|formaction|poster|data)\s*=\s*["']?([^"'\s>]*)/gi)) {
+      if (OTHER_ORIGIN.test(a[1])) problems.push(`a URL to another origin: ${a[1]}`);
+    }
+  }
+  if (problems.length) fail(`${file} has ${problems.join('; ')}`);
+}
+
+function checkInlineable(file, text, kind) {
+  const end = kind === 'script' ? /<\/script/i : /<\/style/i;
+  if (end.test(text)) fail(`${file} contains "</${kind}", which would end the inline ${kind} early`);
+  if (kind === 'script' && /<!--|<script/i.test(text)) fail(`${file} contains "<!--" or "<script"`);
+}
+
+// ---------------------------------------------------------------- copying
 function copyFiles(from, to) {
   mkdirSync(to, { recursive: true });
   let files = 0;
   for (const entry of readdirSync(from, { withFileTypes: true })) {
-    const src = join(from, entry.name), dest = join(to, entry.name);
+    const src = join(from, entry.name),
+      dest = join(to, entry.name);
     if (entry.isDirectory()) files += copyFiles(src, dest);
     else if (entry.isFile()) {
       copyFileSync(src, dest);
@@ -68,7 +103,101 @@ function copyFiles(from, to) {
   }
   return files;
 }
+
+// Cleared first, so a file removed from src/ is not deployed
+rmSync(SITE, { recursive: true, force: true });
+rmSync(join(DIST, 'lib'), { recursive: true, force: true });
+mkdirSync(DIST, { recursive: true });
+
+// src/site/: home, holding and maintenance pages, their stylesheet, the icon and the fonts
 const siteSrc = join(ROOT, 'src/site');
-if (!existsSync(join(siteSrc, 'index.html'))) fail('missing src/site/index.html');
-rmSync(join(ROOT, 'dist/site'), { recursive: true, force: true });
-console.log(`built dist/site/ (${copyFiles(siteSrc, join(ROOT, 'dist/site'))} files)`);
+for (const f of SITE_REQUIRED) read(join(siteSrc, f));
+for (const f of FONTS) read(join(siteSrc, 'fonts', f), null);
+let count = copyFiles(siteSrc, SITE);
+
+// the pages
+for (const [page, files] of Object.entries(PAGES)) {
+  mkdirSync(join(SITE, page), { recursive: true });
+  for (const f of files) {
+    const src = join(ROOT, 'src', page, f);
+    if (!existsSync(src)) fail(`missing ${rel(src)}`);
+    copyFileSync(src, join(SITE, page, f));
+    count++;
+  }
+}
+
+// js/: the rules modules joined unchanged, and the DOM module
+const modules = RULES_MODULES.map((f) => {
+  const text = read(join(ROOT, f));
+  checkInlineable(f, text, 'script');
+  return text.endsWith('\n') ? text : text + '\n';
+});
+const rulesText = modules.join('');
+mkdirSync(join(SITE, 'js'), { recursive: true });
+writeFileSync(join(SITE, 'js/dcc-rules.js'), rulesText);
+const domText = read(join(ROOT, 'src/shared/dom.js'));
+checkInlineable('src/shared/dom.js', domText, 'script');
+writeFileSync(join(SITE, 'js/dom.js'), domText);
+count += 2;
+
+// vendor/: byte-identical copies of the pinned libraries
+const vendorDir = join(ROOT, 'vendor/node_modules');
+mkdirSync(join(SITE, 'vendor'), { recursive: true });
+for (const [name, from] of Object.entries(VENDOR)) {
+  if (!existsSync(join(vendorDir, from))) fail(`missing vendor/node_modules/${from}: run (cd vendor && npm ci) first`);
+  copyFileSync(join(vendorDir, from), join(SITE, 'vendor', name));
+  count++;
+}
+
+// every served HTML page keeps the CSP rules
+(function walk(dir) {
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const p = join(dir, entry.name);
+    if (entry.isDirectory()) walk(p);
+    else if (entry.name.endsWith('.html')) checkServedHtml(rel(p), readFileSync(p, 'utf8'));
+  }
+})(SITE);
+console.log(`built dist/site/ (${count} files)`);
+
+// ---------------------------------------------------------------- dist/lib/dcc-rules.mjs (for the Worker)
+mkdirSync(join(DIST, 'lib'), { recursive: true });
+writeFileSync(join(DIST, 'lib/dcc-rules.mjs'), rulesText + `export { ${RULES_GLOBALS.join(', ')} };\n`);
+console.log('built dist/lib/dcc-rules.mjs');
+
+// ---------------------------------------------------------------- single-file pages (test artifacts)
+// Stylesheets and the page's scripts are inlined. Fonts and the PDF libraries stay files, referenced relative to
+// dist/ (site/fonts/, site/vendor/), so the page works from file:// with no network and no base64 blobs.
+// A served path (/builder/builder.css, /js/dom.js) -> the built file
+const servedFile = (path) => {
+  const p = join(SITE, path.replace(/^\//, ''));
+  if (!path.startsWith('/') || !p.startsWith(SITE) || !existsSync(p)) fail(`single-file build: unknown path ${path}`);
+  return p;
+};
+// split/join, never String.replace with the text, so "$" sequences in the files are copied literally
+function inline(html, find, text) {
+  const parts = html.split(find);
+  if (parts.length !== 2) fail(`single-file build: expected "${find}" exactly once`);
+  return parts.join(text);
+}
+
+for (const page of Object.keys(PAGES)) {
+  let html = readFileSync(join(SITE, page, 'index.html'), 'utf8');
+  html = inline(html, '<link rel="icon" href="/favicon.svg" type="image/svg+xml">\n', '');
+  for (const m of [...html.matchAll(/<link rel="stylesheet" href="([^"]+)">/g)]) {
+    const css = readFileSync(servedFile(m[1]), 'utf8').replace(/url\(\/fonts\//g, 'url(site/fonts/');
+    checkInlineable(m[1], css, 'style');
+    html = inline(html, m[0], `<style>\n${css}</style>`);
+  }
+  for (const m of [...html.matchAll(/<script src="([^"]+)"><\/script>/g)]) {
+    let pre = '';
+    if (m[1] === `/${page}/${page}.js`) {
+      for (const lib of INLINE_VENDOR[page] || []) pre += `<script src="site/vendor/${lib}"></script>\n`;
+    }
+    const js = readFileSync(servedFile(m[1]), 'utf8');
+    checkInlineable(m[1], js, 'script');
+    html = inline(html, m[0], `${pre}<script>\n${js}</script>`);
+  }
+  if (/(?:href|src)="\//.test(html) || /url\(\//.test(html)) fail(`single-file ${page}: a root-relative URL is left`);
+  writeFileSync(join(DIST, page + '.html'), html);
+  console.log(`built dist/${page}.html (${html.length} bytes)`);
+}

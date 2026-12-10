@@ -531,6 +531,7 @@ function handlerFor(site, keys = [A, B], clock = makeClock()) {
   const handler = createHandler({ fetch: c.fetch, now: clock.now });
   const env = {
     SITE: site,
+    APP: 'demo', // F1-AC8: the demo app serves every path through ASSETS unchanged
     ASSETS: assets(),
     ACCESS_TEAM_DOMAIN: TEAM,
     ACCESS_AUD: site === 'table' ? AUD_TABLE : AUD_STAGING,

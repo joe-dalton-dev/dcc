@@ -17,6 +17,7 @@
   },
   "vars": {
     "SITE": "staging",
+    "APP": "demo",
     "ACCESS_TEAM_DOMAIN": "little-flower-b346.cloudflareaccess.com",
     "ACCESS_AUD": "9e38f543c8e77683c37e3954e0f608fbf449ea4376e85e9dcf914f4a96ec7070"
   },

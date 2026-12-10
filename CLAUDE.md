@@ -87,11 +87,15 @@ Project docs 08, 10 and 11 (and the mockup canvas) still show the game's monster
 ```
 src/rules/rules.js      creation rules (DCCRules), shared by both pages
 src/rules/play.js       play rules (DCCPlay): dice, damage, rests, records
-src/builder/index.html  builder page template
-src/tracker/index.html  tracker page template
-build.mjs               node build.mjs → dist/builder.html, dist/tracker.html
+src/rules/samples.js    the three sample crawlers (DCCSamples)
+src/shared/dom.js       DCCDom: the only place markup and script URLs are created (Trusted Types)
+src/builder/            builder page: index.html template, builder.js, builder.css, pdf.css
+src/tracker/            tracker page: index.html template, tracker.js, tracker.css
+src/site/               home page, holding and maintenance pages, site.css, fonts
+src/worker/             the Worker: routing, E1 headers, Access JWT check
+build.mjs               node build.mjs → dist/site/ (served tree), dist/lib/dcc-rules.mjs, and single-file test pages dist/builder.html, dist/tracker.html
 tests/unit/             node:test unit tests for the rules modules
-tests/e2e/<page>/       Playwright (Python) browser checks against dist/<page>.html
+tests/e2e/<page>/       Playwright (Python) browser checks against dist/<page>.html, and served mode with --base-url
 tests/golden/           golden crawlers, hand-checked against the rules docs
 scripts/test.sh         build plus every suite; exit 0 only if all pass
 scripts/check-content.mjs  the content denylist check (spec C2)
@@ -109,7 +113,7 @@ reports/                test output (git-ignored); verify-*.md and review-*.md a
 npm ci && (cd vendor && npm ci)    # dev tools; test-only browser libraries
 npm run lint                       # ESLint, Prettier, Python lint and the content denylist check
 npm run test:unit                  # unit tests with enforced coverage, per rules module
-node build.mjs                     # build both pages into dist/
+node build.mjs                     # build dist/site and the test pages (needs vendor/ npm ci)
 bash scripts/test.sh               # build, unit tests and both browser suites (needs Playwright + Chromium); not lint, coverage or security
 ```
 

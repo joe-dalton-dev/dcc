@@ -11,6 +11,10 @@
     {
       "phrase": "Dungeon Crawler Carl",
       "why": "the game's title in page metadata; whether it stays is open with the GM. Allowed until decided, so that the character name stays denied everywhere else"
+    },
+    {
+      "phrase": "Lee Driscoll",
+      "why": "a real contributor credited in jsPDF's licence header (dist/site/vendor/jspdf.umd.min.js, byte-identical); not the game's character (lead, 11 Dec 2026)"
     }
   ],
   "left_out": [

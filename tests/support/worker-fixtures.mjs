@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 
 // ---------------------------------------------------------------- E1 headers, word for word from the spec
 export const CSP =
-  "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; " +
+  "default-src 'self'; script-src 'self'; style-src 'self' 'sha256-UP0QZg7irvSMvOBz9mH2PIIE28+57UiavRfeVea0l3g='; img-src 'self' data:; font-src 'self'; connect-src 'self'; " +
   "object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'; require-trusted-types-for 'script'; " +
   'upgrade-insecure-requests';
 
@@ -190,4 +190,65 @@ export function need(loaded, name, what) {
   const f = loaded.mod[name];
   assert.equal(typeof f, 'function', `${what} must export function ${name}`);
   return f;
+}
+
+// ---------------------------------------------------------------- F1: a fake assets binding holding dist/site
+// Every file answers `FILE:<path>`, so a test can see which file was served. Like Cloudflare's static assets with
+// html_handling "auto-trailing-slash": `/` and `/dir/` serve the folder's index.html, `/dir` redirects to `/dir/`.
+export const SITE_FILES = Object.freeze([
+  '/index.html',
+  '/holding.html',
+  '/maintenance.html',
+  '/site.css',
+  '/favicon.svg',
+  '/fonts/bungee-latin-400-normal.woff2',
+  '/fonts/barlow-latin-400-normal.woff2',
+  '/fonts/OFL.txt',
+  '/builder/index.html',
+  '/builder/builder.js',
+  '/builder/builder.css',
+  '/builder/pdf.css',
+  '/tracker/index.html',
+  '/tracker/tracker.js',
+  '/tracker/tracker.css',
+  '/js/dcc-rules.js',
+  '/js/dom.js',
+  '/vendor/html2canvas.min.js',
+  '/vendor/jspdf.umd.min.js',
+]);
+export const fileBody = (p) => `FILE:${p}`;
+
+export function siteAssets() {
+  const calls = [];
+  const files = new Set(SITE_FILES);
+  const dirs = new Set(SITE_FILES.map((f) => f.slice(0, f.lastIndexOf('/') + 1)));
+  const base = { 'Cache-Control': 'public, max-age=3600', ETag: '"v1"' };
+  const type = (p) =>
+    p.endsWith('.html')
+      ? 'text/html; charset=utf-8'
+      : p.endsWith('.css')
+        ? 'text/css'
+        : p.endsWith('.js')
+          ? 'text/javascript'
+          : 'application/octet-stream';
+  return {
+    calls,
+    async fetch(input, init) {
+      const req = input instanceof Request ? input : new Request(urlOf(input), init);
+      const url = new URL(req.url);
+      const pathname = url.pathname;
+      calls.push({ url: req.url, method: req.method, pathname });
+      const file = pathname.endsWith('/') ? `${pathname}index.html` : pathname;
+      if (!files.has(file) && dirs.has(`${pathname}/`) && files.has(`${pathname}/index.html`)) {
+        return new Response(null, { status: 307, headers: { ...base, Location: `${pathname}/` } });
+      }
+      if (!files.has(file)) {
+        return new Response('Not found', { status: 404, headers: { ...base, 'Content-Type': 'text/plain' } });
+      }
+      return new Response(req.method === 'HEAD' ? null : fileBody(file), {
+        status: 200,
+        headers: { ...base, 'Content-Type': type(file) },
+      });
+    },
+  };
 }

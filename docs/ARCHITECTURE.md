@@ -30,9 +30,10 @@ Ownership: the test writer writes only under `tests/`. The builder writes only `
 
 ## Build
 
-- `node build.mjs` reads each `src/<page>/index.html`, replaces the exact marker `/*@@RULES@@*/` (which sits inside a `<script>` element) with the full text of `src/rules/rules.js`, and writes `dist/<page>.html`. No other transformation, no npm dependencies.
-- Pages stay single-file (N7): all CSS and JS inline; only Google Fonts and the two PDF libraries (cdnjs html2canvas 1.4.1, jspdf 4.2.1 UMD (2.5.1 until Phase 0, see spec A6-AC5)) load from outside, exactly as in the v1 builder.
-- The published page runs inside the Claude artifact viewer. Downloads use `await window.claude.use('downloads')` then `.save({filename, data})` exactly as v1 does. Never rely on `localStorage` without try/catch.
+- Since Phase 2 slice F1 (spec F1-AC1), `node build.mjs` writes the served tree `dist/site/`: `index.html` (home), `builder/` and `tracker/` (each `index.html` plus its own CSS and JS files), `js/dcc-rules.js` (`rules.js`, `play.js` and `samples.js` joined unchanged; F2 adds `actions.js`), `fonts/`, and `vendor/` (html2canvas 1.4.1 and jsPDF copied byte for byte from `vendor/node_modules`). It also writes `dist/lib/dcc-rules.mjs` for Node and the Worker. Run `(cd vendor && npm ci)` first.
+- Served pages have no inline script or style, no `style=` or `on*=` attributes and no URL to another origin; the build fails if one appears. Markup goes through `DCCDom.html` (`src/shared/dom.js`, Trusted Types policy `dcc-html`), and ESLint refuses the raw HTML sinks in page code.
+- `dist/builder.html` and `dist/tracker.html` are still built as single-file test pages (CSS and page JS inlined, fonts and PDF libraries loaded from `site/` beside them) so the stage 1 file-mode suites keep running. The browser suites also run in served mode against `dist/site` with the demo headers (`tests/support/serve.py`, `--base-url`).
+- Downloads: with `window.claude` present the page uses `window.claude.use('downloads')` as v1 did; without it the PDF is saved through a Blob and `<a download>`. Never rely on `localStorage` without try/catch.
 
 ## Rules module contract (`src/rules/rules.js`)
 

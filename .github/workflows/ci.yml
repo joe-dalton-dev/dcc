@@ -75,6 +75,12 @@ jobs:
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            vendor/package-lock.json
+      # Spec F1-AC1: the build copies the fonts and the PDF libraries from vendor/node_modules.
+      - run: npm ci --no-audit --no-fund --ignore-scripts
+        working-directory: vendor
       - run: node build.mjs
       # Spec C2-AC8: the built pages carry none of the game's characters, items or monsters.
       - name: Content check on the built pages
@@ -132,6 +138,15 @@ jobs:
           target="dist/$PAGE.html"
           if [ "$PAGE" = site ]; then target=dist/site; fi
           python "tests/e2e/$PAGE/test_$PAGE.py" "$target"
+      # Spec F1-AC7: the same suites against dist/site served with the demo headers (strict CSP).
+      - name: Browser checks, served mode
+        if: matrix.page != 'site'
+        env:
+          PAGE: ${{ matrix.page }}
+        run: |
+          python tests/support/serve.py dist/site --port 8790 > serve.log 2>&1 &
+          for i in $(seq 1 50); do curl -fsS -o /dev/null http://localhost:8790/ && break; sleep 0.2; done
+          python "tests/e2e/$PAGE/test_$PAGE.py" --base-url "http://localhost:8790/$PAGE/"
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -254,6 +269,9 @@ jobs:
           name: dist
           path: dist/
       - run: npm ci --no-audit --no-fund --ignore-scripts
+      # The scan script rebuilds dist/, which needs the vendor libraries (spec F1-AC1).
+      - run: npm ci --no-audit --no-fund --ignore-scripts
+        working-directory: vendor
       - name: Scan the demo and the table in wrangler dev
         run: bash scripts/scan-headers-local.sh
 

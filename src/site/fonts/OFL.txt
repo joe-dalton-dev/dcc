@@ -6,10 +6,14 @@ Fonts in this folder and the licence that covers them
   barlow-latin-600-normal.woff2
   barlow-latin-700-normal.woff2
     Copyright 2017 The Barlow Project Authors (https://github.com/jpt/barlow)
+  barlow-condensed-latin-600-normal.woff2   Barlow Condensed, latin subset, weights 600 and 700
+  barlow-condensed-latin-700-normal.woff2
+    Copyright 2017 The Barlow Project Authors (https://github.com/jpt/barlow)
 
-The files are copied unchanged from the npm packages @fontsource/bungee 5.3.1 and
-@fontsource/barlow 5.3.1. Both fonts are licensed under the SIL Open Font License,
-Version 1.1. The licence text, as shipped in those packages, follows.
+The files are copied unchanged from the npm packages @fontsource/bungee 5.3.1,
+@fontsource/barlow 5.3.1 and @fontsource/barlow-condensed 5.3.1. All three are licensed
+under the SIL Open Font License, Version 1.1. The licence text, as shipped in those
+packages, follows.
 
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.

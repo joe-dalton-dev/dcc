@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Browser tests for the Party Tracker stage 1 (SPEC workstream B, B1-B20, N1, N2, N4, N5, N6, N8) and C1 (health and mana by amount).
 
-Usage: python3 tests/e2e/tracker/test_tracker.py [dist/tracker.html]
+Usage: python3 tests/e2e/tracker/test_tracker.py [dist/tracker.html]                 (file mode)
+       python3 tests/e2e/tracker/test_tracker.py --base-url http://127.0.0.1:8790/tracker/   (served mode, SPEC F1-AC7;
+       start the server first: python3 tests/support/serve.py dist/site --port 8790)
 Env:   DCC_SEED (default 20261209; dice are driven by window.__dccTracker.setRng, the seed only labels the run)
 Writes reports/test_tracker.json ({"suite","passed","failed"}) and screenshots in reports/tracker-shots/.
 Every check id starts with the AC id it covers and ends with the viewport width. Exit code 1 if any check failed.
@@ -18,12 +20,12 @@ import sys, os, re, json, base64, subprocess, traceback, copy
 # repository root from this file's own location (tests/e2e/<page>/), so any checkout path works
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 sys.path.insert(0, ROOT + '/tests/support')
-from common import setup  # noqa: E402
+from common import setup, inject_axe, served_checks, positional, mode_label, is_local, SERVED, BASE_URL  # noqa: E402
 from playwright.sync_api import sync_playwright  # noqa: E402
 
-ARGS = [a for a in sys.argv[1:] if not a.startswith('--')]
+ARGS = positional()
 PAGE = os.path.abspath(ARGS[0]) if ARGS else ROOT + '/dist/tracker.html'
-URL = 'file://' + PAGE
+URL = BASE_URL if SERVED else 'file://' + PAGE
 SEED = int(os.environ.get('DCC_SEED', '20261209'))
 REPORTS = ROOT + '/reports'
 SHOTS = REPORTS + '/tracker-shots'
@@ -1285,8 +1287,9 @@ def seeded_page(browser, vp, mutate_js, tag):
     setup(ctx)
     tmp = ctx.new_page()
     tmp.goto(URL)
-    data = tmp.evaluate("""([code, mut]) => { const rec = window.DCCPlay.fromCode(code, {now: new Date().toISOString(), id: 'cseed01'});
-        const log = []; (new Function('rec', 'log', mut))(rec, log); return {rec, log}; }""", [CODES['1'], mutate_js])
+    # the mutation is spliced into the evaluated source (no new Function: served mode's CSP forbids eval)
+    data = tmp.evaluate("""(code) => { const rec = window.DCCPlay.fromCode(code, {now: new Date().toISOString(), id: 'cseed01'});
+        const log = []; ((rec, log) => { %s })(rec, log); return {rec, log}; }""" % mutate_js, CODES['1'])
     tmp.close()
     ctx.add_init_script("""(() => { try { if (localStorage.getItem('test.seeded')) return;
         localStorage.clear();
@@ -1799,7 +1802,7 @@ def t_r2_axe(browser, vp):
                 T(p, sheet).click()
             else:
                 tab(p, name)
-            p.add_script_tag(path=AXE)
+            inject_axe(p, AXE)
             v = p.evaluate("""async () => { const r = await axe.run(document, {resultTypes: ['violations']});
                 return r.violations.filter(x => x.impact === 'serious' || x.impact === 'critical')
                   .map(x => `${x.id} (${x.impact}) x${x.nodes.length}: ${x.nodes.slice(0, 3).map(n => n.target.join(' ')).join(' | ')}`); }""")
@@ -1838,8 +1841,8 @@ def t_r2_toast_and_mod(page):
 # ------------------------------------------------------------------ main
 def main():
     global VW
-    print(f'# test_tracker.py seed {SEED} page {PAGE}', flush=True)
-    if not os.path.exists(PAGE):
+    print(f'# test_tracker.py seed {SEED} {mode_label() if SERVED else "page " + PAGE}', flush=True)
+    if not SERVED and not os.path.exists(PAGE):
         check('build: tracker page exists', False, PAGE)
     else:
         with sync_playwright() as pw:
@@ -1849,7 +1852,7 @@ def main():
                 ctx = browser.new_context(viewport={'width': vp[0], 'height': vp[1]})
                 setup(ctx)
                 outside = []
-                ctx.on('request', lambda r: (not r.url.startswith(('file:', 'data:', 'blob:', 'about:'))) and outside.append(r.url))
+                ctx.on('request', lambda r: (not is_local(r.url)) and outside.append(r.url))
                 page = ctx.new_page()
                 watch(page, f'main@{vp[0]}')
                 page.goto(URL)
@@ -1883,7 +1886,10 @@ def main():
                 if vp[0] == 1200:  # the slow play-built long-list run once
                     section('R-B1', t_r2_long_lists_ui, page)
                 hosts = sorted({re.sub(r'^\w+://([^/]+).*$', r'\1', u) for u in outside})
-                check('N7 the page requests nothing outside except Google Fonts', all(h in ('fonts.googleapis.com', 'fonts.gstatic.com') for h in hosts), hosts)
+                if SERVED:
+                    check('N7 F1-AC4 the served page requests nothing from another origin (fonts are self-hosted)', not hosts, hosts)
+                else:
+                    check('N7 the page requests nothing outside except Google Fonts', all(h in ('fonts.googleapis.com', 'fonts.gstatic.com') for h in hosts), hosts)
                 ctx.close()
                 section('R-B1 stored', t_r2_long_lists_stored, browser, vp)
                 section('R-B2', t_r2_partial_save, browser, vp)
@@ -1897,9 +1903,10 @@ def main():
             browser.close()
         VW = ''
         check('N8 zero uncaught console errors', not ERRORS, '\n'.join(ERRORS[:20]))
+        served_checks(check, 'tracker suite')
     os.makedirs(REPORTS, exist_ok=True)
     with open(f'{REPORTS}/test_tracker.json', 'w') as f:
-        json.dump({'suite': 'test_tracker', 'seed': SEED, 'page': PAGE, 'passed': passed, 'failed': failed}, f, indent=1)
+        json.dump({'suite': 'test_tracker', 'seed': SEED, 'page': PAGE, 'mode': mode_label(), 'passed': passed, 'failed': failed}, f, indent=1)
     print(f'\n{len(passed)} passed, {len(failed)} failed', flush=True)
     sys.exit(1 if failed else 0)
 

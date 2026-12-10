@@ -16,7 +16,8 @@
     "run_worker_first": true
   },
   "vars": {
-    "SITE": "demo"
+    "SITE": "demo",
+    "APP": "holding"
   },
   "observability": {
     "enabled": true,

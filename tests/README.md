@@ -15,6 +15,27 @@ node --test tests/unit/worker-*.test.mjs tests/unit/check-headers.test.mjs
 node build.mjs && python3 tests/e2e/site/test_site.py dist/site
 ```
 
+Served mode (F1-AC7): the builder and tracker suites against the pages as the demo serves them, under the demo's E1
+headers. `tests/support/serve.py` serves `dist/site` on 127.0.0.1 like a static host (`/builder/` is
+`builder/index.html`) and takes the headers from `securityHeaders('demo')` in `src/worker/headers.js`:
+
+```sh
+node build.mjs
+python3 tests/support/serve.py dist/site --port 8790 &
+python3 tests/e2e/builder/test_builder.py --base-url http://127.0.0.1:8790/builder/
+python3 tests/e2e/tracker/test_tracker.py --base-url http://127.0.0.1:8790/tracker/
+kill %1
+```
+
+In served mode there is no `window.claude` stub and no font or CDN routing; PDFs are caught from Playwright's download
+event (F1-AC6, `Blob` + `<a download>`); axe is evaluated into the page rather than added as an inline `<script>`; and
+every `securitypolicyviolation` event and every request to another origin is recorded and fails the run
+(`F1-AC7 ...: zero securitypolicyviolation events`, `F1-AC4 ...: no request to another origin`). With no `--base-url`
+the suites run in file mode against `dist/builder.html` / `dist/tracker.html`, as before.
+
+F1 unit tests (no browser): `node --test tests/unit/f1-*.test.mjs tests/unit/samples.test.mjs tests/unit/worker-routing.test.mjs tests/unit/vendor-versions.test.mjs`.
+The build checks run `node build.mjs` in a temporary copy of the repository (`tests/support/build-temp.mjs`).
+
 Party Tracker (workstream B) only:
 
 ```sh
@@ -42,8 +63,15 @@ Node 22 note: `node --test tests/unit/` (a bare directory) is treated as a modul
 | `unit/worker-access.test.mjs` | E3-AC1 to AC6: `verifyAccessJwt` and `createKeyStore` (src/worker/access.js) with real RSA keys made by `crypto.subtle` and tokens signed in the test: every AC2 condition and each refusal on its own (alg, kid, signature, impostor key, iss, aud string/array, exp, nbf/iat 60 s, malformed base64url/JSON, part count, non-strings), key-set caching (10 min, unknown kid at most once per 60 s, failed or malformed fetch fails closed), through the handler too, and a console spy for AC6. `now()` is injected (fixed in 2031) |
 | `unit/worker-config.test.mjs` | E4-AC1 to AC5: `wrangler/{demo,table,staging}.json` read as JSON: names, `main`, `vars.SITE`, `workers_dev`/`preview_urls` off, one custom-domain route each, `assets` (directory resolved from the config's folder to `dist/site`, `ASSETS`, `run_worker_first`), no table binding or id in the demo, the right D1 per site, the Access vars. AC6 (dry-run deploy in CI) is not covered here |
 | `unit/check-headers.test.mjs` | E1-AC4: runs `node scripts/check-headers.mjs <url> <site>` against a local `node:http` server on 127.0.0.1: exit 0 with the right headers, 1 naming each missing or wrong header (and an `Access-Control-Allow-Origin`), 2 on bad arguments, unknown site or connection refused. Expected headers come from `securityHeaders` (imported). `DCC_CHECK_HEADERS_SCRIPT` points it at another implementation |
+| `unit/f1-build.test.mjs` | F1-AC1: `node build.mjs` (in a temp copy) writes every file AC1 lists, the six fonts byte-identical to `@fontsource`, `js/dcc-rules.js` joining rules, play and samples verbatim and in order (and running as a classic script), `dist/lib/dcc-rules.mjs` importing as an ES module with `DCCRules`, `DCCPlay`, `DCCSamples`; A8-AC1 on the single-file `dist/builder.html` |
+| `unit/samples.test.mjs` | F1-AC9: `src/rules/samples.js` (`DCCSamples`): exactly three `DRAFTS` (Dana, Marcus, Sam), `codes()` = `DCCRules.encode(DRAFTS[i])`, each decoding to the same crawler as `golden/samples_golden.json` (the stage 1 builder's samples), finished and importable by `DCCPlay.fromCode` |
+| `unit/worker-routing.test.mjs` | F1-AC8 through `createHandler` with a fake `ASSETS` holding `dist/site` (`siteAssets` in `support/worker-fixtures.mjs`): `APP=demo` serves `/`, `/builder/`, `/tracker/` and their files (demo and staging); `APP=holding` serves `holding.html` at `/`, `site.css`, `favicon.svg`, `/fonts/*`, `maintenance.html` and 404 for the rest (demo and table); E1, E2-AC2/AC3 and E3 on those routes; APP missing or unknown never serves the tools (test writer's reading: fail safe as holding) |
+| `unit/f1-eslint-sinks.test.mjs` | F1-AC3: ESLint (the repo config, node API `lintText`) refuses `innerHTML`, `outerHTML`, `insertAdjacentHTML`, `document.write`, `srcdoc` and a script element's `.src` in the page files and allows them in `src/shared/dom.js`. Fixtures in `fixtures/f1-ac3/` (`.txt`, so they are never linted as tests) |
+| `support/serve.py` | F1-AC7: the served-mode static server (stdlib), with the demo E1 headers from `src/worker/headers.js` |
+| `support/build-temp.mjs` | Runs `node build.mjs` in a temporary copy of the repository for the unit tests |
+| `golden/samples_golden.json` | The three builder sample drafts as stage 1 held them (F1-AC9 golden) |
 | `support/worker-fixtures.mjs` | Shared Worker test helpers: the E1 values from the spec, RSA key and JWT helpers, a fake Access certs `fetch`, a fake `env.ASSETS` |
-| `e2e/site/test_site.py` | E5 (with E1's policy): serves `dist/site` from 127.0.0.1 with the E1 headers and opens `index.html` and `maintenance.html` in headless Chromium at 1200 and 390 px, light and dark, offline: page text, Bungee and Barlow load (`document.fonts`), zero CSP violations (`securitypolicyviolation`), nothing from another origin, no sideways scroll at 390, zero console errors, axe-core with no violations, light and dark differ; static checks (no inline script/style, no `style=` or `on*=`, no absolute URLs in HTML or CSS); the content check on `dist/site` (AC3); a licence file beside the fonts in `src/site/fonts/` (AC5). Writes `reports/test_site.json` and `reports/site-shots/` |
+| `e2e/site/test_site.py` | E5 (with E1's policy) and F1-AC1/AC2/AC4/AC9/AC10: serves `dist/site` through `support/serve.py` and opens `holding.html` and `maintenance.html` (E5), and `/`, `/builder/`, `/tracker/` (F1: home links, rendered-DOM scan, no `claude:search` meta in any served page, the content check on `dist/` for the game name) in headless Chromium at 1200 and 390 px, light and dark, offline: page text, Bungee and Barlow load (`document.fonts`), zero CSP violations (`securitypolicyviolation`), nothing from another origin, no sideways scroll at 390, zero console errors, axe-core with no violations, light and dark differ; static checks (no inline script/style, no `style=` or `on*=`, no absolute URLs in HTML or CSS); the content check on `dist/site` (AC3); a licence file beside the fonts in `src/site/fonts/` (AC5). Writes `reports/test_site.json` and `reports/site-shots/` |
 | `content/fixtures/` | Fixture denylists and file trees for the content check. Invented terms only (Zorbulon, Quaxle Tonic, Glimmerwick, and the spec's generic "rat"); the real denylist excludes this folder |
 | `e2e/tracker/test_tracker.py` | The built tracker in headless Chromium at 1200×900 and 390×800, through the `data-testid`s in docs/TRACKER-UI.md and `window.__dccTracker` (`setRng` makes dice deterministic): B1–B20 and C1 by AC id, N1 (light/dark screenshots in `reports/tracker-shots/`), N2 (44 px targets, labels, focus), N4 hostile input, N5/B11 reload and blocked storage, N6 (< 200 ms), N8 console errors |
 | `e2e/builder/test_builder.py` | The built page in headless Chromium at 1200×900 and 390×800: the 5 golden crawlers end to end (preview, text sheet, party code, PDF), dead-end and back-edit scenarios, animal combat, roll button, party and rules tabs, PDF without a downloads API, hostile names, a seeded random sweep, console errors |

@@ -1,0 +1,7 @@
+// F1-AC3 fixture: a script URL set straight on a script element (.src).
+function f1Fixture(url) {
+  const s = document.createElement('script');
+  s.src = url;
+  return s;
+}
+globalThis.f1Fixture = f1Fixture;

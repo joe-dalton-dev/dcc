@@ -524,7 +524,7 @@ Source: the plan, Phase 1, and the GM's go-ahead of 10 December 2026. Phase 1 de
 Objective: every response from every site carries the plan's headers, so nothing is served without them.
 
 - AC1. Every response, whatever its status (200, 304, 403, 404, 405, 500, 503), carries:
-  - `Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'; require-trusted-types-for 'script'; upgrade-insecure-requests`
+  - `Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'sha256-UP0QZg7irvSMvOBz9mH2PIIE28+57UiavRfeVea0l3g='; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'; require-trusted-types-for 'script'; upgrade-insecure-requests`
   - `Strict-Transport-Security: max-age=31536000; includeSubDomains`
   - `X-Content-Type-Options: nosniff`
   - `Referrer-Policy: no-referrer`
@@ -532,6 +532,7 @@ Objective: every response from every site carries the plan's headers, so nothing
   - `Cross-Origin-Opener-Policy: same-origin`
   - `Cross-Origin-Resource-Policy: same-origin`
   - `X-Frame-Options: DENY`
+  - The one `sha256-` source (added in F1, AC5's second remedy) is the hash of the constant `<style>` text html2canvas 1.4.1 adds to its hidden copy of the page during PDF export (it hides `::before`/`::after` while drawing). It allows that exact text only, and changes only if the vendored html2canvas changes.
 - AC2. Table and staging responses also carry `Cache-Control: no-store, no-transform` and `X-Robots-Tag: noindex, nofollow`, replacing any value from the assets binding.
 - AC3. No response carries any `Access-Control-*` header, even when the request sends `Origin`.
 - AC5. Every response carries `no-transform` in `Cache-Control`, so Cloudflare's edge never rewrites a page (it would otherwise inject the Web Analytics script, which the CSP blocks; seen live on 10 Dec 2026). Demo responses (and responses for an unknown site) carry `Cache-Control: public, max-age=0, must-revalidate, no-transform`, replacing any value from the assets binding.

@@ -1,0 +1,5 @@
+// F1-AC3 fixture: markup written straight into the DOM (innerHTML).
+function f1Fixture(el, x) {
+  el.innerHTML = x;
+}
+globalThis.f1Fixture = f1Fixture;
