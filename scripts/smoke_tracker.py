@@ -2,7 +2,7 @@
 Usage: python3 scripts/smoke_tracker.py [dist/tracker.html]
 Imports DCC5 codes made with DCCRules.encode, takes damage, heals, rests, rolls with typed and app dice,
 casts spells, exports/imports DCT1, reloads, blocks storage, and checks 390 px width. Saves screenshots to reports/shots/."""
-import sys, os, json
+import sys, os
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, 'tests', 'support'))
 from common import setup  # read-only use of the shared Playwright setup

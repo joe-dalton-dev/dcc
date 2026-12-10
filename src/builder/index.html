@@ -489,7 +489,7 @@ const SCSS=PCSS.split('\n').filter(l=>!/^(\*\{|@|\.bar)/.test(l)).join('').split
 let DL=null;try{window.claude?.use?.('downloads').then(d=>{DL=d}).catch(()=>{})}catch(_){}
 const loadJs=src=>new Promise((ok,no)=>{const s=document.createElement('script');s.src=src;s.onload=ok;s.onerror=()=>no(new Error('load'));document.head.appendChild(s)});
 let libs=null;
-const pdfLibs=()=>libs||(libs=Promise.all([loadJs('https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js'),loadJs('https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js')]).catch(e=>{libs=null;throw e}));
+const pdfLibs=()=>libs||(libs=Promise.all([loadJs('https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js'),loadJs('https://cdnjs.cloudflare.com/ajax/libs/jspdf/4.2.1/jspdf.umd.min.js')]).catch(e=>{libs=null;throw e}));
 // Nothing on a sheet is cut off (A6 AC2, review R-A7, verify B1). Rows keep their printed height, so 15 skills and the
 // footer always fit. Text too wide for its box:
 //  - book/rules text is never shortened: it shrinks to 9px, then wraps onto two lines, then shrinks down to 7px;
