@@ -599,7 +599,7 @@ function statusHtml(c) {
     <button class="btn red" data-act="open-damage" ${tid('open-damage')}>Take damage</button><button class="btn" data-act="open-heal" ${tid('open-heal')}>Heal</button><button class="btn" data-act="open-rest" ${tid('open-rest')}>Rest</button>
     <button class="btn" data-act="open-evade" ${tid('open-evade')} ${cantAct(c) ? 'disabled' : ''}>Evade<small>d20 ${sg(d.evadeBonus)}</small></button><button class="btn col" data-act="undo" ${tid('undo')} ${last ? '' : 'disabled'}>Undo<small ${tid('undo-label')}>${last ? esc(last.label) : 'nothing yet'}</small></button><button class="btn" data-act="open-roll" ${tid('open-roll')} ${cantAct(c) ? 'disabled' : ''}>Roll…</button>
   </div>
-  ${cantAct(c) ? `<div class="card warn" ${tid('cant-act')}><div class="h4"><h3>Can't act</h3></div><p class="sm">A Dying crawler can't roll or spend actions. Heal is self only, so ${esc(sname(c))} can't cast it now. Healing from an ally ends Dying.</p></div>` : ''}
+  ${cantAct(c) ? `<div class="card warn" ${tid('cant-act')}><div class="h4"><h3>Can't act</h3></div><p class="sm">A Dying crawler can't roll or spend actions. Heal is self only, so ${esc(sname(c))} can't cast it now. Any healing ends Dying: an amount healed here, an ally's healing, or an item the GM hands out.</p></div>` : ''}
   <div class="h4"><h2>Attacks</h2></div>
   <div class="ls">${c.skills.filter(s => s.kind === 'Attack' || s.kind === 'Spell').map(s => {
     const heal = s.n === 'Heal';

@@ -6,42 +6,62 @@
 // Prints `path:line:column: "<term>" (<category>)` per match and a one-line summary.
 // Exit 0: no matches. Exit 1: at least one match. Exit 2: usage or denylist error (message on stderr).
 // No dependencies, no network.
-import { readFileSync, readdirSync, statSync } from 'node:fs';
-import { dirname, extname, join, relative, resolve, sep } from 'node:path';
+import { lstatSync, readFileSync, readdirSync } from 'node:fs';
+import { dirname, extname, isAbsolute, join, posix, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const TEXT_EXT = new Set([
-  '.js',
-  '.mjs',
-  '.cjs',
-  '.html',
-  '.css',
-  '.json',
-  '.md',
-  '.py',
-  '.sh',
-  '.txt',
-  '.yml',
-  '.yaml',
-  '.svg',
-]);
-// A letter, mark or digit in any script: a term must not touch one on either side (whole word, C2-AC2)
+// Text extensions (C2-AC5), compared in lowercase; anything else is treated as binary and skipped
+const TEXT_EXT = new Set(
+  (
+    '.js .mjs .cjs .jsx .ts .tsx .mts .cts .html .htm .css .json .jsonc .json5 .toml .xml .md .py .sh .txt .csv' +
+    ' .yml .yaml .svg .webmanifest'
+  ).split(' '),
+);
+
+// Whole-word matching (C2-AC2). The regex has no `i` flag: each letter becomes a class of its cases instead,
+// so \p{Ll} and \p{Lu} test the real characters (under /iu, \p{Lu} would match lowercase letters too).
 const WORD = '[\\p{L}\\p{M}\\p{N}]';
+const CAMEL = '(?<=\\p{Ll})(?=\\p{Lu})'; // lowercase then uppercase: a boundary inside joined words
+const START = `(?:(?<!${WORD})|${CAMEL})`;
+const END = `(?:(?!${WORD})|${CAMEL})`;
+const SEP = `(?:(?:[\\s_-]|&nbsp;)+|${CAMEL})`; // \s includes the non-breaking space
+const SUFFIX = "(?:['’][sS]|[eE][sS]|[sS])?"; // plural and possessive endings
 
 class Fail extends Error {}
 const fail = (msg) => {
   throw new Fail(msg);
 };
 
-// A term or phrase as a whole-word, case-insensitive regex. Each space matches a run of spaces, tabs or hyphens (C2-AC2).
-function wordRegex(text) {
-  const words = text
-    .trim()
-    .split(/\s+/)
-    .map((w) => w.replace(/[\\^$.*+?()[\]{}|/]/g, '\\$&'));
-  return new RegExp(`(?<!${WORD})${words.join('[ \\t-]+')}(?!${WORD})`, 'giu');
+const escape = (s) => s.replace(/[\\^$.*+?()[\]{}|/]/g, '\\$&');
+function charPattern(ch) {
+  if (ch === "'" || ch === '’') return "['’]";
+  const forms = [...new Set([ch, ch.toLowerCase(), ch.toUpperCase()])];
+  if (forms.length === 1) return escape(ch);
+  return forms.every((f) => [...f].length === 1) ? `[${forms.join('')}]` : `(?:${forms.map(escape).join('|')})`;
 }
+// Lowercase with one apostrophe form: a cheap test that a line could hold a word before the regex runs
+const fold = (s) => s.toLowerCase().replace(/’/g, "'");
+// A term or allow phrase as a regex: any letter case, whole word, with the C2-AC2 variants. `key` is its
+// longest word, folded: every variant contains it, so a line without it is skipped (the check stays fast).
+function wordRegex(text) {
+  const words = text.split(/[\s-]+/).filter(Boolean);
+  const body = words.map((w) => [...w].map(charPattern).join('')).join(SEP);
+  const re = new RegExp(`${START}${body}${SUFFIX}${END}`, 'gu');
+  const key = fold(words.reduce((a, b) => (b.length > a.length ? b : a), ''));
+  re.key = [...key].some((c) => c.toUpperCase().length > 1) ? '' : key; // e.g. ß ~ SS: no shortcut
+  return re;
+}
+
+// Paths in the denylist and on the command line are relative to --root: `./src/`, `/src/`, `src` and
+// `src/x/..` all mean `src` (C2-AC5). An absolute path inside --root is taken relative to it.
+function normPath(root, p) {
+  let s = String(p);
+  if (isAbsolute(s) && (s === root || s.startsWith(root + sep))) s = relative(root, s);
+  s = posix.normalize(s.split(sep).join('/').replace(/^\/+/, ''));
+  return s === '.' ? '' : s.replace(/\/+$/, '');
+}
+const under = (rel, prefix) => prefix === '' || rel === prefix || rel.startsWith(prefix + '/');
 
 function parseArgs(argv) {
   const opts = { denylist: null, root: REPO, paths: [] };
@@ -62,7 +82,7 @@ const isStrList = (v) => Array.isArray(v) && v.every((x) => typeof x === 'string
 const nonEmpty = (v) => typeof v === 'string' && v.trim() !== '';
 
 // Read and validate the denylist (C2-AC6): any problem is an error, never a clean pass.
-function loadDenylist(file) {
+function loadDenylist(file, root) {
   let raw, d;
   try {
     raw = readFileSync(file, 'utf8');
@@ -84,41 +104,46 @@ function loadDenylist(file) {
     if (!e || typeof e !== 'object' || !nonEmpty(e.term)) fail(`denylist entry ${i + 1} has no "term"`);
     if (e.only !== undefined && !isStrList(e.only))
       fail(`denylist entry ${i + 1} ("${e.term}"): "only" must be a list of paths`);
-    return { term: e.term, category: e.category ?? 'uncategorized', only: e.only, re: wordRegex(e.term) };
+    const only = e.only && e.only.map((p) => normPath(root, p));
+    return { term: e.term, category: e.category ?? 'uncategorized', only, re: wordRegex(e.term) };
   });
   return {
     scan: d.scan ?? [],
-    exclude: d.exclude ?? [],
+    exclude: (d.exclude ?? []).map((p) => normPath(root, p)),
     allow: (d.allow ?? []).map((a) => wordRegex(a.phrase)),
     entries,
   };
 }
 
-// "src/" matches src/x; "src" matches src and src/x but not srcx
-const under = (rel, prefix) =>
-  prefix.endsWith('/') ? rel.startsWith(prefix) : rel === prefix || rel.startsWith(prefix + '/');
-const toRel = (root, abs) => relative(root, abs).split(sep).join('/');
+const lstat = (abs) => lstatSync(abs, { throwIfNoEntry: false });
+// True when any part of `rel` below --root is a symbolic link: links are never followed (C2-AC5)
+function viaLink(root, rel) {
+  let abs = root;
+  for (const part of rel.split('/').filter(Boolean)) {
+    abs = join(abs, part);
+    const st = lstat(abs);
+    if (!st || st.isSymbolicLink()) return Boolean(st);
+  }
+  return false;
+}
 
 // Every text file under the scan paths. `exclude` always wins, even for a path named directly (C2-AC5)
 function collect(root, scanPaths, exclude) {
   const files = [];
   const skipped = [];
-  const excluded = (abs) => exclude.some((p) => under(toRel(root, abs), p));
-  const walk = (abs) => {
-    if (excluded(abs)) return;
-    const st = statSync(abs);
+  const walk = (rel) => {
+    if (exclude.some((p) => under(rel, p))) return;
+    const abs = join(root, rel);
+    const st = lstat(abs);
+    if (!st || st.isSymbolicLink()) return;
     if (st.isDirectory()) {
-      for (const name of readdirSync(abs).sort()) {
-        const child = join(abs, name);
-        const s = statSync(child, { throwIfNoEntry: false });
-        if (s && (s.isDirectory() || s.isFile())) walk(child);
-      }
-    } else if (st.isFile() && TEXT_EXT.has(extname(abs).toLowerCase())) files.push(abs);
+      for (const name of readdirSync(abs).sort()) walk(rel ? `${rel}/${name}` : name);
+    } else if (st.isFile() && TEXT_EXT.has(extname(rel).toLowerCase())) files.push(rel);
   };
   for (const p of scanPaths) {
-    const abs = resolve(root, p);
-    if (statSync(abs, { throwIfNoEntry: false })) walk(abs);
-    else skipped.push(p);
+    const rel = normPath(root, p);
+    if (!lstat(join(root, rel))) skipped.push(p);
+    else if (!viaLink(root, rel)) walk(rel);
   }
   return { files: [...new Set(files)], skipped };
 }
@@ -128,25 +153,28 @@ function scanFile(text, entries, allow) {
   const hits = [];
   text.split(/\r\n|\r|\n/).forEach((original, i) => {
     let line = original;
-    for (const re of allow) line = line.replace(re, (m) => ' '.repeat(m.length));
-    for (const e of entries) for (const m of line.matchAll(e.re)) hits.push({ line: i + 1, col: m.index + 1, e });
+    const folded = fold(original);
+    for (const re of allow) if (folded.includes(re.key)) line = line.replace(re, (m) => ' '.repeat(m.length));
+    for (const e of entries) {
+      if (!folded.includes(e.re.key)) continue;
+      for (const m of line.matchAll(e.re)) hits.push({ line: i + 1, col: m.index + 1, e });
+    }
   });
   return hits.sort((a, b) => a.line - b.line || a.col - b.col);
 }
 
 function main(argv) {
   const opts = parseArgs(argv);
-  const deny = loadDenylist(opts.denylist);
+  const deny = loadDenylist(opts.denylist, opts.root);
   const scanPaths = opts.paths.length ? opts.paths : deny.scan;
   if (!scanPaths.length) fail('nothing to scan: no paths given and the denylist has no "scan" list');
   const { files, skipped } = collect(opts.root, scanPaths, deny.exclude);
   for (const p of skipped) console.log(`skipped (missing): ${p}`);
   let total = 0;
   let withHits = 0;
-  for (const abs of files) {
-    const rel = toRel(opts.root, abs);
+  for (const rel of files) {
     const entries = deny.entries.filter((e) => !e.only || e.only.some((p) => under(rel, p))); // C2-AC4
-    const hits = scanFile(readFileSync(abs, 'utf8'), entries, deny.allow);
+    const hits = scanFile(readFileSync(join(opts.root, rel), 'utf8'), entries, deny.allow);
     for (const h of hits) console.log(`${rel}:${h.line}:${h.col}: "${h.e.term}" (${h.e.category})`);
     total += hits.length;
     if (hits.length) withHits++;
