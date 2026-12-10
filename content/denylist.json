@@ -23,16 +23,12 @@
       "why": "a monster, but a common English word (also inside 'pirate', 'rate')"
     },
     {
-      "term": "Jack, Imani, Kevin, Lexis, Tucker, Donut",
-      "why": "characters with very common first names or words; the distinctive full names are listed instead"
-    },
-    {
-      "term": "Maestro, Llama, Mimic, Juicer, Hoarder",
-      "why": "common words on their own; listed as the full names the books use"
-    },
-    {
       "term": "spell names (Dirt Clod, Fire Fingers, Frost Scar, Shock Treatment, Soul Collector)",
       "why": "open with the GM whether starting spells count as items; today they are treated as mechanics"
+    },
+    {
+      "term": "Ghost, Rat",
+      "why": "kept out: both are common English words (Ghost is also the CSS class .btn.ghost); with plural and camelCase matching they would flag ordinary text"
     }
   ],
   "entries": [
@@ -627,6 +623,91 @@
       "category": "item",
       "source": "GM decision 10 Dec 2026: no potions in the build",
       "only": ["src/", "scripts/", "dist/"]
+    },
+    {
+      "term": "Donut",
+      "category": "character",
+      "source": "docs 09 and 11 (left out at first as common words; added after the Phase 0 review, 0 matches in the repo)"
+    },
+    {
+      "term": "Imani",
+      "category": "character",
+      "source": "docs 09 and 11 (left out at first as common words; added after the Phase 0 review, 0 matches in the repo)"
+    },
+    {
+      "term": "Lexis",
+      "category": "character",
+      "source": "docs 09 and 11 (left out at first as common words; added after the Phase 0 review, 0 matches in the repo)"
+    },
+    {
+      "term": "Tucker",
+      "category": "character",
+      "source": "docs 09 and 11 (left out at first as common words; added after the Phase 0 review, 0 matches in the repo)"
+    },
+    {
+      "term": "Kevin",
+      "category": "character",
+      "source": "docs 09 and 11 (left out at first as common words; added after the Phase 0 review, 0 matches in the repo)"
+    },
+    {
+      "term": "Jack",
+      "category": "character",
+      "source": "docs 09 and 11 (left out at first as common words; added after the Phase 0 review, 0 matches in the repo)"
+    },
+    {
+      "term": "Maestro",
+      "category": "character",
+      "source": "docs 09 and 11 (left out at first as common words; added after the Phase 0 review, 0 matches in the repo)"
+    },
+    {
+      "term": "Mimic",
+      "category": "monster",
+      "source": "docs 08 and 10 (added after the Phase 0 review, 0 matches in the repo)"
+    },
+    {
+      "term": "Llama",
+      "category": "monster",
+      "source": "docs 08 and 10 (added after the Phase 0 review, 0 matches in the repo)"
+    },
+    {
+      "term": "Juicer",
+      "category": "monster",
+      "source": "docs 08 and 10 (added after the Phase 0 review, 0 matches in the repo)"
+    },
+    {
+      "term": "Hoarder",
+      "category": "monster",
+      "source": "docs 08 and 10 (added after the Phase 0 review, 0 matches in the repo)"
+    },
+    {
+      "term": "Mongo",
+      "category": "character",
+      "source": "the books; not in the project docs' extracts but well known (lead, Phase 0 review)"
+    },
+    {
+      "term": "Zev",
+      "category": "character",
+      "source": "the books; not in the project docs' extracts but well known (lead, Phase 0 review)"
+    },
+    {
+      "term": "Lucia Mar",
+      "category": "character",
+      "source": "the books; not in the project docs' extracts but well known (lead, Phase 0 review)"
+    },
+    {
+      "term": "Hekla",
+      "category": "character",
+      "source": "the books; not in the project docs' extracts but well known (lead, Phase 0 review)"
+    },
+    {
+      "term": "Prepotente",
+      "category": "character",
+      "source": "the books; not in the project docs' extracts but well known (lead, Phase 0 review)"
+    },
+    {
+      "term": "Florin",
+      "category": "character",
+      "source": "the books; not in the project docs' extracts but well known (lead, Phase 0 review)"
     }
   ]
 }

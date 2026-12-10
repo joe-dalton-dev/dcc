@@ -124,7 +124,7 @@ node scripts/check-content.mjs [--denylist <file>] [--root <dir>] [path ...]
 - Defaults: `--root` is the repository root, and `--denylist` is `<root>/content/denylist.json`. A `--denylist` value given on the command line is relative to the current directory. With no paths, it scans the denylist's `scan` list. Scan paths are relative to `--root`.
 - `exclude` always wins. An excluded path is never read, even when it is passed directly as an argument.
 - A term is printed as the denylist writes it, not as found in the file.
-- Word characters are Unicode letters, marks and digits. Anything else, including `_`, `-` and `.`, is a boundary.
+- Word characters are Unicode letters, marks and digits. Anything else, including `_`, `-` and `.`, is a boundary, and so is a change from a lowercase to an uppercase letter (camelCase). Plural and possessive endings, separators and apostrophes follow spec C2-AC2.
 - A path may be a directory, which is walked recursively, or a file. `exclude` prefixes, relative to `--root`, are never read.
 - Each match prints one line to stdout: `<path relative to root>:<line>:<column>: "<term>" (<category>)`, with 1-based line and column.
 - Skipped scan paths print `skipped (missing): <path>`.

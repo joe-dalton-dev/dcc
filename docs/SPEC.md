@@ -197,10 +197,11 @@ Still open with the GM, so not part of this workstream:
 
 Objective: health and mana come back by amount, with no preset potions.
 
-- AC1. The heal sheet has no potion buttons. It keeps "Heal N slots" (`heal-amount`, `heal-minus`, `heal-plus`, `heal-apply`), Cast Heal (`heal-cast`), "Restore mana" by an amount or to full (`mana-amount`, `mana-restore`, `mana-full`), the four rests and `heal-msg`. Together these cover any potion the GM hands out.
+- AC1. The heal sheet has no potion buttons, or any other preset control. Its interactive elements (buttons, inputs, selects, textareas, links, and anything with `data-act`, a `role` of button, link or menuitem, or a `tabindex`) are exactly these: "Heal N slots" (`heal-amount`, `heal-minus`, `heal-plus`, `heal-apply`), Cast Heal (`heal-cast`), "Restore mana" by an amount or to full (`mana-amount`, `mana-restore`, `mana-full`), the four rests and `heal-msg`. Together these cover any potion the GM hands out.
 - AC2. `DCCPlay` exports no potion table and no drink function. `heal(record, slots)` and `restoreMana(record, amount | 'full')` are the ways health and mana come back, with the same caps as before: slots never above 10, mana never above max (INT) or below 0, and at least 1 slot healed ends Dying (B4).
 - AC3. Healing a dead crawler by amount, or resting, still asks `Bring <name> back? (GM's call)` first (`revive-prompt`, `revive-yes`, `revive-no`).
 - AC4. Injuries end through the rests that end them (unchanged), or when the player clears the reminder by hand (`reminder-clear`). Nothing ends an injury as a side effect of healing by amount.
+- AC6. The Can't act card says any healing ends Dying: by amount, an ally's healing, or an item the GM hands out (B4-AC1). It doesn't name an ally as the only way.
 - AC5. Every other workstream B check still passes, at 390 px and 1200 px, light and dark, with zero console errors.
 
 ### C2. Content denylist check
@@ -208,10 +209,15 @@ Objective: health and mana come back by amount, with no preset potions.
 Objective: none of the game's characters, items or monsters can reach the code, sample data, tests or built pages unnoticed.
 
 - AC1. `node scripts/check-content.mjs` reads the denylist `content/denylist.json` and reports every match in the paths it names. A match is printed as `path:line:column: "<term>" (<category>)`, the run ends with a one-line summary, and it exits 1 when there is any match and 0 when there is none.
-- AC2. Matching ignores letter case and needs a whole-word match: a term is not matched inside a longer word ("rat" does not match "ratio" or "pirate"). A space inside a term matches any run of spaces, tabs or hyphens between the words. Files are checked line by line, so a term split across two lines is not matched.
+- AC2. Matching ignores letter case and needs a whole-word match: a term is not matched inside a longer word ("rat" does not match "ratio" or "pirate"). It also catches the usual ways a name is written in code and prose (Phase 0 review):
+  - **Plurals and possessives:** a term followed directly by `s`, `es`, `'s` or `’s` still matches ("Goblins", "Goblin's").
+  - **Joined words:** a camelCase or PascalCase boundary counts as a word boundary. Example: "Potion" matches in `doPotion` and `potionList`, "Goblin" in `goblinEngineer`, and "Goblin Engineer" in `goblinEngineer`.
+  - **Separators:** a space or a hyphen inside a term matches any run of whitespace (non-breaking space included), the HTML entity `&nbsp;`, `_` or `-` between the words. "Princess Donut" matches `princess_donut` and `princess-donut`, and "Hide-Hitter" matches "Hide Hitter".
+  - **Apostrophes:** an apostrophe in a term matches `'` or `’`.
+  - **Lines:** files are checked line by line, so a term split across two lines is not matched. Look-alike letters from other scripts are out of scope.
 - AC3. A phrase in the denylist's `allow` list is blanked out before matching, case-insensitively. Example: the skill "Goblin Explosives" is a mechanic and stays, even though "Goblin" is denied.
 - AC4. An entry with an `only` list of path prefixes is checked only in those paths. Example: the generic word "potion" is denied in shipped code (`src/`, `scripts/`, `dist/`) but may appear in test names and prose.
-- AC5. Paths under `exclude` are never read, even when one is passed directly as an argument. A scan path that does not exist is listed as skipped, not as an error. Binary files (anything outside the text extensions .js .mjs .cjs .html .css .json .md .py .sh .txt .yml .yaml .svg) are skipped.
+- AC5. Paths under `exclude` are never read, even when one is passed directly as an argument. `scan`, `exclude` and `only` paths are normalised, so `./src/`, `/src/`, `src` and `src/x/..` all mean `src`. Symbolic links are never followed. A scan path that does not exist is listed as skipped, not as an error. Binary files are skipped: anything outside the text extensions .js .mjs .cjs .jsx .ts .tsx .mts .cts .html .htm .css .json .jsonc .json5 .toml .xml .md .py .sh .txt .csv .yml .yaml .svg .webmanifest. Extensions are matched case-insensitively.
 - AC6. The check exits 2 with a clear message when the denylist is missing or malformed: not JSON, a missing or empty `entries` list, or an entry without a `term`. It never exits 0 in that case.
 - AC7. `--denylist <file>` and `--root <dir>` override the defaults, and extra arguments replace the scan paths, so tests can point it at fixtures. A file passed directly as a scan path is checked even if it is not under a default path.
 - AC8. CI runs the check on the sources in step 1 (`npm run lint`) and on the built pages in step 3. The repository is clean: the check passes on `src/`, `scripts/`, `tests/` and `dist/`.
