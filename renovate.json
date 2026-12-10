@@ -1,0 +1,35 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "description": "Dependency updates. Nothing merges automatically (plan: 'dependency updates are never merged automatically'); the GM merges once CI is green, in the monthly routine.",
+  "extends": ["config:recommended", "helpers:pinGitHubActionDigests"],
+  "timezone": "Europe/Berlin",
+  "schedule": ["before 6am on the first day of the month"],
+  "automerge": false,
+  "minimumReleaseAge": "3 days",
+  "labels": ["dependencies"],
+  "vulnerabilityAlerts": {
+    "enabled": true,
+    "schedule": ["at any time"],
+    "minimumReleaseAge": null,
+    "labels": ["dependencies", "security"]
+  },
+  "packageRules": [
+    {
+      "description": "Dev tools: one grouped PR a month.",
+      "matchFileNames": ["package.json", "requirements-dev.txt"],
+      "groupName": "dev tools"
+    },
+    {
+      "description": "GitHub Actions stay pinned to commit hashes; one grouped PR.",
+      "matchManagers": ["github-actions"],
+      "groupName": "GitHub Actions"
+    },
+    {
+      "description": "The PDF libraries are also loaded by the builder page from cdnjs. A bump here needs the same version in src/builder/index.html; the version check test fails until it matches.",
+      "matchFileNames": ["vendor/package.json"],
+      "matchPackageNames": ["jspdf", "html2canvas"],
+      "labels": ["dependencies", "needs-page-change"],
+      "groupName": null
+    }
+  ]
+}

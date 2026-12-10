@@ -1,0 +1,214 @@
+# CI pipeline, steps 1–6 of "Testing in the pipeline" in the plan.
+# Runs on every pull request and every push to main.
+# Each step needs the one before it, so a failure stops everything after it.
+# Step 4 (integration tests in Cloudflare's local runtime) joins once Workers exist (Phase 2).
+# Steps 7 and 8 (deploys) arrive in Phase 1.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+# Read-only by default. The CodeQL job asks for the one extra permission it needs.
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  NODE_VERSION: '22'
+  PYTHON_VERSION: '3.13'
+
+jobs:
+  lint:
+    name: 1 Lint, format and content
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - run: npm ci --no-audit --no-fund
+      - run: pip install -r requirements-dev.txt
+      - run: npm run lint
+
+  unit:
+    name: 2 Unit tests and coverage
+    needs: lint
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      # Fails below 95% of lines or branches on either rules module (thresholds in package.json).
+      - run: npm run test:unit
+
+  build:
+    name: 3 Build
+    needs: unit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - run: node build.mjs
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist
+          path: dist/
+          if-no-files-found: error
+          retention-days: 14
+
+  browser:
+    name: 5 Browser and accessibility (${{ matrix.page }})
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        page: [builder, tracker]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: vendor/package-lock.json
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      # The built pages from step 3, not a fresh build: the checks test what was built.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist
+          path: dist/
+      # Test-only libraries: fonts, the PDF libraries, axe-core. The tests serve them offline.
+      - run: npm ci --no-audit --no-fund
+        working-directory: vendor
+      - run: pip install -r requirements-dev.txt
+      - run: python -m playwright install --with-deps chromium
+      - name: Browser checks (${{ matrix.page }})
+        run: python tests/e2e/${{ matrix.page }}/test_${{ matrix.page }}.py dist/${{ matrix.page }}.html
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: reports-${{ matrix.page }}
+          path: reports/
+          if-no-files-found: ignore
+          retention-days: 14
+
+  codeql:
+    name: 6 CodeQL (${{ matrix.language }})
+    needs: browser
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [javascript-typescript, python, actions]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: none
+          queries: security-extended
+          config: |
+            paths-ignore:
+              - vendor
+              - prior-art
+              - design
+              - dist
+              - reports
+      - uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        with:
+          category: /language:${{ matrix.language }}
+          output: sarif
+      # Fail this check on any error or warning result, so it can be a required status check.
+      - name: Fail on findings
+        run: |
+          node -e '
+            const fs = require("fs"), path = require("path");
+            let n = 0;
+            for (const f of fs.readdirSync("sarif")) {
+              const s = JSON.parse(fs.readFileSync(path.join("sarif", f), "utf8"));
+              for (const run of s.runs) for (const r of run.results || []) {
+                const rule = (run.tool.driver.rules || []).find((x) => x.id === r.ruleId) || {};
+                const level = r.level || (rule.defaultConfiguration || {}).level || "warning";
+                if (level === "error" || level === "warning") {
+                  n++;
+                  const loc = r.locations && r.locations[0] && r.locations[0].physicalLocation;
+                  console.log(`${level} ${r.ruleId} ${loc ? loc.artifactLocation.uri + ":" + (loc.region || {}).startLine : ""} ${r.message.text}`);
+                }
+              }
+            }
+            console.log(n + " finding(s) at error or warning level");
+            process.exit(n ? 1 : 0);
+          '
+
+  audit:
+    name: 6 Dependency audit
+    needs: browser
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      # Any advisory of moderate or higher fails the check. The lockfiles are audited without installing.
+      - name: npm audit (dev tools)
+        run: npm audit --audit-level=moderate
+      - name: npm audit (test-only libraries, the same versions the pages load)
+        run: npm audit --audit-level=moderate
+        working-directory: vendor
+      - name: pip-audit (Python tools)
+        run: |
+          pip install pip-audit==2.10.0
+          pip-audit -r requirements-dev.txt
+
+  # The single check to require on main: it passes only when every job above passed.
+  ci-passed:
+    name: CI passed
+    if: always()
+    needs: [lint, unit, build, browser, codeql, audit]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Every step passed
+        run: |
+          echo '${{ toJSON(needs) }}'
+          [ '${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || contains(needs.*.result, 'skipped') }}' = 'false' ]
