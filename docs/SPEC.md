@@ -65,6 +65,7 @@ Root cause (reproduced, confirmed by the GM): after no-double-dipping, some back
 - AC2. Each page renders fonts, stats, Health Bar, attacks and up to 15 skills with nothing cut off, on A4 and Letter.
 - AC3. Where downloads are unavailable, the button explains what to do instead and the page doesn't break.
 - AC4. Values on the PDF match the preview for all golden crawlers.
+- AC5. (Phase 0, GM 10 Dec 2026) The PDF libraries the builder page loads are free of known advisories: jsPDF 4.2.1 or later (was 2.5.1, which has critical and high advisories) and html2canvas 1.4.1. The page loads the same versions as `vendor/package-lock.json`, which CI audits, so the browser checks test what the page loads. A test fails if the version in a page's library URL differs from the vendor lockfile.
 
 ### A7. Evade includes Dodge
 - AC1. A crawler with Dodge shows Evade as d20 + DEX mod + its Dodge rank on the preview, PDF and text sheet.
