@@ -53,13 +53,19 @@ function wordRegex(text) {
   return re;
 }
 
-// Paths in the denylist and on the command line are relative to --root: `./src/`, `/src/`, `src` and
-// `src/x/..` all mean `src` (C2-AC5). An absolute path inside --root is taken relative to it.
-function normPath(root, p) {
-  let s = String(p);
-  if (isAbsolute(s) && (s === root || s.startsWith(root + sep))) s = relative(root, s);
-  s = posix.normalize(s.split(sep).join('/').replace(/^\/+/, ''));
-  return s === '.' ? '' : s.replace(/\/+$/, '');
+// Denylist paths are relative to --root, and a leading `/` means "from the root": `./src/`, `/src/`, `src`
+// and `src/x/..` all mean `src` (C2-AC5). '' is the root itself.
+function normPath(p) {
+  const s = posix.normalize(String(p).split(sep).join('/').replace(/^\/+/, ''));
+  const t = s.replace(/\/+$/, '');
+  return t === '.' ? '' : t;
+}
+const outside = (rel) => rel === '..' || rel.startsWith('../');
+// A command-line path: relative to --root, or an absolute filesystem path that must lie inside it (C2-AC6)
+function argPath(root, p) {
+  const rel = isAbsolute(p) ? relative(root, resolve(p)).split(sep).join('/') : normPath(p);
+  if (outside(rel) || isAbsolute(rel)) fail(`scan path is outside --root: ${p}`);
+  return rel;
 }
 const under = (rel, prefix) => prefix === '' || rel === prefix || rel.startsWith(prefix + '/');
 
@@ -82,7 +88,7 @@ const isStrList = (v) => Array.isArray(v) && v.every((x) => typeof x === 'string
 const nonEmpty = (v) => typeof v === 'string' && v.trim() !== '';
 
 // Read and validate the denylist (C2-AC6): any problem is an error, never a clean pass.
-function loadDenylist(file, root) {
+function loadDenylist(file) {
   let raw, d;
   try {
     raw = readFileSync(file, 'utf8');
@@ -104,12 +110,20 @@ function loadDenylist(file, root) {
     if (!e || typeof e !== 'object' || !nonEmpty(e.term)) fail(`denylist entry ${i + 1} has no "term"`);
     if (e.only !== undefined && !isStrList(e.only))
       fail(`denylist entry ${i + 1} ("${e.term}"): "only" must be a list of paths`);
-    const only = e.only && e.only.map((p) => normPath(root, p));
+    const only = e.only && e.only.map(normPath);
     return { term: e.term, category: e.category ?? 'uncategorized', only, re: wordRegex(e.term) };
   });
   return {
-    scan: d.scan ?? [],
-    exclude: (d.exclude ?? []).map((p) => normPath(root, p)),
+    scan: (d.scan ?? []).map((p) => {
+      const rel = normPath(p);
+      if (outside(rel)) fail(`denylist "scan" path is outside --root: ${p}`);
+      return { p, rel };
+    }),
+    exclude: (d.exclude ?? []).map((p) => {
+      const rel = normPath(p);
+      if (rel === '') fail(`denylist "exclude" path "${p}" covers the whole root, which would switch the check off`);
+      return rel;
+    }),
     allow: (d.allow ?? []).map((a) => wordRegex(a.phrase)),
     entries,
   };
@@ -131,21 +145,24 @@ function viaLink(root, rel) {
 function collect(root, scanPaths, exclude) {
   const files = [];
   const skipped = [];
+  const links = [];
   const walk = (rel) => {
     if (exclude.some((p) => under(rel, p))) return;
     const abs = join(root, rel);
     const st = lstat(abs);
-    if (!st || st.isSymbolicLink()) return;
+    if (!st) return;
+    if (st.isSymbolicLink()) return void links.push(rel);
     if (st.isDirectory()) {
       for (const name of readdirSync(abs).sort()) walk(rel ? `${rel}/${name}` : name);
     } else if (st.isFile() && TEXT_EXT.has(extname(rel).toLowerCase())) files.push(rel);
   };
-  for (const p of scanPaths) {
-    const rel = normPath(root, p);
+  for (const { p, rel } of scanPaths) {
+    if (exclude.some((x) => under(rel, x))) continue;
     if (!lstat(join(root, rel))) skipped.push(p);
-    else if (!viaLink(root, rel)) walk(rel);
+    else if (viaLink(root, rel)) links.push(p);
+    else walk(rel);
   }
-  return { files: [...new Set(files)], skipped };
+  return { files: [...new Set(files)], skipped, links: [...new Set(links)] };
 }
 
 // Matches in one file, line by line, after blanking allowed phrases (same length, so columns hold) (C2-AC2, AC3)
@@ -165,11 +182,12 @@ function scanFile(text, entries, allow) {
 
 function main(argv) {
   const opts = parseArgs(argv);
-  const deny = loadDenylist(opts.denylist, opts.root);
-  const scanPaths = opts.paths.length ? opts.paths : deny.scan;
+  const deny = loadDenylist(opts.denylist);
+  const scanPaths = opts.paths.length ? opts.paths.map((p) => ({ p, rel: argPath(opts.root, p) })) : deny.scan;
   if (!scanPaths.length) fail('nothing to scan: no paths given and the denylist has no "scan" list');
-  const { files, skipped } = collect(opts.root, scanPaths, deny.exclude);
+  const { files, skipped, links } = collect(opts.root, scanPaths, deny.exclude);
   for (const p of skipped) console.log(`skipped (missing): ${p}`);
+  for (const p of links) console.log(`skipped (symlink): ${p}`);
   let total = 0;
   let withHits = 0;
   for (const rel of files) {
