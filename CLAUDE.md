@@ -95,7 +95,7 @@ vendor/                 test-only libraries: fonts, PDF libs, axe-core (npm ci i
 .github/workflows/ci.yml   the pipeline
 .github/settings/       prepared GitHub settings (rulesets, Renovate), applied by the GM by hand
 docs/                   spec, architecture, process, rules summary, release notes
-reports/                test output (git-ignored; verify and review reports are committed)
+reports/                test output (git-ignored); verify-*.md and review-*.md are committed with git add -f
 ```
 
 ## Commands
@@ -103,19 +103,22 @@ reports/                test output (git-ignored; verify and review reports are 
 ```bash
 npm ci && (cd vendor && npm ci)    # dev tools; test-only browser libraries
 npm run lint                       # ESLint, Prettier check and Python lint
-npm run test:unit                  # unit tests with enforced coverage
+npm run test:unit                  # unit tests with enforced coverage, per rules module
 node build.mjs                     # build both pages into dist/
-bash scripts/test.sh               # everything, as in CI (needs Playwright + Chromium)
+bash scripts/test.sh               # build, unit tests and both browser suites (needs Playwright + Chromium); not lint, coverage or security
 ```
 
 ## CI (`.github/workflows/ci.yml`), on every pull request and push to `main`
 
-Each step stops the ones after it:
+Job names carry the plan's step numbers. Each step needs the one before it, so a failure stops everything after it.
 
-1. lint and content check;
-2. unit tests with coverage thresholds;
-3. build;
-4. browser and accessibility checks;
-5. security checks: CodeQL and the dependency audit.
+1. `1 Lint, format and content`: ESLint, Prettier and ruff. The content denylist check joins this step with the content cleanup (spec C2).
+2. `2 Unit tests and coverage`: 95% of lines and branches per rules module (`scripts/coverage.mjs`, with thresholds in `package.json`).
+3. `3 Build`.
+4. (Integration tests in Cloudflare's local runtime: from Phase 2, once Workers exist.)
+5. `5 Browser and accessibility (builder)` and `5 Browser and accessibility (tracker)`: Playwright and axe-core against the built pages.
+6. `6 CodeQL (...)` and `6 Dependency audit`. The response-header scan joins step 6 in Phase 1.
 
-Integration tests in Cloudflare's local runtime join at step 4 once Workers exist (Phase 2). Deploy steps arrive in Phase 1. Required status checks on `main` are listed in `.github/settings/README.md`.
+`CI passed` is the summary check. It fails if any job failed, was cancelled or was skipped. GitHub treats a skipped required check as passing, so this one is what blocks a merge after an early failure.
+
+Deploys (steps 7 and 8) arrive in Phase 1. Required status checks on `main` are listed in `.github/settings/README.md`. Merge into `main` by squash only, so every commit on `main` passed CI.

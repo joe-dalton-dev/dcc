@@ -14,9 +14,11 @@ on:
 permissions:
   contents: read
 
+# A newer push to a pull request cancels its older run. Runs on main are never cancelled,
+# so every commit on main keeps its full result and its CodeQL baseline.
 concurrency:
-  group: ci-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   NODE_VERSION: '22'
@@ -38,7 +40,7 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ env.PYTHON_VERSION }}
-      - run: npm ci --no-audit --no-fund
+      - run: npm ci --no-audit --no-fund --ignore-scripts
       - run: pip install -r requirements-dev.txt
       - run: npm run lint
 
@@ -55,7 +57,7 @@ jobs:
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
-      - run: npm ci --no-audit --no-fund
+      - run: npm ci --no-audit --no-fund --ignore-scripts
       # Fails below 95% of lines or branches on either rules module (thresholds in package.json).
       - run: npm run test:unit
 
@@ -106,12 +108,14 @@ jobs:
           name: dist
           path: dist/
       # Test-only libraries: fonts, the PDF libraries, axe-core. The tests serve them offline.
-      - run: npm ci --no-audit --no-fund
+      - run: npm ci --no-audit --no-fund --ignore-scripts
         working-directory: vendor
       - run: pip install -r requirements-dev.txt
       - run: python -m playwright install --with-deps chromium
-      - name: Browser checks (${{ matrix.page }})
-        run: python tests/e2e/${{ matrix.page }}/test_${{ matrix.page }}.py dist/${{ matrix.page }}.html
+      - name: Browser checks
+        env:
+          PAGE: ${{ matrix.page }}
+        run: python "tests/e2e/$PAGE/test_$PAGE.py" "dist/$PAGE.html"
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -152,25 +156,36 @@ jobs:
         with:
           category: /language:${{ matrix.language }}
           output: sarif
-      # Fail this check on any error or warning result, so it can be a required status check.
+      # Fail this check on findings, so it can be a required status check. Fail-closed:
+      # no SARIF output, or a SARIF file that can't be read, also fails.
+      # A finding counts when its level is error or warning, or when its rule carries a
+      # security-severity of 4.0 (medium) or more, whatever its level. Results suppressed
+      # in the source (a reviewed, visible `// codeql[...]` comment) don't count.
       - name: Fail on findings
         run: |
           node -e '
             const fs = require("fs"), path = require("path");
+            const files = fs.existsSync("sarif") ? fs.readdirSync("sarif").filter((f) => f.endsWith(".sarif")) : [];
+            if (!files.length) { console.log("no SARIF output: failing closed"); process.exit(1); }
             let n = 0;
-            for (const f of fs.readdirSync("sarif")) {
+            for (const f of files) {
               const s = JSON.parse(fs.readFileSync(path.join("sarif", f), "utf8"));
-              for (const run of s.runs) for (const r of run.results || []) {
-                const rule = (run.tool.driver.rules || []).find((x) => x.id === r.ruleId) || {};
-                const level = r.level || (rule.defaultConfiguration || {}).level || "warning";
-                if (level === "error" || level === "warning") {
-                  n++;
-                  const loc = r.locations && r.locations[0] && r.locations[0].physicalLocation;
-                  console.log(`${level} ${r.ruleId} ${loc ? loc.artifactLocation.uri + ":" + (loc.region || {}).startLine : ""} ${r.message.text}`);
+              for (const run of s.runs || []) {
+                const rules = [...(run.tool.driver.rules || []), ...(run.tool.extensions || []).flatMap((e) => e.rules || [])];
+                for (const r of run.results || []) {
+                  if ((r.suppressions || []).some((x) => x.status !== "rejected")) continue;
+                  const rule = rules.find((x) => x.id === r.ruleId) || {};
+                  const level = r.level || (rule.defaultConfiguration || {}).level || "warning";
+                  const sev = parseFloat((rule.properties || {})["security-severity"] || "0");
+                  if (level === "error" || level === "warning" || sev >= 4) {
+                    n++;
+                    const loc = r.locations && r.locations[0] && r.locations[0].physicalLocation;
+                    console.log(`${level} sev=${sev} ${r.ruleId} ${loc ? loc.artifactLocation.uri + ":" + (loc.region || {}).startLine : ""} ${r.message.text}`);
+                  }
                 }
               }
             }
-            console.log(n + " finding(s) at error or warning level");
+            console.log(n + " finding(s) counted, in " + files.length + " SARIF file(s)");
             process.exit(n ? 1 : 0);
           '
 
@@ -197,7 +212,7 @@ jobs:
         working-directory: vendor
       - name: pip-audit (Python tools)
         run: |
-          pip install pip-audit==2.10.0
+          pip install -r requirements-dev.txt
           pip-audit -r requirements-dev.txt
 
   # The single check to require on main: it passes only when every job above passed.
