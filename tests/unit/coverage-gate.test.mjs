@@ -112,3 +112,40 @@ test('M2 coverage gate: the first output line is "coverage gate: <path> lines >=
   const r = gate(['--file', fx('full.mjs'), '--lines', '95', '--branches', '90', '--tests', fx('full.fixture.mjs')]);
   assert.equal(r.first, `coverage gate: ${fx('full.mjs')} lines >= 95% branches >= 90%`, show(r));
 });
+
+// ---------------------------------------------------------------- re-review R1 (contract updated in 4b74d2b)
+test('R1 coverage gate: a --file that exists but no given test loads exits 1 with "coverage gate: <path> was not loaded by any test"', () => {
+  const file = fx('unloaded.mjs');
+  for (const t of [
+    ['--lines', '95', '--branches', '95'],
+    ['--lines', '0', '--branches', '0'],
+  ]) {
+    const r = gate(['--file', file, ...t, '--tests', fx('full.fixture.mjs')]);
+    assert.notEqual(r.code, 0, `never exit 0 (${t.join(' ')})\n${show(r)}`);
+    assert.equal(r.code, 1, `${t.join(' ')}\n${show(r)}`);
+    assert.ok(r.err.includes(`coverage gate: ${file} was not loaded by any test`), show(r));
+  }
+});
+
+test('R1 coverage gate: "./path", a doubled slash and a ".." segment behave exactly like the plain path (40% lines fails --lines 95 in every spelling)', () => {
+  const plain = fx('lines.mjs');
+  const spellings = [
+    `./${plain}`,
+    'tests//coverage/fixtures/lines.mjs',
+    'tests/coverage//fixtures//lines.mjs',
+    'tests/coverage/fixtures/../fixtures/lines.mjs',
+    'tests/unit/../coverage/fixtures/lines.mjs',
+  ];
+  const tests = ['--branches', '0', '--tests', fx('lines.fixture.mjs')];
+  const hiPlain = gate(['--file', plain, '--lines', '95', ...tests]);
+  const loPlain = gate(['--file', plain, '--lines', '30', ...tests]);
+  assert.notEqual(hiPlain.code, 0, show(hiPlain));
+  assert.equal(loPlain.code, 0, show(loPlain));
+  for (const f of spellings) {
+    const hi = gate(['--file', f, '--lines', '95', ...tests]);
+    assert.notEqual(hi.code, 0, `${f} must fail --lines 95 (40% lines)\n${show(hi)}`);
+    assert.equal(hi.code, hiPlain.code, `${f}: same exit code as the plain path\n${show(hi)}`);
+    const lo = gate(['--file', f, '--lines', '30', ...tests]);
+    assert.equal(lo.code, loPlain.code, `${f}: same result as the plain path at --lines 30\n${show(lo)}`);
+  }
+});

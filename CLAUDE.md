@@ -72,6 +72,8 @@ Project docs 08, 10 and 11 (and the mockup canvas) still show the game's monster
 - Test in a real browser before saying anything works. Report by requirement ID, and say plainly what failed or was skipped.
 - Never weaken, skip or delete a test, or lower a coverage threshold, without asking the GM. Any such change needs a line in the PR saying why.
 - Dice use an injected random source, so every test is repeatable. A flaky test is a failure to fix, never something to retry.
+- Unit tests run in under a minute and need no network.
+- A new `// codeql[...]` suppression comment also needs a line in the PR saying why, for the GM to approve, like a skipped test.
 - Keep the black, gold and red game-show style: Bungee and Barlow type, 44 px tap targets, light and dark modes.
 - **Stop and ask the GM before:**
   - changing any GitHub or Cloudflare setting;

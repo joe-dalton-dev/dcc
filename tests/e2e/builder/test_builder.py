@@ -1133,6 +1133,62 @@ def run_axe(b, vp):
     json.dump({'width': w, 'violations': found}, open(f'{REPORTS}/axe-builder-{w}.json', 'w'), indent=1)
 
 
+GLYPH_CONTRAST = r"""(sel)=>{
+ // WCAG 2 contrast of each visible element matching sel: its computed text colour against the background behind it
+ // (semi-transparent ancestor backgrounds composited over the nearest opaque one). Colours are read through a canvas,
+ // so any CSS colour syntax the browser returns (rgb, color(), light-dark() results) is converted to sRGB.
+ const cv=document.createElement('canvas'); cv.width=cv.height=1; const cx=cv.getContext('2d',{willReadFrequently:true});
+ const rgba=c=>{cx.clearRect(0,0,1,1); cx.fillStyle='#000'; cx.fillStyle=c; cx.fillRect(0,0,1,1); const d=cx.getImageData(0,0,1,1).data; return [d[0],d[1],d[2],d[3]/255];};
+ const over=(top,bot)=>{const a=top[3]; return [0,1,2].map(i=>top[i]*a+bot[i]*(1-a)).concat([1]);};
+ const lum=c=>{const f=v=>{v/=255; return v<=0.03928?v/12.92:Math.pow((v+0.055)/1.055,2.4);}; return 0.2126*f(c[0])+0.7152*f(c[1])+0.0722*f(c[2]);};
+ const hex=c=>'#'+c.slice(0,3).map(v=>Math.round(v).toString(16).padStart(2,'0')).join('');
+ const out=[];
+ for(const e of document.querySelectorAll(sel)){
+  const r=e.getBoundingClientRect(), cs=getComputedStyle(e);
+  if(!r.width||!r.height||cs.visibility==='hidden'||!e.textContent.trim()) continue;
+  const layers=[]; let x=e, base=null;
+  while(x){const c=rgba(getComputedStyle(x).backgroundColor); if(c[3]>=1){base=c;break;} if(c[3]>0) layers.push(c); x=x.parentElement;}
+  const fallback=!base; if(!base) base=[255,255,255,1];
+  let bg=base; for(let i=layers.length-1;i>=0;i--) bg=over(layers[i],bg);
+  const fg=over(rgba(cs.color),bg);
+  const L1=lum(fg), L2=lum(bg), ratio=(Math.max(L1,L2)+0.05)/(Math.min(L1,L2)+0.05);
+  let path=[], y=e; while(y&&y!==document.body&&path.length<4){path.push(y.id?'#'+y.id:y.tagName.toLowerCase()+(typeof y.className==='string'&&y.className?'.'+y.className.split(' ')[0]:'')); y=y.parentElement;}
+  out.push({text:e.textContent.trim(), ratio:Math.round(ratio*100)/100, fg:hex(fg), bg:hex(bg), fallback, where:path.join(' < ')});
+ }
+ return out;
+}"""
+
+
+def run_glyph_contrast(b, vp):
+    """N2 (SPEC N2, re-review R2): text glyphs axe skips, here the rank dots (.dots), meet 4.5:1 against the background
+    behind them, in light and dark mode. Measured on the Finish step (preview and character sheet) and on the party tab."""
+    w = vp[0]
+    for scheme in ('light', 'dark'):
+        ctx = b.new_context(viewport={'width': vp[0], 'height': vp[1]}, color_scheme=scheme)
+        setup(ctx)
+        p = ctx.new_page()
+        p.set_default_timeout(8000)
+        watch(p, f'glyph-{scheme}@{w}')
+
+        def flow():
+            build_golden(p, GOLD[1], f'[{w}] glyph', quiet=True)
+            p.wait_for_selector('#card .pv')
+            m = p.evaluate(GLYPH_CONTRAST, '#card .pv .dots, #sheet .dots')
+            p.click('#toParty')
+            p.click('#t-party')
+            p.wait_for_selector('#v-party.on #pbody table')
+            m += p.evaluate(GLYPH_CONTRAST, '#v-party .dots')
+            low = min(m, key=lambda x: x['ratio']) if m else None
+            bad = [x for x in m if x['ratio'] < 4.5]
+            check(f'N2 glyph contrast: rank dots ({scheme}) are at least 4.5:1 on their background @{w}', m and not bad,
+                  (f"lowest {low['ratio']}:1 ({low['fg']} on {low['bg']}, {low['where']}); {len(bad)} of {len(m)} rank-dot elements below 4.5:1"
+                   + ('; no opaque background found, white assumed' if any(x['fallback'] for x in m) else '')) if m else 'no visible rank dots (.dots) found to measure')
+            if m and not bad:
+                print(f"  N2 glyph contrast ({scheme}) @{w}: lowest {low['ratio']}:1 ({low['fg']} on {low['bg']}), {len(m)} elements", flush=True)
+        section(f'N2 glyph contrast ({scheme}) @{w}', flow)
+        ctx.close()
+
+
 def run_no_downloads(b, vp=(1200, 900)):
     tag = f'[{vp[0]}]'
     """A6-AC3: no downloads stub (window.claude absent); fonts and libraries still routed offline."""
@@ -1330,6 +1386,7 @@ def run_part(name):
         elif name.startswith('axe-'):
             w = int(name.split('-')[1])
             section(f'N2 axe [{w}]', run_axe, b, next(v for v in VIEWPORTS if v[0] == w))
+            section(f'N2 glyph contrast [{w}]', run_glyph_contrast, b, next(v for v in VIEWPORTS if v[0] == w))
         elif name.startswith('sweep-'):
             _, w, m, a = name.split('-')
             vp = next(v for v in VIEWPORTS if v[0] == int(w))
