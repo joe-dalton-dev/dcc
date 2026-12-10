@@ -599,7 +599,7 @@ function statusHtml(c) {
     <button class="btn red" data-act="open-damage" ${tid('open-damage')}>Take damage</button><button class="btn" data-act="open-heal" ${tid('open-heal')}>Heal</button><button class="btn" data-act="open-rest" ${tid('open-rest')}>Rest</button>
     <button class="btn" data-act="open-evade" ${tid('open-evade')} ${cantAct(c) ? 'disabled' : ''}>Evade<small>d20 ${sg(d.evadeBonus)}</small></button><button class="btn col" data-act="undo" ${tid('undo')} ${last ? '' : 'disabled'}>Undo<small ${tid('undo-label')}>${last ? esc(last.label) : 'nothing yet'}</small></button><button class="btn" data-act="open-roll" ${tid('open-roll')} ${cantAct(c) ? 'disabled' : ''}>Roll…</button>
   </div>
-  ${cantAct(c) ? `<div class="card warn" ${tid('cant-act')}><div class="h4"><h3>Can't act</h3></div><p class="sm">A Dying crawler can't roll or spend actions. Heal is self only, so ${esc(sname(c))} can't cast it now. Healing from an ally or a potion ends Dying.</p></div>` : ''}
+  ${cantAct(c) ? `<div class="card warn" ${tid('cant-act')}><div class="h4"><h3>Can't act</h3></div><p class="sm">A Dying crawler can't roll or spend actions. Heal is self only, so ${esc(sname(c))} can't cast it now. Healing from an ally ends Dying.</p></div>` : ''}
   <div class="h4"><h2>Attacks</h2></div>
   <div class="ls">${c.skills.filter(s => s.kind === 'Attack' || s.kind === 'Spell').map(s => {
     const heal = s.n === 'Heal';
@@ -618,7 +618,7 @@ function remindersHtml(c) {
   <div class="ls" ${tid('reminders')}>${st.reminders.length ? st.reminders.map((r, i) => `<div class="li" ${tid('reminder')} data-name="${esc(r.t)}"><div><b>${esc(r.t)}</b>${r.pen ? `<span class="sm mut">${sg(r.pen)} on checks${r.on ? '' : ' (not yet: after combat)'}</span>` : ''}</div><div class="row">${r.pen ? `<button class="btn" aria-pressed="${r.on}" data-act="rem-toggle" data-i="${i}" ${tid('reminder-toggle')}>${r.on ? 'Penalty on' : 'Start penalty'}</button>` : ''}<button class="btn" aria-label="Clear ${esc(r.t)}" data-act="rem-clear" data-i="${i}" ${tid('reminder-clear')}>✕</button></div></div>`).join('') : '<p class="sm mut">None. Injuries, Held and other notes go here; the app reminds and never blocks.</p>'}</div>
   <div class="g2"><label class="vh" for="rk">Reminder</label><select class="inp" id="rk" data-live="rem.kind" ${tid('reminder-add-kind')}>${opts.map(o => `<option${ui.rem.kind === o ? ' selected' : ''}>${o}</option>`).join('')}</select>
   <button class="btn" data-act="rem-add" ${tid('reminder-add')}>Add reminder</button></div>
-  ${ui.rem.kind === 'Other…' ? `<label class="vh" for="rt">Reminder text</label><input class="inp" id="rt" data-live="rem.text" ${tid('reminder-add-text')} value="${esc(ui.rem.text)}" maxlength="120" placeholder="e.g. Advantage on next attack vs the goblin">` : ''}</div>`;
+  ${ui.rem.kind === 'Other…' ? `<label class="vh" for="rt">Reminder text</label><input class="inp" id="rt" data-live="rem.text" ${tid('reminder-add-text')} value="${esc(ui.rem.text)}" maxlength="120" placeholder="e.g. Advantage on next attack vs that mob">` : ''}</div>`;
 }
 function healBlockReason(c) {
   if (cantAct(c)) return 'Heal is self only: a Dying crawler can\'t cast it.';
@@ -1036,16 +1036,12 @@ function sheetHtml(c) {
     ['short', 'Short rest · 2 h', `+5 slots, +${Math.floor(d.maxMana / 2)} mana (half of ${d.maxMana}, down) ${pv('short')}`, 'Ends a Minor Injury'],
     ['long', 'Long rest · 8 h', `Full ${pv('long')}`, 'Also ends Fatigued, a Major Injury, a Long-Term Minor Injury'],
     ['day', 'Full day · 30 h', `Full ${pv('day')}`, 'Also ends a Long-Term Major Injury']];
-  const potSub = (k, pt) => pt.slots ? `+${pt.slots} slots${pt.mends ? ' · mends ' + pt.mends : pt.mendsAll ? ' · mends all injuries' : ' → ' + Math.min(10, d.slotsNow + pt.slots) + '/10'}`
-    : pt.mana === 'full' ? `full → ${d.maxMana}/${d.maxMana}` : `+${pt.mana} now, tap again each round (${pt.rounds} rounds)`;
   return `<div class="ov" data-act="ov"><div class="sh" role="dialog" aria-modal="true" aria-labelledby="shh" ${tid('sheet-heal')}><div class="ah"><h2 id="shh">Heal &amp; rest</h2><span class="sv">${esc(sname(c))} · ${d.slotsNow}/10 · ${st.mana}/${d.maxMana} mana</span><button class="btn" data-act="sheet-close" ${tid('sheet-close')} aria-label="Close">✕</button></div><div class="pc">
   ${ui.revive ? `<div class="card warn" ${tid('revive-prompt')} role="alertdialog" aria-label="Bring back"><p><b>Bring ${esc(sname(c))} back? (GM's call)</b> The Dying countdown is over. Only go ahead if the GM has ruled ${esc(sname(c))} alive.</p><div class="g2"><button class="btn red" data-act="revive-yes" ${tid('revive-yes')}>Yes, bring back</button><button class="btn" data-act="revive-no" ${tid('revive-no')}>No</button></div></div>` : ''}
   ${ui.healMsg ? `<div class="msg okm" ${tid('heal-msg')} role="status">${esc(ui.healMsg)}</div>` : ''}
   <div class="h4"><h3>Heal slots</h3></div>
   <div class="g2"><div class="stp"><button aria-label="Heal minus 1" data-act="heal-step" data-d="-1" ${tid('heal-minus')}>−</button><input aria-label="Slots to heal" inputmode="numeric" data-live="sheet.amount" ${tid('heal-amount')} value="${esc(s.amount)}"><button aria-label="Heal plus 1" data-act="heal-step" data-d="1" ${tid('heal-plus')}>+</button></div><div id="live" style="display:grid">${healLive(c)}</div></div>
   <div class="li"><div><b>Cast Heal</b><span class="sm">1 mana → +2 slots · self only · Interrupt (1 action)</span>${hb ? `<span class="sm mut">${esc(hb)}</span>` : ''}</div><button class="btn gold" data-act="cast-heal" ${tid('heal-cast')} ${hb ? 'disabled' : ''}>Cast</button></div>
-  <div class="h4"><h3>Potions</h3></div>
-  <div class="g2">${Object.keys(P.POTIONS).map(k => { const pt = P.POTIONS[k]; return `<button class="btn col" data-act="potion" data-v="${k}" ${tid('potion-' + k)}>${esc(pt.name)}<small>${esc(potSub(k, pt))}</small></button>`; }).join('')}</div>
   <div class="fld"><label for="ma">Restore mana: an amount or full</label><div class="row"><input class="inp" style="width:6em" id="ma" inputmode="numeric" data-live="sheet.mana" ${tid('mana-amount')} value="${esc(s.mana)}"><button class="btn" data-act="mana-restore" ${tid('mana-restore')}>Restore</button><button class="btn" data-act="mana-full" ${tid('mana-full')}>Full</button></div></div>
   <p class="sm mut">Never over 10 slots or max mana (INT ${d.maxMana}). The capped part is shown, not hidden.</p>
   <div class="h4" id="rest-h"><h3>Rest</h3></div>
@@ -1067,17 +1063,6 @@ function manaBy(n, label) {
   const gain = r.state.mana - c.state.mana, want = n === 'full' ? gain : n;
   commit(r, label);
   ui.healMsg = `${label}: +${gain} mana → ${r.state.mana}/${d.maxMana}${want > gain ? ` (${want - gain} over the cap ignored)` : ''}`;
-}
-// Potions from DCCPlay.POTIONS (doc 11 §7), with what was capped and what was mended
-function doPotion(id) {
-  const c = cur(), pt = own(P.POTIONS, id); if (!c || !pt) return;
-  const r = P.drink(c, id), b = P.derive(c), a = P.derive(r), parts = [];
-  if (pt.slots) { const over = Math.max(0, pt.slots - (a.slotsNow - b.slotsNow)); parts.push(`+${pt.slots} slot${pt.slots === 1 ? '' : 's'} → ${a.slotsNow}/10${over ? ` (${over} over the cap ignored)` : ''}`); }
-  if (pt.mana) { const gain = r.state.mana - c.state.mana, want = pt.mana === 'full' ? gain : pt.mana; parts.push(`+${gain} mana → ${r.state.mana}/${a.maxMana}${want > gain ? ` (${want - gain} over the cap ignored)` : ''}${pt.rounds ? `; tap again each round (${pt.rounds} rounds)` : ''}`); }
-  const gone = c.state.reminders.length - r.state.reminders.length;
-  if (gone) parts.push(`mended ${gone} injur${gone === 1 ? 'y' : 'ies'}`);
-  commit(r, pt.name);
-  ui.healMsg = `${pt.name}: ${parts.join(', ')}`;
 }
 function doRest(kind) {
   const c = cur(); if (!c) return;
@@ -1221,7 +1206,7 @@ function logHtml() {
 function act(a, el) {
   const c = cur(), ds = el.dataset;
   // Healing or resting a dead crawler asks first: the GM has the final word (lead decision, review R-B19)
-  const heals = a === 'heal-apply' || a === 'rest' || (a === 'potion' && own(P.POTIONS, ds.v) && own(P.POTIONS, ds.v).slots);
+  const heals = a === 'heal-apply' || a === 'rest';
   if (heals && c && c.state.dead && !ui.reviveOk) { ui.revive = { a, v: ds.v }; render(); return; }
   switch (a) {
     case 'tab': if (el.disabled) return; ui.tab = ds.v; ui.removeAsk = false; saveUi(); window.scrollTo(0, 0); break;
@@ -1284,7 +1269,6 @@ function act(a, el) {
     case 'dmg-apply': applyDamageSheet(); break;
     case 'heal-step': sheet.amount = String(clamp(toInt(sheet.amount, 0) + +ds.d, 0, 10)); break;
     case 'heal-apply': { const n = clamp(toInt(sheet.amount, 0), 0, 10); if (n >= 1) healBy(n, 'Heal ' + n); break; }
-    case 'potion': doPotion(ds.v); break;
     case 'mana-restore': { const n = clamp(toInt(sheet.mana, 0), 0, 9999); if (n > 0) manaBy(n, 'Restore ' + n + ' mana'); break; }
     case 'mana-full': manaBy('full', 'Restore mana to full'); break;
     case 'rest': doRest(ds.v); break;
