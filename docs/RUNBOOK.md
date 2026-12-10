@@ -34,9 +34,9 @@ Or in the dashboard: Workers & Pages → the Worker → Deployments → **Rollba
 
 **Rehearsal record:**
 
-| Date | Site | From → to | Result |
-| ---- | ---- | --------- | ------ |
-|      |      |           |        |
+| Date        | Site    | From → to                                                            | Result                                                                                                                |
+| ----------- | ------- | -------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| 10 Dec 2026 | staging | `733ee5dc` (main 3ad9d78) → `48ac0e7e` (placeholder) → `733ee5dc` | Both switches live at once (about 1 s for the pair), done through the Cloudflare deployments API; staging stayed behind Access |
 
 ## Maintenance switch (demo)
 

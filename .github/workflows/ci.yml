@@ -120,6 +120,10 @@ jobs:
       - run: npm ci --no-audit --no-fund --ignore-scripts
         working-directory: vendor
       - run: pip install -r requirements-dev.txt
+      # The runner image lists packages.microsoft.com as an apt source; when it answers 403 (10 Dec 2026),
+      # apt-get update fails and Playwright can't install its system libraries. Nothing here needs it.
+      - name: Drop the Microsoft apt source
+        run: sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list
       - run: python -m playwright install --with-deps chromium
       - name: Browser checks
         env:
