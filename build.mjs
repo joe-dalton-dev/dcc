@@ -4,13 +4,14 @@
 //     index.html, holding.html, maintenance.html, busy.html, site.css, favicon.svg, fonts/   copied from src/site/
 //     builder/  index.html builder.js builder.css pdf.css                          copied from src/builder/
 //     tracker/  index.html local.js party.js tracker.js tracker.css                   copied from src/tracker/
+//     library/  index.html stores.js page.js library.css                              copied from src/library/ (spec L2)
 //     js/dcc-rules.js   the shared rules modules joined, unchanged and in order (RULES_MODULES): DCCRules, DCCPlay,
 //                       DCCSamples, DCCActions and the GM library DCCLibrary (src/library/library.js, spec L1-AC1)
 //     js/dom.js         src/shared/dom.js
 //     vendor/           the PDF libraries, byte for byte from vendor/node_modules (pinned by vendor/package-lock.json)
 //   dist/lib/dcc-rules.mjs     the same text as js/dcc-rules.js plus a `require` binding and one export line, for the Worker
 //                              (src/worker/** and src/library/store.js import it)
-//   dist/builder.html, dist/tracker.html
+//   dist/builder.html, dist/tracker.html, dist/library.html
 //                              single-file pages for the regression suites (file mode): the served page with its
 //                              stylesheets and scripts inlined; fonts and PDF libraries from site/ beside them
 //
@@ -40,6 +41,7 @@ const RULES_GLOBALS = ['DCCRules', 'DCCPlay', 'DCCSamples', 'DCCActions', 'DCCLi
 const PAGES = {
   builder: ['index.html', 'builder.js', 'builder.css', 'pdf.css'],
   tracker: ['index.html', 'local.js', 'party.js', 'tracker.js', 'tracker.css'],
+  library: ['index.html', 'stores.js', 'page.js', 'library.css'],
 };
 
 // Self-hosted PDF libraries: served path -> file in vendor/node_modules (byte-identical copies)
@@ -211,8 +213,11 @@ function inline(html, find, text) {
 
 for (const page of Object.keys(PAGES)) {
   let html = readFileSync(join(SITE, page, 'index.html'), 'utf8');
-  html = inline(html, '<link rel="icon" href="/favicon.svg" type="image/svg+xml">\n', '');
-  for (const m of [...html.matchAll(/<link rel="stylesheet" href="([^"]+)">/g)]) {
+  // The icon and stylesheet links as written by hand (`>`) or by Prettier (` />`, indented)
+  const icon = html.match(/[ \t]*<link rel="icon" href="\/favicon\.svg" type="image\/svg\+xml"(?: \/)?>\n/g) || [];
+  if (icon.length !== 1) fail(`single-file build: expected the icon link exactly once in ${page}`);
+  html = inline(html, icon[0], '');
+  for (const m of [...html.matchAll(/<link rel="stylesheet" href="([^"]+)"(?: \/)?>/g)]) {
     const css = readFileSync(servedFile(m[1]), 'utf8').replace(/url\(\/fonts\//g, 'url(site/fonts/');
     checkInlineable(m[1], css, 'style');
     html = inline(html, m[0], `<style>\n${css}</style>`);
