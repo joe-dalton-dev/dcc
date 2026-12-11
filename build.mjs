@@ -8,12 +8,14 @@
 //     js/dcc-rules.js   the shared rules modules joined, unchanged and in order (RULES_MODULES): DCCRules, DCCPlay,
 //                       DCCEffects (spec P), DCCSamples, DCCActions and the GM library DCCLibrary (src/library/library.js, spec L1-AC1)
 //     js/dom.js         src/shared/dom.js
+//     js/notice.js, css/notice.css   src/shared/notice.{js,css}: the fan notice and rules gate (spec N2, N3)
 //     vendor/           the PDF libraries, byte for byte from vendor/node_modules (pinned by vendor/package-lock.json)
 //   dist/lib/dcc-rules.mjs     the same text as js/dcc-rules.js plus a `require` binding and one export line, for the Worker
 //                              (src/worker/** and src/library/store.js import it)
 //   dist/builder.html, dist/tracker.html, dist/library.html
 //                              single-file pages for the regression suites (file mode): the served page with its
-//                              stylesheets and scripts inlined; fonts and PDF libraries from site/ beside them
+//                              stylesheets and scripts inlined; fonts, PDF libraries and js/notice.js from site/
+//                              beside them
 //
 // Every file is copied byte for byte; only the single-file pages are assembled. The build fails on anything that
 // would break the served pages' rules (spec F1-AC2): inline script or style, style= or on*= attributes, a URL to
@@ -151,6 +153,17 @@ checkInlineable('src/shared/dom.js', domText, 'script');
 writeFileSync(join(SITE, 'js/dom.js'), domText);
 count += 2;
 
+// js/notice.js and css/notice.css: the fan-project notice and the rules gate (spec N2, N3), loaded by every page.
+// The only files (with the single-file pages that inline them) where the game's title may appear (spec N4).
+const noticeText = read(join(ROOT, 'src/shared/notice.js'));
+checkInlineable('src/shared/notice.js', noticeText, 'script');
+writeFileSync(join(SITE, 'js/notice.js'), noticeText);
+const noticeCss = read(join(ROOT, 'src/shared/notice.css'));
+checkInlineable('src/shared/notice.css', noticeCss, 'style');
+mkdirSync(join(SITE, 'css'), { recursive: true });
+writeFileSync(join(SITE, 'css/notice.css'), noticeCss);
+count += 2;
+
 // vendor/: byte-identical copies of the pinned libraries
 const vendorDir = join(ROOT, 'vendor/node_modules');
 mkdirSync(join(SITE, 'vendor'), { recursive: true });
@@ -225,6 +238,11 @@ for (const page of Object.keys(PAGES)) {
   }
   // Plain string scan of our own template's `<script src="…"></script>` tags (no HTML-matching regex).
   for (const m of scriptTags(html)) {
+    // The notice module stays a file (site/js/notice.js), so the game's title is only ever in that one file (spec N4)
+    if (m[1] === '/js/notice.js') {
+      html = inline(html, m[0], '<script src="site/js/notice.js"></script>');
+      continue;
+    }
     let pre = '';
     if (m[1] === `/${page}/${page}.js`) {
       for (const lib of INLINE_VENDOR[page] || []) pre += `<script src="site/vendor/${lib}"></script>\n`;

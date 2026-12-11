@@ -6,14 +6,16 @@
 <title>Party Tracker</title>
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/tracker/tracker.css">
+<link rel="stylesheet" href="/css/notice.css">
 </head>
-<body>
+<body data-rules-gate>
 <header class="top" id="hdr"></header>
 <div id="banner"></div>
 <nav aria-label="Screens"><div class="tb" id="tabs" role="tablist" aria-label="Screens"></div></nav>
 <main id="main"></main>
 <div id="sheet"></div>
 <div class="toast" id="toast" data-testid="toast" role="status" aria-live="polite"></div>
+<script src="/js/notice.js"></script>
 <script src="/js/dcc-rules.js"></script>
 <script src="/js/dom.js"></script>
 <script src="/tracker/local.js"></script>
