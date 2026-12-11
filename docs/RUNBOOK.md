@@ -4,8 +4,8 @@ One page for running `dcc.joedalton.us` (demo), `table.dcc.joedalton.us` (privat
 
 | Site    | Worker        | Config                  | Who can open it          | Deploys                                |
 | ------- | ------------- | ----------------------- | ------------------------ | -------------------------------------- |
-| Demo    | `dcc-demo`    | `wrangler/demo.json`    | Anyone                   | A release tag, after the GM approves   |
-| Table   | `dcc-table`   | `wrangler/table.json`   | The group, through Access | A release tag, after the GM approves   |
+| Demo    | `dcc-demo`    | `wrangler/demo.json`    | Anyone                   | Every `main` commit, after staging     |
+| Table   | `dcc-table`   | `wrangler/table.json`   | The group, through Access | Every `main` commit, after staging     |
 | Staging | `dcc-staging` | `wrangler/staging.json` | The GM, through Access   | Every push to `main` that passes CI    |
 
 Cloudflare account `81ff8c8efc1ced957f98fb7ceb108891`, zone `joedalton.us`, Access team `little-flower-b346.cloudflareaccess.com`.
@@ -19,7 +19,7 @@ Cloudflare account `81ff8c8efc1ced957f98fb7ceb108891`, zone `joedalton.us`, Acce
   git tag -a v0.1.0 -m "Phase 1: holding pages" origin/main && git push origin v0.1.0
   ```
 
-  Actions → **Deploy** → **Run workflow** (branch `main`) → tag `v0.1.0`. The job `8 Check the release tag` checks that the tag's commit is on `main` and passed CI. Then `8 Deploy table and demo` waits for the GM's approval (the run → **Review deployments** → **production** → **Approve**), deploys the table, smoke-tests it, then the demo.
+  Actions → **Deploy** → **Run workflow** (branch `main`) → tag `v0.1.0`. The job `8 Check the release tag` checks that the tag's commit is on `main` and passed CI. Then `8 Deploy table and demo` deploys the table, smoke-tests it, then the demo. Since 11 Dec 2026 this by-hand path is for rolling back to, or redeploying, a tag: every commit on `main` that passes CI deploys to staging and then, if staging's smoke test passes, straight to production with no approval step.
 
 ## Roll back
 
@@ -230,7 +230,7 @@ How many parties exist, and how busy they are:
 
 The deploy token has **Account → Workers Scripts → Edit** and **Account → D1 → Edit** only: no zone, DNS or Access permission, so a leaked token can't touch mail records or switch Access off. The custom domains already exist, so deploys don't need zone rights.
 
-Environment rules: both `staging` and `production` allow only the `main` branch, and `production` needs the GM's approval. Pull requests can't read either environment's secrets.
+Environment rules: both `staging` and `production` allow only the `main` branch, and `production` has no approval step (GM, 11 Dec 2026). Pull requests can't read either environment's secrets.
 
 **Known limit (review finding M3):** Cloudflare can't limit a token to one Worker or one database, so the staging environment's token could also deploy the table and demo. What stands between it and production is that only CI-passed commits on protected `main` reach staging, and dependency updates are never merged automatically. Removing this fully would need a separate Cloudflare account for staging.
 
