@@ -1,0 +1,76 @@
+/* Guided tour (spec G1). Builds on /site.css: same red band, gold buttons, Bungee and Barlow, light and dark. */
+.top .time {
+  font-weight: 700;
+}
+main > .tour,
+main > .done {
+  max-width: 1080px;
+}
+.tour {
+  list-style: none;
+  padding: 0;
+  display: grid;
+  gap: 22px;
+}
+.tour > li {
+  grid-template-columns: minmax(0, 1fr);
+  align-items: center;
+  gap: 18px;
+}
+.tour .txt {
+  display: grid;
+  gap: 12px;
+  align-content: start;
+}
+.tour img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 2px solid var(--line);
+  border-radius: 10px;
+  background: #fff;
+}
+.tour .phone img {
+  max-width: 300px;
+  justify-self: center;
+}
+.tour .pair {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  align-items: center;
+  justify-items: center;
+}
+.tour .pair img[width='1200'] {
+  max-width: none;
+}
+@media (min-width: 900px) {
+  .tour > li {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  }
+  .tour > li.phone {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  }
+  .tour .pair {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 2.4fr);
+  }
+  .tour .pair img {
+    max-width: none;
+  }
+}
+.done {
+  margin-top: 22px;
+}
+.done .links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+}
+.back {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--ink);
+  font-weight: 600;
+}

@@ -167,7 +167,11 @@ jobs:
         run: |
           target="dist/$PAGE.html"
           if [ "$PAGE" = site ]; then target=dist/site; fi
-          python "tests/e2e/$PAGE/test_$PAGE.py" "$target"
+          status=0
+          python "tests/e2e/$PAGE/test_$PAGE.py" "$target" || status=1
+          # Spec G1-AC5: the guided tour, served from dist/site like the site suite.
+          if [ "$PAGE" = site ]; then python tests/e2e/site/test_tour.py dist/site || status=1; fi
+          exit $status
       # Spec F1-AC7: the same suites against dist/site served with the demo headers (strict CSP).
       - name: Browser checks, served mode
         if: matrix.page != 'site'
