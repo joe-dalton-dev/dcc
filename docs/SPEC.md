@@ -998,7 +998,7 @@ Source: the plan, Phase 4b ("mobs and rounds … encounters started on the comba
 - `src/rules/actions.js` (`DCCActions`) changes, additive only: `OPS` gains the ten fight ops; `newState` adds `fight: null`; `applyOp` sends a fight op to `DCCCombat.apply` (state `fight` absent counts as `null`) and then applies the returned crawler effects, each to the crawler as a normal crawler change (version stamp, `ver`, undo step, `changed`): `combatOn` / `combatOff` as the `round` op does; `cleanUp` as the 4a crawler `cleanUp` op when `CRAWLER.cleanUp` exists, else `round newRound` and, when Dying, `dyingTick`. Effects skip crawlers that are not in combat for `cleanUp`. A fight op carries no `base` (party op, checked on meaning). Fight ops are GM-only: `applyOp` refuses them `forbidden` when `ctx.actor.role` is not `gm`.
 - `src/worker/schema.js`: one strict zod object per fight op (below); monster records inside ops are checked as objects of at most 16 KiB of JSON each and validated by the reducer.
 - `src/worker/party/authz.js`: the ten fight ops are GM-only (`forbidden` for players).
-- `src/worker/party/object.js`: the fight is the meta row `fight` (JSON text, absent = `null`). `loadState` adds `fight`; for fight ops it loads the logs and undo steps of every crawler (Clean Up may change them all); `persist` writes the row when the fight changed (deletes it when `null`). The snapshot carries `fight` (the GM's sockets the whole fight, players' `DCCCombat.playerView`); an event carries `fight` (by role, as above) whenever the op changed it.
+- `src/worker/party/object.js`: the fight is the meta row `fight` (JSON text, absent = `null`), read only by `loadState` (fight ops) and the snapshot, never by `meta()`. An op is authorised on the crawler rows alone, before logs, undo steps or the fight are read. `loadState` adds `fight` for fight ops; it loads logs and undo steps only for the crawler the op names (`cid`, `replace`; `mobDamage` reads that crawler's damage entry); every other crawler a fight op changes (combat on/off, Clean Up) starts from none and `persist` only adds its new rows, then trims the table to the newest 50 log entries and 20 undo steps per crawler. `persist` writes the row when the fight changed (deletes it when `null`); a fight over 1.5 MiB drops its oldest undo steps until it fits, and only a fight still over 1.5 MiB with no undo step is refused `cap`. The snapshot carries `fight` (the GM's sockets the fight without `undo`, plus `undoDepth`, the number of undo steps; players' `DCCCombat.playerView`); an event carries `fight` (by role, as above) whenever the op changed it.
 - `src/combat/board.js`, `src/combat/board.css` (M3): the combat board panel, `DCCCombatBoard.mount(container, ctx)` → `unmount()`, with `ctx = { role, getState(), subscribe(cb) → unsubscribe, send(op) → Promise<result>, dom: DCCDom, library: store | null }` (the lead's panel contract). `src/combat/strip.js` (M3): the player's mob strip, same mount contract.
 
 ### Fight state (v 1)
@@ -1008,7 +1008,7 @@ fight = {
   v: 1, id: 'f' + base36(now) , name (1–60), floor 1–99, partySize 1–12, encounterId ('' or 1–64 chars),
   round 0–999, step 1–5, surprise 'none'|'mobs'|'crawlers', started (epoch ms),
   mobs: [mob] (≤ 40), next: index of the next letter,
-  applied: [logId] (≤ 200, oldest dropped), log: [entry] (≤ 100, oldest dropped), undo: [fight without undo] (≤ 20)
+  applied: [logId] (≤ 200, oldest dropped), log: [entry] (≤ 100, oldest dropped), undo: [step] (≤ 20; a step keeps round, step, next, applied, log and per mob only letter, slotsLost, actionsLeft, down, downRound, declared, debuffs, note, evade, dr: mobs are only ever added, so `fightUndo` drops later mobs and puts these fields back, deep-equal to the fight before)
 }
 mob = {
   letter ('A'…'Z', 'AA'…), name, kind, level, size, sizeName, type,
@@ -1059,7 +1059,7 @@ Every applied fight op adds a fight log entry (plain text in our own words, e.g.
 - AC1. `schema.js` accepts each fight op with its fields and refuses unknown keys, wrong types and out-of-range values (`invalid`); a frame over 128 KiB is still `too_big`.
 - AC2. `authorize` allows the fight ops for the GM only (`forbidden` for a player, whatever crawler it owns).
 - AC3. Integration (Workers runtime): a GM starts a fight, steps through a round with Clean Up, damages a mob from a crawler's damage entry and ends the fight; every socket gets the events; the meta row `fight` holds the fight and is deleted at the end; state survives an object restart.
-- AC4. A player's snapshot and events carry only `playerView` (no mob slots, DR, Evade or dice anywhere in the frame text); the GM's carry the whole fight.
+- AC4. A player's snapshot and events carry only `playerView` (no mob slots, DR, Evade or dice anywhere in the frame text); the GM's carry the whole fight except its undo stack: `undo` is left out and `undoDepth` (the number of undo steps) is sent in its place (lead decision, review-M2 L3).
 - AC5. Clean Up writes each changed crawler's record and a new undo step, and the undo table still keeps at most 20 steps per crawler.
 - AC6. A party with no fight row loads with `fight: null` (existing parties unchanged); every existing Workers and unit test passes.
 - AC7. Coverage gates unchanged or higher (`schema.js` 95%, `authz.js` 100%).

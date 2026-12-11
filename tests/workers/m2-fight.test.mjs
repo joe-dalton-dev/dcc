@@ -35,6 +35,26 @@ async function fightRow(partyId) {
   expect(rows.length, 'at most one meta row fight').toBeLessThanOrEqual(1);
   return rows.length ? JSON.parse(rows[0].v) : undefined;
 }
+/**
+ * The fight as the GM's frames carry it: the stored row keeps `undo`; frames leave it out and send `undoDepth`, the
+ * number of undo steps, in its place (M2-AC4, lead decision review-M2 L3). Checks the row's stack is at most 20.
+ */
+function gmFrameOf(row) {
+  if (row === undefined || row === null) return row;
+  const { undo, ...rest } = row;
+  expect(Array.isArray(undo), 'the stored fight keeps its undo stack').toBe(true);
+  expect(undo.length, 'the fight undo stack keeps at most 20 steps').toBeLessThanOrEqual(20);
+  return { ...rest, undoDepth: undo.length };
+}
+/** The meta row `fight` in the shape of the GM's frames (see gmFrameOf). */
+const storedGmFight = async (partyId) => gmFrameOf(await fightRow(partyId));
+/** A GM frame's fight carries no `undo` and an integer `undoDepth` 0..20. */
+function gmShape(fight, what) {
+  expect(fight, `${what}: the GM's fight has no undo stack`).not.toHaveProperty('undo');
+  expect(Number.isInteger(fight.undoDepth), `${what}: undoDepth ${fight.undoDepth}`).toBe(true);
+  expect(fight.undoDepth).toBeGreaterThanOrEqual(0);
+  expect(fight.undoDepth).toBeLessThanOrEqual(20);
+}
 const undoCount = async (partyId, cid) =>
   (await sql(partyId, 'SELECT COUNT(*) AS n FROM undo WHERE cid = ?', cid))[0].n;
 const storedRec = async (partyId, cid) => {
@@ -201,6 +221,8 @@ describe('M2-AC3 a fight from start to end', () => {
     expect([fight.round, fight.step]).toEqual([1, 1]);
     expect(mobOf(fight, 'C').actions, 'an Elite has one action per crawler').toBe(3);
     expect(g2ev.fight).toEqual(fight);
+    gmShape(fight, 'fightStart event');
+    expect(fight.undoDepth, 'fightStart pushes no undo step').toBe(0);
     playerSees(pev, fight, 'fightStart event');
     // combat on for every crawler: changed crawlers in the event, written to storage, one undo step each
     expect(gev.crawlers.map((x) => x.rec.id).sort()).toEqual([...t.ids].sort());
@@ -213,7 +235,7 @@ describe('M2-AC3 a fight from start to end', () => {
       expect(await undoCount(t.p.partyId, x.rec.id)).toBe(Math.min(20, undo0[x.rec.id] + 1));
     }
     expect(pev.crawlers.map((x) => x.rec.id).sort()).toEqual([...t.ids].sort());
-    expect(await fightRow(t.p.partyId), 'the meta row fight holds the fight').toEqual(fight);
+    expect(await storedGmFight(t.p.partyId), 'the meta row fight holds the fight').toEqual(fight);
 
     // ---- a player may not run the fight
     const refused = await t.pc.op(step());
@@ -286,7 +308,8 @@ describe('M2-AC3 a fight from start to end', () => {
     expect(dmg.events[1].fight).toEqual(dmg.events[0].fight);
     playerSees(dmg.events[2], dmg.events[0].fight, 'mobDamage event');
     expect(dmg.events[0].crawlers, 'a hit on a mob changes no crawler').toEqual([]);
-    expect(await fightRow(t.p.partyId)).toEqual(dmg.events[0].fight);
+    gmShape(dmg.events[0].fight, 'mobDamage event');
+    expect(await storedGmFight(t.p.partyId)).toEqual(dmg.events[0].fight);
     // the same entry cannot be applied twice
     const again = await t.gc.op(fightOp('mobDamage', { letter: 'B', cid: t.dana, logId: hit.id }));
     expect(again).toMatchObject({ type: 'rejected', code: 'invalid' });
@@ -331,6 +354,7 @@ describe('M2-AC3 a fight from start to end', () => {
     expect(g.snap).toEqual(gBefore);
     expect(pl.snap).toEqual(pBefore);
     expect(g.snap.fight).toEqual(beforeFight);
+    expect(beforeFight.undoDepth, 'a step and a hit: two undo steps').toBe(2);
     playerSees(pl.snap, beforeFight, 'player snapshot after restart');
     // the undo stack was kept: undo the damage, then the step
     const u1 = await applied(g.c, fightOp('fightUndo', {}), [g.c, pl.c]);
@@ -339,7 +363,8 @@ describe('M2-AC3 a fight from start to end', () => {
     const u2 = await applied(g.c, fightOp('fightUndo', {}), [g.c, pl.c]);
     expect(u2.events[0].fight.step).toBe(1);
     expect(u2.ack.version).toBe(gBefore.version + 2);
-    expect(await fightRow(t.p.partyId)).toEqual(u2.events[0].fight);
+    expect(u2.events[0].fight.undoDepth, 'two undone, none left').toBe(0);
+    expect(await storedGmFight(t.p.partyId)).toEqual(u2.events[0].fight);
     closeAll(g.c, pl.c);
   });
 });
@@ -367,7 +392,8 @@ describe('M2-AC4 players see less', () => {
       gmFights.push(gev.fight);
       expect(g2ev.fight, `${op.type}: both GM sockets get the whole fight`).toEqual(gev.fight);
       playerSees(pev, gev.fight, `${op.type} event`);
-      expect(await fightRow(t.p.partyId), `${op.type}: the meta row holds the GM's fight`).toEqual(gev.fight);
+      gmShape(gev.fight, `${op.type} event`);
+      expect(await storedGmFight(t.p.partyId), `${op.type}: the meta row holds the GM's fight`).toEqual(gev.fight);
     }
     const gm = gmFights[gmFights.length - 1];
 
@@ -380,7 +406,8 @@ describe('M2-AC4 players see less', () => {
     expect(a.special).toEqual([{ name: 'Hum', text: 'It hums before it moves.' }]);
     expect(a.declared[0].rolled && Number.isInteger(a.declared[0].rolled.total)).toBe(true);
     expect(Array.isArray(gm.log) && gm.log.length > 0).toBe(true);
-    expect(Array.isArray(gm.undo) && gm.undo.length > 0).toBe(true);
+    expect(gm, 'the GM gets undoDepth, not the undo stack').not.toHaveProperty('undo');
+    expect(gm.undoDepth, 'eight undoable ops after fightStart').toBe(ops.length - 1);
     expect(mobOf(gm, 'D').name).toBe('Brass Drone');
 
     // the player's view: bands, declarations against Marcus, nothing hidden
@@ -492,14 +519,161 @@ describe('M2-AC5 Clean Up and the undo table', () => {
     expect(cleanUps).toBe(25);
     const final = await c.resync();
     expect([final.fight.round, final.fight.step]).toEqual([26, 1]);
-    expect(final.fight.undo.length, 'the fight undo stack keeps 20').toBeLessThanOrEqual(20);
+    gmShape(final.fight, 'final snapshot');
+    expect(final.fight.undoDepth, 'the fight undo stack keeps 20').toBe(20);
     for (const cid of ids) {
       expect(await undoCount(p.partyId, cid), `undo rows for ${cid}`).toBe(20);
       const s = await storedRec(p.partyId, cid);
       expect(s.ver).toBe(recOf(final, cid).ver);
       expect(s.rec).toEqual(recOf(final, cid).rec);
     }
-    expect(await fightRow(p.partyId)).toEqual(final.fight);
+    expect(await storedGmFight(p.partyId)).toEqual(final.fight);
     c.close();
   }, 120000);
+});
+
+// ================================================================ the fight row's size (review-M2 L1)
+const FIGHT_CAP = 1.5 * 1024 * 1024; // SPEC M object.js: "a fight over 1.5 MiB drops its oldest undo steps"
+const bytesOf = (v) => new TextEncoder().encode(typeof v === 'string' ? v : JSON.stringify(v)).length;
+/**
+ * A valid invented monster just under the 16 KiB a monster in an op may be (M2-R5): eight special rules of 500
+ * three-byte characters, long names and texts, then loot trimmed until the JSON text fits.
+ */
+function hugeMonster() {
+  const m = clone(TEST_MOB);
+  const wide = (tag, n) => `${tag}${'€'.repeat(n)}`.slice(0, n);
+  m.name = wide('Huge Mob ', 60);
+  m.where = wide('Vault ', 40);
+  m.move.note = wide('grinds ', 40);
+  m.special = Array.from({ length: 8 }, (_, i) => ({ name: wide(`Rule ${i} `, 60), text: wide(`${i}:`, 500) }));
+  m.loot = wide('Loot ', 500);
+  while (bytesOf(m) > 16 * 1024 - 64) m.loot = m.loot.slice(0, -1);
+  return m;
+}
+
+describe('M2 the fight row stays under its size limit (review-M2 L1)', () => {
+  test('M2 40 mobs of a near-16 KiB monster: every op applies (never cap), the row stays under 1.5 MiB, undo steps drop', async () => {
+    const monster = hugeMonster();
+    const size = bytesOf(monster);
+    expect(size, 'the monster is near 16 KiB').toBeGreaterThan(15 * 1024);
+    expect(size).toBeLessThanOrEqual(16 * 1024);
+    expect(DCCLibrary.validateMonster(clone(monster)).ok, 'the monster is a valid library record').toBe(true);
+
+    const p = await createParty();
+    let { c, snap } = await connectRetry(p.partyId, p.gm);
+    const ids = snap.crawlers.map((x) => x.rec.id);
+    let sent = 0;
+    const fresh = async () => {
+      if (sent > 0 && sent % 18 === 0) {
+        c.close();
+        ({ c, snap } = await connectRetry(p.partyId, p.gm));
+      }
+      sent++;
+    };
+    const rowBytes = async () =>
+      (await sql(p.partyId, "SELECT length(CAST(v AS BLOB)) AS n FROM meta WHERE k = 'fight'"))[0].n;
+
+    // ---- a refused op is not kept for dedupe: fightUndo with no fight is refused, and the same opId is evaluated
+    //      again later (F3 lead decision: only applied ops are kept for opId dedupe)
+    const undoOp = fightOp('fightUndo', {});
+    await fresh();
+    expect(await c.op(undoOp)).toMatchObject({ type: 'rejected', code: 'invalid' });
+
+    await fresh();
+    const startAck = await c.op(
+      fightOp('fightStart', {
+        name: 'Vault of Huge Mobs',
+        floor: 1,
+        surprise: 'none',
+        entries: [
+          { monster: clone(monster), count: 20 },
+          { monster: clone(monster), count: 20 },
+        ],
+      }),
+    );
+    expect(startAck.type, JSON.stringify(startAck).slice(0, 300)).toBe('ack');
+    let ev = await c.next((m) => m.type === 'event' && m.version === startAck.version, 'the fightStart event');
+    const letters = ev.fight.mobs.map((m) => m.letter);
+    expect(letters.length).toBe(40);
+    expect(ev.fight.undoDepth).toBe(0);
+    const startBytes = await rowBytes();
+    expect(startBytes, 'the stored fight starts large').toBeGreaterThan(40 * 15 * 1024);
+
+    let pushes = 0; // undoable fight ops applied
+    let dropped = false;
+    const send = async (op) => {
+      await fresh();
+      const ack = await c.op(op);
+      expect(ack.type, `${op.type} #${sent}: ${JSON.stringify(ack).slice(0, 300)}`).toBe('ack');
+      ev = await c.next((m) => m.type === 'event' && m.version === ack.version, `event ${ack.version} (${op.type})`);
+      if (op.type !== 'fightUndo') pushes++;
+      gmShape(ev.fight, `${op.type} #${sent}`);
+      const row = await fightRow(p.partyId);
+      const n = await rowBytes();
+      expect(n, `${op.type} #${sent}: the stored fight is within 1.5 MiB`).toBeLessThanOrEqual(FIGHT_CAP);
+      expect(n).toBeLessThan(2 * 1000 * 1000);
+      expect(gmFrameOf(row), `${op.type} #${sent}: the row minus undo, plus undoDepth, is the GM's fight`).toEqual(
+        ev.fight,
+      );
+      return { ack, row, n };
+    };
+
+    // the refused opId, resent now there is something to undo, is evaluated again: it applies (no dup)
+    await send(fightOp('mobEdit', { letter: 'A', field: 'evade', value: 30 }));
+    const again = await send(undoOp);
+    expect(again.ack.dup, 'a refused op was not remembered').toBeFalsy();
+    expect(ev.fight.undoDepth).toBe(0);
+    expect(ev.fight.mobs[0].evade).not.toBe(30);
+    // and now that it applied, a third send is a dup with the stored outcome
+    await fresh();
+    const dup = await c.op(undoOp);
+    expect(dup).toMatchObject({ type: 'ack', dup: true, version: again.ack.version });
+    pushes = 0;
+
+    // ---- fill every mob's note (200 three-byte chars) and declaration note (120), then keep editing
+    const ops = [];
+    for (const [i, letter] of letters.entries())
+      ops.push(fightOp('mobEdit', { letter, field: 'note', value: `${letter}${i}:${'¤'.repeat(200)}`.slice(0, 200) }));
+    for (const [i, letter] of letters.entries())
+      ops.push(
+        fightOp('mobDeclare', {
+          letter,
+          attack: i % 2,
+          targets: ids,
+          note: `${letter}${i}:${'§'.repeat(120)}`.slice(0, 120),
+        }),
+      );
+    for (let k = 0; k < 30; k++)
+      ops.push(fightOp('mobEdit', { letter: letters[k % 40], field: 'evade', value: 10 + (k % 50) }));
+    let minDepth = 20;
+    for (const op of ops) {
+      const { row, n } = await send(op);
+      const depth = ev.fight.undoDepth;
+      expect(depth, 'at most one step per undoable op, at most 20').toBeLessThanOrEqual(Math.min(20, pushes));
+      if (depth < Math.min(20, pushes)) {
+        // steps were dropped only because the next older one did not fit: older steps are no larger than the
+        // largest kept one here (notes only accumulate), so the row plus that step would pass the limit
+        dropped = true;
+        const largest = Math.max(0, ...row.undo.map((s) => bytesOf(s)));
+        expect(n + largest + 1, `${op.type} #${sent}: undo steps dropped while one more would fit`).toBeGreaterThan(
+          FIGHT_CAP,
+        );
+      }
+      if (pushes >= 20) minDepth = Math.min(minDepth, depth);
+    }
+    expect(dropped, 'the fight grew past the limit and its oldest undo steps were dropped').toBe(true);
+    expect(minDepth, 'undoDepth fell below 20').toBeLessThan(20);
+    expect(ev.fight.undoDepth).toBeGreaterThan(0);
+
+    // the GM can still undo what is left, and the fight keeps going after it
+    const depth = ev.fight.undoDepth;
+    await send(fightOp('fightUndo', {}));
+    expect(ev.fight.undoDepth).toBe(depth - 1);
+    await send(fightOp('mobHeal', { letter: 'B', slots: 1 }));
+    await fresh();
+    const end = await c.op(fightOp('fightEnd', {}));
+    expect(end.type).toBe('ack');
+    expect(await fightRow(p.partyId)).toBeUndefined();
+    c.close();
+  }, 300000);
 });

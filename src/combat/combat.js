@@ -309,7 +309,7 @@ var DCCCombat = (function () {
   function fightUndo(x) {
     var stack = x.f.undo;
     check(stack.length > 0);
-    var back = clone(stack[stack.length - 1]);
+    var back = restore(x.f, stack[stack.length - 1]);
     back.undo = stack.slice(0, -1);
     x.f = back;
     // The fight comes back exactly as it was: the undo entry is returned, not kept in the fight's log
@@ -477,6 +477,36 @@ var DCCCombat = (function () {
     x.result = clone(rolled);
   }
 
+  // ---------------------------------------------------------------- undo steps (review-M2 M1)
+  // An undo step keeps only what an op can change: the fight's round, step, next letter, applied ids and log, the mob
+  // count (ops only ever add mobs) and each mob's mutable fields. Everything else in a mob is fixed when it is made.
+  var TOP = ['round', 'step', 'next', 'applied', 'log'];
+  var MOB = ['letter', 'slotsLost', 'actionsLeft', 'down', 'downRound', 'declared', 'debuffs', 'note', 'evade', 'dr'];
+  function pick(o, keys) {
+    var out = {};
+    keys.forEach(function (k) {
+      out[k] = o[k];
+    });
+    return out;
+  }
+  function snapshot(f) {
+    var s = pick(f, TOP);
+    s.mobs = f.mobs.map(function (m) {
+      return pick(m, MOB);
+    });
+    return clone(s);
+  }
+  /** The fight as it was at an undo step: the current fight with the step's fields put back, and later mobs dropped. */
+  function restore(f, step) {
+    var s = clone(step);
+    var back = clone(Object.assign({}, f, { undo: [] }));
+    Object.assign(back, pick(s, TOP));
+    back.mobs = back.mobs.slice(0, s.mobs.length).map(function (m, i) {
+      return Object.assign(m, s.mobs[i]);
+    });
+    return back;
+  }
+
   var APPLY = {
     fightStart: fightStart,
     fightStep: fightStep,
@@ -509,11 +539,7 @@ var DCCCombat = (function () {
       log: [],
       result: {},
     };
-    var before = null;
-    if (f && NO_UNDO.indexOf(t) < 0) {
-      before = clone(f);
-      delete before.undo;
-    }
+    var before = f && NO_UNDO.indexOf(t) < 0 ? snapshot(f) : null;
     APPLY[t](x, op);
     if (before) x.f.undo = f.undo.concat([before]).slice(-LIMITS.undo);
     return { fight: x.f, crawlers: x.crawlers, result: x.result, log: x.log };
