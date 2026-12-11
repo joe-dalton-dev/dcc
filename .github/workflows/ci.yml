@@ -285,7 +285,8 @@ jobs:
           build-mode: none
           # JavaScript also runs AlertSuppression.ql, so a reviewed `// codeql[...]` comment shows in the SARIF
           # as an accepted in-source suppression (each one needs the GM's OK in its PR, CLAUDE.md).
-          queries: security-extended${{ matrix.language == 'javascript-typescript' && ',codeql/javascript-queries:AlertSuppression.ql' || '' }}
+          queries: security-extended
+          packs: ${{ matrix.language == 'javascript-typescript' && 'codeql/javascript-queries:AlertSuppression.ql' || '' }}
           config: |
             paths-ignore:
               - vendor
