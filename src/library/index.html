@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <title>GM library</title>
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/library/library.css" />
+  </head>
+  <body>
+    <header class="top">
+      <div class="in">
+        <div class="r1">
+          <h1 data-testid="lib-title">GM library</h1>
+          <span class="sv" id="store-mode" data-testid="store-mode">This device</span>
+        </div>
+        <small>Your own monsters, items, encounters and loot tables, made by you.</small>
+      </div>
+    </header>
+    <nav aria-label="Library"><div class="tb" id="tabs" role="tablist" aria-label="Library"></div></nav>
+    <div id="err"></div>
+    <main id="main"></main>
+    <div class="toast" id="toast" data-testid="toast" role="status" aria-live="polite"></div>
+    <script src="/js/dcc-rules.js"></script>
+    <script src="/js/dom.js"></script>
+    <script src="/library/stores.js"></script>
+    <script src="/library/page.js"></script>
+  </body>
+</html>

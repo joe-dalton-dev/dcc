@@ -845,3 +845,121 @@ Source: the plan, "Phase 5: Showcase and launch" and "Showcase". G1 is a paralle
 - AC7. Content: `check-content` passes on `dist/`, `README.md` and `docs/SHOWCASE.md`; none of `src/site/**`, `README.md`, `docs/SHOWCASE.md` contains `table.dcc.` or `staging.dcc.`.
 - AC8. `README.md` has the sections (as `##` headings) "Try it", "How it's built", "Security", "Tests" and "Licence"; it links `https://dcc.joedalton.us/`, `https://dcc.joedalton.us/tour/` and `docs/SHOWCASE.md`, and shows at least one tour image by relative path. `docs/SHOWCASE.md` has "How it's built", "Threat model" and "Test evidence". Every relative link and image in both files resolves to a file in the repository.
 - AC9. G1 deploys to staging with the next merge to `main`; production goes out with the GM's next release.
+
+## Workstream L: Monster, item and loot library (plan Phase 4a/4b data)
+
+Source: the plan, Phase 4 (4b "bestiary and encounter builder … the GM's own monsters, with share codes"; 4c "the GM's own items and equipment"); doc 07 section 5; doc 12 (content exclusion, sample monsters and potions, mockups approved as drawn); the approved mockups "New monster form", "Encounter builder and bestiary" and "Items and equipment". Built as a parallel workstream to Phase 3 (Joseph, 11 Dec 2026). Two slices: **L1** (data: the shared library module, the D1 migrations and the D1 store) and **L2** (the GM editors page). The Worker routes, Access wiring and the combat board are the lead's (Phase 3/4b) and are not in this workstream; L lists the routes to wire (L-Routes).
+
+### Decisions (lead, under the GM's standing authority; the GM may overrule)
+
+- **Nothing from the books.** The library ships empty: no monsters, no items, no potions, no loot tables with named loot. Tests build their own invented records (names like "Test Mob", "Brass Drone"). The content denylist check passes on `src/`, `tests/`, `migrations/` and `dist/`.
+- **Mechanics stay, in our own words:** creature sizes (1 Tiny … 8 Gargantuan), the five threat levels and the mobs-per-party-size counts, the loot tiers with their number of benefits, and the benefit kinds per item type (the d6 benefit tables), damage worked as for crawlers (DR, then resist ½ / vulnerable ×2 / immune 0, then whole slots). Doc 12 already treats these as mechanics like debuffs and Popularity.
+- **+F:** a monster number with `f: true` gets the party's Floor added when shown or used; the record stores the printed number and the flag, never the sum.
+- **Records are plain data.** Every text field is a capped string shown as text (never markup); every number is an integer in a range; unknown keys are refused. Ids are made by the store, not the client.
+- **Owner scope.** On the table and staging, library rows belong to the signed-in GM (the Access email the Worker passes in). Every store query carries the owner; one GM never reads or changes another's rows. Encounters may name a `party_id` but are still owned by the GM.
+- **The demo has no D1** (E4-AC3). The editors page works with a this-device store (`localStorage`), so the demo tour can create a monster; table and staging use the API store once the lead wires the routes.
+- **Share codes:** `DMN1.` (monster), `DIT1.` (item), `DEN1.` (encounter) + base64url of the record's JSON, max 8 KiB, decoded through the same validator.
+- **Migrations** live in `migrations/` (Wrangler D1 format). `0001_baseline.sql` is the hand-made schema v2 already in `dcc-table` and `dcc-staging`, written with `IF NOT EXISTS` so applying it there changes nothing. `0002_library.sql` replaces the empty `monsters`, `items` and `encounters` tables and adds `loot_tables`. Phase 3 numbers its own migrations from `0003`. The staging deploy job applies them to `dcc-staging` (`wrangler d1 migrations apply --remote`, `migrations_dir` in `wrangler/staging.json`) before deploying the Worker; the table gets them with Phase 3, after checking that its `monsters`, `items` and `encounters` tables are still empty (0002 drops them; review-L1 S3). The L-Routes lower-case the Access email before using it as the owner. The content check scans `migrations/` and `.sql` files.
+
+### Interfaces
+
+- `src/library/library.js` (`DCCLibrary`): plain script like `src/rules/*.js` (global plus `module.exports`), loaded after the rules modules; `node build.mjs` adds it as the fifth file of `dist/site/js/dcc-rules.js` and exports `DCCLibrary` from `dist/lib/dcc-rules.mjs`. Uses `DCCPlay.applyDamage` and `DCCRules.modOf` only. Pure: dice only from an injected `rng` (returns [0,1)), no time, no I/O.
+  - Constants: `KINDS` (`mob`, `elite`, `boss`, `rival`, `npc`); `SIZES` (`[{ n: 1, name: 'Tiny' }, …, { n: 8, name: 'Gargantuan' }]`: Tiny, Small, Petite, Medium, Large, Huge, Colossal, Gargantuan); `STATS` (`STR INT CON DEX CHA`); `ITEM_KINDS` (`weapon`, `armour`, `accessory`, `consumable`, `scroll`, `gear`); `TIERS` (`bronze` 0, `silver` 1, `gold` 2, `platinum` 3, `legendary` 4, `celestial` 5 benefits, as `[{ id, name, benefits }]`); `THREATS` (`weak`, `moderate`, `strong`, `overwhelming`); `BENEFIT_TABLES` (below); `LIMITS` (the caps below).
+  - `validateMonster(obj)`, `validateItem(obj)`, `validateEncounter(obj)`, `validateLootTable(obj)` → `{ ok: true, value }` (a normalised copy: strings trimmed, defaults filled) or `{ ok: false, errors: [{ path, code }] }` with `code` one of `required`, `type`, `range`, `length`, `enum`, `unknown`, `duplicate`, `dice`, `too_many`. Never throws, whatever the input (null, arrays, deep nesting, `__proto__` keys).
+  - `parseDice(text)` → `{ ok: true, count, die, bonus }` for `NdM`, `NdM+K`, `NdM-K` or a bare `K` (count 1–20, die one of 2, 4, 6, 8, 10, 12, 20, 100, bonus −99…99; spaces allowed, case-insensitive) or `{ ok: false }`. `formatDice(p)` → canonical text (`1d6+2`, `2d8`, `3`).
+  - `atFloor(monster, floor)` → a view: `{ evade, dr, surprise, slots, slotValue, move, attacks: [{ name, hit, damage, … }], … }` with each `{ n, f }` number turned into `n + (f ? floor : 0)` and each attack's damage text with the Floor added to its bonus when `dmgF` is set. `floor` 1–99, else treated as 1.
+  - `statMod(score)` → `DCCRules.modOf(score)`.
+  - `mobFromMonster(monster, floor, letter)` → `{ letter, name, slots, slotValue, slotsLost: 0, evade, dr, resist, vuln, immune, debuffs: [] }` (letter `A`–`Z`, then `AA`…).
+  - `damageMob(mob, amount, type)` → `{ mob, working, slots }`: mode from the mob's lists by damage type (immune beats vulnerable beats resist, case-insensitive), then `DCCPlay.applyDamage({ amount, dr, slotValue, mode })`; `slotsLost` capped at `slots`; input not changed.
+  - `threatCount(threat, partySize)` → `{ count, orMore }` from the mobs-per-party table: party size 2–7 (below 2 counts as 2, above 7 as 7); weak 1 2 2 3 3 4; moderate 2 3 4 5 6 7; strong 3 5 6 8 9 11; overwhelming 4 6 8 10 12 14 with `orMore: true`.
+  - `letters(entries)` → for an encounter's `[{ monsterId, count }]`, the letters each entry's mobs get, in order (`[['A','B'],['C','D']]`).
+  - `encounterSummary(encounter, monstersById, floor, partySize)` → `{ mobs, attacksPerRound, evadeRange: [min, max] | null, threat, suggested }`: mobs = sum of counts; attacks per round = sum of count × (1 for mob, npc and rival; `partySize` for elite and boss); evade range over the entries at that Floor; `suggested` = `threatCount(threat, partySize)`. Entries naming an unknown monster are skipped and listed under `missing`.
+  - `benefitCount(tier)` → 0–5; `rollBenefit(itemKind, rng)` → `{ roll, benefit }` from `BENEFIT_TABLES` (d6: `1 + floor(rng() * 6)`); `rollLoot(table, rng)` → one entry of a GM loot table by weight (below), or `null` for an empty table.
+  - `encode(kind, record)` → `DMN1.`/`DIT1.`/`DEN1.` code; `decode(code)` → `{ ok: true, kind, value }` (validated) or `{ ok: false, code: 'prefix' | 'too_big' | 'invalid' }`. Codes never carry an `id` or owner; decode drops them.
+  - `itemCard(item)` → `{ title, tier, line1, line2, reminders: [...], description }` plain strings for the item card preview (mockup "Item card").
+- `migrations/0001_baseline.sql`, `migrations/0002_library.sql` (tables below).
+- `src/library/store.js` (ES module, Worker side): `libraryStore(db, owner)` → an object with, for each of `monsters`, `items`, `encounters`, `loot`: `list({ limit, cursor })`, `get(id)`, `create(value)`, `update(id, value, version)`, `remove(id)`. Every call validates with `DCCLibrary`, checks `owner` (a non-empty string ≤ 254 chars, else throws `Error('owner')`) and runs only prepared statements with bound parameters scoped by `owner`. Results: `{ ok: true, value }` or `{ ok: false, code }` with `invalid` (+ `errors`), `not_found`, `stale`, `limit`. Ids: a prefix (`m_`, `i_`, `e_`, `l_`) and 20 lowercase base32 characters from `crypto.getRandomValues`.
+- `src/library/page.js`, `src/library/stores.js`, `src/library/library.css`, `src/library/index.html` (L2, served at `/library/`).
+
+### Records (v 1)
+
+Caps (`LIMITS`): names 1–60 chars; short text (where, type, damage type, shape, range, debuff, benefit stat or skill) ≤ 40; special rule text, item description and loot text ≤ 500; notes ≤ 1,000; lists as stated. Numbers are integers.
+
+| Record | Fields |
+|---|---|
+| Monster | `v: 1`; `name`; `where`; `kind` (KINDS); `size` 1–8; `type`; `level` 0–50; `hb: { slots 1–40, each 1–20 }`; `dr`, `surprise`, `evade`: `{ n 0–40, f: bool }`; `move: { ft 0–300, step: bool, note }`; `stats: { STR, INT, CON, DEX, CHA }` each 1–20; `resist`, `vuln`, `immune`: lists of damage types (≤ 8 each, none repeated within or across the three); `attacks` (≤ 8): `{ name, hit: { n 0–40, f }, dmg` (dice text, must parse), `dmgF: bool, type, shape` (`single`, `cone`, `line`, `burst`, `aura`), `range, splash: bool, debuff }`; `special` (≤ 8): `{ name, text }`; `loot` |
+| Item | `v: 1`; `name`; `kind` (ITEM_KINDS); `tier` (TIERS id); `slot` (`none`, `head`, `face`, `neck`, `torso`, `hands`, `held1`, `held2`, `waist`, `legs`, `feet`, `ring`, `other`); `weapon` (only for kind `weapon`, else absent): `{ skill, stat` (STATS), `dmgStat` (STATS or `''`), `die` (dice text), `type, range, reminders` (≤ 8 short texts) `}`; `dr` 0–20; `benefits` (≤ tier's count): `{ kind` (a `BENEFIT_TABLES` kind id), `stat` or `skill` or `text`, `x` −99…99 or a percent text, `when` (`equipped`, `carried`, `used`) `}`; `uses` 0–99 (0 = not used up); `description` |
+| Encounter | `v: 1`; `name`; `floor` 1–99; `threat` (THREATS); `status` (`ready`, `in_play`, `done`); `entries` (≤ 12): `{ monsterId, count 1–20 }`, total count ≤ 40; `notes`; `partyId` (optional, 1–64 chars) |
+| Loot table | `v: 1`; `name`; `tier` (TIERS id or `''`); `entries` (≤ 50): `{ text, weight 1–100, itemId` (optional) `}` |
+
+`BENEFIT_TABLES`, our own wording of the benefit kinds per item type (d6 results 1–6):
+
+| Item kinds | 1 | 2 | 3 | 4 | 5 | 6 |
+|---|---|---|---|---|---|---|
+| weapon, gear, consumable, scroll | `stat` +X Stat | `skill` +X Skill ranks | `buff` A buff | `passive` A passive skill at Floor rank | `spell` A built-in spell with a cooldown | `unique` Something unique |
+| armour (clothing) | `stat` | `skill` | `buff` | `resist` Resistance to one damage type | `dr` +1 DR | `unique` |
+| accessory | `stat` | `skill` | `buff` | `recovery` Full Health or Mana once per Floor | `spell` | `unique` |
+
+### D1 tables (`0002_library.sql`)
+
+`PRAGMA defer_foreign_keys = on`; drop and recreate `monsters`, `items`, `encounters` (all empty on both databases, checked 11 Dec 2026); `party_state.encounter_id` keeps its foreign key to `encounters(id)`.
+
+| Table | Columns |
+|---|---|
+| `monsters` | `id TEXT PRIMARY KEY`, `owner TEXT NOT NULL`, `name TEXT NOT NULL`, `kind TEXT NOT NULL CHECK (kind IN (…KINDS))`, `level INTEGER NOT NULL`, `data TEXT NOT NULL CHECK (json_valid(data))`, `version INTEGER NOT NULL DEFAULT 1`, `created_at`, `updated_at` |
+| `items` | as `monsters` with `kind` (ITEM_KINDS) and `tier` (TIERS) instead of `level` |
+| `encounters` | `id`, `owner`, `party_id TEXT` (nullable, no foreign key), `name`, `threat`, `status`, `data`, `version`, `created_at`, `updated_at` |
+| `loot_tables` | `id`, `owner`, `name`, `tier`, `data`, `version`, `created_at`, `updated_at` |
+
+Each has an index on `(owner, updated_at)`. A GM may keep at most 500 monsters, 1,000 items, 200 encounters and 100 loot tables (`limit` past that).
+
+### L1. Library module and data (slice 1)
+
+- AC1. `DCCLibrary` loads as a classic script after the rules bundle and under Node `require`; `dist/site/js/dcc-rules.js` defines it and `dist/lib/dcc-rules.mjs` exports it, with the existing four globals unchanged.
+- AC2. Each validator accepts a full valid record and a minimal one (only required fields: `name` and `kind` for a monster, which fill the defaults `size 4, level 1, hb {1,1}, dr/surprise/evade {n 0,f false}, move {ft 30}, stats all 1`; `name`, `kind`, `tier` for an item; `name`, `floor`, `threat` for an encounter; `name` for a loot table), and refuses each cap, enum, range and type violation with the right `path` and `code`, unknown keys (`unknown`), and an item with more benefits than its tier allows (`too_many`). Weapon fields on a non-weapon are refused.
+- AC3. Hostile input: `null`, strings, arrays, numbers as strings, `NaN`, `Infinity`, objects 50 levels deep, `__proto__` / `constructor` keys and 1 MB strings are refused without throwing and without polluting `Object.prototype`. Text with markup (`<img src=x onerror=…>`) is kept exactly as typed (it is data; screens show it as text).
+- AC4. `parseDice`/`formatDice` round-trip every valid form and refuse `d6`, `0d6`, `21d6`, `1d7`, `1d6+100`, `1d6++2`, `abc`, empty.
+- AC5. `atFloor` adds the Floor only to numbers flagged `f` (and to attack damage when `dmgF`), on Floor 1 and Floor 2, and never changes the record.
+- AC6. `damageMob` gives the same working and slots as `DCCPlay.applyDamage` for normal, resist, vulnerable and immune types, picks immune over vulnerable over resist, caps `slotsLost`, and does not change its input. Example from the mockup: 9 Holy on DR 1, vulnerable to Holy, slot value 2 → `9 − 1 DR = 8 × 2 = 16 → 8 slots`.
+- AC7. `threatCount` matches the table for every threat and party size 2–7, and clamps sizes outside it. `encounterSummary` and `letters` match hand-worked examples, including elites and bosses (one action per crawler) and a missing monster.
+- AC8. `rollBenefit` and `rollLoot` use only the injected `rng` (same rng, same result), cover each d6 face, weight loot entries correctly (a weight-3 entry is picked for 3 of 4 `rng` quarter values against a weight-1 entry) and return `null` for an empty table.
+- AC9. Share codes round-trip each record type, drop `id`/`owner`, refuse a wrong prefix, a code over 8 KiB and a code whose JSON fails validation.
+- AC10. `migrations/0001_baseline.sql` creates schema v2 exactly as on the live databases (same columns, checks and indexes) and is a no-op on a database that already has it; `0002_library.sql` then produces the tables above. Both apply cleanly in order to an empty local D1.
+- AC11. `libraryStore`, against a local D1 with both migrations applied (Vitest in the Workers runtime): create, get, list (newest first, `limit` 1–100 default 50, opaque `cursor`), update with the right version (version + 1) and with a stale one (`stale`, no change), remove; invalid records refused before any write; one owner can't get, list, update or remove another owner's row (`not_found`); a missing or empty owner throws; ids have the right prefix and shape; per-owner caps give `limit`; every statement uses bound parameters (a name like `x'); DROP TABLE monsters; --` is stored as text).
+- AC12. Coverage: `src/library/library.js` 95% lines and branches (`scripts/coverage.mjs`); `src/library/store.js` 90% (Vitest, `@cloudflare/vitest-plugin`).
+- AC13. The content check passes, and no monster, item, potion or loot entry ships in `src/` or `migrations/`.
+
+### L2. GM editors page (slice 2)
+
+The page at `/library/` (built to `dist/site/library/` and as the single-file test page `dist/library.html`), laid out as the approved mockups: tabs **Monsters**, **Items**, **Encounters**, **Loot tables**; each tab has a list ("My monsters · N"), "+ New", "Import a share code", and an editor form with a live preview card.
+
+- AC1. Served under the E1 headers with zero CSP violations: no inline script or style, markup only through `DCCDom.html` with every typed value escaped, or built with `textContent`.
+- AC2. The monster form has the fields of the "New monster form" mockup (who it is; health and defence with the +F ticks; stats with their mods; resists, vulnerable, immune as removable chips; attacks with add and remove; special rules; loot) and a preview that shows the numbers at Floor 1 or Floor 2 (a toggle), the stat mods, and an "On the combat board" line using `mobFromMonster`. Save is disabled, with the reason shown, while the record does not validate ("Damage needs dice and a bonus, like 1d6+2 or 2d8").
+- AC3. The item form follows the "Items and equipment" mockup: kind, loot tier with its benefit count, gear slot, the weapon section only for weapons (skill, stat to hit, stat to damage, base die, damage type, range, reminders), benefits ("Roll" uses `rollBenefit`, "Pick" chooses a kind; no more than the tier allows), description, and the item card preview. Giving an item to a crawler is not in L2 (it needs the party; Phase 4c).
+- AC4. The encounter tab follows the "Encounter builder and bestiary" mockup: Floor and party size inputs, the bestiary list of the GM's monsters with search and "+" to add, entries with − / + counts and letters, the threat picker with the suggested mob count, the "What the party is facing" summary from `encounterSummary`, notes, "Save for later", and the saved encounters list. "Start fight" is shown disabled with "Needs the combat board (coming next)".
+- AC5. Loot tables: name, tier, entries with text and weight, and "Roll" (shows the picked entry).
+- AC6. Every list starts empty with a "create your first …" prompt; nothing is preloaded.
+- AC7. Copy share code / Import a share code for monsters, items and encounters, through `DCCLibrary.encode`/`decode`; a bad code shows an error and changes nothing.
+- AC8. Stores: `stores.js` exposes `localStore(storage)` (this-device, `localStorage` key prefix `dcc.lib.`, same result shapes as `libraryStore`) and `apiStore(fetch, base)` (the L-Routes client). The page uses the API store when the page's `<meta name="dcc-library" content="api">` is set and the local store otherwise. A failed save (quota, network, `stale`) is shown, never silent (N5); reload keeps the data.
+- AC9. Names and notes with markup show as text on every screen (hostile-input browser test); N1, N2, N3 and N8 hold (390 px and 1200 px, light and dark, axe-core clean, 44 px targets).
+- AC10. Page-script coverage of `page.js` and `stores.js` ≥ 80% from the browser suite.
+
+### L-Routes (for the lead to wire on table and staging; not built in L)
+
+All under `/api/library/`, Access-checked, `Origin` exactly `ORIGIN` on every non-GET, JSON only, bodies ≤ 16 KiB, `no-store`. Owner = the verified Access email. `<kind>` is `monsters`, `items`, `encounters` or `loot`.
+
+| Route | Does |
+|---|---|
+| `GET /api/library/<kind>?limit&cursor` | `store.list` → 200 `{ items, cursor }` |
+| `POST /api/library/<kind>` | `store.create(body)` → 201 `{ id, version, value }`; 400 `invalid` with `errors`; 409 `limit` |
+| `GET /api/library/<kind>/<id>` | `store.get` → 200 or 404 |
+| `PUT /api/library/<kind>/<id>` | body `{ version, value }` → `store.update` → 200, 404, 409 `stale`, 400 |
+| `DELETE /api/library/<kind>/<id>` | `store.remove` → 204 or 404 |
+
+### L coverage and tests
+
+| Code | Runner | Minimum |
+|---|---|---|
+| `src/library/library.js` | `scripts/coverage.mjs` (`npm run test:unit:library`) | 95% lines and branches |
+| `src/library/store.js` | Vitest, project `library` (local D1 with `migrations/` applied) | 90% |
+| `src/library/page.js`, `stores.js` | Chromium V8 coverage from `tests/e2e/library/` | 80% |

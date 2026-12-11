@@ -1,7 +1,7 @@
 {
   "version": 1,
   "about": "Names of the game's characters, monsters and items, which the GM excluded from the whole build on 10 Dec 2026 (project doc 12). Checked by scripts/check-content.mjs, spec C2. Owned by the lead: terms come from the private project docs 06 and 08-11.",
-  "scan": ["src", "scripts", "tests", "dist"],
+  "scan": ["src", "scripts", "tests", "dist", "migrations"],
   "exclude": ["tests/content/fixtures"],
   "allow": [
     {
