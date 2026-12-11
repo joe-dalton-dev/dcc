@@ -8,6 +8,10 @@
 // - table:   SITE=table, APP=holding, behind Access, no Durable Objects (tests/workers/table/**).
 // - staging: SITE=staging, APP=demo, behind Access, with the party Durable Objects (tests/workers/staging/**).
 // - usage:   SITE=demo, APP=demo, low USAGE_LIMITS (F4-AC9, AC10: counting, flushes, busy) (tests/workers/usage/**).
+// - budgets: SITE=demo, APP=demo, far-away USAGE_LIMITS (review-F4 decisions 2 and 4: per-party, per-socket and
+//            site-wide budgets; the HMAC creation and lockout keys) (tests/workers/budgets/**).
+// - meter:   SITE=demo, APP=demo, low rowsWritten only (review-F4 decisions 3 and 8: what Usage counts; the busy
+//            flag on a daily-limit error and across a Party's eviction) (tests/workers/meter/**).
 // The Access key set is served by a stub of the runtime's fetch inside the tests (tests/workers/access.mjs).
 import { defineConfig } from 'vitest/config';
 import { cloudflareTest } from '@cloudflare/vitest-plugin';
@@ -24,6 +28,8 @@ export default defineConfig({
       project('table', './tests/workers/table/wrangler.test.json', ['tests/workers/table/**/*.test.mjs']),
       project('staging', './tests/workers/staging/wrangler.test.json', ['tests/workers/staging/**/*.test.mjs']),
       project('usage', './tests/workers/usage/wrangler.test.json', ['tests/workers/usage/**/*.test.mjs']),
+      project('budgets', './tests/workers/budgets/wrangler.test.json', ['tests/workers/budgets/**/*.test.mjs']),
+      project('meter', './tests/workers/meter/wrangler.test.json', ['tests/workers/meter/**/*.test.mjs']),
     ],
     coverage: {
       provider: 'istanbul',

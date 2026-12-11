@@ -51,11 +51,12 @@ export const seatOf = (cookie) => cookieValue(cookie).split('.')[2];
 
 /**
  * A different client address for every party creation (`CF-Connecting-IP`, as Cloudflare sets it), so the F4-AC9
- * limit of 10 creations per address per hour never refuses the suites' own setup.
+ * limit of 10 creations per address per hour never refuses the suites' own setup. Each one is in its own IPv6 /64
+ * (review-F4 decision 4 keys the limit on the /64, so addresses that differ only in the last 64 bits share it).
  */
 let addr = 0;
 export const nextAddress = () =>
-  `2001:db8::${(++addr).toString(16)}:${Math.floor(Math.random() * 0xffff).toString(16)}`;
+  `2001:db8:${Math.floor(Math.random() * 0xffff).toString(16)}:${(++addr).toString(16)}::1`;
 
 /** POST /api/parties; returns the answer, the ids and secrets, and the GM cookie. */
 export async function createParty() {

@@ -22,6 +22,7 @@ import sys, os, re, json, base64, subprocess, traceback, copy
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 sys.path.insert(0, ROOT + '/tests/support')
 from common import setup, inject_axe, served_checks, positional, mode_label, is_local, SERVED, BASE_URL  # noqa: E402
+import v8cov  # noqa: E402
 from playwright.sync_api import sync_playwright  # noqa: E402
 
 ARGS = positional()
@@ -1967,6 +1968,8 @@ def t_f2_local(browser, vp):
 def main():
     global VW
     print(f'# test_tracker.py seed {SEED} {mode_label() if SERVED else "page " + PAGE}', flush=True)
+    if SERVED:
+        v8cov.reset()  # served mode collects V8 page-script coverage (review-F4 decision 7)
     if not SERVED and not os.path.exists(PAGE):
         check('build: tracker page exists', False, PAGE)
     else:

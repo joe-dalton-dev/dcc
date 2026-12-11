@@ -11,7 +11,7 @@ import { createKeyStore, verifyAccessJwt } from './access.js';
 import { adminDelete } from './admin.js';
 import { MAX_BODY_BYTES, parseSessionBody } from './schema.js';
 import { clearCookie, cookieName, importSessionKey, setCookie, signSession, verifySession } from './tokens.js';
-import { createMeter } from './usage.js';
+import { clientKey, createMeter } from './usage.js';
 
 // The Durable Object classes the Wrangler configs name (spec F "Interfaces").
 export { Party } from './party/object.js';
@@ -132,7 +132,7 @@ export function createHandler(deps = {}) {
     return keyStores.get(teamDomain);
   }
 
-  return async function handle(request, env, ctx) {
+  async function handle(request, env, ctx) {
     let res;
     try {
       meter.count(env, ctx);
@@ -144,7 +144,10 @@ export function createHandler(deps = {}) {
     // Every response here is a fresh Response from finish(), so its headers can be changed.
     if (isApiPath(request)) res.headers.set('Cache-Control', API_CACHE);
     return res;
-  };
+  }
+  // A cron run is a Worker invocation too: it is counted like a request (review-F4 M2).
+  handle.count = (env, ctx) => meter.count(env, ctx);
+  return handle;
 
   async function route(request, env, ctx) {
     const site = env.SITE;
@@ -251,9 +254,12 @@ export function createHandler(deps = {}) {
         headers.set('X-DCC-Epoch', String(s.epoch));
       }
     }
-    // The client's address, for the per-client miss count (review-F3 decision 1). `headers` is new, so a client
-    // can't send this header itself; it is always set here.
-    if (action === 'session') headers.set('X-DCC-Client', request.headers.get('CF-Connecting-IP') || '');
+    // The client, for the per-client miss count (review-F3 decision 1) and the creation limit: an HMAC keyed by
+    // SESSION_KEY of the address, or of its /64 for IPv6 (review-F4 decision 4). `headers` is new, so a client can't
+    // send this header itself; it is always set here. No address reaches a Durable Object in clear.
+    const client =
+      action === 'session' || action === 'create' ? await clientKey(key, request.headers.get('CF-Connecting-IP')) : '';
+    if (action === 'session') headers.set('X-DCC-Client', client);
     if (route.upgrade) headers.set('Upgrade', 'websocket');
 
     let id;
@@ -264,9 +270,14 @@ export function createHandler(deps = {}) {
     }
     // A 101 keeps its WebSocket through finish() (the Response copy carries `webSocket`).
     // The usage cap (F4-AC9, AC10) answers for the object when the site is busy (503 `busy` for a new party or a
-    // socket), when this address made 10 parties in the hour (429 `rate`), or when the call hits a daily limit.
-    const res = await meter.callParty(env, ctx, request, action, (name, over) =>
-      env.PARTY.get(id).fetch(`https://party/${name}`, over || init),
+    // socket), when this address made 10 parties in the hour (429 `rate`), when 300 parties were made site-wide
+    // today (503 `busy`), or when the call hits a daily limit.
+    const res = await meter.callParty(
+      env,
+      ctx,
+      action,
+      (name, over) => env.PARTY.get(id).fetch(`https://party/${name}`, over || init),
+      client,
     );
 
     // The object may ask for a session cookie (signed here) or for the cookie to be cleared.
@@ -289,7 +300,9 @@ export default {
     return handle(request, env, ctx);
   },
   // The cron trigger: the admin delete (spec F3-AC16, src/worker/admin.js); does nothing unless the secret is set.
+  // Each run is counted as a Worker request (review-F4 M2).
   scheduled(controller, env, ctx) {
+    handle.count(env, ctx);
     ctx.waitUntil(adminDelete(env));
   },
 };

@@ -24,22 +24,23 @@ const toInt = (v, d) => {
 const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
 let rng = Math.random;
 // Party mode (spec F4): the page at /p/<partyId> runs on the party server's state; anything else is this-device mode.
+// "Start a live party" switches this page to party mode in place (review-F4 decision 6), so `pm` can be set later.
 const PARTY_PATH = /^\/p\/([0-9a-f]{64})$/.exec(location.pathname);
-const pm = PARTY_PATH
-  ? {
-      id: PARTY_PATH[1],
-      store: null,
-      gmLink: null, // known only just after creating the party or opening the GM link; never stored
-      invite: null,
-      stale: null,
-      rate: false,
-      linkMsg: null,
-      deleteAsk: false,
-      busyLinks: false,
-      final: null, // signed-out | missing | busy | error, once a full-page notice shows
-      why: '',
-    }
-  : null;
+const newPm = (id) => ({
+  id,
+  store: null,
+  gmLink: null, // known only just after creating the party or opening the GM link; never stored
+  invite: null,
+  stale: null,
+  rate: false,
+  gmNote: false, // this GM opened the party's invite link: it was not traded (review-F4 decision 5)
+  linkMsg: null,
+  deleteAsk: false,
+  busyLinks: false,
+  final: null, // signed-out | missing | busy | error, once a full-page notice shows
+  why: '',
+});
+let pm = PARTY_PATH ? newPm(PARTY_PATH[1]) : null;
 const INVITE_KEY = 'dccParty.v1.invite.';
 
 // ---------------------------------------------------------------- storage (try/catch everywhere; a failed write shows the banner)
@@ -395,7 +396,7 @@ function freshLog(cid) {
 }
 // Two tabs (review R-B3): another tab's change refreshes this one
 window.addEventListener('storage', (e) => {
-  if (!e.key || e.key.indexOf(KEY) !== 0) return;
+  if (pm || !e.key || e.key.indexOf(KEY) !== 0) return;
   if (e.key.indexOf(KEY + 'crawler.') === 0) {
     const id = e.key.slice((KEY + 'crawler.').length),
       i = recs.findIndex((r) => r.id === id);
@@ -2456,12 +2457,17 @@ function partyFinal(kind, why) {
   sheet = null;
   res = null;
 }
-// Opening /p/<id>: a link's fragment is traded once and removed straight away; otherwise the cookie is asked about
+// Opening /p/<id>: a link's fragment is removed straight away, then traded once; otherwise the cookie is asked about.
+// With a fragment the page asks /me first: a device that is already this party's GM never trades an invite link
+// (it would become a player and lose the GM seat); it shows a note instead (review-F4 decision 5).
 async function partyBoot() {
   const m = /^#(gm|join)=([A-Za-z0-9_-]{1,128})$/.exec(location.hash);
   if (location.hash) history.replaceState(null, '', location.pathname + location.search);
-  pm.invite = lsGet(INVITE_KEY + pm.id);
-  const r = m ? await PartyApi.session(pm.id, m[1], m[2]) : await PartyApi.me(pm.id);
+  pm.invite = pm.invite || lsGet(INVITE_KEY + pm.id);
+  let r = m ? await PartyApi.me(pm.id) : null;
+  if (m && m[1] === 'join' && r.status === 200 && r.json && r.json.role === 'gm') pm.gmNote = true;
+  else if (m) r = await PartyApi.session(pm.id, m[1], m[2]);
+  else r = await PartyApi.me(pm.id);
   if (r.status !== 200 || !r.json) {
     const s = r.status;
     if (s === 401 || s === 403) partyFinal('signed-out');
@@ -2496,9 +2502,26 @@ async function startParty() {
   const r = await PartyApi.create();
   ui.starting = false;
   if (r.status === 201 && r.json && /^[0-9a-f]{64}$/.test(r.json.partyId)) {
-    const base = location.origin + '/p/' + r.json.partyId;
-    lsSet(INVITE_KEY + r.json.partyId, base + '#join=' + r.json.inviteSecret);
-    location.assign(base + '#gm=' + r.json.gmSecret);
+    // The GM secret never goes into a URL (review-F4 decision 6): this page moves to /p/<id> with no fragment and
+    // runs the party in place, holding the GM link in memory only. This device already has the GM cookie.
+    const id = r.json.partyId;
+    const base = location.origin + '/p/' + id;
+    const invite = base + '#join=' + r.json.inviteSecret;
+    lsSet(INVITE_KEY + id, invite);
+    history.pushState(null, '', '/p/' + id);
+    pm = newPm(id);
+    pm.gmLink = base + '#gm=' + r.json.gmSecret;
+    pm.invite = invite;
+    recs = [];
+    logs = Object.create(null);
+    undos = Object.create(null);
+    Object.assign(ui, { tab: 'party', cur: null, importText: '', removeAsk: false });
+    importMsg = null;
+    sheet = null;
+    res = null;
+    partyHook();
+    render();
+    partyBoot();
     return;
   }
   if (r.status === 503) ui.startBusy = true;
@@ -2595,6 +2618,9 @@ function partyAct(a, ds) {
     case 'rate-ok':
       pm.rate = false;
       break;
+    case 'gm-note-ok':
+      pm.gmNote = false;
+      break;
     case 'conn-retry':
       if (pm.store) pm.store.reconnect();
       break;
@@ -2636,6 +2662,8 @@ function noticeHtml() {
 }
 function partyBannerHtml() {
   let h = '';
+  if (pm.gmNote)
+    h += `<div class="ban" role="status" ${tid('gm-note')}><b>You're the GM of this party; share the invite link instead</b><p class="sm">This device stays the GM. The invite link is for the players' devices.</p><div class="row"><button class="btn" data-act="gm-note-ok" ${tid('gm-note-ok')}>OK</button></div></div>`;
   if (pm.stale)
     h += `<div class="ban" role="alert" ${tid('stale-banner')}><b>${esc(pm.stale.name)} changed on another device first</b><p class="sm">Your change was not made, so nothing was overwritten. This is the current state: check it and try again.</p><div class="row"><button class="btn pri" data-act="stale-ok" ${tid('stale-ok')}>OK</button></div></div>`;
   if (pm.rate)
@@ -2683,6 +2711,7 @@ const FREE_ACTS = new Set([
   'party-delete-cancel',
   'stale-ok',
   'rate-ok',
+  'gm-note-ok',
   'conn-retry',
   'open-roll',
   'open-evade',
@@ -2726,7 +2755,8 @@ window.__dccTracker = {
   undoDepth: () => (undos[ui.cur] || []).length,
 };
 
-if (pm) {
+// Party mode's hook (docs/TRACKER-UI.md), set when the page opens in party mode or switches to it
+function partyHook() {
   window.__dccParty = {
     status: () => pm.final || (pm.store ? pm.store.status() : 'connecting'),
     version: () => (pm.store ? pm.store.version() : null),
@@ -2738,6 +2768,18 @@ if (pm) {
     },
     pending: () => (pm.store ? pm.store.pending() : 0),
   };
+}
+// Back (or forward) across the in-place switch to a party: load the page the address now names
+window.addEventListener('popstate', () => {
+  if (!!pm !== /^\/p\/[0-9a-f]{64}$/.test(location.pathname)) location.reload();
+});
+// A link opened over this party page (only the fragment changes, so the browser doesn't load the page): load it, so
+// partyBoot reads the fragment as on any other opening
+window.addEventListener('hashchange', () => {
+  if (pm && /^#(gm|join)=/.test(location.hash)) location.reload();
+});
+if (pm) {
+  partyHook();
   render();
   partyBoot();
 } else {

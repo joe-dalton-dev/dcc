@@ -47,6 +47,7 @@ import urllib.request, urllib.error
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 sys.path.insert(0, ROOT + '/tests/support')
 from common import CSP_INIT  # noqa: E402
+import v8cov  # noqa: E402
 from playwright.sync_api import sync_playwright  # noqa: E402
 
 REPORTS = ROOT + '/reports'
@@ -183,6 +184,7 @@ def new_ctx(tag, vp=(1200, 900), scheme='light', state=None, ws_route=None):
             OUTSIDE.append(u)
             r.abort()
     ctx.route('**/*', guard)
+    v8cov.track(ctx)  # Chromium V8 coverage of the page scripts (review-F4 decision 7; tests/support/v8cov.py)
     if ws_route:
         ctx.route_web_socket('**/api/parties/*/ws', ws_route)
     ctx.sessions = []  # POST .../session requests seen in this context
@@ -647,6 +649,287 @@ def t_reconnect():
     check('F4-AC6 the server holds the change once (after a reload)', num(txt(T(pB, 'ai-value'))) == v0 + 1, num(txt(T(pB, 'ai-value'))))
 
 
+# ------------------------------------------------------------------ review-F4 (lead decisions 5, 6 and 8)
+# Readings for these sections (listed in the test report):
+# R1 M4 note: visible text matching "GM of this party" (the decision's wording: "You're the GM of this party; share
+#    the invite link instead"), anywhere on the page.
+# R2 M5 "never in a URL": no main-frame URL Playwright reports (framenavigated, same-document changes included), no
+#    URL given to history.pushState / replaceState, no location.href at the start of any document, no request URL
+#    and no entry of the tab's history (CDP Page.getNavigationHistory) holds the GM secret or `#gm=`.
+# R3 L1 is driven by a WebSocket route that holds the server's `event` frames and, right after the first op's
+#    `ack`, adds `{"type":"rejected","opId":null,"code":"invalid"}` (what the server sends for an unreadable frame).
+# R4 L2 is driven by holding every frame from the server while the GM taps twice (the second op is queued behind
+#    the first, TRACKER-UI "Ops are sent one at a time"); a disconnected page can't act (AC6), so the queue is made
+#    while connected, and the "disconnected" case drops the socket (offline) right after the two taps. Two taps on
+#    one device are not a conflict (both apply); a change from another device that lands between them, before the
+#    queued op is sent, makes the queued op `stale` (AC5: nothing is overwritten).
+def frame_type(m):
+    try:
+        d = json.loads(m)
+    except Exception:  # noqa: BLE001
+        return None
+    return d.get('type') if isinstance(d, dict) else None
+
+
+def click_now(p, tid):
+    """Click a control at once (no waiting for it to be enabled); returns whether it was enabled."""
+    return p.evaluate("""(tid) => { const e = document.querySelector(`[data-testid="${tid}"]`);
+        if (!e) return null; const on = !e.disabled && e.getAttribute('aria-disabled') !== 'true'; e.click(); return on; }""", tid)
+
+
+def ai(p):
+    return num(txt(T(p, 'ai-value')))
+
+
+def t_m4_gm_opens_invite():
+    """Decision 5 (M4): the GM opening their own invite link in the same browser stays GM; nothing is traded.
+    The browser is a copy of the GM's (its cookies and storage), so a page that wrongly trades the link can't spoil the
+    GM context the later sections use."""
+    pA, pid, inv = need('pA', 'the GM page'), need('pid', 'a party'), need('invite', 'the invite link')
+    A = new_ctx('M4-gm-browser', state=need('A', 'the GM context').storage_state())
+    name = f'__Host-dcc-{pid}'
+    before = [c['value'] for c in A.cookies() if c['name'] == name]
+    n0 = len(A.sessions)
+    p = A.new_page()
+    p.goto(inv['url'])
+    p.locator('[data-testid="party-row"]').first.wait_for(timeout=15000)
+    wait_for(lambda: p.evaluate('location.hash') == '', 5, page=p)
+    note = wait_for(lambda: re.search(r'GM of this party', p.locator('body').inner_text(), re.I), 5, page=p)
+    p.wait_for_timeout(500)
+    check('F4-AC3 (review-F4) M4 the GM opening the invite link in the same browser trades nothing (no POST .../session)',
+          len(A.sessions) == n0, A.sessions[n0:])
+    check('F4-AC3 (review-F4) M4 ... the fragment is removed', p.evaluate('location.hash') == '' and inv['secret'] not in p.url, p.url)
+    check('F4-AC3 (review-F4) M4 ... the page says "You\'re the GM of this party; share the invite link instead"', note,
+          p.locator('body').inner_text()[:300])
+    me = p.evaluate('async (id) => { const r = await fetch(`/api/parties/${id}/me`); return [r.status, await r.text()]; }', pid)
+    role = None
+    try:
+        role = json.loads(me[1]).get('role')
+    except Exception:  # noqa: BLE001
+        pass
+    after = [c['value'] for c in A.cookies() if c['name'] == name]
+    check('F4-AC3 (review-F4) M4 ... the browser stays GM: /me says gm, the GM cookie is unchanged, the GM controls show',
+          me[0] == 200 and role == 'gm' and after == before and shown(T(p, 'party-delete')) and T(p, 'claim').count() == 0,
+          {'me': me, 'cookie unchanged': after == before, 'claim': T(p, 'claim').count()})
+    check('F4-AC3 (review-F4) M4 ... and the GM still holds the GM link controls', me_status(pA, pid) == 200 and shown(T(p, 'link-reset-gm')))
+    A.close()
+
+
+def t_m5_no_secret_in_url():
+    """Decision 6 (M5): "Start a live party" never puts the GM secret in a URL; the links come from memory."""
+    base = need('base', 'the server')
+    M = new_ctx('M5-start')
+    log = []
+    M.expose_binding('__dccUrlLog', lambda source, kind, url: log.append(f'{kind} {url}'))
+    M.add_init_script("""(() => { const log = (k, u) => { try { window.__dccUrlLog(k, new URL(String(u), location.href).href); } catch (e) {} };
+      log('document', location.href);
+      for (const m of ['pushState', 'replaceState']) { const o = history[m];
+        history[m] = function (s, t, u) { if (u !== undefined && u !== null) log(m, u); return o.apply(this, arguments); }; }
+      addEventListener('hashchange', () => log('hashchange', location.href));
+      addEventListener('popstate', () => log('popstate', location.href)); })();""")
+    p = M.new_page()
+    p.on('framenavigated', lambda f: f == p.main_frame and log.append(f'framenavigated {f.url}'))
+    p.on('request', lambda r: log.append(f'request {r.url}'))
+    hrefs = []
+    p.on('load', lambda: hrefs.append(p.evaluate('location.href')))
+    p.goto(base + '/tracker/')
+    T(p, 'party-start').first.wait_for(timeout=15000)
+    T(p, 'party-start').first.click()
+    p.wait_for_url(re.compile(r'/p/' + ID_RE), timeout=15000)
+    T(p, 'party-links').first.wait_for(timeout=15000)
+    gm = wait_for(lambda: link_of(p, 'link-gm', 'gm'), 10, page=p)
+    inv = link_of(p, 'link-invite', 'join')
+    p.wait_for_timeout(1000)
+    hrefs.append(p.evaluate('location.href'))
+    cdp = M.new_cdp_session(p)
+    hist = [e['url'] for e in cdp.send('Page.getNavigationHistory')['entries']]
+    check('F4-AC2 (review-F4) M5 after "Start a live party" the page shows both links, from memory', gm and inv, (gm, inv))
+    if not gm:
+        M.close()
+        return
+    pid = gm['id']
+    leaks = [x for x in log + hrefs + hist if gm['secret'] in x or '#gm=' in x]
+    check('F4-AC2 (review-F4) M5 no URL ever held the GM secret: navigations, history.pushState/replaceState, location.href '
+          'at every document start and load, requests', not leaks, leaks[:6])
+    check('F4-AC2 (review-F4) M5 no entry of the tab\'s history holds the GM secret (CDP Page.getNavigationHistory)',
+          not any(gm['secret'] in u or '#gm=' in u for u in hist), hist)
+    check('F4-AC2 (review-F4) M5 the GM link was not traded: no POST .../session (the create answer gave the cookie)',
+          not M.sessions, M.sessions)
+    check('F4-AC2 (review-F4) M5 /p/<id> was opened without a fragment', p.url.rstrip('/').endswith(f'/p/{pid}') and '#' not in p.url, p.url)
+    st = storage(p)
+    check('F4-AC2 (review-F4) M5 the GM secret is in no storage key', not any(gm['secret'] in (v or '') for v in st.values()), list(st))
+    p.reload()
+    p.locator('[data-testid="party-row"]').first.wait_for(timeout=15000)
+    p.wait_for_timeout(500)
+    check('F4-AC2 (review-F4) M5 a reload of /p/<id> is still the GM view, by the cookie alone (no exchange)',
+          shown(T(p, 'party-delete')) and me_status(p, pid) == 200 and not M.sessions, M.sessions)
+    hist = [e['url'] for e in cdp.send('Page.getNavigationHistory')['entries']]
+    leaks = [x for x in log + hist if gm['secret'] in x or '#gm=' in x]
+    check('F4-AC2 (review-F4) M5 ... and still no URL or history entry holds the GM secret', not leaks, leaks[:6])
+    M.close()
+
+
+def gm_device(tag, route):
+    """A second GM device on the party (the GM's saved cookies), with a WebSocket route, on Dana's Status view."""
+    pid, pA = need('pid', 'a party'), need('pA', 'the GM page')
+    G = new_ctx(tag, state=need('A', 'the GM context').storage_state(), ws_route=route)
+    pG = open_party(G, f'{S["base"]}/p/{pid}')
+    synced(pA, pG)
+    select(pA, 'Dana')
+    select(pG, 'Dana')
+    return G, pG
+
+
+def t_l1_null_rejected():
+    """Decision 8 (L1): a `rejected` with no opId never rejects an op that already has its ack."""
+    pA = need('pA', 'the GM page')
+    ctl = {'hold': False, 'inject': False, 'injected': False}
+    held = []
+
+    def route(ws):
+        srv = ws.connect_to_server()
+        ws.on_message(lambda m: srv.send(m))
+
+        def down(m):
+            t = frame_type(m)
+            if ctl['hold'] and t == 'event':
+                held.append((ws, m))
+                return
+            ws.send(m)
+            if ctl['inject'] and t == 'ack':
+                ctl['inject'] = False
+                ws.send(json.dumps({'type': 'rejected', 'opId': None, 'code': 'invalid'}))
+                ctl['injected'] = True
+        srv.on_message(down)
+    G, pG = gm_device('L1-null-rejected', route)
+    v0 = ai(pG)
+    ctl.update(hold=True, inject=True)
+    click_now(pG, 'ai-plus')
+    got = wait_for(lambda: ctl['injected'], 10, page=pG)
+    pG.wait_for_timeout(300)
+    on = click_now(pG, 'ai-plus')
+    pG.wait_for_timeout(800)
+    ctl['hold'] = False
+    for ws, m in held:
+        ws.send(m)
+    held.clear()
+    synced(pA, pG, timeout=15)
+    wait_for(lambda: ai(pG) == v0 + 2 and ai(pA) == v0 + 2, 10, page=pG)
+    pG.wait_for_timeout(1000)
+    detail = {'ai before': v0, 'device': ai(pG), 'other device': ai(pA), 'rejected sent': got,
+              'second tap enabled': on, 'stale-banner': shown(T(pG, 'stale-banner'))}
+    check('F4-AC6 (review-F4) L1 a rejected with opId null after an ack does not drop the acknowledged op: both taps apply '
+          '(+2 on both devices)', ai(pG) == v0 + 2 and ai(pA) == v0 + 2, detail)
+    check('F4-AC6 (review-F4) L1 ... and the op queued behind it is not sent early (no stale-banner)',
+          not shown(T(pG, 'stale-banner')), detail)
+    pend = pG.evaluate('() => window.__dccParty && window.__dccParty.pending ? window.__dccParty.pending() : null')
+    check('F4-AC6 (review-F4) L1 ... nothing is left pending afterwards (__dccParty.pending() is 0)', pend == 0, pend)
+    G.close()
+
+
+def t_l2_base_when_acted():
+    """Decision 8 (L2): an op's base is the crawler's ver when the user acted, not when the op is sent."""
+    pA = need('pA', 'the GM page')
+    ctl = {'hold': False}
+    held = []
+
+    def route(ws):
+        srv = ws.connect_to_server()
+        ws.on_message(lambda m: srv.send(m))
+
+        def down(m):
+            if ctl['hold']:
+                held.append((ws, m))
+            else:
+                ws.send(m)
+        srv.on_message(down)
+
+    def release():
+        ctl['hold'] = False
+        for ws, m in held:
+            ws.send(m)
+        held.clear()
+    G, pG = gm_device('L2-queued', route)
+
+    # (a) two taps on one device, the second queued behind the first: no conflict, both apply
+    v0 = ai(pG)
+    ctl['hold'] = True
+    click_now(pG, 'ai-plus')
+    pG.wait_for_timeout(400)
+    on = click_now(pG, 'ai-plus')
+    pG.wait_for_timeout(400)
+    release()
+    synced(pA, pG, timeout=15)
+    wait_for(lambda: ai(pG) == v0 + 2 and ai(pA) == v0 + 2, 10, page=pG)
+    pG.wait_for_timeout(800)
+    check('F4-AC5 (review-F4) L2 two taps on one device, the second queued behind the first: both apply, no stale-banner',
+          ai(pG) == v0 + 2 and ai(pA) == v0 + 2 and not shown(T(pG, 'stale-banner')),
+          {'before': v0, 'device': ai(pG), 'other': ai(pA), 'second tap enabled': on, 'stale': shown(T(pG, 'stale-banner'))})
+
+    # (b) the same, with another device's change to the crawler landing between the two: the second is stale
+    synced(pA, pG)
+    v1, h1 = ai(pG), health(pA, 'Dana')
+    select(pA, 'Dana')
+    select(pG, 'Dana')
+    ctl['hold'] = True
+    click_now(pG, 'ai-plus')
+    pG.wait_for_timeout(400)
+    on = click_now(pG, 'ai-plus')  # queued; made from the view before the other device's change
+    pG.wait_for_timeout(300)
+    take_damage(pA, 'Dana', 5)  # enough to empty at least one health slot, so the change shows in the list
+    wait_for(lambda: health(pA, 'Dana') != h1, 10, page=pA)
+    h2 = health(pA, 'Dana')
+    select(pA, 'Dana')
+    release()
+    stale = wait_for(lambda: shown(T(pG, 'stale-banner')), 10, page=pG)
+    synced(pA, pG, timeout=15)
+    pG.wait_for_timeout(1000)
+    detail = {'ai before': v1, 'device': ai(pG), 'other': ai(pA), 'health before': h1, 'after the other change': h2,
+              'device health': health(pG, 'Dana'), 'second tap enabled': on}
+    check('F4-AC5 (review-F4) L2 a queued op made before another device changed the crawler is refused stale (stale-banner)',
+          stale, detail)
+    select(pG, 'Dana')
+    select(pA, 'Dana')
+    check('F4-AC5 (review-F4) L2 ... nothing is overwritten: the first tap and the other device\'s change stand, the queued '
+          'tap does not apply', ai(pG) == v1 + 1 and ai(pA) == v1 + 1 and h2 != h1 and health(pG, 'Dana') == h2, detail)
+    G.close()
+
+    # (c) the same across a disconnect: two taps (the second queued), the socket drops before any answer, the other
+    # device changes the crawler, then the page reconnects (snapshot, the first op resent and found applied): the
+    # queued tap was made from the view before the other change, so it is refused stale, not applied over it
+    G2, pG2 = gm_device('L2-disconnected', route)
+    synced(pA, pG2)
+    v2, h3 = ai(pG2), health(pA, 'Dana')
+    select(pA, 'Dana')
+    ctl['hold'] = True
+    click_now(pG2, 'ai-plus')
+    pG2.wait_for_timeout(400)
+    on = click_now(pG2, 'ai-plus')
+    pG2.wait_for_timeout(300)
+    G2.set_offline(True)
+    pG2.evaluate('() => window.__dccParty.dropSocket()')
+    held.clear()  # the frames of the dropped socket never arrive
+    ctl['hold'] = False
+    wait_for(lambda: 'Reconnecting' in txt(T(pG2, 'conn-state')), 10, page=pG2)
+    take_damage(pA, 'Dana', 5)
+    wait_for(lambda: health(pA, 'Dana') != h3, 10, page=pA)
+    h4 = health(pA, 'Dana')
+    select(pA, 'Dana')
+    G2.set_offline(False)
+    stale = wait_for(lambda: shown(T(pG2, 'stale-banner')), 30, page=pG2)
+    synced(pA, pG2, timeout=30)
+    pG2.wait_for_timeout(1000)
+    select(pG2, 'Dana')
+    detail = {'ai before': v2, 'device': ai(pG2), 'other': ai(pA), 'health before': h3, 'after the other change': h4,
+              'device health': health(pG2, 'Dana'), 'second tap enabled': on}
+    check('F4-AC5 F4-AC6 (review-F4) L2 across a disconnect: the queued tap, made before another device\'s change, is '
+          'refused stale after the reconnect (stale-banner)', stale, detail)
+    select(pG2, 'Dana')
+    check('F4-AC5 F4-AC6 (review-F4) L2 ... the first tap applies once, the other device\'s change stands, the queued '
+          'tap does not apply', ai(pG2) == v2 + 1 and ai(pA) == v2 + 1 and h4 != h3 and health(pG2, 'Dana') == h4, detail)
+    G2.close()
+
+
 # ------------------------------------------------------------------ AC8 names with markup
 def make_hostile_code():
     golden = json.load(open(ROOT + '/tests/golden/builder_golden.json'))['crawlers']
@@ -887,6 +1170,7 @@ def t_delete():
 # ------------------------------------------------------------------ main
 def main():
     print('# test_party.py (SPEC F4) against wrangler dev, demo config', flush=True)
+    v8cov.reset()
     if not check('F4 dist/site is built (node build.mjs)', os.path.isfile(SITE + '/tracker/index.html'), SITE):
         return finish()
     server = Server()
@@ -905,10 +1189,15 @@ def main():
             S['browser'] = pw.chromium.launch()
             section('F4-AC2', t_start)
             if 'gm' in S:
+                section('F4-AC3 (review-F4) M4', t_m4_gm_opens_invite)
+            section('F4-AC2 (review-F4) M5', t_m5_no_secret_in_url)
+            if 'gm' in S:
                 section('F4-AC3', t_join)
                 section('F4-AC4', t_latency)
                 section('F4-AC5', t_stale)
                 section('F4-AC6', t_reconnect)
+                section('F4-AC6 (review-F4) L1', t_l1_null_rejected)
+                section('F4-AC5 (review-F4) L2', t_l2_base_when_acted)
                 section('F4-AC8 markup', t_markup)
                 section('F4 axe', t_axe)
                 section('F4-AC7', t_survive, pw, server)

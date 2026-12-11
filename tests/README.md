@@ -62,6 +62,18 @@ node build.mjs && python3 tests/e2e/party/test_party.py      # writes reports/te
 Readings where the spec leaves a shape open: `tests/support/f4-readings.mjs` (U1..U10, usage and check-headers) and
 the docstring of `tests/e2e/party/test_party.py` (P1..P11, the party UI and the server command).
 
+Review-F4 lead decisions (SPEC F4, "Lead decisions from review-F4"). Two more Workers projects, `budgets` (far-away
+limits: per-party, per-socket and site-wide budgets, the HMAC creation and lockout keys) and `meter` (low rows-written
+limit: what Usage counts, the busy flag on a daily-limit error and across a Party's eviction), with shared helpers in
+`tests/workers/f4-review.mjs`; the party suite's `(review-F4)` sections (M4, M5, L1, L2). Page-script coverage
+(decision 7): the served builder and tracker suites and the party suite collect Chromium V8 coverage
+(`tests/support/v8cov.py`, one file per process in `reports/v8cov/`); the gate merges them:
+
+```sh
+node build.mjs && npx vitest run --project budgets --project meter
+python3 tests/support/page_coverage.py     # after the served builder, tracker and party suites; writes reports/page-coverage.json, exit 1 under 80%
+```
+
 Party Tracker (workstream B) only:
 
 ```sh

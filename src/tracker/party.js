@@ -5,10 +5,13 @@
 //
 // - apply(op) → Promise<result>; send(op) → Promise<{ result, log, changed }>. Ops go out one at a time, in order.
 //   A crawler op carries `base`: the crawler's `ver` when the op was made (so a change made from an old view is
-//   refused `stale` and nothing is overwritten), or, for an op queued behind this device's own unsettled op, the
-//   `ver` when it is sent (it follows that op). An op settles when its `ack` and the `event` of the same version
-//   have arrived (or a snapshot at or past that version), or when it is `rejected` (the promise rejects with
-//   Error(code)).
+//   refused `stale` and nothing is overwritten; review-F4 decision 8). An op queued behind this device's own
+//   unsettled op on the same crawler, made from the same view, follows that op: when it applies and was the
+//   crawler's last change, the queued op's `base` moves to that op's version; when another device changed the crawler
+//   in between, the queued op keeps the `ver` the user saw and is refused `stale`. An op settles when its `ack` and
+//   the `event` of the same version have arrived (or a snapshot at or past that version), or when it is `rejected`
+//   (the promise rejects with Error(code)). A `rejected` never settles an acknowledged op, and one without an opId
+//   about the rate (an answer to a resync) never settles an op at all.
 // - The socket reconnects with backoff (0.25 s doubling to 10 s, ±20%). On every new socket the server's snapshot
 //   replaces the state, then the unacknowledged op is sent again with the same opId (the server answers a repeat
 //   with the stored outcome, so it is never applied twice).
@@ -159,6 +162,15 @@ const PartyStore = (() => {
     function settleHead(out) {
       const q = queue.shift();
       if (q.op.type === 'claim' && state) state.you = Object.assign({}, state.you, { crawlerId: q.op.cid });
+      // Ops queued behind this one on the same crawler, made from the same view, follow it when it was the crawler's
+      // last change (its ver is this op's version); otherwise they keep the ver the user saw (refused stale)
+      const cid = q.op.cid;
+      const from = isCrawlerOp(q.op) ? q.op.base : q.seen; // the view this op was made from
+      if (cid !== undefined && q.ack && verOf(cid) === q.ack.version) {
+        queue.forEach((x) => {
+          if (x.chained && x.op.cid === cid && isCrawlerOp(x.op) && x.op.base === from) x.op.base = q.ack.version;
+        });
+      }
       q.resolve(out);
       pump();
     }
@@ -189,7 +201,6 @@ const PartyStore = (() => {
     function pump() {
       const q = queue[0];
       if (!q || q.sent || !opened || !ws) return;
-      if (q.chained && isCrawlerOp(q.op)) q.op.base = verOf(q.op.cid);
       q.sent = true;
       send({ type: 'op', op: q.op });
       if (dropNext) {
@@ -201,8 +212,10 @@ const PartyStore = (() => {
       return new Promise((resolve, reject) => {
         const o = Object.assign({ opId: opIdOf() }, op);
         const chained = queue.length > 0;
-        if (isCrawlerOp(o) && o.base === undefined) o.base = verOf(o.cid);
-        queue.push({ op: o, chained, sent: false, ack: null, resolve, reject });
+        // The crawler's ver when the user acted (review-F4 decision 8)
+        const seen = o.cid === undefined ? undefined : verOf(o.cid);
+        if (isCrawlerOp(o) && o.base === undefined) o.base = seen;
+        queue.push({ op: o, chained, seen, sent: false, ack: null, resolve, reject });
         pump();
       });
     }
@@ -224,15 +237,17 @@ const PartyStore = (() => {
       }
       if (!m || typeof m !== 'object') return;
       if (m.type === 'snapshot') {
+        const first = !opened; // a new socket's first snapshot, not the answer to a resync
         applySnapshot(m);
         opened = true;
         attempt = 0;
         setStatus('open');
         notify('state');
-        // The unacknowledged op goes again with the same opId; an acked one may be covered by this snapshot
+        // On a new socket the unacknowledged op goes again with the same opId; an acked one may be covered by this
+        // snapshot. An op still in flight on this socket is not sent again (its answer is on the way).
         const q = queue[0];
         if (q && q.ack) checkHead(null);
-        else if (q && q.sent) {
+        else if (q && q.sent && first) {
           q.sent = false;
           pump();
         } else pump();
@@ -247,7 +262,9 @@ const PartyStore = (() => {
         checkHead(null);
       } else if (m.type === 'rejected') {
         const q = queue[0];
-        if (!q || !q.sent || (m.opId !== null && m.opId !== q.op.opId)) return;
+        if (!q || !q.sent || q.ack || (m.opId !== null && m.opId !== q.op.opId)) return;
+        // Without an opId a `rate` answers a frame that was not an op (a resync): the op's own answer is still due
+        if (m.opId === null && m.code === 'rate') return;
         rejectHead(m.code);
       }
     }

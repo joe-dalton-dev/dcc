@@ -113,9 +113,11 @@ daily Free limit runs out, instead of failing at random.
 | Metric (per UTC day) | Free limit | Busy at (`BUSY_SHARE` 0.8) | Counted by |
 | --- | --- | --- | --- |
 | Worker requests | 100,000 | 80,000 | each isolate, flushed every 50 requests or 30 s |
-| Durable Object requests | 100,000 | 80,000 | the Worker's calls to Party and Usage objects, plus WebSocket messages at 20 per request |
-| SQLite rows read | 5,000,000 | 4,000,000 | each Party object, flushed at most every 30 s |
-| SQLite rows written | 100,000 | 80,000 | each Party object, flushed at most every 30 s |
+| Durable Object requests | 100,000 | 80,000 | the Worker's calls to Party and Usage objects, WebSocket messages at 20 per request, and each Party alarm |
+| SQLite rows read | 5,000,000 | 4,000,000 | each Party object, flushed at most every 30 s, and the Usage object's own statements |
+| SQLite rows written | 100,000 | 80,000 | each Party object, flushed at most every 30 s, and the Usage object's own statements |
+
+Worker requests include the cron runs (one a minute: 1,440 a day on each of the demo and staging).
 
 - The limits and the share are vars in the Wrangler configs: `USAGE_LIMITS` (JSON with the four limits above) and
   `BUSY_SHARE`. A missing or unreadable value falls back to the Free limits and 0.8, so a config mistake never turns
@@ -128,10 +130,34 @@ daily Free limit runs out, instead of failing at random.
   Opening a link, `/me`, link resets and deletes still work. Busy ends by itself at 00:00 UTC, when the day's counts
   start again. Nothing is deleted.
 - Each isolate keeps the busy flag for up to 60 s, so busy can take a minute to reach every visitor.
-- New parties: at most 10 per hour from one address (`CF-Connecting-IP`, kept only as a SHA-256 hash in the `Usage`
-  object for an hour); the 11th answers `429 {"error":"rate"}`.
-- The counts are an estimate that errs low (a count not yet flushed when an isolate stops is lost). The share of 0.8
-  leaves the margin. The platform's own figures are authoritative: Cloudflare dashboard → **Workers & Pages** →
+- New parties: at most 10 per hour from one address (`CF-Connecting-IP`; an IPv6 address counts by its /64, since any
+  IPv6 client holds a whole /64); the 11th answers `429 {"error":"rate"}`. The address is kept for an hour in the
+  `Usage` object only as an HMAC keyed by `SESSION_KEY`, so a stored value can't be traced back by trying every
+  address. The F3 lockout (20 wrong links an hour) uses the same key. Rotating `SESSION_KEY` starts both counts again.
+- At most **300 new parties a day** site-wide (UTC); after that `POST /api/parties` answers `503 {"error":"busy"}`
+  with `Retry-After` to 00:00 UTC until midnight. Existing parties carry on. The number is `CREATES_PER_DAY` in `src/worker/usage.js`.
+- Budgets so one visitor can't spend the day's share (review-F4 decision 2):
+  - each party applies at most **2,000 ops a UTC day**; after that its ops are refused `rate` until 00:00 UTC;
+  - each socket may send **5 messages a second, with a burst of 20**; past that a message is refused `rate`, and the
+    third refusal within a minute closes the socket with 1008 (the page reconnects).
+- The counts are an estimate that errs low. Known undercounts:
+  - a count not yet flushed when an isolate or a Party object stops is lost;
+  - the `Usage` object's own rows are added with the next flush, so the rows of its last requests before it is evicted
+    are lost;
+  - the WebSocket `ping` every 25 s is answered by the hibernation auto-response and is not counted (if Cloudflare
+    bills these, it is about 170 Durable Object requests per open device per day);
+  - the admin delete's one call to a Party object.
+
+  The share of 0.8 leaves the margin for these. After the staging load rehearsal, compare the platform's figures with
+  `Usage`'s for the same day and note the ratio here.
+- **The Free limits are per account, not per Worker.** The demo, staging and (from Phase 3) the table share one
+  account's 100,000 Worker requests and Durable Object allowances. Each site's `Usage` counts only its own site, and
+  the busy page is itself a Worker request. Keep staging's traffic small on a demo day, and lower the demo's
+  `BUSY_SHARE` if the table starts using Durable Objects.
+- The runtime's wording of a daily-limit error is not documented. The code treats any error whose message contains
+  "free tier" or "daily limit" as one and logs the fixed line `usage: a Free plan daily limit error was seen; busy
+  until 00:00 UTC`. Confirm the real wording during the staging rehearsal and note it here.
+- The platform's own figures are authoritative: Cloudflare dashboard → **Workers & Pages** →
   `dcc-demo` → **Metrics** (requests), and **Storage & Databases** → **Durable Objects** → `dcc-demo_Party` (requests,
   rows read and written).
 - **Rehearse on staging** with low limits, without changing the file: deploy staging with, for example,
@@ -140,9 +166,36 @@ daily Free limit runs out, instead of failing at random.
   then `for i in $(seq 300); do cloudflared access curl https://staging.dcc.joedalton.us/site.css -s -o /dev/null; done`), and check that `/` answers 503 with the busy page. Staging stays busy until 00:00 UTC; deploy it
   again from `main` (or run the deploy workflow) to put the normal limits back for the next day.
 
-**CPU time per message** (measured on staging after deploy, lead): _to be recorded here_ (median and 99th percentile
-of the Party object's CPU time per WebSocket message, from Workers Logs or `wrangler tail`, with the date and the
-version measured).
+### Rate limiting at Cloudflare (GM setting, recommended before the demo is public)
+
+The budgets above are in the Worker, so every refused request still counts against the account's Worker requests. A
+Cloudflare WAF rate-limiting rule stops a flood before it reaches the Worker. The Free plan includes one rule. Suggested:
+Cloudflare dashboard → `joedalton.us` → **Security** → **WAF** → **Rate limiting rules** → **Create rule**:
+
+- name `dcc demo per IP`; match: hostname equals `dcc.joedalton.us`;
+- characteristic: IP; **60 requests per 10 seconds**; action **Block** for 10 seconds (the Free plan's options).
+
+A table's devices open one socket each and send a request only when a page loads or a link opens, so this never
+touches normal play; a script fetching `site.css` in a loop is stopped at the edge. This is a Cloudflare setting:
+the GM applies it by hand, and nothing in this repository changes it.
+
+### CPU time per message
+
+**CPU time per message (local workerd): 2.6 ms** per op message (three runs: 2.65, 2.57 and 2.53 ms; 11 Dec 2026,
+wrangler 4.173.1, branch `phase2/f4-live`). Measured with `node scripts/measure-party-cpu.mjs --ops 600`: `wrangler dev
+-c wrangler/demo.json --local`, 4 parties with 3 GM sockets each, 600 ops (adjust, edit and roll in turn, each acked
+and broadcast to the party's 3 sockets). The figure is the workerd processes' CPU time (user + system, from
+`/proc`) during the run, less the idle rate, divided by the ops: the Party handler, its SQLite writes, the broadcast
+and the local runtime's own WebSocket work. It is an upper bound on the handler's CPU time, and well under the Free
+plan's 10 ms per invocation. The client's round trip (send to ack, wall time through the local proxy) was 22 to 24 ms
+at the median and 34 to 52 ms at the 99th percentile.
+
+**After each deploy that changes `src/worker/party/` or `src/rules/actions.js`, re-measure on staging** (not a CI
+check): play a short session on staging (or run the AC10 load rehearsal), then Cloudflare dashboard → **Workers &
+Pages** → `dcc-staging` → **Metrics** → **CPU time** (median and 99th percentile per invocation; the Durable Object's
+own view is under **Storage & Databases** → **Durable Objects** → `dcc-staging_Party`). Note the median and the 99th
+percentile here with the date and the version, labelled "staging". If the 99th percentile nears 10 ms, look at
+`persist()` and the snapshot first.
 
 ## Reading party counts
 

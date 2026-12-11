@@ -330,7 +330,7 @@ Differences in party mode:
 
 | testid | What |
 |---|---|
-| `party-start` | button in `view-party`: `Start a live party`. Creates a party (`POST /api/parties`), keeps only the invite link on this device, then opens `/p/<partyId>` as GM. `disabled` while the request runs |
+| `party-start` | button in `view-party`: `Start a live party`. Creates a party (`POST /api/parties`), keeps only the invite link on this device, then moves this page to `/p/<partyId>` (no fragment; `history.pushState`) and runs the party there as GM, showing both links from the create answer, held in memory only. The GM secret is never put in a URL (review-F4 decision 6). Back returns to `/tracker/` and reloads it. `disabled` while the request runs |
 | `party-start-msg` | refusal line under it, e.g. busy or not reachable (`data-kind="error"`) |
 | `party-busy` | shown instead of starting when the site is over its daily limit (503 `busy`): `The live parties are busy today` … `back tomorrow` |
 
@@ -350,6 +350,7 @@ Page frame additions (always present in party mode, above the tabs):
 | `party-busy` | full-page notice when the site is over its daily limit (503 `busy`, socket close 4029): `The live parties are busy today` … `back tomorrow` |
 | `party-error` | full-page notice for anything else that stops the page (e.g. the server isn't configured): `Something went wrong` |
 | `rate-banner` | role=status: the server said slow down (`rate`); `Too many changes at once` |
+| `gm-note` | role=status: this device is already the party's GM and opened the invite link. The link was not traded (the device stays GM) and the fragment is removed: `You're the GM of this party; share the invite link instead`. `gm-note-ok` dismisses it |
 
 `signed-out`, `party-missing`, `party-busy` and `party-error` each link back to `/tracker/` (`party-home`).
 
@@ -392,10 +393,16 @@ the same `opId`, in order. Close codes: 4001 → `signed-out` (except on the dev
 it has the new session and reconnects), 4004 → `party-missing`, 4029 → `party-busy`, 4002 (opened in more than
 four tabs) → `closed` with a `Reconnect` button (`conn-retry`). A socket that can't open asks `/me` why (401 →
 `signed-out`, 404 → `party-missing`, 503 or a 503 page → `party-busy`) and otherwise keeps retrying. Ops are sent one
-at a time: the next goes once the last has its `ack` and `event` (or `rejected`).
+at a time: the next goes once the last has its `ack` and `event` (or `rejected`). A `rejected` never settles an op that
+already has its `ack`, and a `rejected` `rate` with no `opId` (the answer to a resync) settles none. An op's `base` is
+the crawler's `ver` when the user acted; an op queued behind this device's own op on the same crawler moves to that
+op's version only when that op was the crawler's last change, so a change made from a view another device has since
+changed is refused `stale` (review-F4 decision 8). A socket closed 1008 (three `rate` refusals within a minute)
+reconnects like a dropped one.
 
 Opening a link: the page reads `#gm=<secret>` or `#join=<secret>`, removes the fragment with
-`history.replaceState` straight away (whether the exchange then works or not), and trades it once
-(`POST /api/parties/<id>/session`). 403 → `signed-out`; 404 → `party-missing`; 429 → `party-error` with `Too many
+`history.replaceState` straight away (whether the exchange then works or not), asks `/me`, and trades it once
+(`POST /api/parties/<id>/session`). When `/me` says this device is already the party's GM and the link is an invite
+link, it is not traded: the page opens as GM and shows `gm-note` (review-F4 decision 5). 403 → `signed-out`; 404 → `party-missing`; 429 → `party-error` with `Too many
 tries` text; 503 → `party-busy`. With no fragment the page asks `/me`: 200 opens the socket, 401 → `signed-out`,
 404 → `party-missing`.

@@ -2,7 +2,7 @@
 // ack, event), AC8 (opId dedupe, replay), AC10 (authorize with the cookie's role and seat), AC11 (server dice),
 // AC12 (schema on every frame), AC13 (crafted codes). Dice are rolled by the object (crypto.getRandomValues), so no
 // test here depends on a die's value: rolls are checked for shape and range only, and every other op is
-// deterministic. No more than 25 frames are sent on one connection (the rate cap is 30 per 10 s).
+// deterministic. No more than 20 frames are sent on one connection (the burst of 20, review-F4 decision 2).
 // Readings: tests/support/f3-readings.mjs (R1 frames, R2 server frames, R3 roles).
 import { runInDurableObject } from 'cloudflare:test';
 import { describe, expect, test, vi } from 'vitest';
@@ -272,20 +272,20 @@ describe('F3-AC8 opId dedupe', () => {
       cop(snap, 'adjust', dana.rec.id, { field: 'popularity', delta: 1 }, i === 0 ? dana.ver : v0 + i),
     );
     closeAll(c);
-    // First pass: 25 per connection, each connection dropped right after sending (no acks read).
-    for (let k = 0; k < 4; k++) {
+    // First pass: 20 per connection (the burst, review-F4 decision 2), each connection dropped right after sending.
+    for (let k = 0; k < 5; k++) {
       ({ c } = await connect(p.partyId, p.gm));
-      const batch = ops.slice(k * 25, k * 25 + 25);
+      const batch = ops.slice(k * 20, k * 20 + 20);
       for (const op of batch) c.send(opFrame(op));
-      await c.next((m) => m.opId === batch[24].opId && m.type !== 'event', 'last op of the batch');
+      await c.next((m) => m.opId === batch[19].opId && m.type !== 'event', 'last op of the batch');
       closeAll(c);
       await sleep(20);
     }
     // Second pass: every op resent with the same opId, as party.js does after a reconnect.
     const dups = [];
-    for (let k = 0; k < 4; k++) {
+    for (let k = 0; k < 5; k++) {
       ({ c } = await connect(p.partyId, p.gm));
-      const batch = ops.slice(k * 25, k * 25 + 25);
+      const batch = ops.slice(k * 20, k * 20 + 20);
       for (const op of batch) c.send(opFrame(op));
       for (const op of batch) dups.push(await c.next((m) => m.opId === op.opId && m.type !== 'event', op.opId));
       closeAll(c);

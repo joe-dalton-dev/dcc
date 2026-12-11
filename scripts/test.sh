@@ -87,6 +87,9 @@ if [ ! -f "$PARTY" ]; then
   record "$PARTY" FAIL
 elif python3 "$PARTY"; then record "$PARTY" PASS; else record "$PARTY" FAIL; fi
 
+echo "== page-script coverage (review-F4 decision 7: 80% of lines per tracker and builder file)"
+if python3 tests/support/page_coverage.py; then record "page-script coverage" PASS; else record "page-script coverage" FAIL; fi
+
 echo
 echo "== summary"
 for i in "${!NAMES[@]}"; do printf '%-8s %s\n' "${RESULTS[$i]}" "${NAMES[$i]}"; done

@@ -1,0 +1,27 @@
+{
+  "name": "dcc-f4-test-budgets",
+  "main": "../entry.mjs",
+  "compatibility_date": "2026-08-22",
+  "workers_dev": false,
+  "preview_urls": false,
+  "assets": {
+    "directory": "../../../dist/site",
+    "binding": "ASSETS",
+    "run_worker_first": true
+  },
+  "vars": {
+    "SITE": "demo",
+    "APP": "demo",
+    "ORIGIN": "https://dcc.joedalton.us",
+    "USAGE_LIMITS": "{\"workerRequests\":100000000,\"doRequests\":100000000,\"rowsWritten\":100000000,\"rowsRead\":1000000000}",
+    "BUSY_SHARE": "0.8",
+    "SESSION_KEY": "dGVzdC1vbmx5LXNlc3Npb24ta2V5LTMyLWJ5dGVzLSE"
+  },
+  "durable_objects": {
+    "bindings": [
+      { "name": "PARTY", "class_name": "Party" },
+      { "name": "USAGE", "class_name": "Usage" }
+    ]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Party", "Usage"] }]
+}

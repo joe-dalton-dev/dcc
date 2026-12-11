@@ -134,10 +134,10 @@ async function tick(g) {
   if (ans.type === 'ack') g.ver = ans.version;
   return ans;
 }
-/** `count` ops, moving the clock 10 s every 25 so the 30-per-10-s socket limit is never reached. */
+/** `count` ops, moving the clock 10 s every 20 so the socket limit (5 a second, burst 20; review-F4) is never reached. */
 async function ticks(g, count) {
   for (let i = 0; i < count; i++) {
-    if (i && i % 25 === 0) advance(10 * SEC);
+    if (i && i % 20 === 0) advance(10 * SEC);
     const a = await tick(g);
     expect(a.type, `op ${i}: ${JSON.stringify(a)}`).toBe('ack');
   }
