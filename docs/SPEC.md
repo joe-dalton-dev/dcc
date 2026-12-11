@@ -811,6 +811,15 @@ Objective: the builder and tracker are served as files under the E1 policy with 
 
 CI step 4 `4 Integration (Workers)` runs Vitest in the Workers runtime after step 3 (no network). Step 5 gains `5 Browser (party)` against `wrangler dev --local` on `localhost`. Unit tests stay under a minute with no network.
 
+## Settled for the GM (lead, 11 Dec 2026; the GM may override any of these)
+
+The GM asked the lead to settle the remaining open rules questions and the product name, and to list them here.
+
+- **Product name:** "Crawler Tools". The suite is Crawler Tools; its pages keep their names, Crawler Intake (builder) and Party Tracker. The home page title already reads "Crawler tools".
+- **Untrained note wording:** kept as shipped: "1 + STR mod on a hit, whatever the weapon, no die rolled" and "a scroll still works".
+- **Table 14 above rank 11:** ranks 12 to 15 use 1d10, the table's highest die, until a later book gives more. This matches how spell ranks stop at the books in hand.
+- **The game's title in page metadata:** left out of every served page, and the content check refuses it, until the GM hears from the publisher. The pages describe the tools in their own words.
+
 ## Workstream L: Monster, item and loot library (plan Phase 4a/4b data)
 
 Source: the plan, Phase 4 (4b "bestiary and encounter builder … the GM's own monsters, with share codes"; 4c "the GM's own items and equipment"); doc 07 section 5; doc 12 (content exclusion, sample monsters and potions, mockups approved as drawn); the approved mockups "New monster form", "Encounter builder and bestiary" and "Items and equipment". Built as a parallel workstream to Phase 3 (Joseph, 11 Dec 2026). Two slices: **L1** (data: the shared library module, the D1 migrations and the D1 store) and **L2** (the GM editors page). The Worker routes, Access wiring and the combat board are the lead's (Phase 3/4b) and are not in this workstream; L lists the routes to wire (L-Routes).
