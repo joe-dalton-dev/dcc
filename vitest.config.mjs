@@ -9,7 +9,7 @@
 // - staging: SITE=staging, APP=demo, behind Access, with the party Durable Objects (tests/workers/staging/**).
 // The Access key set is served by a stub of the runtime's fetch inside the tests (tests/workers/access.mjs).
 import { defineConfig } from 'vitest/config';
-import { cloudflareTest } from '@cloudflare/vitest-pool-workers';
+import { cloudflareTest } from '@cloudflare/vitest-plugin';
 
 const project = (name, configPath, include) => ({
   plugins: [cloudflareTest({ wrangler: { configPath } })],

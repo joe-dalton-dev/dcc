@@ -1,4 +1,4 @@
-// Helpers for the F3 Workers integration suite (Vitest in the Workers runtime, @cloudflare/vitest-pool-workers).
+// Helpers for the F3 Workers integration suite (Vitest in the Workers runtime, @cloudflare/vitest-plugin).
 // Requests go through SELF (the real Worker, tests/workers/entry.mjs re-exporting src/worker/index.js) exactly as a
 // browser would send them: Origin, Content-Type, the __Host- cookie. Frame shapes come from
 // tests/support/f3-readings.mjs (R1, R2). Nothing here reads the implementation.

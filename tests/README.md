@@ -37,7 +37,7 @@ F1 unit tests (no browser): `node --test tests/unit/f1-*.test.mjs tests/unit/sam
 The build checks run `node build.mjs` in a temporary copy of the repository (`tests/support/build-temp.mjs`).
 
 Party server (F3). Unit tests (no runtime) and the Workers integration suite (Vitest in the Workers runtime,
-`@cloudflare/vitest-pool-workers`, config `vitest.config.mjs`, Wrangler config `tests/workers/wrangler.test.json`):
+`@cloudflare/vitest-plugin`, config `vitest.config.mjs`, Wrangler config `tests/workers/wrangler.test.json`):
 
 ```sh
 node --test tests/unit/f3-*.test.mjs

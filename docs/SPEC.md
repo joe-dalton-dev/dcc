@@ -793,7 +793,7 @@ Objective: the builder and tracker are served as files under the E1 policy with 
 | `src/worker/tokens.js` | `scripts/coverage.mjs` | 100% lines and branches |
 | `src/worker/party/authz.js` (table test: every role × every op type) | `scripts/coverage.mjs` | 100% branches |
 | `src/worker/schema.js` | `scripts/coverage.mjs` | 95% |
-| `src/worker/party/object.js`, `src/worker/usage.js` | Vitest with `@cloudflare/vitest-pool-workers` | 90% |
+| `src/worker/party/object.js`, `src/worker/usage.js` | Vitest with `@cloudflare/vitest-plugin` | 90% |
 | `src/worker/index.js` | both | 95% |
 | Page scripts (`builder.js`, `tracker.js`, `local.js`, `party.js`, `dom.js`) | Chromium V8 coverage from the served suites | 80% from F4 |
 

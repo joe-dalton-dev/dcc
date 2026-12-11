@@ -25,7 +25,7 @@
     "check:wrangler": "wrangler deploy --dry-run -c wrangler/demo.json --outdir /tmp/wr-demo && wrangler deploy --dry-run -c wrangler/table.json --outdir /tmp/wr-table && wrangler deploy --dry-run -c wrangler/staging.json --outdir /tmp/wr-staging"
   },
   "devDependencies": {
-    "@cloudflare/vitest-pool-workers": "0.23.0",
+    "@cloudflare/vitest-plugin": "1.11.3",
     "@eslint/js": "10.0.1",
     "@vitest/coverage-istanbul": "4.1.12",
     "eslint": "10.16.0",
