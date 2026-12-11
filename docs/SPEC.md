@@ -1511,3 +1511,39 @@ Official links (Renegade Game Studios): core rulebook https://renegadegamestudio
 
 ### N4. Content check
 - AC1. `content/denylist.json` gains scoped allows: an allow entry may carry `"in": [paths or globs]`, and then the phrase is allowed only in those files (source and their built copies under dist/). The game's full title is allowed only in the notice/gate module and its built copies. It is still refused everywhere else, including page `<title>`, meta tags and other text.
+
+## Workstream V: Visible crawler and party codes (GM, 11 Dec 2026)
+
+The GM asked (11 Dec 2026, after Phase 3 went live) for the crawler codes and the party code to be clearly visible, not only behind a copy button. Today a builder crawler's `DCC5.` code exists only as "Copy party code" on the builder's last step, a tracker crawler's `DCT1.` code only at the bottom of its Edit tab, and on the table the invite link from "New party" is thrown away, so the GM sees none until they make a new one.
+
+### Decisions (lead, under the GM's standing authority; the GM may overrule)
+
+- "Party code" means the party's **invite link**: it is what a player needs to join. No new short code is made (a short guessable code would weaken the 16-byte invite secret).
+- On the table, the GM's own device keeps the invite link in `localStorage` (`dccParty.v1.invite.<partyId>`), as the demo already does (F4-AC2). The table is behind Access and the link only adds a signed-in email as a player, so the risk is the same as the demo's. The GM link is still never stored. Players never see the invite link.
+- A crawler code carries no secret, so it may be shown to anyone who can see that crawler.
+- Every code and link is shown as text in a read-only, selectable field with a Copy button next to it; copy falls back to selecting the text when the clipboard is blocked (as today).
+
+### V1. Builder
+
+- AC1. The last step ("Your sheet") shows the crawler's `DCC5.` code in a read-only field labelled "Party code" (`sheet-code`) above the button row; the existing "Copy party code" button (`#cpCode`) stays.
+- AC2. The Party tab shows, for every saved crawler that is not a sample, its `DCC5.` code in a read-only field (`crawler-code`, one per crawler, with `data-name`) and a "Copy code" button (`crawler-code-copy`). Copying says "Party code copied. Send it to your GM." Sample crawlers show no code.
+- AC3. The code shown is the same text the builder's import box accepts (round trip: copy, paste into the builder or the tracker, same crawler).
+
+### V2. Tracker crawler view
+
+- AC1. With a crawler open, the Status tab shows a "Crawler code" card (`crawler-code-card`) near the top with the crawler's `DCT1.` export code in a read-only field (`crawler-code-top`) and a Copy button (`crawler-code-top-copy`), with one line: "Paste this into a party's import box to bring this crawler." A record too big to export shows the existing "Too big to export" message instead.
+- AC2. The Edit tab's "Move … to another device" box stays as it is.
+- AC3. In a live party a player sees the card for their own crawler; a crawler they don't own shows no card (it is read-only to them). The GM sees it for every crawler.
+
+### V3. Party invite, always in view for the GM
+
+- AC1. On `/p/<id>`, a GM sees an "Invite players" strip (`invite-strip`) at the top of every tab, not only the Party tab: the invite link as text (`invite-strip-link`), a Copy button (`invite-strip-copy`) and one line: "Players open this link to join." When this device has no invite link, the strip says so and offers "New invite link" (`invite-strip-new`), which resets the invite as today. Players never see the strip.
+- AC2. On the DM board `/b/<id>`, the same strip sits in the board header above the panels (`board-invite`, `board-invite-link`, `board-invite-copy`, `board-invite-new`), on both apps. The `members` panel keeps its own invite controls.
+- AC3. On the table, "New party" on the home page keeps the returned invite link on this device (`dccParty.v1.invite.<partyId>`) before opening the board, so the strip shows it at once. A new invite link made from any of these places replaces the kept one; the members panel and the party page show the kept link on the table too (H4-AC7 is amended: "never stored" now applies to the GM link only).
+- AC4. The invite secret still appears only in a fragment: never in a path, query, log, D1 row or request body other than the exchange.
+
+### V4. Style and checks
+
+- AC1. Bungee/Barlow, black, gold and red, light and dark; 44 px targets; long codes wrap inside their field at 390 px with no horizontal scroll.
+- AC2. Served under E1 with zero CSP violations; markup only through `DCCDom`; axe-core clean at 390 px and 1200 px, light and dark.
+- AC3. Every existing suite still passes; no test is weakened.
