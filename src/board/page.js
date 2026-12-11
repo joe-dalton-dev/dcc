@@ -65,8 +65,8 @@
       if (r.status === 200 && r.json && /^[A-Za-z0-9_-]{1,128}$/.test(String(r.json.secret))) {
         madeHere = `${location.origin}/p/${partyId}#join=${r.json.secret}`;
         try {
-          // the demo keeps its own link under the tracker's key (replaced here); the table keeps nothing
-          if (app === 'demo') localStorage.setItem(INVITE_KEY, madeHere);
+          // the old kept link is now dead: remove it. The new link is held in memory only, never written.
+          if (INVITE_KEY) localStorage.removeItem(INVITE_KEY);
         } catch (e) {}
         invite = madeHere;
         inviteMsg = { kind: 'ok', t: 'New invite link made. Players must open it again.' };

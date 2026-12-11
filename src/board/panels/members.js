@@ -159,9 +159,9 @@ DCCBoard.register({
       ) {
         madeHere = `${location.origin}/p/${id}#join=${r.json.secret}`;
         invite = madeHere;
-        // The demo replaces its kept link; the table keeps nothing
+        // The old kept link is now dead: remove it. The new link is held in memory only, never written.
         try {
-          if (!table) localStorage.setItem(INVITE_KEY, madeHere);
+          localStorage.removeItem(INVITE_KEY);
         } catch (e) {}
         window.dispatchEvent(new CustomEvent('dcc-invite-changed', { detail: madeHere }));
         inviteMsg = { kind: 'ok', t: 'New invite link made. The old one no longer works.' };
