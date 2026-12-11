@@ -109,7 +109,7 @@ describe('E2 requests the table accepts', () => {
   test('E2-AC2 on the holding app, /api/ is not an API: POST /api/parties gets 405 Allow: GET, HEAD', async () => {
     const r = await req('table', 'POST', '/api/parties', {
       jwt: good,
-      headers: { Origin: 'https://table.dcc.joedalton.us', 'Content-Type': 'application/json' },
+      headers: { Origin: 'https://dm.dcc.joedalton.us', 'Content-Type': 'application/json' },
       body: '{}',
     });
     expect(r.status).toBe(405);

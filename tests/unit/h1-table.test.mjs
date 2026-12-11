@@ -40,7 +40,7 @@ import { createD1, seedParty } from '../support/d1-sqlite.mjs';
 const indexMod = await load('../../src/worker/index.js', import.meta.url);
 const createHandler = (deps) => need(indexMod, 'createHandler', 'src/worker/index.js')(deps);
 
-const ORIGIN = 'https://table.dcc.joedalton.us';
+const ORIGIN = 'https://dm.dcc.joedalton.us';
 const GM_LIST = ' GM@Example.TEST , second-gm@example.test ';
 const GM = 'gm@example.test';
 const GM2 = 'second-gm@example.test';

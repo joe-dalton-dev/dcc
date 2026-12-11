@@ -23,7 +23,7 @@ const text = (site) => readFileSync(file(site), 'utf8');
 const conf = (site) => JSON.parse(text(site));
 const resolved = (site, p) => path.resolve(path.dirname(file(site)), p);
 
-const ORIGIN = { table: 'https://table.dcc.joedalton.us', staging: 'https://staging.dcc.joedalton.us' };
+const ORIGIN = { table: 'https://dm.dcc.joedalton.us', staging: 'https://staging.dcc.joedalton.us' };
 const DB = {
   table: { name: 'dcc-table', id: '8428a23e-cb8f-4076-942c-30c533a47a9c' },
   staging: { name: 'dcc-staging', id: 'aa1f001e-b495-43ad-9dd1-5e881e1c1b42' },
@@ -65,6 +65,17 @@ const DEMO = {
   triggers: { crons: ['* * * * *'] },
   observability: { enabled: true, logs: { enabled: true, invocation_logs: false } },
 };
+
+// ================================================================ D1-AC1
+test('D1-AC1 wrangler/table.json sets REDIRECT_HOSTS to "table.dcc.joedalton.us"', () => {
+  assert.equal(conf('table').vars?.REDIRECT_HOSTS, 'table.dcc.joedalton.us');
+});
+
+for (const site of ['demo', 'staging']) {
+  test(`D1-AC2 wrangler/${site}.json sets no REDIRECT_HOSTS`, () => {
+    assert.equal(conf(site).vars?.REDIRECT_HOSTS, undefined);
+  });
+}
 
 // ================================================================ H1-AC1
 for (const site of ['table', 'staging']) {
@@ -169,7 +180,15 @@ test('H1-AC2 the demo config has no D1, no R2, no GM_EMAILS and no IDLE_MS', () 
   }
 });
 
-for (const s of [DB.table.id, DB.staging.id, 'dcc-table', 'dcc-staging', 'table.dcc.joedalton.us', 'staging.dcc']) {
+for (const s of [
+  DB.table.id,
+  DB.staging.id,
+  'dcc-table',
+  'dcc-staging',
+  'table.dcc.joedalton.us',
+  'dm.dcc.joedalton.us',
+  'staging.dcc',
+]) {
   test(`H1-AC2 the demo config does not contain "${s}" (no table or staging id or name)`, () => {
     assert.ok(!text('demo').toLowerCase().includes(s.toLowerCase()));
   });
