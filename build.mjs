@@ -188,7 +188,7 @@ for (const page of Object.keys(PAGES)) {
     checkInlineable(m[1], css, 'style');
     html = inline(html, m[0], `<style>\n${css}</style>`);
   }
-  for (const m of [...html.matchAll(/<script src="([^"]+)"><\/script>/g)]) {
+  for (const m of [...html.matchAll(/<script src="([^"]+)"><\/script[^>]*>/g)]) {
     let pre = '';
     if (m[1] === `/${page}/${page}.js`) {
       for (const lib of INLINE_VENDOR[page] || []) pre += `<script src="site/vendor/${lib}"></script>\n`;
