@@ -17,6 +17,7 @@
 //                       the fight rules DCCCombat (src/combat/combat.js, spec M1-AC1)
 //                       and gear, advancement and loot DCCKit (src/rules/kit.js, spec K1-AC1)
 //     js/dom.js         src/shared/dom.js
+//     js/logout.js      src/shared/logout.js: the table's Log out link (spec O1)
 //     js/notice.js, css/notice.css   src/shared/notice.{js,css}: the fan notice and rules gate (spec N2, N3)
 //     vendor/           the PDF libraries, byte for byte from vendor/node_modules (pinned by vendor/package-lock.json)
 //   dist/lib/dcc-rules.mjs     the same text as js/dcc-rules.js plus a `require` binding and one export line, for the Worker
@@ -250,7 +251,15 @@ writeFileSync(join(SITE, 'js/dcc-rules.js'), rulesText);
 const domText = read(join(ROOT, 'src/shared/dom.js'));
 checkInlineable('src/shared/dom.js', domText, 'script');
 writeFileSync(join(SITE, 'js/dom.js'), domText);
-count += 2;
+writeFileSync(
+  join(SITE, 'js/logout.js'),
+  (() => {
+    const t = read(join(ROOT, 'src/shared/logout.js'));
+    checkInlineable('src/shared/logout.js', t, 'script');
+    return t;
+  })(),
+);
+count += 3;
 
 // js/notice.js and css/notice.css: the fan-project notice and the rules gate (spec N2, N3), loaded by every page.
 // The only files (with the single-file pages that inline them) where the game's title may appear (spec N4).

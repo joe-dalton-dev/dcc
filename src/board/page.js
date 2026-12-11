@@ -1,5 +1,5 @@
 'use strict';
-/* global DCCBoard, PartyStore, PartyApi */
+/* global DCCBoard, PartyStore, PartyApi, DCCLogout */
 // The DM board page at /b/<partyId> (spec H4-AC2; docs/TRACKER-UI.md "DM board"). Loaded last, after board.js and
 // the panel files. It finds the caller's role (GET /api/parties/<id>/me) and the app (GET /api/me answers only on
 // the table), opens the party store and starts the board. Full-page notices are the tracker's.
@@ -95,6 +95,7 @@
       `<div class="in"><div class="r1"><h1>DM board</h1><span class="sv conn ${conn}" data-state="${conn}" role="status" ${tid('conn-state')}>${CONN[conn]}</span></div>
       <div class="r1"><small><b ${tid('party-name')}>${esc(name)}</b></small>${partyId && !final ? `<a class="hlink" href="/p/${partyId}" ${tid('board-tracker')}>Open the tracker</a>` : ''}</div></div>`,
     );
+    DCCLogout.place($('hdr'));
     if ($('board-invite-slot')) html($('board-invite-slot'), inviteStrip());
   }
 
@@ -143,6 +144,7 @@
     if (!partyId) return showFinal('missing');
     const [a, me] = await Promise.all([detectApp(), PartyApi.me(partyId)]);
     app = a;
+    DCCLogout.known(a === 'table');
     const s = me.status;
     if (s !== 200 || !me.json) {
       if (s === 401 || s === 403) return showFinal('signed-out');

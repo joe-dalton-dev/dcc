@@ -1,5 +1,5 @@
 'use strict';
-/* global DCCLibrary, DCCLibraryStores, window, document, navigator, setTimeout, clearTimeout */
+/* global DCCLibrary, DCCLibraryStores, DCCLogout, window, document, navigator, setTimeout, clearTimeout */
 /* The GM library page (spec L2, screen contract docs/LIBRARY-UI.md): monsters, items, encounters and loot tables,
    each with a list, "+ New", share-code import, an editor form and a live preview.
    Every element is built with createElement and every typed value is set as textContent or an input's value: this
@@ -790,6 +790,8 @@
     const el = document.getElementById('store-mode');
     el.textContent = mode === 'api' ? 'Table' : 'This device';
     el.title = mode === 'api' ? 'Saved to your table library' : 'Saved in this browser only';
+    DCCLogout.known(mode === 'api');
+    DCCLogout.place(el.closest('header'));
   }
   function renderError() {
     const box = document.getElementById('err');

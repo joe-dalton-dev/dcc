@@ -1,5 +1,5 @@
 'use strict';
-/* global LocalStore, PartyStore, PartyApi, DCCActions, DCCEffects, DCCFeedView, DCCPanels, DCCKit, DCCLibrary, DCCKitPanel, DCCCombatBoard, DCCMobStrip */
+/* global LocalStore, PartyStore, PartyApi, DCCLogout, DCCActions, DCCEffects, DCCFeedView, DCCPanels, DCCKit, DCCLibrary, DCCKitPanel, DCCCombatBoard, DCCMobStrip */
 // ---------------------------------------------------------------- basics
 const R = DCCRules,
   P = DCCPlay,
@@ -658,6 +658,7 @@ function render() {
   if (pm && pm.final) {
     combatSync();
     html($('hdr'), headerHtml(null));
+    DCCLogout.place($('hdr'));
     html($('banner'), '');
     html($('tabs'), '');
     html($('main'), noticeHtml());
@@ -667,6 +668,7 @@ function render() {
   const c = cur();
   if (ui.tab !== 'party' && ui.tab !== 'log' && !c) ui.tab = 'party';
   html($('hdr'), headerHtml(c));
+  DCCLogout.place($('hdr'));
   html($('banner'), bannerHtml(c));
   html($('tabs'), tabsHtml(c));
   html(
@@ -3386,6 +3388,7 @@ async function partyBoot() {
     return;
   }
   pm.role = r.json.role;
+  if (pm.role === 'gm') await onTable();
   // A player on the table lands on the crawler the GM assigned (H5-AC4); GET /api/me answers only on the table
   if (pm.role === 'player') pm.table = await onTable();
   if (m && m[1] === 'gm') pm.gmLink = location.origin + location.pathname + '#gm=' + m[2];
@@ -3629,7 +3632,9 @@ const NOTICES = {
 };
 async function onTable() {
   const r = await PartyApi.call('GET', '/api/me');
-  return r.status === 200 && !!r.json && typeof r.json.email === 'string';
+  const yes = r.status === 200 && !!r.json && typeof r.json.email === 'string';
+  DCCLogout.known(yes);
+  return yes;
 }
 function noticeHtml() {
   const [id, title, notice] = NOTICES[pm.final];

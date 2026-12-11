@@ -1564,3 +1564,14 @@ The GM asked to rename the private table's subdomain from `table.dcc.joedalton.u
 - AC2. A request whose host is listed in `REDIRECT_HOSTS` gets `301` to the same path and query on `ORIGIN` (the browser keeps any `#fragment`), before any routing, Access check or storage access, for every method; the response carries the E1 headers. A host not listed is unaffected. `REDIRECT_HOSTS` empty or unset (demo, staging) changes nothing.
 - AC3. The deploy smoke test checks `https://dm.dcc.joedalton.us/` (sent to the Access login) and that `https://table.dcc.joedalton.us/` is not served unsigned (Access login or a redirect to dm).
 - AC4. Docs (`CLAUDE.md`, `docs/RUNBOOK.md`) name `dm.dcc.joedalton.us` as the table's address and mention the redirect. Tests that pin the table config are updated to the new values.
+
+## Workstream O: Log out on the table (GM, 11 Dec 2026)
+
+The GM asked for a log out option on the private table. Sign-in on the table is Cloudflare Access, so logging out ends the Access session at `/cdn-cgi/access/logout` on the table's own host (Cloudflare serves that path before the Worker). The table keeps no session of its own (no party cookie; H decisions), so there is nothing else to clear server-side.
+
+### O1. Log out link
+
+- AC1. On the table app (`APP=table`, so staging too), every page a signed-in person sees shows a "Log out" control (`logout`, an `<a>` with `href="/cdn-cgi/access/logout"`, same tab) next to the signed-in email or in the page header: the table home, the DM board `/b/<id>`, the party page `/p/<id>`, and `/library/`.
+- AC2. The demo (`dcc.joedalton.us`) shows no `logout` control anywhere (it has no sign-in).
+- AC3. Before navigating, the page removes this app's own keys for the signed-in person from `localStorage` and `sessionStorage` (keys starting `dcc`), so the next person on the same device starts clean. Builder and tracker crawlers kept for this-device use (outside a party) are not party data and are listed by the builder in its report; the lead decides whether they are cleared (default: clear only `dccParty.*` keys).
+- AC4. Style as V4-AC1; 44 px target; axe clean light and dark at 390 and 1200 px; zero CSP violations; markup only through `DCCDom`.
