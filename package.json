@@ -11,6 +11,15 @@
     "lint:format": "prettier --check .",
     "lint:py": "ruff check .",
     "test:unit": "node scripts/coverage-all.mjs",
+    "test:unit:rules": "node scripts/coverage.mjs --file src/rules/rules.js --lines 95 --branches 95",
+    "test:unit:play": "node scripts/coverage.mjs --file src/rules/play.js --lines 95 --branches 95",
+    "test:unit:effects": "node scripts/coverage.mjs --file src/rules/effects.js --lines 95 --branches 95",
+    "test:unit:samples": "node scripts/coverage.mjs --file src/rules/samples.js --lines 95 --branches 95",
+    "test:unit:actions": "node scripts/coverage.mjs --file src/rules/actions.js --lines 95 --branches 95",
+    "test:unit:worker": "node scripts/coverage.mjs --file src/worker/access.js --lines 100 --branches 100 && node scripts/coverage.mjs --file src/worker/headers.js --lines 95 --branches 95 && node scripts/coverage.mjs --file src/worker/index.js --lines 95 --branches 95",
+    "test:unit:f3": "node scripts/coverage.mjs --file src/worker/tokens.js --lines 100 --branches 100 && node scripts/coverage.mjs --file src/worker/party/authz.js --lines 100 --branches 100 && node scripts/coverage.mjs --file src/worker/schema.js --lines 95 --branches 95",
+    "test:unit:library": "node scripts/coverage.mjs --file src/library/library.js --lines 95 --branches 95",
+    "test:unit:kit": "node scripts/coverage.mjs --file src/rules/kit.js --lines 95 --branches 95",
     "build": "node build.mjs",
     "test": "bash scripts/test.sh",
     "test:workers": "vitest run",
@@ -76,6 +85,11 @@
     },
     {
       "file": "src/library/library.js",
+      "lines": 95,
+      "branches": 95
+    },
+    {
+      "file": "src/rules/kit.js",
       "lines": 95,
       "branches": 95
     }
