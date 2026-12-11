@@ -105,12 +105,14 @@ describe('F3-AC6 hibernation-safe sockets', () => {
     closeAll(g.c, pl.c);
   });
 
-  test('F3-AC6 the rate bucket lives in the attachment: it carries over to a fresh instance', async () => {
+  test('F3-AC6 (review-F4) the rate bucket lives in the attachment: it carries over to a fresh instance', async () => {
+    // Updated for the lead decisions from review-F4 (decision 2): the burst is 20 (was 30 per 10 s), so 19 frames
+    // nearly empty the bucket; 3 strikes close 1008 (was 4008).
     const p = await createParty();
     const g = await connect(p.partyId, p.gm);
-    const ops = Array.from({ length: 29 }, (_, i) => pop('rename', { name: `Party ${i}` }));
+    const ops = Array.from({ length: 19 }, (_, i) => pop('rename', { name: `Party ${i}` }));
     for (const op of ops) g.c.send(opFrame(op));
-    await g.c.next((m) => m.opId === ops[28].opId && m.type !== 'event', 'the 29th outcome');
+    await g.c.next((m) => m.opId === ops[18].opId && m.type !== 'event', 'the 19th outcome');
     const extra = Array.from({ length: 5 }, (_, i) => pop('rename', { name: `Fresh ${i}` }));
     await runInDurableObject(stubOf(p.partyId), async (_inst, state) => {
       const fresh = new Party(state, env);
@@ -118,7 +120,7 @@ describe('F3-AC6 hibernation-safe sockets', () => {
       for (const op of extra) {
         try {
           await fresh.webSocketMessage(ws, JSON.stringify(opFrame(op)));
-        } catch {} // the socket may be closed 4008 after the third refusal
+        } catch {} // the socket may be closed 1008 after the third refusal
       }
     });
     await sleep(200);

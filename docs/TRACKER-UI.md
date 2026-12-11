@@ -306,3 +306,103 @@ Log entry: `{ t, cid, who, what, kind /* d20|damage */, mode, dice, kept, first 
 ## Workstream C (content cleanup), 2026-12-10
 
 - C1: the heal sheet's preset buttons are gone (their testids are removed, with the lead's knowledge). The sheet keeps `heal-amount` `heal-minus` `heal-plus` `heal-apply`, `heal-cast`, `mana-amount` `mana-restore` `mana-full`, `rest-hour` `rest-short` `rest-long` `rest-day` and `heal-msg` (plus `sheet-close` and, on a dead crawler, the `revive-*` prompt). Healing by amount never ends an injury.
+
+## Party mode (F4, spec F4-AC1)
+
+Written before the party UI (F4-AC1). The tracker has two modes. **This-device mode** (`/tracker/`) is everything
+above, unchanged: crawlers in `localStorage`, every testid as listed. **Party mode** (`/p/<partyId>`) shows the same
+screens, testids and test hook, but the crawlers, logs and versions come from the party server over a WebSocket
+(spec F3 protocol) and nothing about a crawler is stored on the device. Every crawler change is the same op as in
+this-device mode, sent to the server; the page changes only when the server's `event` (or `snapshot`) arrives, so a
+roll's result appears after the round trip, not before the click handler returns (N6 applies to this-device mode).
+
+Differences in party mode:
+- `save-state` says `Live ✓` while connected and `Offline` otherwise; `save-banner`, `conflict-banner`,
+  `load-problem` and `load-notice` never show (nothing is saved on the device).
+- `import-code` / `import-add` are shown to the GM only. `remove-crawler` is GM only.
+- `undo` is enabled whenever the viewer may act on the crawler (the server keeps the undo steps and refuses with a
+  toast when there is nothing of yours to undo); `undo-label` says `last change`.
+- A player's crawler is the one it claimed. Every other crawler is **read-only** for that player: the controls that
+  change it are `disabled` (navigation, roll setup choices and copy buttons stay enabled).
+- While `conn-state` is not `Live`, every state-changing control on the page is `disabled`.
+
+### This-device page (`/tracker/`)
+
+| testid | What |
+|---|---|
+| `party-start` | button in `view-party`: `Start a live party`. Creates a party (`POST /api/parties`), keeps only the invite link on this device, then moves this page to `/p/<partyId>` (no fragment; `history.pushState`) and runs the party there as GM, showing both links from the create answer, held in memory only. The GM secret is never put in a URL (review-F4 decision 6). Back returns to `/tracker/` and reloads it. `disabled` while the request runs |
+| `party-start-msg` | refusal line under it, e.g. busy or not reachable (`data-kind="error"`) |
+| `party-busy` | shown instead of starting when the site is over its daily limit (503 `busy`): `The live parties are busy today` … `back tomorrow` |
+
+### Party page (`/p/<partyId>`)
+
+Page frame additions (always present in party mode, above the tabs):
+
+| testid | What |
+|---|---|
+| `party-bar` | strip under the header: the party's name (`party-name`, plain text) and `conn-state` |
+| `party-name` | the party's name (any markup shows as text) |
+| `conn-state` | `data-state` = `connecting` \| `open` \| `reconnecting` \| `closed`. Text: `Connecting…`, `Live`, `Reconnecting…`, `Offline` |
+| `party-role` | `GM` or `Player` (`Player · <crawler name>` once claimed) |
+| `stale-banner` | role=alert, shown after the server refused a change as `stale`: `<name> changed on another device first` … `nothing was overwritten`; the page already shows the current state. `stale-ok` dismisses it |
+| `signed-out` | full-page notice (replaces the tabs and views) when this device's link was reset, or it has no session for this party: `This link no longer works` … ask the GM for a new link |
+| `party-missing` | full-page notice when the party doesn't exist (deleted, or never was): `This party is gone` |
+| `party-busy` | full-page notice when the site is over its daily limit (503 `busy`, socket close 4029): `The live parties are busy today` … `back tomorrow` |
+| `party-error` | full-page notice for anything else that stops the page (e.g. the server isn't configured): `Something went wrong` |
+| `rate-banner` | role=status: the server said slow down (`rate`); `Too many changes at once` |
+| `gm-note` | role=status: this device is already the party's GM and opened the invite link. The link was not traded (the device stays GM) and the fragment is removed: `You're the GM of this party; share the invite link instead`. `gm-note-ok` dismisses it |
+
+`signed-out`, `party-missing`, `party-busy` and `party-error` each link back to `/tracker/` (`party-home`).
+
+Party view (`view-party`) additions:
+
+| testid | What |
+|---|---|
+| `party-links` | GM only: the links card |
+| `link-gm` | GM only, and only while this page knows the GM link (just after creating the party or opening the GM link; it is never stored): text content is exactly the full GM link `https://<host>/p/<id>#gm=<secret>`. Labelled **Keep this private**. When not known, `link-gm-hidden` says to reset it to see a new one |
+| `link-gm-copy` | copies the GM link |
+| `link-invite` | GM only: text content is exactly the invite link `https://<host>/p/<id>#join=<secret>` (kept on this device in `localStorage` `dccParty.v1.invite.<partyId>`, the only party data the device keeps). When not known, `link-invite-hidden` says to reset it |
+| `link-invite-copy` | copies the invite link |
+| `link-reset-gm` | makes a new GM link (the old one stops working; other GM devices are signed out) and shows it in `link-gm` |
+| `link-reset-invite` | makes a new invite link (every player is signed out and every claim released) and shows it in `link-invite` |
+| `link-msg` | result line for copy and reset (`data-kind="ok"` or `"error"`) |
+| `party-delete` | GM only: asks before deleting the party |
+| `party-delete-confirm` | deletes the party for everyone (each device shows `party-missing`); `party-delete-cancel` keeps it |
+| `claim` (many) | player with no crawler yet: one per unclaimed crawler, inside its `party-row` group, `data-id` = crawler id, text `This is me`. Claiming makes it that player's crawler |
+| `party-row-claimed` (many) | inside a row: `Claimed` (or `You` for the viewer's own crawler) when a player has claimed it |
+
+`party-row` keeps its meaning (tap selects the crawler). In party mode each row sits in a `party-item` wrapper with
+the row button and, for a player with no crawler, its `claim` button beside it (a button never contains another).
+
+### Test hook (party mode)
+
+`window.__dccParty` (present in party mode only; `window.__dccTracker` keeps working in both modes, `setRng` has no
+effect on server dice):
+
+| Member | Does |
+|---|---|
+| `status()` | `'connecting'`, `'open'`, `'reconnecting'`, `'closed'` (same as `conn-state`'s `data-state`), or `'signed-out'`, `'missing'`, `'busy'`, `'error'` once a full-page notice shows |
+| `version()` | the party version this page last applied (from a `snapshot` or `event`), or `null` before the first snapshot |
+| `dropSocket()` | closes the WebSocket as if the network dropped; the page shows `Reconnecting…` and reconnects with backoff |
+| `dropAfterNextSend()` | the next op is sent, then the socket is dropped at once (before its `ack` can arrive); on reconnect the page resends it with the same `opId` |
+| `pending()` | number of ops sent or queued that have no `ack` or `rejected` yet |
+
+Reconnect: after a drop the page waits 0.25 s, then 0.5, 1, 2, 4, 8 and at most 10 s between tries (each ±20%). On
+each new socket the server's `snapshot` replaces the page's state, then every unacknowledged op is sent again with
+the same `opId`, in order. Close codes: 4001 → `signed-out` (except on the device that made a new GM link itself:
+it has the new session and reconnects), 4004 → `party-missing`, 4029 → `party-busy`, 4002 (opened in more than
+four tabs) → `closed` with a `Reconnect` button (`conn-retry`). A socket that can't open asks `/me` why (401 →
+`signed-out`, 404 → `party-missing`, 503 or a 503 page → `party-busy`) and otherwise keeps retrying. Ops are sent one
+at a time: the next goes once the last has its `ack` and `event` (or `rejected`). A `rejected` never settles an op that
+already has its `ack`, and a `rejected` `rate` with no `opId` (the answer to a resync) settles none. An op's `base` is
+the crawler's `ver` when the user acted; an op queued behind this device's own op on the same crawler moves to that
+op's version only when that op was the crawler's last change, so a change made from a view another device has since
+changed is refused `stale` (review-F4 decision 8). A socket closed 1008 (three `rate` refusals within a minute)
+reconnects like a dropped one.
+
+Opening a link: the page reads `#gm=<secret>` or `#join=<secret>`, removes the fragment with
+`history.replaceState` straight away (whether the exchange then works or not), asks `/me`, and trades it once
+(`POST /api/parties/<id>/session`). When `/me` says this device is already the party's GM and the link is an invite
+link, it is not traded: the page opens as GM and shows `gm-note` (review-F4 decision 5). 403 → `signed-out`; 404 → `party-missing`; 429 → `party-error` with `Too many
+tries` text; 503 → `party-busy`. With no fragment the page asks `/me`: 200 opens the socket, 401 → `signed-out`,
+404 → `party-missing`.

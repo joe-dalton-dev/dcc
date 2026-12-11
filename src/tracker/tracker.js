@@ -1,5 +1,5 @@
 'use strict';
-/* global LocalStore, DCCActions */
+/* global LocalStore, PartyStore, PartyApi, DCCActions */
 // ---------------------------------------------------------------- basics
 const R = DCCRules,
   P = DCCPlay,
@@ -23,6 +23,25 @@ const toInt = (v, d) => {
 };
 const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
 let rng = Math.random;
+// Party mode (spec F4): the page at /p/<partyId> runs on the party server's state; anything else is this-device mode.
+// "Start a live party" switches this page to party mode in place (review-F4 decision 6), so `pm` can be set later.
+const PARTY_PATH = /^\/p\/([0-9a-f]{64})$/.exec(location.pathname);
+const newPm = (id) => ({
+  id,
+  store: null,
+  gmLink: null, // known only just after creating the party or opening the GM link; never stored
+  invite: null,
+  stale: null,
+  rate: false,
+  gmNote: false, // this GM opened the party's invite link: it was not traded (review-F4 decision 5)
+  linkMsg: null,
+  deleteAsk: false,
+  busyLinks: false,
+  final: null, // signed-out | missing | busy | error, once a full-page notice shows
+  why: '',
+});
+let pm = PARTY_PATH ? newPm(PARTY_PATH[1]) : null;
+const INVITE_KEY = 'dccParty.v1.invite.';
 
 // ---------------------------------------------------------------- storage (try/catch everywhere; a failed write shows the banner)
 const KEY = 'dccTracker.v1.',
@@ -40,6 +59,18 @@ function lsGet(k) {
     return localStorage.getItem(k);
   } catch (e) {
     return null;
+  }
+}
+// F4-AC2: the party's invite link (the one meant for players) is the only link kept on this device, so the GM can
+// share it again later. The GM link is never stored. The invite secret is a player-level credential the GM hands
+// out openly; keeping it in this browser's own storage is the spec's intent (review-F4, GM to approve this suppression).
+function storeInvite(partyId, link) {
+  try {
+    // codeql[js/clear-text-storage-of-sensitive-data]
+    localStorage.setItem(INVITE_KEY + partyId, link);
+    return true;
+  } catch (e) {
+    return false;
   }
 }
 function lsSet(k, v) {
@@ -116,6 +147,7 @@ function saveLog(id) {
   return write(KEY + 'log.' + id, JSON.stringify(logs[id] || []));
 }
 function saveUi() {
+  if (pm) return true; // party mode keeps nothing on the device
   return write(KEY + 'ui', JSON.stringify({ cur: ui.cur, tab: ui.tab, order: recs.map((r) => r.id) }));
 }
 // Roll log entries from storage: checked field by field, bad ones dropped (review R-B8)
@@ -207,6 +239,7 @@ const store = LocalStore.create({
   actor: { role: 'gm', seat: 'device', label: 'this device' },
 });
 function sync() {
+  if (pm) return syncParty();
   const st = store.state();
   recs = st.crawlers.map((c) => c.rec);
   logs = Object.create(null);
@@ -316,7 +349,17 @@ const REFUSED = {
   cap: 'That is over the limit.',
   forbidden: "That isn't allowed here.",
 };
-function doOp(op) {
+// `then(out)` runs once the op has applied (at once in this-device mode; after the server's answer in party mode),
+// `fail(err)` when it was refused. In this-device mode doOp returns the outcome (null when refused); in party mode
+// it returns true once the op is queued (null when this device can't send it now).
+function doOp(op, then, fail) {
+  if (pm) return partyOp(op, then, fail);
+  const out = localOp(op);
+  if (out && then) then(out);
+  if (!out && fail) fail(null);
+  return out;
+}
+function localOp(op) {
   const id = op.cid !== undefined ? op.cid : op.replace;
   if (id !== undefined && stale(id)) {
     const r = recs.find((x) => x.id === id);
@@ -349,12 +392,13 @@ function doOp(op) {
 function undo() {
   const c = cur();
   if (!c) return;
-  const st = undos[c.id];
+  const st = pm ? [{ label: 'last change' }] : undos[c.id];
   if (!st || !st.length) return;
   const label = st[st.length - 1].label;
-  if (!doOp({ type: 'undo', cid: c.id })) return;
-  res = null;
-  toast('Undone: ' + label);
+  doOp({ type: 'undo', cid: c.id }, (out) => {
+    res = null;
+    toast('Undone: ' + ((out.result && out.result.undone) || label));
+  });
 }
 // Another tab may have added to this crawler's log: read it again before an op that writes the log
 function freshLog(cid) {
@@ -364,7 +408,7 @@ function freshLog(cid) {
 }
 // Two tabs (review R-B3): another tab's change refreshes this one
 window.addEventListener('storage', (e) => {
-  if (!e.key || e.key.indexOf(KEY) !== 0) return;
+  if (pm || !e.key || e.key.indexOf(KEY) !== 0) return;
   if (e.key.indexOf(KEY + 'crawler.') === 0) {
     const id = e.key.slice((KEY + 'crawler.').length),
       i = recs.findIndex((r) => r.id === id);
@@ -420,8 +464,10 @@ function clearToast() {
 }
 
 // ---------------------------------------------------------------- rules helpers for the page
-const dname = (c) => 'Crawler ' + c.identity.name;
-const sname = (c) => c.identity.name;
+// The shown name: a sample keeps "(sample)" in its record (the party server seeds the samples' codes unchanged, F3-AC1)
+// but is shown as the builder exports it, without the suffix. The Edit tab shows the record's name.
+const sname = (c) => String(c.identity.name).replace(/ \(sample\)$/, '');
+const dname = (c) => 'Crawler ' + sname(c);
 const dying = (c) => c.state.dying !== null && c.state.dying !== undefined;
 const cantAct = (c) => dying(c) || c.state.dead;
 function statModOf(c, st) {
@@ -480,6 +526,14 @@ function attackText(c, sk) {
 // ---------------------------------------------------------------- render
 function render() {
   const fk = focusKey();
+  if (pm && pm.final) {
+    html($('hdr'), headerHtml(null));
+    html($('banner'), '');
+    html($('tabs'), '');
+    html($('main'), noticeHtml());
+    html($('sheet'), '');
+    return;
+  }
   const c = cur();
   if (ui.tab !== 'party' && ui.tab !== 'log' && !c) ui.tab = 'party';
   html($('hdr'), headerHtml(c));
@@ -490,6 +544,7 @@ function render() {
     `<div class="view" ${tid('view-' + ui.tab)} id="view">${{ party: partyHtml, status: statusHtml, roll: rollHtml, log: logHtml, edit: editHtml }[ui.tab](c)}</div>`,
   );
   html($('sheet'), sheet && c ? sheetHtml(c) : '');
+  lockControls();
   restoreFocus(fk);
 }
 function focusKey() {
@@ -516,10 +571,13 @@ function restoreFocus(k) {
 }
 
 function headerHtml(c) {
-  return `<div class="in"><div class="r1"><h1 ${tid('app-title')}>${c ? esc(dname(c)) : 'Party'}</h1><span class="sv${saveFailed || conflict ? ' bad' : ''}" ${tid('save-state')}>${saveFailed || conflict ? 'Not saved!' : 'Saved ✓'}</span></div>
-  ${c ? `<div class="r1" ${tid('app-sub')}><small>#${esc(c.identity.no || '—')} · ${esc(c.identity.species || '—')} · ${esc(c.identity.size || '')}</small><small><b><span ${tid('status-level')}>Level ${c.state.level}</span> · <span ${tid('status-floor')}>Floor ${c.state.floor}</span></b></small></div>` : `<small>${recs.length} crawler${recs.length === 1 ? '' : 's'} on this device</small>`}</div>`;
+  const bad = pm ? !partyLive() : saveFailed || conflict;
+  const chip = pm ? (partyLive() ? 'Live ✓' : 'Offline') : saveFailed || conflict ? 'Not saved!' : 'Saved ✓';
+  return `<div class="in"><div class="r1"><h1 ${tid('app-title')}>${c ? esc(dname(c)) : 'Party'}</h1><span class="sv${bad ? ' bad' : ''}" ${tid('save-state')}>${chip}</span></div>
+  ${c ? `<div class="r1" ${tid('app-sub')}><small>#${esc(c.identity.no || '—')} · ${esc(c.identity.species || '—')} · ${esc(c.identity.size || '')}</small><small><b><span ${tid('status-level')}>Level ${c.state.level}</span> · <span ${tid('status-floor')}>Floor ${c.state.floor}</span></b></small></div>` : `<small>${recs.length} crawler${recs.length === 1 ? '' : 's'} ${pm ? 'in this party' : 'on this device'}</small>`}${pm && !pm.final ? partyBarHtml() : ''}</div>`;
 }
 function bannerHtml(c) {
+  if (pm) return partyBannerHtml();
   let h = '';
   if (saveFailed) {
     h += `<div class="ban" role="alert" ${tid('save-banner')}><b>This device can't save</b><p class="sm">${storageBlocked ? "Storage is blocked here, so crawlers from earlier visits can't be read either. " : ''}Changes last only until this page closes.${c ? ` Copy ${esc(sname(c))}'s export code now and paste it back in Party next time.` : ''}</p>
@@ -551,26 +609,43 @@ function tabsHtml(c) {
 function partyHtml(c) {
   let h = '';
   if (prompt) h += promptHtml();
-  h += `<div class="cols"><div class="col"><div class="h4"><h2>Party</h2><span class="sm mut">${recs.length} on this device</span></div>`;
+  const gm = !pm || isGm(),
+    canClaim = pm && !gm && !myCrawler();
+  h += `<div class="cols"><div class="col"><div class="h4"><h2>Party</h2><span class="sm mut">${recs.length} ${pm ? 'in this party' : 'on this device'}</span></div>`;
   if (!recs.length)
-    h += `<p class="msg gm" ${tid('party-empty')}>No crawlers on this device yet. Paste a code from the Crawler Intake builder below.</p>`;
+    h += `<p class="msg gm" ${tid('party-empty')}>${pm ? (gm ? 'No crawlers in this party yet. Paste a code from the Crawler Intake builder.' : 'No crawlers in this party yet. The GM adds them.') : 'No crawlers on this device yet. Paste a code from the Crawler Intake builder below.'}</p>`;
+  if (canClaim && recs.length)
+    h += `<p class="msg gm">Find your crawler and tap <b>This is me</b>. Then you change only that one; the others are read-only.</p>`;
   h += `<div class="ls" ${tid('party-list')}>${recs
     .map((r) => {
       const d = P.derive(r),
-        st = r.state;
-      return `<button class="li" data-act="sel" data-id="${esc(r.id)}" aria-current="${r.id === ui.cur}" ${tid('party-row')}><div><b ${tid('party-row-name')}>${esc(dname(r))}</b><span class="sm mut" ${tid('party-row-meta')}>#${esc(r.identity.no || '—')} · ${esc(r.identity.species)} · Level ${st.level} · Floor ${st.floor}</span></div>
+        st = r.state,
+        e = pm ? pEntry(r.id) : null,
+        mine = pm && myCrawler() === r.id,
+        claimed = e && e.claimed;
+      const row = `<button class="li" data-act="sel" data-id="${esc(r.id)}" aria-current="${r.id === ui.cur}" ${tid('party-row')}><div><b ${tid('party-row-name')}>${esc(dname(r))}</b><span class="sm mut" ${tid('party-row-meta')}>#${esc(r.identity.no || '—')} · ${esc(r.identity.species)} · Level ${st.level} · Floor ${st.floor}</span>${claimed ? `<span class="ch${mine ? ' ai' : ''}" ${tid('party-row-claimed')}>${mine ? 'You' : 'Claimed'}</span>` : ''}</div>
     <div class="r"><span class="band ${d.band}" ${tid('party-row-band')}>${d.pct}%${st.dead ? ' · Dead' : dying(r) ? ' · Dying' : ''}</span><div class="sm num" ${tid('party-row-health')}>${d.slotsNow}/10 slots · ${st.mana}/${d.maxMana} mana</div></div></button>`;
+      if (!pm) return row;
+      const extra =
+        canClaim && !claimed
+          ? `<button class="btn gold" data-act="claim" data-id="${esc(r.id)}" ${tid('claim')}>This is me</button>`
+          : gm && claimed
+            ? `<button class="btn" data-act="party-release" data-id="${esc(r.id)}" aria-label="Release ${esc(sname(r))} for another player" ${tid('party-release')}>Release</button>`
+            : '';
+      return `<div class="pitem" ${tid('party-item')} data-id="${esc(r.id)}">${row}${extra}</div>`;
     })
     .join('')}</div></div>`;
-  h += `<div class="col"><div class="h4"><h2>Add crawlers</h2></div>
-  <div class="fld"><label for="imp">Paste DCC5 or DCT1 codes</label><textarea class="inp${importMsg && importMsg.kind === 'error' ? ' err' : ''}" id="imp" data-live="importText" ${tid('import-code')} placeholder="DCC5.…" spellcheck="false" autocomplete="off">${esc(ui.importText)}</textarea><small class="mut sm">One or several, any order. Codes stay on this device.</small></div>
+  if (pm && !gm) return h + '</div>';
+  h += `<div class="col">${pm ? linksHtml() : ''}<div class="h4"><h2>Add crawlers</h2></div>
+  <div class="fld"><label for="imp">Paste DCC5 or DCT1 codes</label><textarea class="inp${importMsg && importMsg.kind === 'error' ? ' err' : ''}" id="imp" data-live="importText" ${tid('import-code')} placeholder="DCC5.…" spellcheck="false" autocomplete="off">${esc(ui.importText)}</textarea><small class="mut sm">One or several, any order. ${pm ? 'They join this party for everyone.' : 'Codes stay on this device.'}</small></div>
   ${importMsg ? `<div class="msg${importMsg.kind === 'ok' ? ' okm' : ''}" data-kind="${importMsg.kind}" ${tid('import-msg')} role="status">${importMsg.html}</div>` : ''}
   ${importMsg && importMsg.warn ? `<div class="msg gm" ${tid('import-warn')}><b>Unfinished in the builder</b>, added anyway: ${importMsg.warn.map(esc).join('<br>')}</div>` : ''}
   <div class="row"><button class="btn pri grow" data-act="imp-add" ${tid('import-add')} ${prompt ? 'disabled' : ''}>Add to party</button><button class="btn" data-act="imp-clear" ${tid('import-clear')}>Clear box</button></div>
-  <p class="sm mut">After import the tracker owns the crawler: ranks, level and gear change in Edit, not the builder.</p></div></div>`;
+  <p class="sm mut">After import the tracker owns the crawler: ranks, level and gear change in Edit, not the builder.</p>${pm ? '' : startHtml()}</div></div>`;
   return h;
 }
 function promptHtml() {
+  if (prompt.type === 'wait') return `<p class="msg gm" role="status">Adding to the party…</p>`;
   const q = prompt.q;
   if (prompt.type === 'dup') {
     const e = prompt.existing,
@@ -609,7 +684,7 @@ function promptHtml() {
         `<button aria-pressed="${cw.range === v}" data-act="cw-range" data-v="${v}" ${tid('cw-range-' + k)}>${v}</button>`,
     )
     .join('');
-  return `<div class="card" ${tid('cw-prompt')} role="group" aria-label="Custom weapon damage"><div class="h4"><h3>${esc(q.rec.identity.name)}'s weapon needs damage</h3></div>
+  return `<div class="card" ${tid('cw-prompt')} role="group" aria-label="Custom weapon damage"><div class="h4"><h3>${esc(sname(q.rec))}'s weapon needs damage</h3></div>
   <p class="sm">The builder said <b>${esc(w)}</b>: "GM sets the damage". Ask your GM once; you can change it later in Edit.</p>
   <div class="fld"><span class="lbl">Damage die</span><div class="u-seg6 seg" ${tid('cw-die')}>${dieB}</div></div>
   <div class="fld"><span class="lbl">Damage stat</span><div class="u-seg3 seg">${stB}</div></div>
@@ -709,16 +784,33 @@ function next() {
     // The record itself comes from the import op (F2-AC6); the one decoded here was the preview for the prompts
     const op = { type: 'import', codes: [q.code] };
     if (q.replace) op.replace = q.replace;
-    const out = doOp(op);
     queue.shift();
-    if (!out) continue;
-    const id = out.result.ids[0];
-    (q.cws || []).forEach((w) => doOp(Object.assign({ type: 'customWeapon', cid: id }, w)));
-    if (q.replace) ui.done.replaced++;
-    else ui.done.added++;
-    ui.cur = id;
-    res = null;
-    if (q.warn) ui.done.warn = (ui.done.warn || []).concat(q.warn);
+    // In party mode the answer comes later: the next code waits for it (`waiting`), then next() goes on
+    let waiting = false;
+    const go = () => {
+      if (!waiting) return;
+      next();
+      render();
+    };
+    const sent = doOp(
+      op,
+      (out) => {
+        const id = out.result.ids[0];
+        (q.cws || []).forEach((w) => doOp(Object.assign({ type: 'customWeapon', cid: id }, w)));
+        if (q.replace) ui.done.replaced++;
+        else ui.done.added++;
+        ui.cur = id;
+        res = null;
+        if (q.warn) ui.done.warn = (ui.done.warn || []).concat(q.warn);
+        go();
+      },
+      go,
+    );
+    if (pm && sent) {
+      waiting = true;
+      prompt = { type: 'wait' };
+      return;
+    }
   }
   prompt = null;
   const d = ui.done,
@@ -752,7 +844,7 @@ function statusHtml(c) {
     mx <= 20
       ? `<div class="mana" aria-hidden="true">${Array.from({ length: mx }, (_, i) => `<i class="${i < st.mana ? 'f' : ''}"></i>`).join('')}</div>`
       : '';
-  const und = undos[c.id] || [],
+  const und = pm ? (mayAct(c) ? [{ label: 'last change' }] : []) : undos[c.id] || [],
     last = und[und.length - 1];
   let h = '';
   if (st.dead)
@@ -837,22 +929,26 @@ function castHeal() {
     toast(why);
     return;
   }
-  const out = doOp({
-    type: 'roll',
-    cid: c.id,
-    kind: 'spell',
-    name: 'Heal',
-    untrained: false,
-    adv: false,
-    dis: false,
-    mod: 0,
-    target: null,
-  });
-  if (!out) return;
-  const r = cur(),
-    d = P.derive(r);
-  ui.healMsg = `Cast Heal: −1 mana, +2 slots → ${d.slotsNow}/10 · ${r.state.mana}/${d.maxMana} mana`;
-  toast(ui.healMsg + (out.result.note ? ' · ' + out.result.note : ''));
+  doOp(
+    {
+      type: 'roll',
+      cid: c.id,
+      kind: 'spell',
+      name: 'Heal',
+      untrained: false,
+      adv: false,
+      dis: false,
+      mod: 0,
+      target: null,
+    },
+    (out) => {
+      const r = cur();
+      if (!r) return;
+      const d = P.derive(r);
+      ui.healMsg = `Cast Heal: −1 mana, +2 slots → ${d.slotsNow}/10 · ${r.state.mana}/${d.maxMana} mana`;
+      toast(ui.healMsg + (out.result.note ? ' · ' + out.result.note : ''));
+    },
+  );
 }
 
 // ---------------------------------------------------------------- 3 roll (B5-B9, B13, B14, B16, B18)
@@ -1122,9 +1218,11 @@ function doRoll() {
     target,
   };
   if (typed) op.typed = { d20: typed };
-  const out = doOp(op);
-  if (!out) return;
+  doOp(op, (out) => rolled(out, c, sj, d, mod, target, typed));
+}
+function rolled(out, c, sj, d, mod, target, typed) {
   const e = out.log.find((x) => x.kind === 'd20');
+  if (!e) return;
   rs.note = out.result.note || '';
   // The per-roll modifier resets after every roll (the standing modifier is the persistent one); typed values are cleared (R-B4)
   rs.mod = '0';
@@ -1172,11 +1270,17 @@ function doRoll() {
 }
 const chkOf = (e) => ({ roll: { dice: e.dice, kept: e.kept, mode: e.mode }, natural: e.kept, total: e.total });
 // Degree chosen (tapped or by target): the `degree` op records it and rolls, keeps or drops the damage (B6-AC3, B5-AC3)
-function afterDegree() {
+function afterDegree(fail) {
   const c = cur();
-  if (!c || !res) return null;
-  const out = doOp({ type: 'degree', cid: c.id, logId: res.logId, degree: res.degree });
-  if (!out || !res.sj.isAttack) return out;
+  if (!c || !res) {
+    if (fail) fail();
+    return;
+  }
+  const at = res;
+  doOp({ type: 'degree', cid: c.id, logId: res.logId, degree: res.degree }, (out) => degreed(out, at), fail);
+}
+function degreed(out, at) {
+  if (res !== at || !res.sj.isAttack) return;
   const r = out.result;
   if (!P.isHit(res.degree)) {
     res.dmg = null;
@@ -1189,7 +1293,6 @@ function afterDegree() {
     res.dmgTyping = true;
     res.dmgErr = '';
   } else setDmg(r, dmgSpec(cur()));
-  return out;
 }
 function setDmg(r, sp) {
   res.dmg = Object.assign({}, r.damage, { spec: sp });
@@ -1242,9 +1345,15 @@ function aiReroll() {
   // AI Favor reroll [01 §6]: once per check, not on a natural 1; with Adv/Dis the whole roll is rerolled and kept the same way (GM ruling)
   const op = { type: 'reroll', cid: c.id, logId: res.logId };
   if (typed) op.typed = { d20: typed };
-  const out = doOp(op);
-  if (!out) return;
+  const at = res;
+  doOp(op, (out) => {
+    if (res !== at) return;
+    rerolled(out, typed);
+  });
+}
+function rerolled(out, typed) {
   const e = out.log.find((x) => x.id === res.logId);
+  if (!e) return;
   res.first = res.chk.roll;
   res.chk = chkOf(e);
   res.rerolled = true;
@@ -1400,11 +1509,13 @@ function typedDamageGo() {
     res.dmgErr = bad;
     return;
   }
-  const out = doOp({ type: 'damageTyped', cid: c.id, logId: res.logId, typed: vals });
-  if (!out) return;
-  res.dmgErr = '';
-  res.dmgTyping = false;
-  setDmg(out.result, res.dmg.spec || dmgSpec(c));
+  const at = res;
+  doOp({ type: 'damageTyped', cid: c.id, logId: res.logId, typed: vals }, (out) => {
+    if (res !== at || !res.dmg) return;
+    res.dmgErr = '';
+    res.dmgTyping = false;
+    setDmg(out.result, res.dmg.spec || dmgSpec(cur()));
+  });
 }
 
 // ---------------------------------------------------------------- 4 sheets: damage (B3, B13) and heal & rest (B4, B5-AC5, B20-AC2)
@@ -1490,19 +1601,21 @@ function applyDamageSheet() {
       Object.assign(op, { logId: s.logId, degree: s.logDegree });
   }
   sheet = null;
-  if (!doOp(op)) return;
-  if (k.avoided) {
-    toast('Evaded: no damage');
-    return;
-  }
-  const r = cur(),
-    slots = k.a.slots,
-    lost = r.state.slotsLost - c.state.slotsLost;
-  toast(
-    dying(c)
-      ? `Dying countdown ${c.state.dying} → ${r.state.dying}`
-      : `Lost ${lost} slot${lost === 1 ? '' : 's'}${lost < slots ? ` (${slots} from the hit)` : ''}${dying(r) ? ': Dying' : ''}`,
-  );
+  doOp(op, () => {
+    if (k.avoided) {
+      toast('Evaded: no damage');
+      return;
+    }
+    const r = recs.find((x) => x.id === c.id);
+    if (!r) return;
+    const slots = k.a.slots,
+      lost = r.state.slotsLost - c.state.slotsLost;
+    toast(
+      dying(c)
+        ? `Dying countdown ${c.state.dying} → ${r.state.dying}`
+        : `Lost ${lost} slot${lost === 1 ? '' : 's'}${lost < slots ? ` (${slots} from the hit)` : ''}${dying(r) ? ': Dying' : ''}`,
+    );
+  });
 }
 function healLive(c) {
   const n = clamp(toInt(sheet.amount, 0), 0, 10),
@@ -1575,27 +1688,35 @@ function healBy(n, label) {
   const c = cur();
   if (!c) return;
   const before = P.derive(c);
-  if (!doOp({ type: 'heal', cid: c.id, slots: n })) return;
-  const after = P.derive(cur()),
-    over = Math.max(0, n - (after.slotsNow - before.slotsNow));
-  ui.healMsg = `${label}: +${n} slot${n === 1 ? '' : 's'} → ${after.slotsNow}/10${over ? ` (${over} over the cap ignored)` : ''}`;
+  doOp({ type: 'heal', cid: c.id, slots: n }, () => {
+    const r = recs.find((x) => x.id === c.id);
+    if (!r) return;
+    const after = P.derive(r),
+      over = Math.max(0, n - (after.slotsNow - before.slotsNow));
+    ui.healMsg = `${label}: +${n} slot${n === 1 ? '' : 's'} → ${after.slotsNow}/10${over ? ` (${over} over the cap ignored)` : ''}`;
+  });
 }
 function manaBy(n, label) {
   const c = cur();
   if (!c) return;
-  if (!doOp({ type: 'restoreMana', cid: c.id, amount: n === 'full' ? 'full' : clamp(n, 1, 999) })) return;
-  const r = cur(),
-    d = P.derive(r);
-  const gain = r.state.mana - c.state.mana,
-    want = n === 'full' ? gain : n;
-  ui.healMsg = `${label}: +${gain} mana → ${r.state.mana}/${d.maxMana}${want > gain ? ` (${want - gain} over the cap ignored)` : ''}`;
+  doOp({ type: 'restoreMana', cid: c.id, amount: n === 'full' ? 'full' : clamp(n, 1, 999) }, () => {
+    const r = recs.find((x) => x.id === c.id);
+    if (!r) return;
+    const d = P.derive(r);
+    const gain = r.state.mana - c.state.mana,
+      want = n === 'full' ? gain : n;
+    ui.healMsg = `${label}: +${gain} mana → ${r.state.mana}/${d.maxMana}${want > gain ? ` (${want - gain} over the cap ignored)` : ''}`;
+  });
 }
 function doRest(kind) {
   const c = cur();
   if (!c) return;
-  if (!doOp({ type: 'rest', cid: c.id, kind })) return;
-  const r = cur(),
-    d = P.derive(r);
+  doOp({ type: 'rest', cid: c.id, kind }, () => rested(c, kind));
+}
+function rested(c, kind) {
+  const r = recs.find((x) => x.id === c.id);
+  if (!r) return;
+  const d = P.derive(r);
   const ended = c.state.reminders.map((x) => x.t).filter((t) => own(P.INJURIES, t) !== undefined);
   const left = r.state.reminders.map((x) => x.t);
   const gone = [];
@@ -1615,7 +1736,7 @@ function stepper(id, label, val, extra) {
 function editHtml(c) {
   const d = P.derive(c),
     st = c.state,
-    und = undos[c.id] || [],
+    und = pm ? (mayAct(c) ? [{ label: 'last change' }] : []) : undos[c.id] || [],
     last = und[und.length - 1];
   let h = `<div class="cols"><div class="col"><div class="panel-h"><h2>Edit ${esc(sname(c))}</h2><span class="sv">Changes save as you go</span></div>
   <div class="g2"><div class="fld"><label for="en">Name</label><input class="inp" id="en" data-edit="name" ${tid('edit-name')} value="${esc(c.identity.name)}" maxlength="40"></div><div class="fld"><label for="eno">Crawler number</label><input class="inp" id="eno" data-edit="no" ${tid('edit-no')} value="${esc(c.identity.no)}" maxlength="40"></div>
@@ -1671,7 +1792,7 @@ function editHtml(c) {
   <div class="fld"><label for="exc">Export code</label><textarea class="inp" id="exc" readonly ${tid('export-code')}>${esc(P.exportCode(c))}</textarea></div>
   <div class="row"><button class="btn pri" data-act="export-copy" ${tid('export-copy')}>Copy</button>${ui.exportMsg ? `<span class="sm" ${tid('export-msg')} role="status">${esc(ui.exportMsg)}</span>` : ''}</div>
   <p class="sm mut">Carries stats, skills, health, mana, AI Favor, DR, standing, ticks, tried-untrained and reminders. The roll log stays here. On the new device: Party → paste.</p>
-  ${ui.removeAsk ? `<div class="card warn"><p><b>Remove ${esc(dname(c))} and their roll log from this device?</b> This can't be undone; copy the export code first if unsure.</p><div class="g2"><button class="btn red" data-act="remove-confirm" ${tid('remove-confirm')}>Remove</button><button class="btn" data-act="remove-cancel" ${tid('remove-cancel')}>Cancel</button></div></div>` : `<button class="btn red" data-act="remove" ${tid('remove-crawler')}>Remove ${esc(sname(c))} from this device…</button>`}
+  ${pm && !isGm() ? '' : ui.removeAsk ? `<div class="card warn"><p><b>Remove ${esc(dname(c))} and their roll log from ${pm ? 'the party' : 'this device'}?</b> This can't be undone; copy the export code first if unsure.</p><div class="g2"><button class="btn red" data-act="remove-confirm" ${tid('remove-confirm')}>Remove</button><button class="btn" data-act="remove-cancel" ${tid('remove-cancel')}>Cancel</button></div></div>` : `<button class="btn red" data-act="remove" ${tid('remove-crawler')}>Remove ${esc(sname(c))} from ${pm ? 'the party' : 'this device'}…</button>`}
   </div></div>`;
   return h;
 }
@@ -1749,8 +1870,9 @@ function addSkill() {
   }
   const rk = clamp(toInt(a.rank, 1), 0, 15);
   const stat = R.STATS.indexOf(a.stat) >= 0 ? a.stat : '?';
-  if (!doOp({ type: 'skillAdd', cid: c.id, name, stat, rank: rk })) return;
-  ui.addSkill = { name: '', stat: '?', rank: '1', msg: '' };
+  doOp({ type: 'skillAdd', cid: c.id, name, stat, rank: rk }, () => {
+    ui.addSkill = { name: '', stat: '?', rank: '1', msg: '' };
+  });
 }
 function addReminder(c, t, on) {
   const r = P.addReminder(c, t, on);
@@ -1797,7 +1919,7 @@ function logHtml() {
     return `${pre}d20 ${e.first ? ds(e.first, e.firstKept, e.mode) + ` → <span class="ch ai" ${tid('log-reroll')}>AI Favor reroll</span> ` : ''}${ds(e.dice, e.kept, e.mode)}${e.typed ? ` <span class="ch ty" ${tid('log-typed')}>typed</span>` : ''} ${esc(e.terms)}`;
   };
   return `<div class="panel-h"><h2>Roll log</h2><span class="sv">last 50</span></div>
-  <div class="u-segfit seg" role="group" aria-label="Show rolls for"><button aria-pressed="${f === 'all'}" data-act="log-filter" data-id="all" ${tid('log-filter-all')}>All</button>${recs.map((r) => `<button aria-pressed="${f === r.id}" data-act="log-filter" data-id="${esc(r.id)}" ${tid('log-filter')}>${esc(r.identity.name)}</button>`).join('')}</div>
+  <div class="u-segfit seg" role="group" aria-label="Show rolls for"><button aria-pressed="${f === 'all'}" data-act="log-filter" data-id="all" ${tid('log-filter-all')}>All</button>${recs.map((r) => `<button aria-pressed="${f === r.id}" data-act="log-filter" data-id="${esc(r.id)}" ${tid('log-filter')}>${esc(sname(r))}</button>`).join('')}</div>
   ${all.length ? `<div class="lg">${all.map((e) => `<div class="le${e.kind === 'damage' ? ' dmg' : ''}" ${tid('log-row')}><span class="tm" ${tid('log-time')}>${tm(e.t)}</span><div class="wh"><b ${tid('log-who')}>${esc(e.who)} · ${esc(e.what)}</b><span class="num" ${tid('log-dice')}>${dice(e)}${e.kind === 'damage' && e.typed ? ` <span class="ch ty" ${tid('log-typed')}>typed</span>` : ''}</span></div><div class="tt"><span ${tid('log-total')}>${esc(e.total)}</span><small ${tid('log-degree')}>${esc(P.degreeLabel(e.degree) || e.degree || '')}&nbsp;</small></div></div>`).join('')}</div>` : `<p class="msg gm" ${tid('log-empty')}>No rolls yet.</p>`}`;
 }
 
@@ -1805,6 +1927,7 @@ function logHtml() {
 function act(a, el) {
   const c = cur(),
     ds = el.dataset;
+  if (partyAct(a, ds)) return;
   // Healing or resting a dead crawler asks first: the GM has the final word (lead decision, review R-B19)
   const heals = a === 'heal-apply' || a === 'rest';
   if (heals && c && c.state.dead && !ui.reviveOk) {
@@ -1908,10 +2031,11 @@ function act(a, el) {
       break;
     }
     case 'combat': {
-      if (!doOp({ type: 'round', cid: c.id, action: c.state.inCombat ? 'combatOff' : 'combatOn' })) break;
-      const r = cur();
-      // Injuries noted by Evade start "after combat": ask once when combat ends (review R-B9)
-      ui.injAsk = !r.state.inCombat && r.state.reminders.some((x) => x.pen && !x.on) ? c.id : null;
+      doOp({ type: 'round', cid: c.id, action: c.state.inCombat ? 'combatOff' : 'combatOn' }, () => {
+        const r = recs.find((x) => x.id === c.id);
+        // Injuries noted by Evade start "after combat": ask once when combat ends (review R-B9)
+        ui.injAsk = r && !r.state.inCombat && r.state.reminders.some((x) => x.pen && !x.on) ? c.id : null;
+      });
       break;
     }
     case 'inj-start':
@@ -1928,7 +2052,7 @@ function act(a, el) {
       break;
     case 'extra':
       if (c.state.aiFavor < 1 || c.state.extraBought || cantAct(c)) return;
-      if (doOp({ type: 'round', cid: c.id, action: 'extraAction' })) toast('+1 action: non-attack only');
+      doOp({ type: 'round', cid: c.id, action: 'extraAction' }, () => toast('+1 action: non-attack only'));
       break;
     case 'open-damage':
       ui.healMsg = '';
@@ -2010,9 +2134,12 @@ function act(a, el) {
       break;
     case 'degree': {
       if (!res || el.disabled) return;
-      const was = res.degree;
+      const was = res.degree,
+        at = res;
       res.degree = ds.v;
-      if (!afterDegree()) res.degree = was;
+      afterDegree(() => {
+        if (res === at) res.degree = was;
+      });
       break;
     }
     case 'ai-reroll':
@@ -2130,14 +2257,15 @@ function act(a, el) {
       break;
     case 'remove-confirm': {
       const id = c.id;
-      if (!doOp({ type: 'remove', cid: id })) break;
-      ui.cur = recs[0] ? recs[0].id : null;
-      ui.tab = 'party';
-      ui.removeAsk = false;
-      res = null;
-      if (ui.logFilter === id) ui.logFilter = 'all';
-      saveUi();
-      toast('Removed');
+      doOp({ type: 'remove', cid: id }, () => {
+        if (ui.cur === id) ui.cur = recs[0] ? recs[0].id : null;
+        ui.tab = 'party';
+        ui.removeAsk = false;
+        res = null;
+        if (ui.logFilter === id) ui.logFilter = 'all';
+        saveUi();
+        toast('Removed');
+      });
       break;
     }
     case 'log-filter':
@@ -2253,6 +2381,381 @@ document.addEventListener('keydown', (e) => {
   }
 });
 
+// ---------------------------------------------------------------- party mode (spec F4, docs/TRACKER-UI.md "Party mode")
+const PARTY_FINAL = ['signed-out', 'missing', 'busy', 'error'];
+const isGm = () => {
+  const y = pm && pm.store && pm.store.you();
+  return !!pm && (y ? y.role : pm.role) === 'gm';
+};
+const myCrawler = () => {
+  const y = pm && pm.store && pm.store.you();
+  return y ? y.crawlerId : null;
+};
+const partyLive = () => !!pm && !!pm.store && pm.store.status() === 'open' && !pm.final;
+// The viewer may change this crawler: everyone in this-device mode; in a party the GM, or the player who claimed it
+const mayAct = (c) => !pm || (!!c && (isGm() || myCrawler() === c.id));
+const pEntry = (id) => {
+  const st = pm && pm.store && pm.store.state();
+  return st ? st.crawlers.find((x) => x.rec.id === id) || null : null;
+};
+function syncParty() {
+  const st = pm.store && pm.store.state();
+  recs = st ? st.crawlers.map((c) => c.rec) : [];
+  logs = Object.create(null);
+  undos = Object.create(null);
+  recs.forEach((r) => {
+    logs[r.id] = (own(st.logs, r.id) || []).slice().reverse();
+    undos[r.id] = [];
+  });
+  if (ui.cur && !recs.some((r) => r.id === ui.cur)) {
+    ui.cur = null;
+    res = null;
+    sheet = null;
+  }
+  if (!ui.cur && recs.length) ui.cur = myCrawler() || recs[0].id;
+}
+const PARTY_REFUSED = {
+  taken: 'Someone else claimed that crawler first.',
+  not_found: 'That crawler is no longer in the party.',
+  forbidden: "That isn't yours to change.",
+  invalid: "That can't be done right now.",
+};
+function partyOp(op, then, fail) {
+  if (!partyLive()) {
+    toast('Not connected: wait for Live, then try again.');
+    if (fail) fail(null);
+    return null;
+  }
+  pm.store.send(op).then(
+    (out) => {
+      sync();
+      if (then) then(out);
+      render();
+    },
+    (e) => {
+      const code = e && e.message;
+      if (code === 'stale') {
+        const r = recs.find((x) => x.id === op.cid);
+        pm.stale = { name: r ? sname(r) : 'That crawler' };
+      } else if (code === 'rate') pm.rate = true;
+      else if (code !== 'dropped' && code !== 'closed' && code !== 'busy')
+        toast(own(PARTY_REFUSED, code) || own(REFUSED, code) || "That can't be done right now.");
+      if (fail) fail(e);
+      render();
+    },
+  );
+  return true;
+}
+// An event arriving while someone types in an edit field waits until the field is left, so the typing isn't lost
+let renderLater = false;
+function partyChanged() {
+  const st = pm.store.status();
+  if (PARTY_FINAL.indexOf(st) >= 0) partyFinal(st);
+  sync();
+  const a = document.activeElement;
+  if (a && a.dataset && (a.dataset.edit || a.dataset.stat || a.dataset.rank || a.dataset.cw)) renderLater = true;
+  else render();
+}
+document.addEventListener('focusout', () => {
+  if (!renderLater) return;
+  renderLater = false;
+  setTimeout(render, 0);
+});
+function partyFinal(kind, why) {
+  pm.final = kind;
+  if (why) pm.why = why;
+  if (kind === 'missing') lsDel(INVITE_KEY + pm.id);
+  if (pm.store) pm.store.stop();
+  sheet = null;
+  res = null;
+}
+// Opening /p/<id>: a link's fragment is removed straight away, then traded once; otherwise the cookie is asked about.
+// With a fragment the page asks /me first: a device that is already this party's GM never trades an invite link
+// (it would become a player and lose the GM seat); it shows a note instead (review-F4 decision 5).
+async function partyBoot() {
+  const m = /^#(gm|join)=([A-Za-z0-9_-]{1,128})$/.exec(location.hash);
+  if (location.hash) history.replaceState(null, '', location.pathname + location.search);
+  pm.invite = pm.invite || lsGet(INVITE_KEY + pm.id);
+  let r = m ? await PartyApi.me(pm.id) : null;
+  if (m && m[1] === 'join' && r.status === 200 && r.json && r.json.role === 'gm') pm.gmNote = true;
+  else if (m) r = await PartyApi.session(pm.id, m[1], m[2]);
+  else r = await PartyApi.me(pm.id);
+  if (r.status !== 200 || !r.json) {
+    const s = r.status;
+    if (s === 401 || s === 403) partyFinal('signed-out');
+    else if (s === 404) partyFinal('missing');
+    else if (s === 503) partyFinal('busy');
+    else
+      partyFinal(
+        'error',
+        s === 429
+          ? 'Too many tries with a wrong link from here. Wait an hour, or ask the GM for a new link.'
+          : s === 409
+            ? 'This party has no free seats. Ask the GM.'
+            : s === 0
+              ? "The party server can't be reached right now. Check the connection and reload."
+              : 'The party server had a problem. Try again later.',
+      );
+    render();
+    return;
+  }
+  pm.role = r.json.role;
+  if (m && m[1] === 'gm') pm.gmLink = location.origin + location.pathname + '#gm=' + m[2];
+  pm.store = PartyStore.create({ partyId: pm.id });
+  pm.store.subscribe(partyChanged);
+  pm.store.start();
+  render();
+}
+// "Start a live party" on /tracker/ (F4-AC2): only the invite link is kept on this device
+async function startParty() {
+  ui.starting = true;
+  ui.startMsg = '';
+  render();
+  const r = await PartyApi.create();
+  ui.starting = false;
+  if (r.status === 201 && r.json && /^[0-9a-f]{64}$/.test(r.json.partyId)) {
+    // The GM secret never goes into a URL (review-F4 decision 6): this page moves to /p/<id> with no fragment and
+    // runs the party in place, holding the GM link in memory only. This device already has the GM cookie.
+    const id = r.json.partyId;
+    const base = location.origin + '/p/' + id;
+    const invite = base + '#join=' + r.json.inviteSecret;
+    storeInvite(id, invite);
+    history.pushState(null, '', '/p/' + id);
+    pm = newPm(id);
+    pm.gmLink = base + '#gm=' + r.json.gmSecret;
+    pm.invite = invite;
+    recs = [];
+    logs = Object.create(null);
+    undos = Object.create(null);
+    Object.assign(ui, { tab: 'party', cur: null, importText: '', removeAsk: false });
+    importMsg = null;
+    sheet = null;
+    res = null;
+    partyHook();
+    render();
+    partyBoot();
+    return;
+  }
+  if (r.status === 503) ui.startBusy = true;
+  else
+    ui.startMsg =
+      r.status === 429
+        ? 'Too many new parties from here in the last hour. Try again later.'
+        : r.status === 0
+          ? "Couldn't reach the party server. Check the connection and try again."
+          : "Couldn't start a party right now. Try again later.";
+  render();
+}
+async function resetLink(which) {
+  pm.linkMsg = null;
+  const call = PartyApi.reset(pm.id, which);
+  const r = await (which === 'gm' && pm.store ? pm.store.expectReset(call) : call);
+  if (r.status === 200 && r.json && typeof r.json.secret === 'string') {
+    const link = location.origin + location.pathname + (which === 'gm' ? '#gm=' : '#join=') + r.json.secret;
+    if (which === 'gm') pm.gmLink = link;
+    else {
+      pm.invite = link;
+      storeInvite(pm.id, link);
+    }
+    pm.linkMsg = {
+      kind: 'ok',
+      t:
+        which === 'gm'
+          ? 'New GM link made. The old one no longer works.'
+          : 'New invite link made. Players must open it again.',
+    };
+  } else if (r.status === 401) partyFinal('signed-out');
+  else if (r.status === 404) partyFinal('missing');
+  else pm.linkMsg = { kind: 'error', t: "Couldn't make a new link. Try again." };
+  render();
+}
+async function deleteParty() {
+  pm.deleteAsk = false;
+  const r = await PartyApi.remove(pm.id);
+  if (r.status === 204 || r.status === 404) partyFinal('missing');
+  else if (r.status === 401) partyFinal('signed-out');
+  else pm.linkMsg = { kind: 'error', t: "Couldn't delete the party. Try again." };
+  render();
+}
+async function copyLink(which) {
+  const el = document.querySelector(`[data-testid="link-${which}"]`);
+  const text = which === 'gm' ? pm.gmLink : pm.invite;
+  if (!text) return;
+  try {
+    await navigator.clipboard.writeText(text);
+    pm.linkMsg = { kind: 'ok', t: which === 'gm' ? 'GM link copied. Keep it private.' : 'Invite link copied.' };
+  } catch (e) {
+    if (el) window.getSelection().selectAllChildren(el);
+    pm.linkMsg = { kind: 'ok', t: 'Copying was blocked here. The link is selected: copy it yourself.' };
+  }
+  render();
+}
+function partyAct(a, ds) {
+  switch (a) {
+    case 'party-start':
+      if (!ui.starting) startParty();
+      return true;
+    case 'claim': {
+      const id = ds.id;
+      doOp({ type: 'claim', cid: id }, () => {
+        const r = recs.find((x) => x.id === id);
+        ui.cur = id;
+        ui.tab = 'status';
+        res = null;
+        if (r) toast(`You are ${sname(r)}`);
+      });
+      break;
+    }
+    case 'party-release':
+      doOp({ type: 'release', cid: ds.id });
+      break;
+    case 'link-copy':
+      copyLink(ds.v);
+      return true;
+    case 'link-reset':
+      resetLink(ds.v);
+      return true;
+    case 'party-delete':
+      pm.deleteAsk = true;
+      break;
+    case 'party-delete-cancel':
+      pm.deleteAsk = false;
+      break;
+    case 'party-delete-confirm':
+      deleteParty();
+      return true;
+    case 'stale-ok':
+      pm.stale = null;
+      break;
+    case 'rate-ok':
+      pm.rate = false;
+      break;
+    case 'gm-note-ok':
+      pm.gmNote = false;
+      break;
+    case 'conn-retry':
+      if (pm.store) pm.store.reconnect();
+      break;
+    default:
+      return false;
+  }
+  render();
+  return true;
+}
+const CONN = { connecting: 'Connecting…', open: 'Live', reconnecting: 'Reconnecting…', closed: 'Offline' };
+function partyBarHtml() {
+  const st = pm.store ? pm.store.status() : 'connecting';
+  const state = PARTY_FINAL.indexOf(st) >= 0 ? 'closed' : st;
+  const s = pm.store && pm.store.state();
+  const mine = recs.find((r) => r.id === myCrawler());
+  return `<div class="r1 pbar" ${tid('party-bar')}><small><b ${tid('party-name')}>${esc(s ? s.party.name : 'Live party')}</b> · <span ${tid('party-role')}>${isGm() ? 'GM' : 'Player' + (mine ? ' · ' + esc(sname(mine)) : '')}</span></small><span class="sv conn ${state}" data-state="${state}" role="status" ${tid('conn-state')}>${CONN[state]}</span>${state === 'closed' && !pm.final ? `<button class="btn" data-act="conn-retry" ${tid('conn-retry')}>Reconnect</button>` : ''}</div>`;
+}
+const NOTICES = {
+  'signed-out': [
+    'signed-out',
+    'This link no longer works',
+    'The GM made a new link, or this device has no seat in this party. Ask the GM for the current link and open it here.',
+  ],
+  missing: [
+    'party-missing',
+    'This party is gone',
+    'The GM deleted it, or the link is wrong. Nothing about it is kept.',
+  ],
+  busy: [
+    'party-busy',
+    'The live parties are busy today',
+    'So many crawlers came through that the free demo used up its daily share. Your party is kept: come back tomorrow (after midnight UTC) and open your link again.',
+  ],
+  error: ['party-error', 'Something went wrong', ''],
+};
+function noticeHtml() {
+  const [id, title, text] = NOTICES[pm.final];
+  return `<div class="view"><div class="card warn notice" role="alert" ${tid(id)}><h2>${title}</h2><p>${esc(text || pm.why || 'Try again later.')}</p><a class="btn pri" href="${esc(location.origin)}/tracker/" ${tid('party-home')}>Open the tracker on this device</a></div></div>`;
+}
+function partyBannerHtml() {
+  let h = '';
+  if (pm.gmNote)
+    h += `<div class="ban" role="status" ${tid('gm-note')}><b>You're the GM of this party; share the invite link instead</b><p class="sm">This device stays the GM. The invite link is for the players' devices.</p><div class="row"><button class="btn" data-act="gm-note-ok" ${tid('gm-note-ok')}>OK</button></div></div>`;
+  if (pm.stale)
+    h += `<div class="ban" role="alert" ${tid('stale-banner')}><b>${esc(pm.stale.name)} changed on another device first</b><p class="sm">Your change was not made, so nothing was overwritten. This is the current state: check it and try again.</p><div class="row"><button class="btn pri" data-act="stale-ok" ${tid('stale-ok')}>OK</button></div></div>`;
+  if (pm.rate)
+    h += `<div class="ban" role="status" ${tid('rate-banner')}><b>Too many changes at once</b><p class="sm">The party server asked this device to slow down. Wait a moment, then carry on.</p><div class="row"><button class="btn" data-act="rate-ok">OK</button></div></div>`;
+  return h;
+}
+// The this-device page's start card (F4-AC2)
+function startHtml() {
+  if (ui.startBusy)
+    return `<div class="card warn" ${tid('party-busy')} role="status"><div class="h4"><h3>The live parties are busy today</h3></div><p class="sm">The free demo used up its daily share. Live parties open again after midnight UTC: come back tomorrow. This device's tracker still works.</p></div>`;
+  return `<div class="card gold"><div class="h4"><h3>Play together, live</h3></div><p class="sm">Start a live party and every phone at the table shows the same crawlers; a change on one appears on all. You get a private GM link and an invite link for the players. Crawlers on this device stay here.</p><button class="btn pri" data-act="party-start" ${tid('party-start')} ${ui.starting ? 'disabled' : ''}>${ui.starting ? 'Starting…' : 'Start a live party'}</button>${ui.startMsg ? `<div class="msg" data-kind="error" role="alert" ${tid('party-start-msg')}>${esc(ui.startMsg)}</div>` : ''}</div>`;
+}
+function linksHtml() {
+  const lm = pm.linkMsg;
+  return `<div class="card" ${tid('party-links')}><div class="h4"><h3>Party links</h3></div>
+  <div class="fld"><span class="lbl">GM link · Keep this private</span>${pm.gmLink ? `<code class="lnk" ${tid('link-gm')}>${esc(pm.gmLink)}</code>` : `<p class="sm mut" ${tid('link-gm-hidden')}>Shown only when it is made. Make a new one to see it here (the old one then stops working).</p>`}
+  <div class="row">${pm.gmLink ? `<button class="btn" data-act="link-copy" data-v="gm" ${tid('link-gm-copy')}>Copy GM link</button>` : ''}<button class="btn" data-act="link-reset" data-v="gm" ${tid('link-reset-gm')}>New GM link</button></div></div>
+  <div class="fld"><span class="lbl">Invite link for players</span>${pm.invite ? `<code class="lnk" ${tid('link-invite')}>${esc(pm.invite)}</code>` : `<p class="sm mut" ${tid('link-invite-hidden')}>Not on this device. Make a new one to share it (players then open the new one).</p>`}
+  <div class="row">${pm.invite ? `<button class="btn" data-act="link-copy" data-v="invite" ${tid('link-invite-copy')}>Copy invite link</button>` : ''}<button class="btn" data-act="link-reset" data-v="invite" ${tid('link-reset-invite')}>New invite link</button></div></div>
+  ${lm ? `<div class="msg${lm.kind === 'ok' ? ' okm' : ''}" data-kind="${lm.kind}" role="status" ${tid('link-msg')}>${esc(lm.t)}</div>` : ''}
+  <p class="sm mut">Anyone with the GM link runs the party. Players open the invite link, then tap This is me on their crawler.</p></div>
+  <div class="card warn"><div class="h4"><h3>Delete this party</h3></div><p class="sm">Removes every crawler, roll and link, for everyone. It can't be undone.</p>
+  ${pm.deleteAsk ? `<div class="g2"><button class="btn red" data-act="party-delete-confirm" ${tid('party-delete-confirm')}>Delete for everyone</button><button class="btn" data-act="party-delete-cancel" ${tid('party-delete-cancel')}>Keep it</button></div>` : `<button class="btn red" data-act="party-delete" ${tid('party-delete')}>Delete party…</button>`}</div>`;
+}
+// Controls that change state: disabled while not Live, and on a crawler this player didn't claim (read-only)
+const FREE_ACTS = new Set([
+  'tab',
+  'sel',
+  'log-filter',
+  'roll-kind',
+  'roll-opt',
+  'roll-adv',
+  'roll-dis',
+  'roll-mod',
+  'diff',
+  'dice',
+  'roll-done',
+  'sheet-close',
+  'ov',
+  'export-copy',
+  'link-copy',
+  'link-reset',
+  'party-delete',
+  'party-delete-confirm',
+  'party-delete-cancel',
+  'stale-ok',
+  'rate-ok',
+  'gm-note-ok',
+  'conn-retry',
+  'open-roll',
+  'open-evade',
+  'attack-roll',
+  'imp-clear',
+  'untried',
+  'cw-die',
+  'cw-stat',
+  'cw-range',
+]);
+const PARTY_VIEW_OPS = new Set(['claim', 'imp-add', 'party-release', 'dup-replace', 'dup-keep', 'cw-confirm']);
+function lockControls() {
+  if (!pm || pm.final) return;
+  const live = partyLive();
+  const c = cur();
+  const ro = !live || !mayAct(c);
+  document
+    .querySelectorAll(
+      '#main button, #main input, #main select, #main textarea, #sheet button, #sheet input, #sheet select, #sheet textarea',
+    )
+    .forEach((el) => {
+      const a = el.dataset.act || '';
+      if (FREE_ACTS.has(a) || el.readOnly || (el.dataset.live || '').indexOf('rs.') === 0) return;
+      if (ui.tab === 'party' && !el.closest('#sheet')) {
+        if (!live && PARTY_VIEW_OPS.has(a)) el.disabled = true;
+        return;
+      }
+      if (ui.tab === 'log' && !el.closest('#sheet')) return;
+      if (ro) el.disabled = true;
+    });
+}
+
 // ---------------------------------------------------------------- test hook (docs/TRACKER-UI.md)
 window.__dccTracker = {
   records: () => clone(recs),
@@ -2264,5 +2767,34 @@ window.__dccTracker = {
   undoDepth: () => (undos[ui.cur] || []).length,
 };
 
-load();
-render();
+// Party mode's hook (docs/TRACKER-UI.md), set when the page opens in party mode or switches to it
+function partyHook() {
+  window.__dccParty = {
+    status: () => pm.final || (pm.store ? pm.store.status() : 'connecting'),
+    version: () => (pm.store ? pm.store.version() : null),
+    dropSocket: () => {
+      if (pm.store) pm.store.dropSocket();
+    },
+    dropAfterNextSend: () => {
+      if (pm.store) pm.store.dropAfterNextSend();
+    },
+    pending: () => (pm.store ? pm.store.pending() : 0),
+  };
+}
+// Back (or forward) across the in-place switch to a party: load the page the address now names
+window.addEventListener('popstate', () => {
+  if (!!pm !== /^\/p\/[0-9a-f]{64}$/.test(location.pathname)) location.reload();
+});
+// A link opened over this party page (only the fragment changes, so the browser doesn't load the page): load it, so
+// partyBoot reads the fragment as on any other opening
+window.addEventListener('hashchange', () => {
+  if (pm && /^#(gm|join)=/.test(location.hash)) location.reload();
+});
+if (pm) {
+  partyHook();
+  render();
+  partyBoot();
+} else {
+  load();
+  render();
+}

@@ -14,6 +14,7 @@ import sys, os, re, json, base64, random, subprocess, time, traceback
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 sys.path.insert(0, ROOT + '/tests/support')
 from common import setup, saved_count, wait_saved, inject_axe, served_checks, positional, mode_args, mode_label, SERVED, BASE_URL  # noqa: E402
+import v8cov  # noqa: E402
 from playwright.sync_api import sync_playwright  # noqa: E402
 
 ARGS = positional()
@@ -1433,6 +1434,8 @@ def main():
         run_part(part)
         return
     workers = int(os.environ.get('DCC_WORKERS', '3'))
+    if SERVED:
+        v8cov.reset()  # served mode: each part writes its V8 page-script coverage (review-F4 decision 7)
     print(f'test_builder: {mode_label() if SERVED else "page " + PAGE}\nseed {SEED}, sweep {SWEEP_N} builds per combo and viewport, {workers} workers', flush=True)
     t0 = time.time()
     # longest parts first, so the workers finish together

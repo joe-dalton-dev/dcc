@@ -177,6 +177,13 @@ jobs:
           python tests/support/serve.py dist/site --port 8790 > serve.log 2>&1 &
           for i in $(seq 1 50); do curl -fsS -o /dev/null http://localhost:8790/ && break; sleep 0.2; done
           python "tests/e2e/$PAGE/test_$PAGE.py" --base-url "http://localhost:8790/$PAGE/"
+      - if: matrix.page != 'site'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: v8cov-${{ matrix.page }}
+          path: reports/v8cov/
+          if-no-files-found: error
+          retention-days: 7
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -185,9 +192,80 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
+  party:
+    name: 5 Browser (party)
+    needs: [build, integration]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            vendor/package-lock.json
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - run: npm ci --no-audit --no-fund --ignore-scripts
+      - run: npm ci --no-audit --no-fund --ignore-scripts
+        working-directory: vendor
+      - run: node build.mjs
+      - run: pip install -r requirements-dev.txt
+      - name: Drop the Microsoft apt source
+        run: sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list
+      - run: python -m playwright install --with-deps chromium
+      # Spec F4-AC2..AC8: two browser contexts against wrangler dev with the demo config (local only).
+      - name: Party checks
+        run: python tests/e2e/party/test_party.py
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: party-report
+          path: |
+            reports/test_party.json
+            reports/party-wrangler.log
+            reports/party-shots/
+          if-no-files-found: ignore
+          retention-days: 14
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: v8cov-party
+          path: reports/v8cov/
+          if-no-files-found: error
+          retention-days: 7
+
+  pagecov:
+    name: 5 Page-script coverage
+    needs: [build, browser, party]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist
+          path: dist/
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: v8cov-*
+          path: reports/v8cov/
+          merge-multiple: true
+      # Review-F4 decision 7: 80% of lines per src/tracker/*.js and src/builder/builder.js file.
+      - run: python tests/support/page_coverage.py
+
   codeql:
     name: 6 CodeQL (${{ matrix.language }})
-    needs: browser
+    needs: [browser, party]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
@@ -205,7 +283,10 @@ jobs:
         with:
           languages: ${{ matrix.language }}
           build-mode: none
+          # JavaScript also runs AlertSuppression.ql, so a reviewed `// codeql[...]` comment shows in the SARIF
+          # as an accepted in-source suppression (each one needs the GM's OK in its PR, CLAUDE.md).
           queries: security-extended
+          packs: ${{ matrix.language == 'javascript-typescript' && 'codeql/javascript-queries:AlertSuppression.ql' || '' }}
           config: |
             paths-ignore:
               - vendor
@@ -255,7 +336,7 @@ jobs:
 
   audit:
     name: 6 Dependency audit
-    needs: browser
+    needs: [browser, party]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -283,7 +364,7 @@ jobs:
   # and on the table (whose unsigned request must be refused, with the same headers).
   headers:
     name: 6 Response headers
-    needs: browser
+    needs: [browser, party]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -309,7 +390,7 @@ jobs:
   ci-passed:
     name: CI passed
     if: always()
-    needs: [lint, unit, build, integration, browser, codeql, audit, headers]
+    needs: [lint, unit, build, integration, browser, party, pagecov, codeql, audit, headers]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

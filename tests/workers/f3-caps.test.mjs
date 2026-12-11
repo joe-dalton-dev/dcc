@@ -5,6 +5,8 @@
 //   (rejected rate; three within 60 s closes 4008); 4 codes per import, DCC5 <= 20,000 and DCT1 <= 60,000 characters
 //   (rejected invalid); failed link exchanges 20 per hour (429 rate, in f3-http.test.mjs); roll log 50 and undo 20
 //   per crawler, remembered opIds 1,000 (oldest dropped).
+// Messages per connection changed with the lead decisions from review-F4 (decision 2): 5 a second with a burst of 20,
+// then rejected rate, and 3 strikes close 1008. The rest is in tests/workers/budgets/budgets.test.mjs.
 // The creator's seat is one of the 4 GM seats (lead reading F3: it counts toward the 40).
 import { runInDurableObject } from 'cloudflare:test';
 import { describe, expect, test } from 'vitest';
@@ -38,10 +40,11 @@ async function connectRetry(partyId, cookie) {
   throw new Error('could not reconnect: the connection cap never freed');
 }
 /**
- * Send `total` ops, at most `per` on one connection, each after the last one's outcome. The local snapshot follows
+ * Send `total` ops, at most `per` on one connection (20, the burst of review-F4 decision 2), each after the last one's
+ * outcome. The local snapshot follows
  * the events, so every crawler op carries its crawler's current ver as base.
  */
-async function sendAll(partyId, cookie, makeOp, total, per = 25) {
+async function sendAll(partyId, cookie, makeOp, total, per = 20) {
   const outs = [];
   let sent = 0;
   while (sent < total) {
@@ -141,19 +144,21 @@ describe('F3-AC14 caps', () => {
     closeAll(c);
   });
 
-  test('F3-AC14 messages: 30 per 10 s per connection; then rejected rate; the third within 60 s closes 4008', async () => {
+  test('F3-AC14 (review-F4) messages: a burst of 20 per connection; then rejected rate; the third strike closes 1008', async () => {
+    // Updated for the lead decisions from review-F4 (decision 2): was 30 per 10 s and close 4008.
     const p = await createParty();
     const { c } = await connect(p.partyId, p.gm);
-    const ops = Array.from({ length: 36 }, (_, i) => pop('rename', { name: `Party ${i}` }));
+    const ops = Array.from({ length: 30 }, (_, i) => pop('rename', { name: `Party ${i}` }));
     for (const op of ops) c.send(opFrame(op));
     const code = await c.closedCode();
-    expect(code).toBe(4008);
+    expect(code).toBe(1008);
     const outcomes = c.all.filter((m) => m && (m.type === 'ack' || m.type === 'rejected'));
     const acks = outcomes.filter((m) => m.type === 'ack');
     const rated = outcomes.filter((m) => m.type === 'rejected');
-    expect(acks.slice(0, 30).map((a) => a.opId)).toEqual(ops.slice(0, 30).map((o) => o.opId));
-    expect(acks.length, 'at most a token or two refills while 36 frames arrive').toBeLessThanOrEqual(32);
-    expect(rated.length).toBe(3);
+    expect(acks.slice(0, 20).map((a) => a.opId)).toEqual(ops.slice(0, 20).map((o) => o.opId));
+    expect(acks.length, 'at most a token or two refills while 30 frames arrive').toBeLessThanOrEqual(22);
+    expect(rated.length).toBeGreaterThanOrEqual(2);
+    expect(rated.length).toBeLessThanOrEqual(3);
     expect(rated.every((r) => r.code === 'rate')).toBe(true);
     // a new connection has its own bucket
     const fresh = await connectRetry(p.partyId, p.gm);
@@ -217,7 +222,7 @@ describe('F3-AC14 caps', () => {
 
   test('F3-AC14 remembered opIds: the last 1,000 outcomes', async () => {
     const p = await createParty();
-    const outs = await sendAll(p.partyId, p.gm, (_snap, i) => pop('rename', { name: `Party ${i % 7}` }), 1005, 28);
+    const outs = await sendAll(p.partyId, p.gm, (_snap, i) => pop('rename', { name: `Party ${i % 7}` }), 1005, 20);
     expect(outs.every((o) => o.type === 'ack')).toBe(true);
     expect(await count(p.partyId, 'SELECT COUNT(*) AS n FROM ops')).toBe(1000);
   }, 120000);

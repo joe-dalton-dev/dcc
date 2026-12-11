@@ -13,6 +13,7 @@
 import { authorize } from './authz.js';
 import { MAX_MESSAGE_BYTES, parseClientMessage } from '../schema.js';
 import { hashSecret, newSecret, safeEqual } from '../tokens.js';
+import { createPartyMeter, secondsToMidnight } from '../usage.js';
 
 export const CAPS = Object.freeze({
   crawlers: 12,
@@ -22,7 +23,9 @@ export const CAPS = Object.freeze({
   connections: 20,
   socketsPerSeat: 4,
   messageBytes: MAX_MESSAGE_BYTES,
-  messagesPer10s: 30,
+  messagesPerSecond: 5,
+  messageBurst: 20,
+  opsPerDay: 2000,
   codesPerImport: 4,
   log: 50,
   undo: 20,
@@ -33,7 +36,6 @@ const SCHEMA_VERSION = 1;
 const DEFAULT_NAME = 'New party';
 const HOUR = 3600 * 1000;
 const MINUTE = 60 * 1000;
-const RATE_WINDOW = 10 * 1000;
 const OP_ID = /^[A-Za-z0-9_-]{8,40}$/;
 // Failed link exchanges are kept for an hour, at most this many rows per party (oldest dropped first): 20 per client
 // for 100 clients. The count is per client (review-F3 decision 1), so a full table only loosens old clients' counts.
@@ -51,7 +53,15 @@ const REJECTED = new Set([
   'not_found',
   'busy',
 ]);
-const CLOSE = { signedOut: 4001, replaced: 4002, deleted: 4004, rate: 4008, tooBig: 1009 };
+// Rate: review-F4 decision 2 closes a socket after its third refusal within 60 s with 1008 (policy violation).
+const CLOSE = { signedOut: 4001, replaced: 4002, deleted: 4004, rate: 1008, tooBig: 1009, busy: 4029 };
+/** The UTC day of a time in ms, e.g. '2026-12-11' (the party's daily op budget). */
+const dayOf = (ms) => new Date(ms).toISOString().slice(0, 10);
+/** Today's applied ops from the meta row `opsToday` ('<day>|<n>'): 0 on another day or when there is none. */
+function opsToday(meta, now) {
+  const [day, n] = String(meta.opsToday || '').split('|');
+  return day === dayOf(now) ? Number(n) || 0 : 0;
+}
 
 // One row per failed link exchange: key = SHA-256 of the client's address and the party id. IF NOT EXISTS, so a party
 // created before this table existed gets it on its next exchange or link reset.
@@ -107,7 +117,16 @@ export class Party {
   constructor(ctx, env) {
     this.ctx = ctx;
     this.env = env;
-    this.sql = ctx.storage.sql;
+    // The usage cap (F4-AC9): every statement's rows read and written, and every message, are counted and flushed to
+    // the Usage object at most every 30 s (src/worker/usage.js).
+    // The busy flag is kept in the meta row `busy`, so it outlives hibernation (review-F4 L5).
+    const sql = ctx.storage.sql;
+    this.sql = { exec: (...args) => (this.usage ? this.usage.track(sql.exec(...args)) : sql.exec(...args)) };
+    this.usage = createPartyMeter(ctx, env, {
+      onBusy: () => this.closeAll(CLOSE.busy, 'busy'),
+      carrier: { save: (u) => this.saveUsage(u), load: () => this.loadUsage() },
+      busyStore: { save: (b) => this.saveBusy(b), load: () => this.loadBusy() },
+    });
     // 'ping' is answered without waking the object (spec F "Message protocol").
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'));
   }
@@ -148,6 +167,19 @@ export class Party {
 
   // ---------------------------------------------------------------- HTTP (from the Worker only)
   async fetch(request) {
+    try {
+      return await this.route(request);
+    } finally {
+      this.usage.settle();
+    }
+  }
+
+  // The usage meter's alarm: counts itself and sends what is still counted (F4-AC9). Touches no party storage.
+  async alarm() {
+    await this.usage.alarm();
+  }
+
+  async route(request) {
     const action = new URL(request.url).pathname.slice(1);
     const R = await loadRules();
     switch (action) {
@@ -162,6 +194,11 @@ export class Party {
         return this.resetLink(request, action.slice(6));
       case 'delete':
         return this.remove(request);
+      case 'busy':
+        // The Worker refused a socket because the site is busy (F4-AC10): every open socket closes 4029 too. No HTTP
+        // route produces this action.
+        this.closeAll(CLOSE.busy, 'busy');
+        return json(204, null);
       case 'admin-delete':
         return this.meta() ? this.destroy() : error(404, 'not_found');
       case 'ws':
@@ -358,6 +395,12 @@ export class Party {
   connect(request) {
     const s = this.session(request);
     if (s instanceof Response) return s;
+    // F4-AC10: the busy flag this party knows (kept in storage across hibernation, review-F4 L5) refuses the socket
+    // even when the Worker's own flag says not busy; any socket still open closes 4029.
+    if (this.usage.busyNow()) {
+      this.closeAll(CLOSE.busy, 'busy');
+      return json(503, { error: 'busy' }, { 'Retry-After': String(secondsToMidnight(Date.now())) });
+    }
     // At most 4 open sockets per seat (review-F3 decision 4): the new one replaces that seat's oldest, closed 4002.
     // Replacing comes first, so a seat at its own limit never meets the party cap.
     // Sockets opened in the same millisecond keep the runtime's order (sort is stable).
@@ -378,7 +421,7 @@ export class Party {
       seat: s.seat,
       epoch: s.epoch,
       opened: Date.now(),
-      tokens: CAPS.messagesPer10s,
+      tokens: CAPS.messageBurst,
       at: Date.now(),
       rated: [],
       big: [],
@@ -409,8 +452,16 @@ export class Party {
 
   // ---------------------------------------------------------------- WebSocket (Hibernation API)
   async webSocketMessage(ws, message) {
+    this.usage.message();
     const R = await loadRules();
-    this.onMessage(ws, message, R);
+    // F4-AC10: while the site is busy every open socket closes 4029. The flag is the one last known (refreshed in the
+    // background every 60 s, and with every flush), so no await comes between messages and their order holds.
+    if (this.usage.busyNow()) return this.closeAll(CLOSE.busy, 'busy');
+    try {
+      this.onMessage(ws, message, R);
+    } finally {
+      this.usage.settle();
+    }
   }
 
   webSocketClose(ws) {
@@ -419,6 +470,49 @@ export class Party {
 
   webSocketError(ws) {
     this.close(ws, 1011, 'error');
+  }
+
+  // The usage meter's counts not yet sent ride in every open socket's attachment, so they outlive hibernation
+  // without a storage write; the newest copy wins.
+  saveUsage(u) {
+    const usage = { ...u, at: Date.now() };
+    for (const ws of this.ctx.getWebSockets()) {
+      try {
+        const att = ws.deserializeAttachment();
+        if (att) ws.serializeAttachment({ ...att, usage });
+      } catch {}
+    }
+  }
+
+  loadUsage() {
+    let best = null;
+    for (const ws of this.ctx.getWebSockets()) {
+      try {
+        const u = ws.deserializeAttachment()?.usage;
+        if (u && (!best || u.at > best.at)) best = u;
+      } catch {}
+    }
+    return best;
+  }
+
+  /** The busy flag into the meta row `busy`, only while the party exists (a deleted party keeps no storage). */
+  saveBusy(b) {
+    try {
+      if (this.meta()) this.setMeta('busy', JSON.stringify({ value: b.value, at: b.at }));
+    } catch {}
+  }
+
+  loadBusy() {
+    try {
+      const row = this.sql.exec("SELECT v FROM meta WHERE k = 'busy'").toArray()[0];
+      return row ? JSON.parse(row.v) : null;
+    } catch {
+      return null; // no meta table: never created, or deleted
+    }
+  }
+
+  closeAll(code, reason) {
+    for (const ws of this.ctx.getWebSockets()) this.close(ws, code, reason);
   }
 
   close(ws, code, reason) {
@@ -453,8 +547,9 @@ export class Party {
     }
     const now = Date.now();
 
-    // 30 messages per 10 s per connection (token bucket); three refusals within 60 s close 4008.
-    att.tokens = Math.min(CAPS.messagesPer10s, att.tokens + ((now - att.at) * CAPS.messagesPer10s) / RATE_WINDOW);
+    // 5 messages a second per connection with a burst of 20 (token bucket, review-F4 decision 2); three refusals
+    // within 60 s close 1008.
+    att.tokens = Math.min(CAPS.messageBurst, att.tokens + ((now - att.at) * CAPS.messagesPerSecond) / 1000);
     att.at = now;
     if (att.tokens < 1) {
       att.rated = [...att.rated.filter((t) => now - t < MINUTE), now];
@@ -491,6 +586,10 @@ export class Party {
       return this.send(ws, { type: 'ack', opId: op.opId, version: prior.version, result, dup: true });
     }
 
+    // At most CAPS.opsPerDay applied ops per party per UTC day (review-F4 decision 2): then `rate` until 00:00 UTC
+    const applied = opsToday(meta, now);
+    if (applied >= CAPS.opsPerDay) return reject('rate');
+
     const state = this.loadState(meta, op);
     const own = state.crawlers.find((c) => c.owner === att.seat);
     const label = att.role === 'gm' ? 'GM' : own ? own.rec.identity.name : 'Player';
@@ -507,6 +606,7 @@ export class Party {
     const next = out.state;
     this.ctx.storage.transactionSync(() => {
       this.persist(state, next, now);
+      this.setMeta('opsToday', `${dayOf(now)}|${applied + 1}`);
       this.sql.exec(
         'INSERT INTO ops (key, version, outcome, t) VALUES (?, ?, ?, ?)',
         key,

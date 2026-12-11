@@ -5,6 +5,8 @@
 #   3. every tests/e2e/<page>/test_*.py against dist/<page>.html (file mode; site: dist/site)
 #   4. the builder and tracker suites again in served mode (spec F1-AC7): dist/site served by
 #      tests/support/serve.py with the demo E1 headers, each suite given --base-url http://localhost:<port>/<page>/
+#   5. the live party suite (spec F4): tests/e2e/party/test_party.py starts and stops `wrangler dev` with the demo
+#      config itself (a free port, a temporary state folder and session key outside the repository)
 set -u
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
@@ -36,6 +38,7 @@ if [ ${#e2e[@]} -eq 0 ]; then
 fi
 for t in "${e2e[@]}"; do
   page="$(basename "$(dirname "$t")")"
+  [ "$page" = party ] && continue # runs against wrangler dev, below
   target="$ROOT/dist/$page.html"
   [ "$page" = site ] && target="$ROOT/dist/site"
   echo "-- $t  ($target)"
@@ -76,6 +79,16 @@ else
   wait "$serve_pid" 2>/dev/null
   trap - EXIT
 fi
+
+echo "== e2e tests, live party (wrangler dev)"
+PARTY=tests/e2e/party/test_party.py
+if [ ! -f "$PARTY" ]; then
+  echo "missing $PARTY"
+  record "$PARTY" FAIL
+elif python3 "$PARTY"; then record "$PARTY" PASS; else record "$PARTY" FAIL; fi
+
+echo "== page-script coverage (review-F4 decision 7: 80% of lines per tracker and builder file)"
+if python3 tests/support/page_coverage.py; then record "page-script coverage" PASS; else record "page-script coverage" FAIL; fi
 
 echo
 echo "== summary"

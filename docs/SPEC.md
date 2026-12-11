@@ -564,7 +564,7 @@ Objective: the build fails if a config change could expose table data to the dem
 
 - AC1. `wrangler/demo.json`, `wrangler/table.json` and `wrangler/staging.json` are valid JSON with `name` `dcc-demo`, `dcc-table`, `dcc-staging`; `main` pointing to `src/worker/index.js`; `vars.SITE` matching; `workers_dev: false`; `preview_urls: false`; and `routes` holding exactly one entry, `{ "pattern": "<host>", "custom_domain": true }`, for `dcc.joedalton.us`, `table.dcc.joedalton.us` and `staging.dcc.joedalton.us` in that order.
 - AC2. Each has `assets` with `directory` resolving to `dist/site`, `binding` `ASSETS` and `run_worker_first: true` (so every file passes E1, and on table and staging E3).
-- AC3. The demo config has no `d1_databases`, `durable_objects`, `kv_namespaces`, `r2_buckets`, `services`, `queues`, `hyperdrive`, `vectorize` or `analytics_engine_datasets`, no `ACCESS_*` vars, and does not contain the id or name of any table or staging resource anywhere in the file (`8428a23e-cb8f-4076-942c-30c533a47a9c`, `aa1f001e-b495-43ad-9dd1-5e881e1c1b42`, `dcc-table`, `dcc-staging`).
+- AC3. The demo config has no `d1_databases`, `kv_namespaces`, `r2_buckets`, `services`, `queues`, `hyperdrive`, `vectorize` or `analytics_engine_datasets`, and no `durable_objects` other than its own `PARTY` (class `Party`) and `USAGE` (class `Usage`) on its own script (amended for F4, 11 Dec 2026), no `ACCESS_*` vars, and does not contain the id or name of any table or staging resource anywhere in the file (`8428a23e-cb8f-4076-942c-30c533a47a9c`, `aa1f001e-b495-43ad-9dd1-5e881e1c1b42`, `dcc-table`, `dcc-staging`).
 - AC4. Table binds D1 `DB` to `dcc-table` (`8428a23e-cb8f-4076-942c-30c533a47a9c`) only; staging binds `DB` to `dcc-staging` (`aa1f001e-b495-43ad-9dd1-5e881e1c1b42`) only; neither file contains the other's database id.
 - AC5. Table and staging set `ACCESS_TEAM_DOMAIN` to `little-flower-b346.cloudflareaccess.com`, and `ACCESS_AUD` to `e5561b155be14e542934c6de159821740365bd762f4ca140c6fca54c7a3808df` (table) and `9e38f543c8e77683c37e3954e0f608fbf449ea4376e85e9dcf914f4a96ec7070` (staging). The audience tags are not secret.
 - AC6. CI step 3 runs `wrangler deploy --dry-run` for all three configs, so a config Wrangler rejects fails the build.
@@ -625,7 +625,7 @@ Source: the plan, Phase 2, its threat and control table and "Testing in the pipe
 - `src/worker/party/authz.js`: pure `authorize(actor, op, view)` → `{ ok: true }` or `{ ok: false, code }`.
 - `src/worker/party/object.js` (`Party`, SQLite-backed, Hibernation API). Called only by the Worker, which passes the checked identity in internal headers (`X-DCC-Role`, `X-DCC-Seat`, `X-DCC-Epoch`); the object never sees a cookie, so Phase 3 can pass an Access identity instead.
 - `src/worker/usage.js` (`Usage`, one instance named `usage`).
-- `env` (demo, and staging in Phase 2): `PARTY`, `USAGE` (Durable Object namespaces); `APP` (`demo`; table `holding`); `ORIGIN` (`https://dcc.joedalton.us` or staging's); `USAGE_LIMITS` JSON `{"workerRequests":100000,"doRequests":100000,"rowsWritten":100000,"rowsRead":5000000}`; `BUSY_SHARE` `"0.5"`; `SESSION_KEY` secret (32 random bytes, base64url).
+- `env` (demo, and staging in Phase 2): `PARTY`, `USAGE` (Durable Object namespaces); `APP` (`demo`; table `holding`); `ORIGIN` (`https://dcc.joedalton.us` or staging's); `USAGE_LIMITS` JSON `{"workerRequests":100000,"doRequests":100000,"rowsWritten":100000,"rowsRead":5000000}`; `BUSY_SHARE` `"0.8"`; `SESSION_KEY` secret (32 random bytes, base64url).
 - Wrangler (demo, staging): `durable_objects.bindings` `[{ "name": "PARTY", "class_name": "Party" }, { "name": "USAGE", "class_name": "Usage" }]`, no `script_name`; `migrations: [{ "tag": "v1", "new_sqlite_classes": ["Party", "Usage"] }]`. The table gets `APP=holding` and no Durable Object binding in Phase 2.
 
 ### Party state
@@ -667,7 +667,7 @@ Client → server: `op` (`opId` 8–40 chars `[A-Za-z0-9_-]`, `type`, `cid` and 
 
 Server → client: `snapshot` (`version`, `party { id, name }`, `crawlers [{ rec, ver, claimed }]`, `logs { cid: [entry] }`, `you { role, crawlerId }`, `caps`); `event` (`version`, `by`, `crawlers [{ rec, ver, claimed }]`, `removed [cid]`, `log [entry]`, `party?`); `ack` (`opId`, `version`, `result`, `dup?`); `rejected` (`opId`, `code` ∈ `stale`, `forbidden`, `invalid`, `too_big`, `rate`, `cap`, `taken`, `mana`, `dying`, `not_found`, `busy`).
 
-Close codes: 4001 signed out (link reset), 4004 party deleted, 4008 rate, 4009 party full, 1009 too big, 4029 busy.
+Close codes: 4001 signed out (link reset), 4004 party deleted, 1008 rate (review-F4 decision 2), 4002 replaced (review-F3 decision 4), 4009 party full, 1009 too big, 4029 busy.
 
 Op types (the contract; adding one needs the lead to amend this table):
 
@@ -702,7 +702,7 @@ No op carries dice values, a total, a kept die, a natural or a degree for an app
 | Seats | 40: at most 4 GM seats and 36 player seats | Exchange answers 409 `full` only when no idle player seat can be freed (see review-F3 decisions) |
 | Open connections | 20 | Upgrade answers 429 `full` |
 | Client message size | 128 KiB, checked before parsing | `rejected too_big`; a second within 60 s closes 1009 |
-| Messages per connection | 30 per 10 s (token bucket in the socket attachment) | `rejected rate`; three within 60 s closes 4008 |
+| Messages per connection | 5 per second, burst 20 (token bucket in the socket attachment; review-F4 decision 2) | `rejected rate`; the third strike closes 1008 |
 | Codes per import | 4; `DCC5.` ≤ 20,000 chars, `DCT1.` ≤ 60,000 | `rejected invalid` |
 | Failed link exchanges | 20 per hour | 429 `rate` |
 | Roll log, undo, remembered opIds | 50 per crawler, 20 per crawler, 1,000 | Oldest dropped |
@@ -772,6 +772,18 @@ Objective: the builder and tracker are served as files under the E1 policy with 
 - AC17. Nothing logged contains a link secret, its hash, a cookie value or `SESSION_KEY` (integration test capturing every `console` method across create, exchange, reset, WebSocket and delete; a unit test fails on any `console.*` call in `src/worker/` outside an allowlist of fixed messages).
 
 ### F4. Live party in the tracker and the usage cap
+
+- Lead decisions for F4 (11 Dec 2026): F4 is the release slice. `wrangler/demo.json` gets `APP: "demo"`, `ORIGIN: "https://dcc.joedalton.us"`, the `PARTY`/`USAGE` bindings with migration v1 (`new_sqlite_classes [Party, Usage]`) and the admin cron, so the GM's one production deploy in the morning turns the demo on. `wrangler/table.json` stays `APP: "holding"` with no Durable Objects until Phase 3. The demo's `SESSION_KEY` secret is set only with the GM's go-ahead, before that deploy; without it the demo's API fails closed (500 `config`) while the pages work. `BUSY_SHARE` is 0.8 of the Workers Free daily limits (requests 100,000; Durable Object requests 100,000; SQLite rows read 5,000,000; rows written 100,000), set as vars so staging can test with low limits. The usage.js 90% Vitest gate starts now. AC4 to AC8 run as a Playwright Python suite (`tests/e2e/party/test_party.py`) against `wrangler dev -c wrangler/demo.json --local` (the demo has no Access, so no bypass exists) with `--var ORIGIN:http://localhost:<port>` and a local `.dev.vars` session key that is never committed.
+- Lead decisions from review-F4 (11 Dec 2026):
+  1. H1: the CPU time per message (AC11) is measured in local workerd under the party suite's load and recorded in `docs/RUNBOOK.md` with that label; re-measuring on staging from Workers analytics is a post-deploy step in the runbook, not a CI check.
+  2. M1, budgets: each party may apply at most 2,000 ops per UTC day (then `rejected` `rate` until 00:00 UTC), and each socket at most 5 messages a second with a burst of 20 (then `rejected` `rate`; 3 strikes close 1008). Parties created site-wide are capped at 300 per UTC day (`POST /api/parties` 503 `busy` beyond). A Cloudflare WAF rate-limiting rule is recommended to the GM in the runbook; it is a GM setting, not code.
+  3. M2: `Usage` counts its own rows read and written, alarm invocations and cron runs; pings answered by auto-response cost nothing and are not counted.
+  4. M3: the creation-limit key is an HMAC (keyed by `SESSION_KEY`) of the IPv4 address or of the IPv6 /64 prefix; the `creates` table is indexed on (key, t) and its reads are counted. The same HMAC replaces the plain SHA-256 for the F3 per-client lockout key.
+  5. M4: on `/p/<id>` with a link fragment, the page first asks `/me`; if this browser already holds a GM seat for the party it does not trade an invite link, removes the fragment and shows a note ("You're the GM of this party; share the invite link instead").
+  6. M5: "Start a live party" never puts the GM secret in a URL: the page shows both links from the create response (held in memory only) after opening `/p/<id>` without a fragment.
+  7. M6: page-script coverage is collected with Chromium V8 coverage in the tracker, builder and party suites (served mode) and gated at 80% of lines for `src/tracker/*.js` and `src/builder/builder.js` combined per file.
+  8. Lows: a `rejected` without `opId` never rejects an acknowledged op; an op's `base` is the crawler's `ver` when the user acted; a daily-limit error from a Durable Object call makes the isolate busy (not fail open); a Party keeps the busy flag in storage across hibernation. Accepted: busy also covers the builder and this-device tracker (one shared plan), and the `conn-state` live region detail.
+- Lead readings for F4 tests (11 Dec 2026): Chromium reports `history.length` 2 after one `goto`, so "no extra history entry" compares the length before and after the exchange. A visitor with no cookie and no link fragment can't learn whether a party exists: `/me` stays 401 and the page shows `signed-out` ("ask the GM for a link"); `party-missing` is for devices that held a valid cookie, and `/me` answers 404 for such a cookie once the party is deleted. `wrangler dev` runs with `--local-upstream localhost:<port>` so it keeps the browser's `Origin`.
 
 - AC1. Before UI work, `docs/TRACKER-UI.md` gains a "Party mode" section with testids `party-start`, `party-links`, `link-gm`, `link-invite`, `link-reset-gm`, `link-reset-invite`, `party-delete`, `party-delete-confirm`, `claim` (many), `conn-state`, `stale-banner`, `signed-out`, `party-missing`, `party-busy`, and the hook `window.__dccParty = { status(), version(), dropSocket(), dropAfterNextSend() }`.
 - AC2. "Start a live party" on `/tracker/` creates a party and opens `/p/<id>` as GM; the page shows the GM link ("Keep this private") and the invite link; only the invite link is kept on the device (`dccParty.v1.invite.<partyId>`).

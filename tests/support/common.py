@@ -2,6 +2,7 @@ import os
 import sys
 import base64
 from urllib.parse import urlsplit
+import v8cov  # noqa: E402  page-script coverage in served mode (review-F4 decision 7)
 # repository root from this file's own location (tests/support/common.py), so any checkout path works
 ROOT=os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 V=os.path.join(ROOT,'vendor','node_modules')
@@ -100,6 +101,7 @@ def setup(ctx, stub=True):
                 OUTSIDE.append(r.request.url)
                 r.abort()
         ctx.route('**/*', guard)
+        v8cov.track(ctx)  # Chromium V8 coverage of the page scripts (tests/support/v8cov.py)
         return
     if stub:
         ctx.add_init_script(STUB)

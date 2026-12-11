@@ -6,3 +6,6 @@ __pycache__/
 node_modules/
 /coverage/
 .wrangler/
+
+# local Wrangler secrets (never committed)
+.dev.vars

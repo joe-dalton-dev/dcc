@@ -17,7 +17,31 @@
   },
   "vars": {
     "SITE": "demo",
-    "APP": "holding"
+    "APP": "demo",
+    "ORIGIN": "https://dcc.joedalton.us",
+    "USAGE_LIMITS": "{\"workerRequests\":100000,\"doRequests\":100000,\"rowsWritten\":100000,\"rowsRead\":5000000}",
+    "BUSY_SHARE": "0.8"
+  },
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "PARTY",
+        "class_name": "Party"
+      },
+      {
+        "name": "USAGE",
+        "class_name": "Usage"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": ["Party", "Usage"]
+    }
+  ],
+  "triggers": {
+    "crons": ["* * * * *"]
   },
   "observability": {
     "enabled": true,
