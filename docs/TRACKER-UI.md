@@ -290,7 +290,7 @@ Log entry: `{ t, cid, who, what, kind /* d20|damage */, mode, dice, kept, first 
 - Damage while Dying: the countdown drops by 1 whenever the damage after Evade, DR and resist/vulnerable/immune is above 0, even if it marks no slot.
 - Editing an unenhanced score moves the enhanced score by the same amount.
 - Popularity is clamped at 0 (GM question pending).
-- Spell damage includes the rank die (base die + rank die + INT mod) pending a GM ruling; the builder's spell line has no rank die.
+- Spell damage (GM ruling, doc 12, 10 Dec 2026; lead decision from review-F2): the spell's base die + INT mod at ranks 1 to 4; from rank 5, add the spell's own rank 5 upgrade die (Dirt Clod +2d2, Fire Fingers +1d4, Frost Scar +1d4, Shock Treatment +1d2, Soul Collector +1d4). Spells never take the Table 14 rank die. `DCCActions.rankDieOf` holds the rule; the builder's spell line has no rank die.
 
 ## Fix round 2 (review-B, verify-B), 2026-12-09
 

@@ -1,0 +1,1036 @@
+/* global DCCRules, DCCPlay */
+/* DCC Crawler Tools: shared play actions (DCCActions), spec workstream F2.
+   Plain script, no imports, like rules.js and play.js: defines the global DCCActions and also works under Node (require).
+   One reducer for both tracker modes: the party server applies client ops with it, and this-device mode runs the same
+   code with a local random source. applyOp(state, op, ctx) -> { state, changed, log, result } or throws Error(code).
+   Pure: it never changes its input; dice come only from ctx.rng and time only from ctx.now. It does no authorisation
+   (the Worker's authorize() does), except that a player's undo reverts only that seat's own last change (F2-AC5).
+   Every number comes from DCCPlay / DCCRules (the stage 1 rules, workstream B) on the stored record, never from the op. */
+var DCCActions = (function () {
+  'use strict';
+  var R = typeof DCCRules !== 'undefined' ? DCCRules : require('./rules.js');
+  var P = typeof DCCPlay !== 'undefined' ? DCCPlay : require('./play.js');
+
+  // The op table (SPEC F "Message protocol")
+  var OPS = [
+    'roll',
+    'degree',
+    'damageTyped',
+    'reroll',
+    'evadeResult',
+    'damage',
+    'heal',
+    'restoreMana',
+    'rest',
+    'dyingTick',
+    'round',
+    'adjust',
+    'edit',
+    'skillAdd',
+    'skillRemove',
+    'reminderAdd',
+    'reminderToggle',
+    'reminderClear',
+    'customWeapon',
+    'undo',
+    'import',
+    'remove',
+    'release',
+    'claim',
+    'rename',
+  ];
+  // Caps (SPEC F "Caps"): crawlers per party, codes per import, log entries and undo steps per crawler
+  var CAPS = { crawlers: 12, codes: 4, log: 50, undo: 20 };
+  var DEGREE_IDS = P.DEGREES.map(function (d) {
+    return d.id;
+  });
+  var MODES = ['normal', 'resist', 'vuln', 'immune'];
+  var ROLL_KINDS = { skill: ['Utility', 'Passive'], attack: ['Attack'], spell: ['Spell'], stat: [], evade: [] };
+  var RESTS = { hour: 'Calm hour', short: 'Short rest', long: 'Long rest', day: 'Full day' };
+  var ROUND = {
+    combatOn: 'Combat on',
+    combatOff: 'Combat off',
+    newRound: 'New round',
+    extraAction: '+1 action for 1 AI Favor',
+  };
+  var BAD_KEYS = ['__proto__', 'constructor', 'prototype'];
+  var ADV_NOTE = 'Advantage on next attack vs that mob';
+  var MINUS = '−';
+  var MAX_RANK = { Heal: 1 };
+  // Each starting spell's rank 5 upgrade die (doc 02 spell table; RULES.md). Spell damage is the base die + INT mod
+  // at ranks 1 to 4, plus this die from rank 5; spells never take the Table 14 rank die (lead decision, review-F2 (3)).
+  var SPELL_UPGRADE = {
+    'Dirt Clod': '2d2',
+    'Fire Fingers': '1d4',
+    'Frost Scar': '1d4',
+    'Shock Treatment': '1d2',
+    'Soul Collector': '1d4',
+  };
+  // A hit with no damage entry yet: dice are rolled (or typed), not kept
+  var NO_DAMAGE = { rolls: undefined, typed: false };
+  var HAS = Object.prototype.hasOwnProperty;
+
+  // ---------------------------------------------------------------- helpers
+  function fail(code) {
+    throw new Error(code);
+  }
+  function check(ok) {
+    if (!ok) fail('invalid');
+  }
+  function clone(o) {
+    return JSON.parse(JSON.stringify(o));
+  }
+  function isInt(v, lo, hi) {
+    return Number.isInteger(v) && v >= lo && v <= hi;
+  }
+  function flag(v) {
+    return v === undefined || typeof v === 'boolean';
+  }
+  function oneOf(v, list) {
+    return typeof v === 'string' && list.indexOf(v) >= 0;
+  }
+  function ints(a) {
+    return Array.isArray(a) && a.every(Number.isInteger);
+  }
+  // Own keys only, set without ever touching a prototype (a crawler id may be any [A-Za-z0-9_-] string)
+  function put(o, k, v) {
+    Object.defineProperty(o, k, { value: v, writable: true, enumerable: true, configurable: true });
+  }
+  function copyMap(m) {
+    var out = {};
+    Object.keys(m).forEach(function (k) {
+      put(out, k, m[k]);
+    });
+    return out;
+  }
+  // A DCCPlay rule that throws (typed dice out of range, a code that can't be read) refuses the op as invalid
+  function rules(fn) {
+    try {
+      return fn();
+    } catch (e) {
+      return fail('invalid');
+    }
+  }
+  function sgs(n) {
+    return n < 0 ? MINUS + ' ' + -n : '+ ' + n;
+  }
+  function plural(n, w) {
+    return n + ' ' + w + (n === 1 ? '' : 's');
+  }
+  function dying(r) {
+    return r.state.dying !== null || r.state.dead;
+  }
+  function findIndex(state, cid) {
+    return state.crawlers
+      .map(function (c) {
+        return c.rec.id;
+      })
+      .indexOf(cid);
+  }
+  function findSkill(r, n) {
+    return r.skills.filter(function (s) {
+      return s.n === n;
+    })[0];
+  }
+  function hasSkill(r, n) {
+    var low = String(n).toLowerCase();
+    return r.skills.some(function (s) {
+      return s.n.toLowerCase() === low;
+    });
+  }
+  function statMod(r, st) {
+    return R.STATS.indexOf(st) >= 0 ? P.derive(r).mods[st] : 0;
+  }
+  // The record without its `updated` stamp: DCCPlay stamps every write, so "changed" compares everything else
+  function same(a, b) {
+    var x = Object.assign({}, a),
+      y = Object.assign({}, b);
+    delete x.updated;
+    delete y.updated;
+    return JSON.stringify(x) === JSON.stringify(y);
+  }
+  // Roll working text, as stage 1 shows it: "+ 3 rank + 2 CON − 1 mod"
+  function termText(terms, mod, standing) {
+    var t = terms
+      .filter(function (p) {
+        return p[0];
+      })
+      .map(function (p) {
+        return (sgs(p[0]) + ' ' + p[1]).trim();
+      });
+    if (mod) t.push(sgs(mod) + ' mod');
+    if (standing) t.push(sgs(standing) + ' standing');
+    return t.join(' ');
+  }
+
+  // ---------------------------------------------------------------- the op being applied
+  function begin(state, ctx) {
+    var now = Math.floor(ctx.now());
+    var s = copyMap(state);
+    s.crawlers = state.crawlers.slice();
+    s.logs = copyMap(state.logs);
+    s.undo = copyMap(state.undo);
+    s.version = state.version + 1;
+    return {
+      s: s,
+      now: now,
+      iso: new Date(now).toISOString(),
+      rng: function () {
+        return ctx.rng();
+      },
+      actor: ctx.actor,
+      by: String(ctx.actor.label || '').slice(0, 40),
+      n: 0,
+      prev: [],
+      changed: [],
+      log: [],
+      result: {},
+    };
+  }
+  function openCrawler(x, op) {
+    var i = findIndex(x.s, op.cid);
+    if (i < 0) fail('not_found');
+    var c = x.s.crawlers[i];
+    if (op.base !== c.ver) fail('stale');
+    x.i = i;
+    x.c = c;
+    x.cid = c.rec.id;
+    x.r = clone(c.rec);
+    x.L = P.own(x.s.logs, x.cid).slice();
+    x.label = '';
+  }
+  function pushUndo(x, rec, label) {
+    var step = { rec: rec, label: label, by: x.actor.seat };
+    // Log entries this step changed or dropped (a reroll, an Evade roll used): undo puts them back too
+    if (x.prev && x.prev.length) step.log = x.prev;
+    put(x.s.undo, rec.id, P.own(x.s.undo, rec.id).concat([step]).slice(-CAPS.undo));
+  }
+  // The record changed: stamp it, keep the old one for undo (F2-AC5), set ver (F2-AC3)
+  function closeCrawler(x) {
+    var old = x.c.rec,
+      stack = P.own(x.s.undo, x.cid);
+    if (x.undoing || !same(old, x.r)) {
+      // undo puts the record back exactly as it was, stamp included (B3-AC5)
+      if (!x.undoing) x.r.updated = { at: x.iso, by: x.by };
+      if (x.undoing) put(x.s.undo, x.cid, stack.slice(0, -1));
+      else pushUndo(x, old, x.label);
+      x.s.crawlers[x.i] = { rec: x.r, ver: x.s.version, owner: x.c.owner };
+      x.changed.push(x.cid);
+    }
+    if (x.logged) put(x.s.logs, x.cid, x.L.slice(-CAPS.log));
+  }
+
+  // ---------------------------------------------------------------- roll log (stage 1 entry shape plus by, F2-AC5)
+  function addEntry(x, e) {
+    e = Object.assign(
+      { id: 'l' + x.now.toString(36) + '-' + x.s.version.toString(36) + '-' + x.n++, t: x.now, cid: x.cid },
+      e,
+    );
+    e.by = x.by;
+    x.L.push(e);
+    x.log.push(e);
+    x.logged = true;
+    return e;
+  }
+  function entryIndex(x, id) {
+    var i = x.L.map(function (e) {
+      return e.id;
+    }).indexOf(id);
+    if (i < 0) fail('not_found');
+    return i;
+  }
+  // The entry as it was before this op first changed it, for undo
+  function remember(x, e) {
+    if (
+      !x.prev.some(function (p) {
+        return p.id === e.id;
+      })
+    )
+      x.prev.push(clone(e));
+  }
+  function updEntry(x, i, patch) {
+    remember(x, x.L[i]);
+    var e = Object.assign(clone(x.L[i]), patch);
+    x.L[i] = e;
+    x.log.push(e);
+    x.logged = true;
+    return e;
+  }
+  function damageIndex(x, id) {
+    return x.L.map(function (e) {
+      return e.of;
+    }).indexOf(id);
+  }
+  // A roll that is no longer a hit loses its damage entry (stage 1 behaviour)
+  function dropDamage(x, id) {
+    var j = damageIndex(x, id);
+    if (j < 0) return;
+    remember(x, x.L[j]);
+    x.result.dropped = (x.result.dropped || []).concat([x.L[j].id]);
+    x.L.splice(j, 1);
+    x.logged = true;
+  }
+  // Degree from the natural die and the target (B6-AC2): a natural 20 or 1 always wins; no target leaves it to the GM
+  function autoDegree(kept, total, target) {
+    if (kept === 20) return 'crit';
+    if (kept === 1) return 'critfail';
+    return target === null ? '' : P.degree(total, target, kept);
+  }
+  function d20Typed(t) {
+    if (t === undefined) return null;
+    check(t && typeof t === 'object' && ints(t.d20));
+    return t.d20.slice();
+  }
+  // In combat a roll spends an action pip (B9-AC2); 0 pips never blocks (B18-AC3)
+  function spendPip(x) {
+    var s = x.r.state;
+    if (!s.inCombat) return;
+    if (s.actions > 0) s.actions--;
+    else x.result.note = 'No actions left this round (not blocked).';
+  }
+
+  // ---------------------------------------------------------------- roll (B5, B6, B7, B8, B13, B14, B16)
+  // The thing rolled, with every number the roll needs (stage 1 subject())
+  function subject(r, op) {
+    var k = op.kind,
+      n = op.name,
+      d = P.derive(r);
+    if (k === 'stat') {
+      check(R.STATS.indexOf(n) >= 0 && !op.untrained);
+      return { title: R.STAT_NAMES[n] + ' check', rank: 0, statMod: d.mods[n], terms: [[d.mods[n], n]] };
+    }
+    if (k === 'evade') {
+      check(n === 'Evade' && !op.untrained);
+      var terms = [
+        [d.dexMod, 'DEX'],
+        [d.dodge, 'Dodge'],
+        [r.state.evadeBuff, 'buffs'],
+      ];
+      return { title: 'Evade', rank: 0, statMod: d.evadeBonus, terms: terms, evade: true };
+    }
+    if (op.untrained) {
+      // Untrained [01 §3]: a book Attack or Utility skill not on the sheet; never a spell or a Passive skill (B7-AC3)
+      var b = typeof n === 'string' ? P.own(R.SKILLS, n) : undefined;
+      check(k !== 'spell' && b && b[1] !== 'Passive' && b[0] !== '—' && !!b[3] === (k === 'attack'));
+      check(!hasSkill(r, n) && (r.identity.animal || R.ANIMAL_ONLY.indexOf(n) < 0));
+      var um = d.mods[b[0]];
+      return {
+        title: n + ' (untrained)',
+        untrained: true,
+        untried: n,
+        rank: 0,
+        statMod: um,
+        terms: [[um, b[0]]],
+        attack: k === 'attack',
+      };
+    }
+    var sk = findSkill(r, n);
+    if (!sk) fail('not_found');
+    check(ROLL_KINDS[k].indexOf(sk.kind) >= 0);
+    if (sk.n === 'Heal') return { heal: true };
+    var stKey = sk.kind === 'Spell' ? 'INT' : sk.st,
+      sm = statMod(r, stKey),
+      r0 = sk.rk === 0;
+    // Rank 0 is untrained (review R-B6): Disadvantage, stat mod only, no tick; never a spell or a Passive skill
+    check(!r0 || (sk.kind !== 'Spell' && sk.kind !== 'Passive' && R.STATS.indexOf(stKey) >= 0));
+    return {
+      title: sk.n + (r0 ? ' (untrained, rank 0)' : ''),
+      untrained: r0,
+      tick: r0 || sk.kind === 'Passive' ? null : sk.n,
+      rank: sk.rk,
+      statMod: sm,
+      terms: [
+        [sk.rk, 'rank'],
+        [sm, R.STATS.indexOf(stKey) >= 0 ? stKey : ''],
+      ],
+      attack: k !== 'skill',
+      mana: k === 'spell' ? (P.attackInfo(r, sk) || { mana: 0 }).mana : 0,
+    };
+  }
+  // Heal [02 §4, B5-AC5]: the `roll` op for the spell Heal casts it: 1 mana, +2 slots, self only, no d20, no tick
+  function castHeal(x) {
+    if (x.r.state.mana < 1) fail('mana');
+    x.r = P.heal(P.spendMana(x.r, 1, x.now), 2, x.now);
+    spendPip(x);
+    x.label = 'Cast Heal: −1 mana, +2 slots';
+    x.result.cast = 'Heal';
+  }
+  function roll(x, op) {
+    check(oneOf(op.kind, Object.keys(ROLL_KINDS)) && flag(op.untrained) && flag(op.adv) && flag(op.dis));
+    check(isInt(op.mod, -99, 99) && (op.target === null || isInt(op.target, 0, 99)));
+    var sj = subject(x.r, op);
+    if (dying(x.r)) fail('dying');
+    if (sj.heal) return castHeal(x);
+    if (x.r.state.mana < sj.mana) fail('mana');
+    var typed = d20Typed(op.typed),
+      d = P.derive(x.r);
+    var chk = rules(function () {
+      return P.check({
+        rank: sj.rank,
+        statMod: sj.statMod,
+        mod: op.mod,
+        standing: d.standing,
+        adv: !!op.adv,
+        dis: !!op.dis,
+        untrained: !!sj.untrained,
+        rng: x.rng,
+        typed: typed,
+      });
+    });
+    x.label = 'Roll: ' + sj.title;
+    if (sj.mana) {
+      x.r = P.spendMana(x.r, sj.mana, x.now);
+      x.label = 'Cast ' + sj.title + ': −' + sj.mana + ' mana';
+    }
+    // Evade covers every attack that round: only the first Evade spends a pip (B13-AC1)
+    if (!sj.evade || !x.r.state.evaded) spendPip(x);
+    if (sj.evade && x.r.state.inCombat) x.r.state.evaded = true;
+    // Advancement tick (B7-AC1): a skill on the sheet, never Passive or Heal; untrained use joins Tried untrained (B7-AC2)
+    if (sj.tick) findSkill(x.r, sj.tick).tick = true;
+    if (sj.untried) x.r = P.addUntried(x.r, sj.untried, x.now);
+    var e = addEntry(x, {
+      who: x.r.identity.name,
+      what: sj.title,
+      kind: 'd20',
+      mode: chk.roll.mode,
+      dice: chk.roll.dice,
+      kept: chk.roll.kept,
+      first: null,
+      firstKept: null,
+      terms: termText(sj.terms, op.mod, d.standing),
+      total: chk.total,
+      degree: autoDegree(chk.roll.kept, chk.total, op.target),
+      typed: !!typed,
+      reroll: false,
+      mod: op.mod,
+      roll: { kind: op.kind, name: op.name, untrained: !!sj.untrained, attack: !!sj.attack, target: op.target },
+    });
+    x.result.logId = e.id;
+    x.result.ticked = sj.tick || null;
+    x.result.untried = sj.untried || null;
+  }
+
+  // ---------------------------------------------------------------- damage rolls (B5-AC2, B5-AC3, B16)
+  // The die added to a hit's base die: a spell's own rank 5 upgrade die from rank 5 (none below), else Table 14
+  function rankDieOf(sk) {
+    if (sk.kind === 'Spell') return sk.rk >= 5 ? P.own(SPELL_UPGRADE, sk.n) || '' : '';
+    return R.rankDie(sk.rk);
+  }
+  // What a hit deals, from the record as it is now (stage 1 dmgSpec)
+  function dmgSpec(r, roll) {
+    if (roll.untrained) return { untrained: true, statMod: statMod(r, 'STR'), label: 'STR' };
+    var sk = findSkill(r, roll.name),
+      info = sk && P.attackInfo(r, sk);
+    if (!info || info.unset) return null;
+    return {
+      baseDie: info.baseDie,
+      rankDie: rankDieOf(sk),
+      statMod: statMod(r, info.dmgStat),
+      label: info.dmgStat || '',
+    };
+  }
+  function dmgTerms(dm, sp) {
+    var fl = dm.floorAdded ? ' + ' + dm.floorAdded + ' Floor' : '';
+    if (dm.untrained) return 'untrained: 1 ' + sgs(sp.statMod) + ' STR' + fl + ', no die';
+    var t = dm.parts
+      .map(function (p) {
+        return p.rolls.length ? p.die.replace(/^1d/, 'd') + ' [' + p.rolls.join(', ') + ']' : p.die + ' ' + p.label;
+      })
+      .join(' + ');
+    return t + (sp.label ? ' ' + sgs(sp.statMod) + ' ' + sp.label : '') + fl;
+  }
+  function rollsOf(dm) {
+    var out = { base: [], rank: [] };
+    dm.parts.forEach(function (p) {
+      out[p.label] = p.rolls;
+    });
+    return out;
+  }
+  // Roll (or recompute, or take typed) damage for the d20 entry at index i, and write its damage entry
+  function writeDamage(x, i, typed) {
+    var e = x.L[i],
+      j = damageIndex(x, e.id),
+      old = x.L[j] || NO_DAMAGE;
+    var sp = dmgSpec(x.r, e.roll);
+    if (!sp) return (x.result.unset = true);
+    // A typed roll waits for typed damage dice (B8-AC1); an untrained hit needs no die
+    if (!typed && j < 0 && e.typed && !sp.untrained) return (x.result.pending = true);
+    var dm = rules(function () {
+      var o = { crit: e.degree === 'crit', amazing: e.degree === 'amazing', floor: x.r.state.floor, rng: x.rng };
+      o.typed = typed || old.rolls;
+      return P.damage(Object.assign(o, sp));
+    });
+    var de = {
+      who: e.who,
+      what: e.what.replace(/ \(untrained.*\)$/, '') + ' damage',
+      kind: 'damage',
+      mode: '',
+      dice: [],
+      kept: null,
+      first: null,
+      firstKept: null,
+      terms: dmgTerms(dm, sp),
+      total: dm.total,
+      degree: '',
+      typed: !!typed || old.typed,
+      reroll: false,
+      mod: 0,
+      of: e.id,
+      rolls: rollsOf(dm),
+    };
+    de = j < 0 ? addEntry(x, de) : updEntry(x, j, de);
+    x.result.damageLogId = de.id;
+    x.result.damage = {
+      parts: dm.parts,
+      flat: dm.flat,
+      total: dm.total,
+      floorAdded: dm.floorAdded,
+      untrained: dm.untrained,
+      typed: de.typed,
+      isNew: j < 0,
+    };
+  }
+  // A degree must agree with a natural 20 (crit only) or 1 (critfail only) (lead reading)
+  function natOk(e, g) {
+    return e.kept === 20 ? g === 'crit' : e.kept === 1 ? g === 'critfail' : g !== 'crit' && g !== 'critfail';
+  }
+  // The crawler's last check: reroll and typed damage act only on it (B9-AC1 "the last d20", review-F2 L5)
+  function lastCheck(x, i) {
+    for (var j = x.L.length - 1; j >= 0; j--) if (x.L[j].kind === 'd20') return check(j === i);
+    check(false);
+  }
+  // The degree the GM calls (B6-AC3): a hit rolls damage on the server unless the roll was typed; a miss drops it
+  function degree(x, op) {
+    check(oneOf(op.degree, DEGREE_IDS));
+    var i = entryIndex(x, op.logId),
+      e = x.L[i],
+      g = op.degree;
+    check(e.roll && !e.applied);
+    check(natOk(e, g));
+    updEntry(x, i, { degree: g });
+    x.result.logId = e.id;
+    if (!e.roll.attack) return;
+    if (P.isHit(g)) writeDamage(x, i, null);
+    else dropDamage(x, e.id);
+  }
+  // Typed damage dice (B8): counts and ranges checked by DCCPlay.damage against the weapon's dice
+  function damageTyped(x, op) {
+    var t = op.typed;
+    check(t && typeof t === 'object' && ints(t.base) && ints(t.rank));
+    var i = entryIndex(x, op.logId),
+      e = x.L[i];
+    check(e.roll && e.roll.attack && P.isHit(e.degree) && !e.roll.untrained);
+    lastCheck(x, i);
+    writeDamage(x, i, { base: t.base.slice(), rank: t.rank.slice() });
+    check(x.result.damage);
+  }
+  // AI Favor reroll (B9-AC1): once per check, not on a natural 1, costs 1 AI Favor; Adv/Dis rerolls both dice
+  function reroll(x, op) {
+    var i = entryIndex(x, op.logId),
+      e = x.L[i];
+    check(e.roll && !e.reroll && !e.applied && e.kept !== 1 && x.r.state.aiFavor >= 1);
+    lastCheck(x, i);
+    if (dying(x.r)) fail('dying');
+    var typed = d20Typed(op.typed);
+    var d = rules(function () {
+      return P.d20({ adv: e.mode === 'adv', dis: e.mode === 'dis', rng: x.rng, typed: typed });
+    });
+    var total = d.kept + (e.total - e.kept);
+    x.r.state.aiFavor--;
+    x.label = 'AI Favor reroll';
+    var g = autoDegree(d.kept, total, e.roll.target);
+    updEntry(x, i, {
+      first: e.dice,
+      firstKept: e.kept,
+      dice: d.dice,
+      kept: d.kept,
+      total: total,
+      reroll: true,
+      typed: e.typed || !!typed,
+      degree: g,
+    });
+    dropDamage(x, e.id);
+    x.result.logId = e.id;
+  }
+
+  // ---------------------------------------------------------------- taking damage (B3, B13)
+  // [04 §1]: DR (this hit's, or the crawler's), then resist / vulnerable / immune, then whole slots. While Dying, any
+  // damage that gets through lowers the countdown by 1 (B3-AC4).
+  function hurt(x, amount, mode, dr) {
+    var r = x.r,
+      a = P.applyDamage({
+        amount: amount,
+        dr: dr === undefined ? r.state.dr : dr,
+        slotValue: P.derive(r).slotValue,
+        mode: mode,
+      });
+    if (!dying(r)) x.r = P.takeSlots(r, a.slots, x.now);
+    else if (a.afterMode > 0) x.r = P.takeSlots(r, Math.max(1, a.slots), x.now);
+    x.label = 'Take ' + plural(a.slots, 'slot') + ' (' + amount + ')';
+    x.result.slots = a.slots;
+    x.result.working = a.working;
+  }
+  function damageFields(op) {
+    check(isInt(op.amount, 0, 9999) && oneOf(op.mode, MODES) && (op.dr === undefined || isInt(op.dr, 0, 99)));
+  }
+  function damage(x, op) {
+    damageFields(op);
+    hurt(x, op.amount, op.mode, op.dr);
+  }
+  // Evade outcome (B13-AC2..AC4), applied before DR (GM ruling). The damage sheet's Evade chips send it without logId.
+  function evadeResult(x, op) {
+    damageFields(op);
+    check(oneOf(op.degree, DEGREE_IDS) && flag(op.area));
+    // A named Evade roll binds the outcome: an Evade entry, used once, the degree agreeing with its natural die and
+    // with a degree already called (lead decision, review-F2 (2)); without logId the chips apply an outcome as given
+    if (op.logId !== undefined) {
+      var i = entryIndex(x, op.logId),
+        le = x.L[i];
+      check(le.roll && le.roll.kind === 'evade' && !le.applied && natOk(le, op.degree));
+      check(!le.degree || le.degree === op.degree);
+      updEntry(x, i, { degree: op.degree, applied: true });
+    }
+    var e = P.evadeDamage({ degree: op.degree, amount: op.amount, floor: x.r.state.floor, area: !!op.area });
+    x.result.avoided = e.avoided;
+    if (!e.avoided) hurt(x, e.amount, op.mode, op.dr);
+    if (e.injury) x.r = P.addReminder(x.r, e.injury, false, x.now);
+    if (e.advantageNext) {
+      x.r = P.addReminder(x.r, ADV_NOTE, false, x.now);
+      x.result.advantageNext = true;
+    }
+    if (e.avoided) x.label = 'Evade: Advantage reminder';
+  }
+
+  // ---------------------------------------------------------------- heal, rest, dying, rounds (B3-AC4, B4, B9, B20-AC2)
+  function heal(x, op) {
+    check(isInt(op.slots, 1, 10));
+    x.r = P.heal(x.r, op.slots, x.now);
+    x.label = 'Heal ' + op.slots;
+  }
+  function restoreMana(x, op) {
+    check(op.amount === 'full' || isInt(op.amount, 1, 999));
+    x.r = P.restoreMana(x.r, op.amount, x.now);
+    x.label = op.amount === 'full' ? 'Restore mana to full' : 'Restore ' + op.amount + ' mana';
+  }
+  function rest(x, op) {
+    check(typeof op.kind === 'string' && HAS.call(RESTS, op.kind));
+    x.r = P.rest(x.r, op.kind, x.now);
+    x.label = RESTS[op.kind];
+  }
+  function dyingTick(x) {
+    check(x.r.state.dying !== null);
+    x.r = P.tickDying(x.r, x.now);
+    x.label = 'Clean Up tick';
+  }
+  function round(x, op) {
+    var a = op.action,
+      s = x.r.state;
+    check(typeof a === 'string' && HAS.call(ROUND, a));
+    x.label = ROUND[a];
+    if (a === 'combatOff') s.inCombat = false;
+    else if (a === 'extraAction') {
+      // One extra non-attack action per round for 1 AI Favor (B9-AC3)
+      if (dying(x.r)) fail('dying');
+      check(s.aiFavor >= 1 && !s.extraBought);
+      s.aiFavor--;
+      s.actions++;
+      s.extraBought = true;
+    } else {
+      if (a === 'combatOn') s.inCombat = true;
+      s.actions = 2;
+      s.extraBought = false;
+      s.evaded = false;
+    }
+  }
+  // AI Favor is awarded only by the GM (doc 12, lead decision review-F2 (1)): any raise by anyone else is forbidden
+  function favorRaise(x, was, v) {
+    if (v > was && x.actor.role !== 'gm') fail('forbidden');
+  }
+  // AI Favor and Popularity by hand (B19-AC1, B20-AC4): never below 0 (doc 12)
+  function adjust(x, op) {
+    var f = op.field,
+      s = x.r.state;
+    check(oneOf(f, ['aiFavor', 'popularity']) && (op.delta === 1 || op.delta === -1));
+    var v = s[f] + op.delta;
+    check(v >= 0 && v <= (f === 'aiFavor' ? 999 : 999999));
+    if (f === 'aiFavor') favorRaise(x, s.aiFavor, v);
+    x.label = (f === 'aiFavor' ? 'AI Favor ' : 'Popularity ') + s[f] + ' → ' + v;
+    s[f] = v;
+  }
+
+  // A skill's highest rank: 15, or its own cap (Heal 1) whatever the letter case (review-F2 L8)
+  function maxRank(n) {
+    var low = String(n).toLowerCase(),
+      k = Object.keys(MAX_RANK).filter(function (m) {
+        return m.toLowerCase() === low;
+      })[0];
+    return k ? MAX_RANK[k] : 15;
+  }
+  // ---------------------------------------------------------------- manual edits (B15, B20-AC1), a closed list of fields
+  function numEdit(key, lo, hi, name) {
+    return function (x, v) {
+      check(isInt(v, lo, hi));
+      var was = x.r.state[key];
+      x.r.state[key] = v;
+      return name + ' ' + was + ' → ' + v;
+    };
+  }
+  function textEdit(key, cap, name) {
+    return function (x, v) {
+      check(typeof v === 'string' && v.trim().length <= cap && (key !== 'name' || v.trim()));
+      x.r.identity[key] = v.trim();
+      return name;
+    };
+  }
+  function statEdit(which) {
+    return function (x, v, t) {
+      check(R.STATS.indexOf(t) >= 0 && isInt(v, 0, 999));
+      var s = x.r.stats[t],
+        was = s[which];
+      // Changing the unenhanced score moves the enhanced one by the same amount (TRACKER-UI decision)
+      if (which === 'base') s.enh = Math.max(0, Math.min(999, s.enh + (v - s.base)));
+      s[which] = v;
+      x.r.state.mana = Math.min(x.r.state.mana, x.r.stats.INT.enh);
+      return t + (which === 'base' ? ' unenhanced ' : ' enhanced ') + was + ' → ' + v;
+    };
+  }
+  function skillEdit(x, n) {
+    var sk = findSkill(x.r, n);
+    if (!sk) fail('not_found');
+    return sk;
+  }
+  var EDITS = {
+    level: numEdit('level', 1, 99, 'Level'),
+    floor: numEdit('floor', 1, 99, 'Floor'),
+    dr: numEdit('dr', 0, 999, 'DR'),
+    evadeBuff: numEdit('evadeBuff', -99, 99, 'Evade buffs'),
+    aiFavor: function (x, v) {
+      check(isInt(v, 0, 999));
+      favorRaise(x, x.r.state.aiFavor, v);
+      return numEdit('aiFavor', 0, 999, 'AI Favor')(x, v);
+    },
+    popularity: numEdit('popularity', 0, 999999, 'Popularity'),
+    mana: function (x, v) {
+      return numEdit('mana', 0, x.r.stats.INT.enh, 'Mana')(x, v);
+    },
+    // Health in slots lost (0..10): 10 starts Dying, less ends it (DCCPlay.setSlots)
+    slotsLost: function (x, v) {
+      check(isInt(v, 0, 10));
+      var was = 10 - x.r.state.slotsLost;
+      x.r = P.setSlots(x.r, 10 - v, x.now);
+      return 'Health ' + was + ' → ' + (10 - v) + ' slots';
+    },
+    standing: function (x, v) {
+      check(isInt(v, -99, 99));
+      x.r.state.standing.v = v;
+      return 'Standing modifier';
+    },
+    standingNote: function (x, v) {
+      check(typeof v === 'string' && v.length <= 120);
+      x.r.state.standing.note = v;
+      return 'Standing note';
+    },
+    name: textEdit('name', 40, 'Name'),
+    no: textEdit('no', 40, 'Crawler number'),
+    species: textEdit('species', 40, 'Species'),
+    pronouns: textEdit('pronouns', 40, 'Pronouns'),
+    'statBase:': statEdit('base'),
+    'statEnh:': statEdit('enh'),
+    'skillRank:': function (x, v, n) {
+      var sk = skillEdit(x, n);
+      check(isInt(v, 0, maxRank(n)));
+      var was = sk.rk;
+      sk.rk = v;
+      return n + ' rank ' + was + ' → ' + v;
+    },
+    'skillTick:': function (x, v, n) {
+      var sk = skillEdit(x, n);
+      check(typeof v === 'boolean' && sk.kind !== 'Passive' && n !== 'Heal');
+      sk.tick = v;
+      return n + ' tick';
+    },
+  };
+  function edit(x, op) {
+    var f = String(op.field),
+      cut = f.indexOf(':');
+    var fn = P.own(EDITS, cut < 0 ? f : f.slice(0, cut + 1));
+    check(fn);
+    x.label = fn(x, op.value, f.slice(cut + 1));
+  }
+  // Add a skill (B15-AC2): a book skill or spell takes its book stat and kind; an own skill takes the stat given
+  function skillAdd(x, op) {
+    check(typeof op.name === 'string');
+    var raw = op.name.trim(),
+      low = raw.toLowerCase();
+    var find = function (list) {
+      return list.filter(function (k) {
+        return k.toLowerCase() === low;
+      })[0];
+    };
+    var bookN = find(R.SKILL_NAMES),
+      spellN = find(R.SPELL_NAMES),
+      n = bookN || spellN || raw;
+    check(raw && raw.length <= 60 && BAD_KEYS.indexOf(n) < 0 && !hasSkill(x.r, n));
+    check(oneOf(op.stat, R.STATS.concat(['?'])) && isInt(op.rank, 0, maxRank(n)));
+    if (x.r.skills.length >= P.LIMITS.skills) fail('cap');
+    var b = bookN ? P.own(R.SKILLS, bookN) : spellN ? ['INT', 'Spell', 'Evade'] : [op.stat, 'Utility', 'GM decides'];
+    x.r.skills.push({
+      n: n,
+      rk: op.rank,
+      st: b[0],
+      kind: b[1],
+      ck: b[2],
+      tick: false,
+      src: 'Added in tracker',
+      bk: bookN || spellN ? 1 : 0,
+    });
+    x.r.state.untried = x.r.state.untried.filter(function (u) {
+      return u.toLowerCase() !== n.toLowerCase();
+    });
+    x.label = 'Add ' + n + ' at Rank ' + op.rank;
+  }
+  function skillRemove(x, op) {
+    var sk = skillEdit(x, op.name);
+    x.r.skills = x.r.skills.filter(function (s) {
+      return s !== sk;
+    });
+    delete x.r.attacks[sk.n];
+    x.label = 'Remove ' + sk.n;
+  }
+  // Reminders (B18, B14-AC2): notes once per text, injuries with their penalty (DCCPlay.addReminder)
+  function reminderAdd(x, op) {
+    check(typeof op.text === 'string');
+    var t = op.text.trim();
+    check(t && t.length <= 120 && flag(op.on));
+    x.r = P.addReminder(x.r, t, !!op.on, x.now);
+    x.label = 'Reminder: ' + t;
+  }
+  function reminderAt(x, op) {
+    check(Number.isInteger(op.index));
+    var it = x.r.state.reminders[op.index];
+    if (!it) fail('not_found');
+    return it;
+  }
+  function reminderToggle(x, op) {
+    var it = reminderAt(x, op);
+    check(typeof op.on === 'boolean' && it.pen);
+    it.on = op.on;
+    x.label = (op.on ? 'Start ' : 'Pause ') + it.t;
+  }
+  function reminderClear(x, op) {
+    var it = reminderAt(x, op);
+    x.r.state.reminders.splice(op.index, 1);
+    x.label = 'Clear ' + it.t;
+  }
+  // A weapon whose damage the GM sets (B16-AC2): die, damage stat and range
+  function customWeapon(x, op) {
+    var n = op.name;
+    check(typeof n === 'string' && BAD_KEYS.indexOf(n) < 0);
+    check(
+      oneOf(op.die, [''].concat(P.DICE_CHOICES)) &&
+        oneOf(op.stat, [''].concat(R.STATS)) &&
+        oneOf(op.range, ['Melee', 'Ranged']),
+    );
+    var sk = skillEdit(x, n),
+      info = P.attackInfo(x.r, sk);
+    check(info && info.kind === 'custom');
+    var e = { die: op.die, stat: op.stat };
+    if (op.range === 'Ranged') e.range = 'Ranged';
+    x.r.attacks[n] = e;
+    x.label = n + ' damage';
+  }
+  // Undo (B3-AC5, F2-AC5): the last change to this crawler; a player only its own seat's last change
+  function undo(x) {
+    var stack = P.own(x.s.undo, x.cid),
+      top = stack[stack.length - 1];
+    check(top);
+    if (x.actor.role !== 'gm') {
+      if (top.by !== x.actor.seat) fail('forbidden');
+      // A player can't win back AI Favor spent (a reroll, an extra action) by undoing it (lead decision, review-F2 (1))
+      check(top.rec.state.aiFavor <= x.r.state.aiFavor);
+    }
+    x.r = clone(top.rec);
+    x.undoing = true;
+    x.result.undone = top.label;
+    if (top.log) restoreLog(x, top.log);
+  }
+  // Put back the log entries an undone step changed: checks first (their damage as it is now goes), then the damage
+  // entries they had. Entries since trimmed from the 50-entry log stay gone.
+  function restoreLog(x, saved) {
+    var at = function (id) {
+      return x.L.map(function (e) {
+        return e.id;
+      }).indexOf(id);
+    };
+    saved.forEach(function (old) {
+      if (old.kind === 'damage') return;
+      var i = at(old.id);
+      if (i < 0) return;
+      x.L[i] = clone(old);
+      x.log.push(x.L[i]);
+      x.logged = true;
+      dropDamage(x, old.id);
+    });
+    saved.forEach(function (old) {
+      if (old.kind !== 'damage') return;
+      var p = at(old.of);
+      if (p < 0) return;
+      var e = clone(old);
+      x.L.splice(p + 1, 0, e);
+      x.log.push(e);
+      x.logged = true;
+      x.result.dropped = (x.result.dropped || []).filter(function (d) {
+        return d !== e.id;
+      });
+    });
+  }
+
+  // ---------------------------------------------------------------- party ops (checked on meaning, no base)
+  function readCode(x, code, id) {
+    var t = code.trim(),
+      rec = rules(function () {
+        if (t.indexOf('DCT1.') === 0) return P.importExport(code);
+        check(t.indexOf('DCC5.') === 0);
+        return P.fromCode(code, { now: x.now, id: id });
+      });
+    rec.id = id;
+    rec.owner = '';
+    rec.updated = { at: x.iso, by: x.by };
+    return rec;
+  }
+  // Import (B1): 1 to 4 DCC5. or DCT1. codes, all or nothing, at most 12 crawlers. `replace` (this-device mode's
+  // "Replace" answer, B1-AC4) puts one code over an existing crawler, keeping its id, as an undoable change.
+  function importOp(x, op) {
+    var codes = op.codes,
+      list = x.s.crawlers;
+    check(Array.isArray(codes) && codes.length >= 1 && codes.length <= CAPS.codes);
+    check(
+      codes.every(function (c) {
+        return typeof c === 'string';
+      }),
+    );
+    if (op.replace !== undefined) return replaceCrawler(x, op);
+    if (list.length + codes.length > CAPS.crawlers) fail('cap');
+    var base = 'c' + x.now.toString(36) + x.s.version.toString(36);
+    var recs = codes.map(function (code, n) {
+      return readCode(x, code, base + 'n' + n);
+    });
+    x.result.ids = [];
+    recs.forEach(function (r) {
+      list.push({ rec: r, ver: x.s.version, owner: '' });
+      put(x.s.logs, r.id, []);
+      put(x.s.undo, r.id, []);
+      x.changed.push(r.id);
+      x.result.ids.push(r.id);
+    });
+  }
+  // One code over an existing crawler, keeping its id, owner and log; the old record is an undo step
+  function replaceCrawler(x, op) {
+    var at = findIndex(x.s, op.replace);
+    if (at < 0) fail('not_found');
+    check(op.codes.length === 1);
+    var old = x.s.crawlers[at],
+      rec = readCode(x, op.codes[0], old.rec.id);
+    pushUndo(x, old.rec, 'Replace from code');
+    x.s.crawlers[at] = { rec: rec, ver: x.s.version, owner: old.owner };
+    x.changed.push(rec.id);
+    x.result.ids = [rec.id];
+  }
+  function partyIndex(x, op) {
+    var i = findIndex(x.s, op.cid);
+    if (i < 0) fail('not_found');
+    return i;
+  }
+  function setOwner(x, i, owner) {
+    var c = x.s.crawlers[i];
+    x.s.crawlers[i] = { rec: c.rec, ver: x.s.version, owner: owner };
+    x.changed.push(c.rec.id);
+  }
+  function remove(x, op) {
+    var c = x.s.crawlers.splice(partyIndex(x, op), 1)[0];
+    delete x.s.logs[c.rec.id];
+    delete x.s.undo[c.rec.id];
+    x.result.removed = [c.rec.id];
+  }
+  function release(x, op) {
+    setOwner(x, partyIndex(x, op), '');
+  }
+  function claim(x, op) {
+    var i = partyIndex(x, op);
+    if (x.s.crawlers[i].owner) fail('taken');
+    // A seat holds at most one crawler (lead decision, review-F2 (4))
+    if (
+      x.s.crawlers.some(function (c) {
+        return c.owner === x.actor.seat;
+      })
+    )
+      fail('taken');
+    setOwner(x, i, x.actor.seat);
+  }
+  function rename(x, op) {
+    check(typeof op.name === 'string');
+    var n = op.name.trim();
+    check(n && n.length <= 40);
+    x.s.name = n;
+  }
+
+  var CRAWLER = {
+    roll: roll,
+    degree: degree,
+    damageTyped: damageTyped,
+    reroll: reroll,
+    evadeResult: evadeResult,
+    damage: damage,
+    heal: heal,
+    restoreMana: restoreMana,
+    rest: rest,
+    dyingTick: dyingTick,
+    round: round,
+    adjust: adjust,
+    edit: edit,
+    skillAdd: skillAdd,
+    skillRemove: skillRemove,
+    reminderAdd: reminderAdd,
+    reminderToggle: reminderToggle,
+    reminderClear: reminderClear,
+    customWeapon: customWeapon,
+    undo: undo,
+  };
+  var PARTY = { import: importOp, remove: remove, release: release, claim: claim, rename: rename };
+
+  /** Apply one op. Returns { state, changed: [cid], log: [entry], result } or throws Error(code) with no change. */
+  function applyOp(state, op, ctx) {
+    check(op && typeof op === 'object');
+    var t = op.type,
+      crawlerOp = typeof t === 'string' && HAS.call(CRAWLER, t);
+    check(crawlerOp || (typeof t === 'string' && HAS.call(PARTY, t)));
+    var x = begin(state, ctx);
+    if (crawlerOp) {
+      openCrawler(x, op);
+      CRAWLER[t](x, op);
+      closeCrawler(x);
+    } else PARTY[t](x, op);
+    return { state: x.s, changed: x.changed, log: x.log, result: x.result };
+  }
+
+  /** A party state holding these records, each once, unclaimed, with an empty log and undo. */
+  function newState(records, now) {
+    var s = { version: 0, crawlers: [], logs: {}, undo: {} };
+    records.forEach(function (r) {
+      s.crawlers.push({ rec: clone(r), ver: 0, owner: '' });
+      put(s.logs, r.id, []);
+      put(s.undo, r.id, []);
+    });
+    return s;
+  }
+
+  return {
+    OPS: OPS,
+    CAPS: CAPS,
+    SPELL_UPGRADE: SPELL_UPGRADE,
+    applyOp: applyOp,
+    newState: newState,
+    rankDieOf: rankDieOf,
+  };
+})();
+if (typeof module === 'object' && module.exports) module.exports = DCCActions;

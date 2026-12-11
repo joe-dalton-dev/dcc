@@ -3,7 +3,7 @@
 //   dist/site/                 the Workers' static assets (spec E5, F1)
 //     index.html, holding.html, maintenance.html, site.css, favicon.svg, fonts/   copied from src/site/
 //     builder/  index.html builder.js builder.css pdf.css                          copied from src/builder/
-//     tracker/  index.html tracker.js tracker.css                                  copied from src/tracker/
+//     tracker/  index.html local.js tracker.js tracker.css                            copied from src/tracker/
 //     js/dcc-rules.js   the shared rules modules joined, unchanged and in order (RULES_MODULES)
 //     js/dom.js         src/shared/dom.js
 //     vendor/           the PDF libraries, byte for byte from vendor/node_modules (pinned by vendor/package-lock.json)
@@ -24,14 +24,13 @@ const DIST = join(ROOT, 'dist');
 const SITE = join(DIST, 'site');
 
 // The shared modules, in load order. Each is a plain script defining one global (and module.exports under Node).
-// Extension point: Workstream F2 adds 'src/rules/actions.js' (DCCActions) at the end of both lists.
-const RULES_MODULES = ['src/rules/rules.js', 'src/rules/play.js', 'src/rules/samples.js'];
-const RULES_GLOBALS = ['DCCRules', 'DCCPlay', 'DCCSamples'];
+const RULES_MODULES = ['src/rules/rules.js', 'src/rules/play.js', 'src/rules/samples.js', 'src/rules/actions.js'];
+const RULES_GLOBALS = ['DCCRules', 'DCCPlay', 'DCCSamples', 'DCCActions'];
 
 // The served pages and their files (spec F1-AC1, Interfaces)
 const PAGES = {
   builder: ['index.html', 'builder.js', 'builder.css', 'pdf.css'],
-  tracker: ['index.html', 'tracker.js', 'tracker.css'],
+  tracker: ['index.html', 'local.js', 'tracker.js', 'tracker.css'],
 };
 
 // Self-hosted PDF libraries: served path -> file in vendor/node_modules (byte-identical copies)

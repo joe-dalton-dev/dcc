@@ -258,44 +258,45 @@ var DCCPlay = (function () {
     };
   }
 
+  // `now` (epoch ms) from the caller; DCCActions always passes ctx.now, so applyOp never reads the clock (F2-AC1)
   function touch(r, now) { r.updated = { at: nowIso(now), by: 'this device' }; return r; }
 
   // Healing [04 §2]: in slots, never above 10; healing at least 1 slot ends Dying (and a countdown-over mark: the GM healed them)
-  function heal(rec, slots) {
+  function heal(rec, slots, now) {
     var r = clone(rec), n = int(slots, 0, 10, 0);
     if (n < 1) return r;
     r.state.slotsLost = Math.max(0, r.state.slotsLost - n);
     r.state.dying = null; r.state.dead = false;
-    return touch(r);
+    return touch(r, now);
   }
   // Taking slots [04 §1]: at 0 slots -> Dying, countdown = CON mod; damage while Dying -> countdown -1 (0 -> dead)
-  function takeSlots(rec, slots) {
+  function takeSlots(rec, slots, now) {
     var r = clone(rec), n = int(slots, 0, 9999, 0);
     if (n < 1) return r;
     if (r.state.dying !== null && r.state.dying !== undefined) {
       r.state.dying = Math.max(0, r.state.dying - 1);
       if (r.state.dying === 0) r.state.dead = true;
-      return touch(r);
+      return touch(r, now);
     }
     r.state.slotsLost = Math.min(10, r.state.slotsLost + n);
     if (r.state.slotsLost >= 10) r.state.dying = Math.max(1, derive(r).mods.CON);
-    return touch(r);
+    return touch(r, now);
   }
   // Set slots directly (manual edit, B15): 0 starts Dying, more than 0 ends it
-  function setSlots(rec, slotsNow) {
+  function setSlots(rec, slotsNow, now) {
     var r = clone(rec), n = int(slotsNow, 0, 10, 10);
     r.state.slotsLost = 10 - n;
     if (n === 0) { if (r.state.dying === null) r.state.dying = Math.max(1, derive(r).mods.CON); }
     else { r.state.dying = null; r.state.dead = false; }
-    return touch(r);
+    return touch(r, now);
   }
   // Clean Up tick [04 §1]: countdown -1; at 0 the crawler is dead (lead decision; GM has the final word)
-  function tickDying(rec) {
+  function tickDying(rec, now) {
     var r = clone(rec);
     if (r.state.dying === null || r.state.dying === undefined) return r;
     r.state.dying = Math.max(0, r.state.dying - 1);
     if (r.state.dying === 0) r.state.dead = true;
-    return touch(r);
+    return touch(r, now);
   }
   function capMana(r) { var mx = r.stats.INT.enh; r.state.mana = Math.max(0, Math.min(mx, r.state.mana)); return r; }
   // Remove the first reminder named t (or all of them)
@@ -309,29 +310,29 @@ var DCCPlay = (function () {
   // Rest [04 §3]: calm hour +1 slot +5 mana; short +5 slots + half max mana (down), ends a Minor Injury;
   // long: full, ends Fatigued, a Major Injury and a Long-Term Minor Injury; full day: full, ends a Long-Term Major Injury.
   // Rests clear the injuries they end automatically (GM ruling, mockup review). Longer rests include what shorter ones end.
-  function rest(rec, kind) {
+  function rest(rec, kind, now) {
     var r = clone(rec), mx = r.stats.INT.enh;
-    if (kind === 'hour') { r = heal(r, 1); r.state.mana += 5; }
-    else if (kind === 'short') { r = heal(r, 5); r.state.mana += Math.floor(mx / 2); endReminder(r, 'Minor Injury'); }
+    if (kind === 'hour') { r = heal(r, 1, now); r.state.mana += 5; }
+    else if (kind === 'short') { r = heal(r, 5, now); r.state.mana += Math.floor(mx / 2); endReminder(r, 'Minor Injury'); }
     else if (kind === 'long' || kind === 'day') {
-      r = heal(r, 10); r.state.mana = mx;
+      r = heal(r, 10, now); r.state.mana = mx;
       endReminder(r, 'Minor Injury'); endReminder(r, 'Major Injury'); endReminder(r, 'Long-Term Minor Injury'); endReminder(r, 'Fatigued', true);
       if (kind === 'day') endReminder(r, 'Long-Term Major Injury');
     } else throw new Error('kind');
-    return touch(capMana(r));
+    return touch(capMana(r), now);
   }
   // Spells spend mana when cast [02 §4]; short mana blocks (SPEC B5-AC4)
-  function spendMana(rec, n) {
+  function spendMana(rec, n, now) {
     var k = int(n, 0, 9999, 0);
     if (rec.state.mana < k) throw new Error('mana');
     var r = clone(rec); r.state.mana -= k;
-    return touch(r);
+    return touch(r, now);
   }
   // Restore mana (SPEC B20-AC2, C1-AC2): an amount or 'full'; never above max (INT) [04 §3]
-  function restoreMana(rec, n) {
+  function restoreMana(rec, n, now) {
     var r = clone(rec);
     r.state.mana = n === 'full' ? r.stats.INT.enh : r.state.mana + int(n, 0, 9999, 0);
-    return touch(capMana(r));
+    return touch(capMana(r), now);
   }
 
   // Injury reminder names (Minor, Major and the two Long-Term ones) [04 §2]
@@ -487,22 +488,22 @@ var DCCPlay = (function () {
     return out;
   }
   // Add a reminder (review R-B1): a note without a penalty is kept once per text; injuries may stack (Fatigued stacks); list capped
-  function addReminder(rec, t, on) {
+  function addReminder(rec, t, on, now) {
     var r = clone(rec), text = String(t || '').trim().slice(0, 120);
     if (!text) return r;
     var pen = own(INJURIES, text) || 0;
     if (!pen && r.state.reminders.some(function (x) { return x.t === text; })) return r;
     r.state.reminders.push({ t: text, pen: pen, on: !!on && !!pen });
     r.state.reminders = capReminders(r.state.reminders);
-    return touch(r);
+    return touch(r, now);
   }
   // Tried untrained [01 §3]: a de-duplicated set, newest kept when over the cap (review R-B1)
-  function addUntried(rec, name) {
+  function addUntried(rec, name, now) {
     var r = clone(rec), n = String(name || '').trim().slice(0, 60);
     if (!n || r.state.untried.some(function (u) { return u.toLowerCase() === n.toLowerCase(); })) return r;
     r.state.untried.push(n);
     if (r.state.untried.length > LIMITS.untried) r.state.untried = r.state.untried.slice(-LIMITS.untried);
-    return touch(r);
+    return touch(r, now);
   }
   // A record from this device's own storage (review R-B1): never discarded for breaking a limit; returns {rec, notes}
   function loadStored(raw) {

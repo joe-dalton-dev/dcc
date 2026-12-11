@@ -1,4 +1,5 @@
 'use strict';
+/* global LocalStore, DCCActions */
 // ---------------------------------------------------------------- basics
 const R = DCCRules,
   P = DCCPlay,
@@ -22,7 +23,6 @@ const toInt = (v, d) => {
 };
 const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
 let rng = Math.random;
-const rnd = () => rng();
 
 // ---------------------------------------------------------------- storage (try/catch everywhere; a failed write shows the banner)
 const KEY = 'dccTracker.v1.',
@@ -144,11 +144,33 @@ function cleanEntry(e) {
     firstKept: null,
     terms,
     total: e.total,
-    degree: typeof e.degree === 'string' && P.DEGREES.some((d) => d.label === e.degree) ? e.degree : '',
+    // Degrees are stored by id (F2); a stage 1 log stored the label
+    degree: (P.DEGREES.find((d) => d.id === e.degree || d.label === e.degree) || { id: '' }).id,
     typed: e.typed === true,
     reroll: e.reroll === true,
     mod: int(e.mod, -999, 999) ? e.mod : 0,
+    by: str(e.by, 40) || '',
   };
+  // What DCCActions needs to call a degree or reroll on this entry later (F2): the roll's subject and target
+  const ro = e.roll;
+  if (
+    ro &&
+    typeof ro === 'object' &&
+    ['skill', 'attack', 'spell', 'stat', 'evade'].indexOf(ro.kind) >= 0 &&
+    str(ro.name, 60)
+  )
+    out.roll = {
+      kind: ro.kind,
+      name: str(ro.name, 60),
+      untrained: ro.untrained === true,
+      attack: ro.attack === true,
+      target: int(ro.target, 0, 99) ? ro.target : null,
+    };
+  const dice = (v) => Array.isArray(v) && v.length <= 8 && v.every((x) => int(x, 1, 100));
+  if (e.kind === 'damage' && str(e.of, 40) && e.rolls && dice(e.rolls.base) && dice(e.rolls.rank)) {
+    out.of = e.of;
+    out.rolls = { base: e.rolls.base.slice(), rank: e.rolls.rank.slice() };
+  }
   if (e.kind === 'd20') {
     if (['normal', 'adv', 'dis'].indexOf(e.mode) < 0 || !d20s(e.dice)) return null;
     out.mode = e.mode;
@@ -177,6 +199,23 @@ function readLog(id) {
 let recs = [],
   logs = Object.create(null),
   undos = Object.create(null);
+// This-device store (spec F2-AC6): every crawler change is a DCCActions op, applied by LocalStore with this page's dice.
+// recs, logs (newest first, as stage 1 keeps them) and undos are read-only views of its state, rebuilt by sync().
+const store = LocalStore.create({
+  rng: () => rng(),
+  now: () => Date.now(),
+  actor: { role: 'gm', seat: 'device', label: 'this device' },
+});
+function sync() {
+  const st = store.state();
+  recs = st.crawlers.map((c) => c.rec);
+  logs = Object.create(null);
+  undos = Object.create(null);
+  recs.forEach((r) => {
+    logs[r.id] = (own(st.logs, r.id) || []).slice().reverse();
+    undos[r.id] = own(st.undo, r.id) || [];
+  });
+}
 const ui = {
   tab: 'party',
   cur: null,
@@ -252,10 +291,12 @@ function load() {
       ib = order.indexOf(b.id);
     return (ia < 0 ? 1e9 : ia) - (ib < 0 ? 1e9 : ib);
   });
-  recs = found;
-  recs.forEach((r) => {
-    logs[r.id] = readLog(r.id) || [];
+  const stored = Object.create(null);
+  found.forEach((r) => {
+    stored[r.id] = (readLog(r.id) || []).slice().reverse();
   });
+  store.load(found, stored);
+  sync();
   ui.cur = recs.some((r) => r.id === u.cur) ? u.cur : recs[0] ? recs[0].id : null;
   ui.tab =
     ['party', 'status', 'roll', 'log', 'edit'].indexOf(u.tab) >= 0 && (ui.cur || u.tab === 'party' || u.tab === 'log')
@@ -266,68 +307,60 @@ function load() {
 }
 const cur = () => recs.find((r) => r.id === ui.cur) || null;
 
-// Every change to a crawler goes through here: undo keeps the previous record, then it saves straight away (B11-AC1, B3-AC5, B15-AC3).
+// Every change to a crawler is an op through the store (F2-AC6, B11-AC1, B3-AC5, B15-AC3), saved straight away.
 // A crawler changed in another tab is never overwritten (review R-B3): the change is refused and the conflict banner offers Reload.
-function commit(next, label) {
-  if (stale(next.id)) {
-    conflict = { id: next.id, name: next.identity.name };
-    return false;
+const LOG_OPS = ['roll', 'degree', 'reroll', 'damageTyped', 'evadeResult'];
+const REFUSED = {
+  mana: 'Not enough mana.',
+  dying: "A Dying crawler can't do that.",
+  cap: 'That is over the limit.',
+  forbidden: "That isn't allowed here.",
+};
+function doOp(op) {
+  const id = op.cid !== undefined ? op.cid : op.replace;
+  if (id !== undefined && stale(id)) {
+    const r = recs.find((x) => x.id === id);
+    conflict = { id, name: r ? r.identity.name : '' };
+    return null;
   }
-  const i = recs.findIndex((r) => r.id === next.id);
-  if (i >= 0) {
-    (undos[next.id] = undos[next.id] || []).push({ rec: recs[i], label });
-    if (undos[next.id].length > 100) undos[next.id].shift();
-    recs[i] = next;
-  } else recs.push(next);
-  next.updated = { at: new Date().toISOString(), by: 'this device' };
-  saveRec(next);
-  return true;
+  if (id !== undefined && LOG_OPS.indexOf(op.type) >= 0) freshLog(id);
+  let out;
+  try {
+    out = store.applyNow(op);
+  } catch (e) {
+    toast(own(REFUSED, e && e.message) || "That can't be done right now.");
+    return null;
+  }
+  sync();
+  out.changed.forEach((cid) => {
+    const r = recs.find((x) => x.id === cid);
+    if (r) saveRec(r);
+  });
+  const touched = new Set(out.log.map((e) => e.cid));
+  if (out.result.dropped && id !== undefined) touched.add(id);
+  touched.forEach((cid) => saveLog(cid));
+  (out.result.removed || []).forEach((cid) => {
+    lsDel(KEY + 'crawler.' + cid);
+    lsDel(KEY + 'log.' + cid);
+    delete known[cid];
+  });
+  return out;
 }
 function undo() {
   const c = cur();
   if (!c) return;
   const st = undos[c.id];
   if (!st || !st.length) return;
-  if (stale(c.id)) {
-    conflict = { id: c.id, name: c.identity.name };
-    return;
-  }
-  const u = st.pop();
-  const i = recs.findIndex((r) => r.id === c.id);
-  const back = clone(u.rec);
-  back.updated = { at: new Date().toISOString(), by: 'this device' };
-  recs[i] = back;
-  saveRec(back);
+  const label = st[st.length - 1].label;
+  if (!doOp({ type: 'undo', cid: c.id })) return;
   res = null;
-  toast('Undone: ' + u.label);
+  toast('Undone: ' + label);
 }
+// Another tab may have added to this crawler's log: read it again before an op that writes the log
 function freshLog(cid) {
-  if (!storageBlocked) {
-    const l = readLog(cid);
-    if (l) logs[cid] = l;
-  }
-  return (logs[cid] = logs[cid] || []);
-}
-function addLog(cid, e) {
-  const l = freshLog(cid);
-  e.id = 'l' + Date.now().toString(36) + Math.floor(Math.random() * 1e6).toString(36);
-  e.t = Date.now();
-  e.cid = cid;
-  l.unshift(e);
-  if (l.length > 50) l.length = 50;
-  saveLog(cid);
-  return e;
-}
-function updLog(cid, id, patch) {
-  const e = freshLog(cid).find((x) => x.id === id);
-  if (e) {
-    Object.assign(e, patch);
-    saveLog(cid);
-  }
-}
-function dropLog(cid, id) {
-  logs[cid] = freshLog(cid).filter((x) => x.id !== id);
-  saveLog(cid);
+  if (storageBlocked) return;
+  const l = readLog(cid);
+  if (l) store.setLog(cid, l.slice().reverse());
 }
 // Two tabs (review R-B3): another tab's change refreshes this one
 window.addEventListener('storage', (e) => {
@@ -337,9 +370,8 @@ window.addEventListener('storage', (e) => {
       i = recs.findIndex((r) => r.id === id);
     if (e.newValue === null) {
       if (i >= 0) {
-        recs.splice(i, 1);
-        delete logs[id];
-        delete undos[id];
+        store.dropRecord(id);
+        sync();
         delete known[id];
         if (ui.cur === id) {
           ui.cur = recs[0] ? recs[0].id : null;
@@ -350,13 +382,10 @@ window.addEventListener('storage', (e) => {
     } else {
       try {
         const L = P.loadStored(JSON.parse(e.newValue));
-        if (i >= 0) recs[i] = L.rec;
-        else {
-          recs.push(L.rec);
-          logs[id] = readLog(id) || [];
-        }
+        store.setRecord(L.rec);
+        if (i < 0) store.setLog(id, (readLog(id) || []).slice().reverse());
+        sync();
         known[id] = L.rec.updated.at;
-        undos[id] = [];
       } catch (x) {
         return;
       }
@@ -367,7 +396,8 @@ window.addEventListener('storage', (e) => {
   } else if (e.key.indexOf(KEY + 'log.') === 0) {
     const id = e.key.slice((KEY + 'log.').length);
     if (recs.some((r) => r.id === id)) {
-      logs[id] = readLog(id) || [];
+      store.setLog(id, (readLog(id) || []).slice().reverse());
+      sync();
       if (ui.tab === 'log') render();
     }
   }
@@ -442,7 +472,8 @@ function attackText(c, sk) {
   const hit = sk.rk + statModOf(c, sk.kind === 'Spell' ? 'INT' : sk.st);
   if (info.kind === 'custom' && info.unset) return `d20 ${sg(hit)} · damage not set yet`;
   const dm = info.dmgStat ? statModOf(c, info.dmgStat) : null;
-  const dmg = `${info.baseDie} + ${R.rankDie(sk.rk)}${dm !== null ? ' + ' + dm : ''}${info.dmgType ? ' ' + info.dmgType : ''}`;
+  const rd = DCCActions.rankDieOf(sk);
+  const dmg = `${info.baseDie}${rd ? ' + ' + rd : ''}${dm !== null ? ' + ' + dm : ''}${info.dmgType ? ' ' + info.dmgType : ''}`;
   return `d20 ${sg(hit)} · ${info.kind === 'spell' ? info.mana + ' mana · ' : ''}${dmg}`;
 }
 
@@ -637,7 +668,7 @@ function doImport() {
           if (pr.length) warn = rec.identity.name + ': ' + pr.join(' ');
         } catch (x) {}
       }
-      ok.push({ rec, n: i + 1, warn });
+      ok.push({ rec, n: i + 1, warn, code });
     } catch (e) {
       const m = /^([A-Z]{2,4}\d+)\./.exec(code);
       const why =
@@ -675,22 +706,19 @@ function next() {
       prompt = { type: 'cw', q, weapon: w, cw: { die: '1d6', stat: 'STR', range: 'Melee' } };
       return;
     }
-    if (q.replace) {
-      const old = recs.find((r) => r.id === q.replace);
-      q.rec.id = old.id;
-      commit(q.rec, 'Replace from code');
-      ui.done.replaced++;
-    } else {
-      recs.push(q.rec);
-      q.rec.updated = { at: new Date().toISOString(), by: 'this device' };
-      saveRec(q.rec);
-      logs[q.rec.id] = [];
-      ui.done.added++;
-    }
-    ui.cur = q.rec.id;
+    // The record itself comes from the import op (F2-AC6); the one decoded here was the preview for the prompts
+    const op = { type: 'import', codes: [q.code] };
+    if (q.replace) op.replace = q.replace;
+    const out = doOp(op);
+    queue.shift();
+    if (!out) continue;
+    const id = out.result.ids[0];
+    (q.cws || []).forEach((w) => doOp(Object.assign({ type: 'customWeapon', cid: id }, w)));
+    if (q.replace) ui.done.replaced++;
+    else ui.done.added++;
+    ui.cur = id;
     res = null;
     if (q.warn) ui.done.warn = (ui.done.warn || []).concat(q.warn);
-    queue.shift();
   }
   prompt = null;
   const d = ui.done,
@@ -757,7 +785,7 @@ function statusHtml(c) {
         ? `<div class="pips" aria-label="Actions locked"><span class="u-op35 pip"></span><span class="u-op35 pip"></span><span class="sm mut">actions locked</span></div><span class="vh" ${tid('action-pips')} data-left="${st.actions}"></span><span class="vh" ${tid('actions-left')}>${st.actions} of ${2 + (st.extraBought ? 1 : 0)} left</span>`
         : `<div class="pips" aria-label="${st.actions} actions left" ${tid('action-pips')} data-left="${st.actions}">${Array.from({ length: Math.max(st.actions, 2 + (st.extraBought ? 1 : 0)) }, (_, i) => `<span class="pip${i < st.actions ? ' f' : ''}"></span>`).join('')}<span class="num" ${tid('actions-left')}>${st.actions} of ${2 + (st.extraBought ? 1 : 0)} left</span></div>`
     }
-    <p class="sm mut">${st.inCombat ? 'Attacks, spells, Heal and the first Evade each round spend a pip.' : 'Switch on In combat and rolls spend pips for you.'}</p>
+    <p class="sm mut">${st.inCombat ? 'Rolls, Heal and the first Evade each round spend a pip.' : 'Switch on In combat and rolls spend pips for you.'}</p>
     <div class="g2"><button class="btn" data-act="new-round" ${tid('new-round')}>New round</button><button class="btn col" data-act="extra" ${tid('extra-action')} ${st.aiFavor < 1 || st.extraBought || cantAct(c) ? 'disabled' : ''}>+1 action<small>costs 1 AI Favor, no attack</small></button></div></div>
   <div class="qb">
     <button class="btn red" data-act="open-damage" ${tid('open-damage')}>Take damage</button><button class="btn" data-act="open-heal" ${tid('open-heal')}>Heal</button><button class="btn" data-act="open-rest" ${tid('open-rest')}>Rest</button>
@@ -800,15 +828,7 @@ function healBlockReason(c) {
   if (c.state.mana < 1) return `Needs 1 mana. ${sname(c)} has 0 of ${P.derive(c).maxMana}.`;
   return '';
 }
-function spendPip(r, note) {
-  if (!r.state.inCombat) return '';
-  if (r.state.actions > 0) {
-    r.state.actions--;
-    return '';
-  }
-  return 'No actions left this round (not blocked).';
-}
-// Heal [02 §4]: 1 mana, self only, 2 slots, Interrupt; no roll, no tick (mockup Q11)
+// Heal [02 §4]: 1 mana, self only, 2 slots, Interrupt; no roll, no tick (mockup Q11). The op is a `roll` of the spell Heal.
 function castHeal() {
   const c = cur();
   if (!c) return;
@@ -817,12 +837,22 @@ function castHeal() {
     toast(why);
     return;
   }
-  let r = P.spendMana(c, 1);
-  r = P.heal(r, 2);
-  const n = spendPip(r);
-  commit(r, 'Cast Heal: −1 mana, +2 slots');
-  ui.healMsg = `Cast Heal: −1 mana, +2 slots → ${P.derive(r).slotsNow}/10 · ${r.state.mana}/${P.derive(r).maxMana} mana`;
-  toast(ui.healMsg + (n ? ' · ' + n : ''));
+  const out = doOp({
+    type: 'roll',
+    cid: c.id,
+    kind: 'spell',
+    name: 'Heal',
+    untrained: false,
+    adv: false,
+    dis: false,
+    mod: 0,
+    target: null,
+  });
+  if (!out) return;
+  const r = cur(),
+    d = P.derive(r);
+  ui.healMsg = `Cast Heal: −1 mana, +2 slots → ${d.slotsNow}/10 · ${r.state.mana}/${d.maxMana} mana`;
+  toast(ui.healMsg + (out.result.note ? ' · ' + out.result.note : ''));
 }
 
 // ---------------------------------------------------------------- 3 roll (B5-B9, B13, B14, B16, B18)
@@ -965,12 +995,6 @@ function subject(c) {
   }
   return out;
 }
-function termText(terms, mod, standing) {
-  let t = terms.filter(([v, l]) => v && l !== undefined).map(([v, l]) => `${sgs(v)}${l ? ' ' + l : ''}`);
-  if (mod) t.push(`${sgs(mod)} mod`);
-  if (standing) t.push(`${sgs(standing)} standing`);
-  return t.join(' ');
-}
 function rollHtml(c) {
   const d = P.derive(c);
   const sj = subject(c);
@@ -1084,55 +1108,24 @@ function doRoll() {
     }
   }
   const mod = clamp(toInt(rs.mod, 0), -99, 99);
-  let chk;
-  try {
-    chk = P.check({
-      rank: sj.rank,
-      statMod: sj.statMod,
-      mod,
-      standing: d.standing,
-      adv: rs.adv,
-      dis: rs.dis,
-      untrained: !!sj.untrained,
-      rng: rnd,
-      typed,
-    });
-  } catch (e) {
-    rs.err = D20MSG;
-    return;
-  }
-  let r = clone(c),
-    label = 'Roll: ' + sj.title,
-    ticked = null,
-    untr = null,
-    note = '';
-  if (sj.isSpell) {
-    r = P.spendMana(r, sj.mana);
-    label = `Cast ${sj.name}: −${sj.mana} mana`;
-  }
-  if (sj.kind === 'attack' || sj.kind === 'spell') note = spendPip(r);
-  if (sj.kind === 'evade' && !r.state.evaded) {
-    note = spendPip(r);
-    if (r.state.inCombat) r.state.evaded = true;
-  }
-  // Advancement tick [02 §8]: any check with a skill on the sheet; never Passive skills or Heal (B7-AC1)
-  if (sj.sk && !sj.untrained && sj.sk.kind !== 'Passive' && sj.sk.n !== 'Heal') {
-    const s = r.skills.find((x) => x.n === sj.sk.n);
-    if (s && !s.tick) {
-      s.tick = true;
-    }
-    ticked = sj.sk.n;
-  }
-  // Tried untrained, Floors 1-2 [01 §3] (B7-AC2): a de-duplicated, capped set
-  if (sj.untrained && !sj.sk) {
-    r = P.addUntried(r, sj.name);
-    untr = sj.name;
-  }
-  if (JSON.stringify(r.state) !== JSON.stringify(c.state) || JSON.stringify(r.skills) !== JSON.stringify(c.skills))
-    commit(r, label);
-  rs.note = note;
-  const target = rs.target === '' ? null : toInt(rs.target, null);
-  const terms = termText(sj.terms, mod, d.standing);
+  const tg = rs.target === '' ? null : toInt(rs.target, null);
+  const target = tg === null ? null : clamp(tg, 0, 99);
+  const op = {
+    type: 'roll',
+    cid: c.id,
+    kind: sj.kind,
+    name: sj.name,
+    untrained: !!sj.untrained && !sj.sk,
+    adv: rs.adv,
+    dis: rs.dis,
+    mod,
+    target,
+  };
+  if (typed) op.typed = { d20: typed };
+  const out = doOp(op);
+  if (!out) return;
+  const e = out.log.find((x) => x.kind === 'd20');
+  rs.note = out.result.note || '';
   // The per-roll modifier resets after every roll (the standing modifier is the persistent one); typed values are cleared (R-B4)
   rs.mod = '0';
   rs.t1 = '';
@@ -1154,7 +1147,7 @@ function doRoll() {
       terms: sj.terms,
       skn: sj.sk ? sj.sk.n : null,
     },
-    chk,
+    chk: chkOf(e),
     mod,
     standing: d.standing,
     target,
@@ -1162,67 +1155,46 @@ function doRoll() {
     typedMode: !!rs.typed,
     rerolled: false,
     first: null,
-    ticked,
-    untr,
-    degree: null,
+    ticked: out.result.ticked,
+    untr: out.result.untried,
+    degree: e.degree || null,
     dmg: null,
     dmgLog: null,
     dmgTyping: false,
     dmgErr: '',
     noggin: null,
     advRem: false,
-    terms,
+    terms: e.terms,
+    logId: e.id,
   };
-  autoDegree();
-  const e = addLog(c.id, {
-    who: sname(c),
-    what: sj.title,
-    kind: 'd20',
-    mode: chk.roll.mode,
-    dice: chk.roll.dice,
-    kept: chk.roll.kept,
-    first: null,
-    terms,
-    total: chk.total,
-    degree: res.degree ? P.degreeLabel(res.degree) : '',
-    typed: !!typed,
-    reroll: false,
-    mod,
-  });
-  res.logId = e.id;
-  if (res.degree) afterDegree();
+  // A degree known at once (a target, or a natural 20 or 1) on a hit rolls its damage, as a tapped one does
+  if (res.degree && res.sj.isAttack && P.isHit(res.degree)) afterDegree();
 }
-function autoDegree() {
-  const n = res.chk.natural;
-  if (n === 20) res.degree = 'crit';
-  else if (n === 1) res.degree = 'critfail';
-  else if (res.target !== null) res.degree = P.degree(res.chk.total, res.target, n);
-  else res.degree = null;
-}
-// Degree chosen (tapped or by target): drive damage (B6-AC3, B5-AC3)
+const chkOf = (e) => ({ roll: { dice: e.dice, kept: e.kept, mode: e.mode }, natural: e.kept, total: e.total });
+// Degree chosen (tapped or by target): the `degree` op records it and rolls, keeps or drops the damage (B6-AC3, B5-AC3)
 function afterDegree() {
   const c = cur();
-  if (!c || !res) return;
-  updLog(c.id, res.logId, { degree: res.degree ? P.degreeLabel(res.degree) : '' });
-  if (!res.sj.isAttack) return;
-  if (P.isHit(res.degree)) {
-    if (!res.dmg) {
-      const sp = dmgSpec(c);
-      if (res.typedMode && sp && !sp.untrained && !sp.unset) {
-        res.dmg = { pending: true, spec: sp, parts: [] };
-        res.dmgTyping = true;
-        res.dmgErr = '';
-      } else rollDamage(c, null);
-    } else if (res.dmg.pending) {
-      res.dmg.spec = dmgSpec(c) || res.dmg.spec;
-    } else recomputeDamage(c);
-  } else if (res.dmg) {
-    if (res.dmgLog) dropLog(c.id, res.dmgLog);
+  if (!c || !res) return null;
+  const out = doOp({ type: 'degree', cid: c.id, logId: res.logId, degree: res.degree });
+  if (!out || !res.sj.isAttack) return out;
+  const r = out.result;
+  if (!P.isHit(res.degree)) {
     res.dmg = null;
     res.dmgLog = null;
     res.noggin = null;
     res.dmgTyping = false;
-  }
+  } else if (r.unset) res.dmg = { unset: true };
+  else if (r.pending) {
+    res.dmg = { pending: true, spec: dmgSpec(cur()), parts: [] };
+    res.dmgTyping = true;
+    res.dmgErr = '';
+  } else setDmg(r, dmgSpec(cur()));
+  return out;
+}
+function setDmg(r, sp) {
+  res.dmg = Object.assign({}, r.damage, { spec: sp });
+  res.dmgLog = r.damageLogId;
+  if (r.damage.isNew) res.noggin = res.sj.skn === 'Noggin Nocker' ? 'ask' : null;
 }
 // The damage dice a hit needs: base die (count doubled on a natural 20) and the rank die; flat parts need no die
 function dieSlots(sp, crit) {
@@ -1243,81 +1215,11 @@ function dmgSpec(c) {
   if (info.kind === 'custom' && info.unset) return { unset: true };
   return {
     baseDie: info.baseDie,
-    rankDie: R.rankDie(sk.rk),
+    rankDie: DCCActions.rankDieOf(sk),
     statMod: info.dmgStat ? statModOf(c, info.dmgStat) : 0,
     label: info.dmgStat || '',
     dmgType: info.dmgType,
   };
-}
-function rollDamage(c, typed) {
-  const sp = dmgSpec(c);
-  if (!sp) return;
-  if (sp.unset) {
-    res.dmg = { unset: true };
-    return;
-  }
-  const o = Object.assign({}, sp, {
-    crit: res.degree === 'crit',
-    amazing: res.degree === 'amazing',
-    floor: c.state.floor,
-    rng: rnd,
-    typed: typed || undefined,
-  });
-  const dm = P.damage(o);
-  res.dmg = Object.assign(dm, { spec: sp, typed: !!typed });
-  res.noggin = res.sj.skn === 'Noggin Nocker' ? 'ask' : null;
-  const e = addLog(c.id, {
-    who: sname(c),
-    what: res.sj.title.replace(/ \(untrained.*\)$/, '') + ' damage',
-    kind: 'damage',
-    mode: '',
-    dice: [],
-    kept: null,
-    first: null,
-    terms: dmgTerms(res.dmg, c),
-    total: dm.total,
-    degree: '',
-    typed: !!typed,
-    reroll: false,
-  });
-  res.dmgLog = e.id;
-}
-function recomputeDamage(c) {
-  const dm = res.dmg;
-  if (!dm || dm.unset || dm.pending) return;
-  const sp = dm.spec;
-  const typed = dm.untrained
-    ? undefined
-    : {
-        base: (dm.parts.find((p) => p.label === 'base') || { rolls: undefined }).rolls,
-        rank: (dm.parts.find((p) => p.label === 'rank') || { rolls: undefined }).rolls,
-      };
-  if (typed) {
-    if (!typed.base || !typed.base.length) delete typed.base;
-    if (!typed.rank || !typed.rank.length) delete typed.rank;
-  }
-  const nd = P.damage(
-    Object.assign({}, sp, {
-      crit: res.degree === 'crit',
-      amazing: res.degree === 'amazing',
-      floor: c.state.floor,
-      typed,
-    }),
-  );
-  res.dmg = Object.assign(nd, { spec: sp, typed: dm.typed });
-  updLog(c.id, res.dmgLog, { terms: dmgTerms(res.dmg, c), total: nd.total });
-}
-function dmgTerms(dm, c) {
-  if (dm.untrained)
-    return `untrained: 1 ${sgs(dm.spec.statMod)} STR${dm.floorAdded ? ' + ' + dm.floorAdded + ' Floor' : ''}, no die`;
-  const t = dm.parts
-    .map((p) => (p.rolls.length ? `${p.die.replace(/^1d/, 'd')} [${p.rolls.join(', ')}]` : `${p.die} ${p.label}`))
-    .join(' + ');
-  return (
-    t +
-    (dm.spec.statMod || dm.spec.label ? ` ${sgs(dm.spec.statMod)} ${dm.spec.label || 'mod'}` : '') +
-    (dm.floorAdded ? ` + ${dm.floorAdded} Floor` : '')
-  );
 }
 function aiReroll() {
   const c = cur();
@@ -1338,44 +1240,23 @@ function aiReroll() {
     typed = vals;
   }
   // AI Favor reroll [01 §6]: once per check, not on a natural 1; with Adv/Dis the whole roll is rerolled and kept the same way (GM ruling)
-  const chk = P.check({
-    rank: res.sj.rank,
-    statMod: res.sj.statMod,
-    mod: res.mod,
-    standing: res.standing,
-    adv: mode === 'adv',
-    dis: mode === 'dis',
-    rng: rnd,
-    typed,
-  });
-  chk.untrained = res.sj.untrained;
-  const r = clone(c);
-  r.state.aiFavor--;
-  commit(r, 'AI Favor reroll');
+  const op = { type: 'reroll', cid: c.id, logId: res.logId };
+  if (typed) op.typed = { d20: typed };
+  const out = doOp(op);
+  if (!out) return;
+  const e = out.log.find((x) => x.id === res.logId);
   res.first = res.chk.roll;
-  res.chk = chk;
+  res.chk = chkOf(e);
   res.rerolled = true;
   res.typed = res.typed || !!typed;
-  if (res.dmgLog) dropLog(c.id, res.dmgLog);
   res.dmg = null;
   res.dmgLog = null;
   res.noggin = null;
   res.dmgTyping = false;
   rs.r1 = '';
   rs.r2 = '';
-  autoDegree();
-  updLog(c.id, res.logId, {
-    first: res.first.dice,
-    firstKept: res.first.kept,
-    mode: chk.roll.mode,
-    dice: chk.roll.dice,
-    kept: chk.roll.kept,
-    total: chk.total,
-    reroll: true,
-    typed: res.typed,
-    degree: res.degree ? P.degreeLabel(res.degree) : '',
-  });
-  if (res.degree) afterDegree();
+  res.degree = e.degree || null;
+  if (res.degree && res.sj.isAttack && P.isHit(res.degree)) afterDegree();
 }
 function d20Faces(roll, small) {
   const keptIdx =
@@ -1519,46 +1400,20 @@ function typedDamageGo() {
     res.dmgErr = bad;
     return;
   }
+  const out = doOp({ type: 'damageTyped', cid: c.id, logId: res.logId, typed: vals });
+  if (!out) return;
   res.dmgErr = '';
   res.dmgTyping = false;
-  const typed = {};
-  if (vals.base.length) typed.base = vals.base;
-  if (vals.rank.length) typed.rank = vals.rank;
-  const sp = res.dmg.spec;
-  const nd = P.damage(
-    Object.assign({}, sp, {
-      crit: res.degree === 'crit',
-      amazing: res.degree === 'amazing',
-      floor: c.state.floor,
-      typed,
-    }),
-  );
-  const wasPending = res.dmg.pending;
-  res.dmg = Object.assign(nd, { spec: sp, typed: true });
-  if (wasPending) {
-    res.noggin = res.sj.skn === 'Noggin Nocker' ? 'ask' : null;
-    res.dmgLog = addLog(c.id, {
-      who: sname(c),
-      what: res.sj.title.replace(/ \(untrained.*\)$/, '') + ' damage',
-      kind: 'damage',
-      mode: '',
-      dice: [],
-      kept: null,
-      first: null,
-      terms: dmgTerms(res.dmg, c),
-      total: nd.total,
-      degree: '',
-      typed: true,
-      reroll: false,
-    }).id;
-  } else updLog(c.id, res.dmgLog, { terms: dmgTerms(res.dmg, c), total: nd.total, typed: true });
+  setDmg(out.result, res.dmg.spec || dmgSpec(c));
 }
 
 // ---------------------------------------------------------------- 4 sheets: damage (B3, B13) and heal & rest (B4, B5-AC5, B20-AC2)
-function openDamage(evade) {
+function openDamage(evade, logId, logDegree) {
   const c = cur();
   if (!c) return;
   sheet = {
+    logId,
+    logDegree,
     type: 'damage',
     amount: '0',
     dtype: '—',
@@ -1568,6 +1423,8 @@ function openDamage(evade) {
     area: false,
   };
 }
+// The Evade chip for a degree: a natural 20 has the same outcome as an Amazing Success
+const evadeChip = (g) => (g === 'crit' ? 'amazing' : g);
 function dmgCalc(c) {
   const d = P.derive(c),
     s = sheet,
@@ -1614,28 +1471,33 @@ function dmgLive(c) {
   }
   return `<div class="work" ${tid('dmg-working')}>${w}</div><div class="msg${k.avoided ? ' okm' : ''}" ${tid('dmg-outcome')}>${out}</div><button class="u-fs18 btn red roll" data-act="dmg-apply" ${tid('dmg-apply')}>${btn}</button>`;
 }
+// The sheet sends `damage`, or `evadeResult` when an Evade outcome is picked (no logId from the chips alone);
+// the DR field is the op's `dr` for this hit only, sent when it differs from the crawler's DR
 function applyDamageSheet() {
   const c = cur();
   if (!c) return;
-  const k = dmgCalc(c);
+  const k = dmgCalc(c),
+    s = sheet,
+    dr = clamp(toInt(s.dr, 0), 0, 9999);
+  const op = { type: 'damage', cid: c.id, amount: clamp(k.amount, 0, 9999), mode: s.mode };
+  if (dr !== c.state.dr) op.dr = clamp(dr, 0, 99);
+  if (s.evade !== 'none') {
+    Object.assign(op, { type: 'evadeResult', degree: s.evade, area: !!s.area });
+    // The Evade roll is named (and used up) only when the chip is still the roll's own outcome (a natural 20 shows
+    // as Amazing); a chip the GM changed, or a roll already used, applies the chip's outcome without the roll.
+    const e = s.logId ? (logs[c.id] || []).find((x) => x.id === s.logId) : null;
+    if (e && !e.applied && s.logDegree && s.evade === evadeChip(s.logDegree))
+      Object.assign(op, { logId: s.logId, degree: s.logDegree });
+  }
+  sheet = null;
+  if (!doOp(op)) return;
   if (k.avoided) {
-    sheet = null;
     toast('Evaded: no damage');
-    if (k.e.advantageNext) addReminder(c, 'Advantage on next attack vs that mob', false, 'Evade: Advantage reminder');
     return;
   }
-  let r = c;
-  const slots = k.a.slots;
-  if (dying(c)) {
-    if (k.a.afterMode > 0) r = P.takeSlots(c, Math.max(1, slots));
-  } else r = P.takeSlots(c, slots);
-  r = clone(r);
-  if (k.e && k.e.injury) r = P.addReminder(r, k.e.injury, false);
-  if (k.e && k.e.advantageNext) r = P.addReminder(r, 'Advantage on next attack vs that mob', false);
-  const ty = sheet.dtype && sheet.dtype !== '—' ? ' ' + sheet.dtype.toLowerCase() : '';
-  commit(r, `Take ${slots} slot${slots === 1 ? '' : 's'} (${k.amount}${ty})`);
-  sheet = null;
-  const lost = r.state.slotsLost - c.state.slotsLost;
+  const r = cur(),
+    slots = k.a.slots,
+    lost = r.state.slotsLost - c.state.slotsLost;
   toast(
     dying(c)
       ? `Dying countdown ${c.state.dying} → ${r.state.dying}`
@@ -1709,31 +1571,30 @@ function sheetHtml(c) {
   <div class="ls">${rests.map(([k, l, t, x]) => `<div class="li"><div><b>${l}</b><span class="sm num">${t}</span>${x ? `<div class="chips"><span class="ch rm">${x}</span></div>` : ''}</div><button class="btn" data-act="rest" data-v="${k}" ${tid('rest-' + k)}>Rest</button></div>`).join('')}</div>
   </div></div></div>`;
 }
-function healBy(n, label, extra) {
+function healBy(n, label) {
   const c = cur();
   if (!c) return;
   const before = P.derive(c);
-  let r = P.heal(c, n);
-  if (extra) r = extra(r);
-  const after = P.derive(r),
+  if (!doOp({ type: 'heal', cid: c.id, slots: n })) return;
+  const after = P.derive(cur()),
     over = Math.max(0, n - (after.slotsNow - before.slotsNow));
-  commit(r, label);
   ui.healMsg = `${label}: +${n} slot${n === 1 ? '' : 's'} → ${after.slotsNow}/10${over ? ` (${over} over the cap ignored)` : ''}`;
 }
 function manaBy(n, label) {
   const c = cur();
   if (!c) return;
-  const r = P.restoreMana(c, n),
+  if (!doOp({ type: 'restoreMana', cid: c.id, amount: n === 'full' ? 'full' : clamp(n, 1, 999) })) return;
+  const r = cur(),
     d = P.derive(r);
   const gain = r.state.mana - c.state.mana,
     want = n === 'full' ? gain : n;
-  commit(r, label);
   ui.healMsg = `${label}: +${gain} mana → ${r.state.mana}/${d.maxMana}${want > gain ? ` (${want - gain} over the cap ignored)` : ''}`;
 }
 function doRest(kind) {
   const c = cur();
   if (!c) return;
-  const r = P.rest(c, kind),
+  if (!doOp({ type: 'rest', cid: c.id, kind })) return;
+  const r = cur(),
     d = P.derive(r);
   const ended = c.state.reminders.map((x) => x.t).filter((t) => own(P.INJURIES, t) !== undefined);
   const left = r.state.reminders.map((x) => x.t);
@@ -1744,7 +1605,6 @@ function doRest(kind) {
     else gone.push(t);
   });
   const names = { hour: 'Calm hour', short: 'Short rest', long: 'Long rest', day: 'Full day' };
-  commit(r, names[kind]);
   ui.healMsg = `${names[kind]}: ${d.slotsNow}/10 · ${r.state.mana}/${d.maxMana} mana${gone.length ? '. Ended: ' + gone.join(', ') : ''}`;
 }
 
@@ -1815,106 +1675,52 @@ function editHtml(c) {
   </div></div>`;
   return h;
 }
+// Manual edits (B15) are `edit` ops on a closed list of fields; nothing is sent when the value doesn't change
 function editField(f, raw, delta) {
   const c = cur();
   if (!c) return;
-  let r = clone(c);
-  const st = r.state,
+  const st = c.state,
     d = P.derive(c);
   const num = (v, lo, hi) => clamp(delta !== undefined ? v + delta : toInt(raw, v), lo, hi);
-  let label = '';
-  switch (f) {
-    case 'edit-level':
-      st.level = num(st.level, 1, 99);
-      label = 'Level ' + c.state.level + ' → ' + st.level;
-      break;
-    case 'edit-floor':
-      st.floor = num(st.floor, 1, 99);
-      label = 'Floor ' + c.state.floor + ' → ' + st.floor;
-      break;
-    case 'edit-dr':
-      st.dr = num(st.dr, 0, 999);
-      label = 'DR ' + c.state.dr + ' → ' + st.dr;
-      break;
-    case 'edit-evade-buff':
-      st.evadeBuff = num(st.evadeBuff, -99, 99);
-      label = 'Evade buffs ' + c.state.evadeBuff + ' → ' + st.evadeBuff;
-      break;
-    case 'edit-health': {
-      const n = num(d.slotsNow, 0, 10);
-      r = P.setSlots(r, n);
-      label = 'Health ' + d.slotsNow + ' → ' + n + ' slots';
-      break;
-    }
-    case 'edit-mana':
-      st.mana = num(st.mana, 0, d.maxMana);
-      label = 'Mana ' + c.state.mana + ' → ' + st.mana;
-      break;
-    case 'edit-ai':
-      st.aiFavor = num(st.aiFavor, 0, 999);
-      label = 'AI Favor ' + c.state.aiFavor + ' → ' + st.aiFavor;
-      break;
-    case 'edit-pop':
-      st.popularity = num(st.popularity, 0, 999999);
-      label = 'Popularity ' + c.state.popularity + ' → ' + st.popularity;
-      break;
-    case 'edit-standing':
-      st.standing.v = num(st.standing.v, -99, 99);
-      label = 'Standing ' + sg(c.state.standing.v) + ' → ' + sg(st.standing.v);
-      break;
-    case 'standing-note':
-      st.standing.note = String(raw).slice(0, 120);
-      label = 'Standing note';
-      break;
-    case 'name': {
-      const v = String(raw).trim().slice(0, 40);
-      if (!v) return;
-      r.identity.name = v;
-      label = 'Name';
-      break;
-    }
-    case 'no':
-      r.identity.no = String(raw).trim().slice(0, 40);
-      label = 'Crawler number';
-      break;
-    case 'species':
-      r.identity.species = String(raw).trim().slice(0, 40);
-      label = 'Species';
-      break;
-    case 'pronouns':
-      r.identity.pronouns = String(raw).trim().slice(0, 40);
-      label = 'Pronouns';
-      break;
-    default:
-      return;
-  }
-  if (JSON.stringify(r) === JSON.stringify(c)) return;
-  commit(r, label);
+  const text = (was) => ({ value: String(raw).trim().slice(0, 40), was });
+  const F = {
+    'edit-level': () => ({ field: 'level', value: num(st.level, 1, 99), was: st.level }),
+    'edit-floor': () => ({ field: 'floor', value: num(st.floor, 1, 99), was: st.floor }),
+    'edit-dr': () => ({ field: 'dr', value: num(st.dr, 0, 999), was: st.dr }),
+    'edit-evade-buff': () => ({ field: 'evadeBuff', value: num(st.evadeBuff, -99, 99), was: st.evadeBuff }),
+    'edit-health': () => ({ field: 'slotsLost', value: 10 - num(d.slotsNow, 0, 10), was: st.slotsLost }),
+    'edit-mana': () => ({ field: 'mana', value: num(st.mana, 0, d.maxMana), was: st.mana }),
+    'edit-ai': () => ({ field: 'aiFavor', value: num(st.aiFavor, 0, 999), was: st.aiFavor }),
+    'edit-pop': () => ({ field: 'popularity', value: num(st.popularity, 0, 999999), was: st.popularity }),
+    'edit-standing': () => ({ field: 'standing', value: num(st.standing.v, -99, 99), was: st.standing.v }),
+    'standing-note': () => ({ field: 'standingNote', value: String(raw).slice(0, 120), was: st.standing.note }),
+    name: () => Object.assign({ field: 'name' }, text(c.identity.name)),
+    no: () => Object.assign({ field: 'no' }, text(c.identity.no)),
+    species: () => Object.assign({ field: 'species' }, text(c.identity.species)),
+    pronouns: () => Object.assign({ field: 'pronouns' }, text(c.identity.pronouns)),
+  };
+  const fn = own(F, f);
+  if (!fn) return;
+  const e = fn();
+  if (e.value === e.was || (e.field === 'name' && !e.value)) return;
+  doOp({ type: 'edit', cid: c.id, field: e.field, value: e.value });
 }
 function editStat(t, which, raw) {
   const c = cur();
   if (!c) return;
-  const r = clone(c),
-    s = r.stats[t],
-    v = clamp(toInt(raw, s[which]), 0, 999);
-  if (which === 'base') {
-    s.enh = clamp(s.enh + (v - s.base), 0, 999);
-    s.base = v;
-  } else s.enh = v;
-  r.state.mana = Math.min(r.state.mana, r.stats.INT.enh);
-  if (JSON.stringify(r.stats) === JSON.stringify(c.stats)) return;
-  commit(r, `${t} ${which === 'base' ? 'unenhanced' : 'enhanced'} ${c.stats[t][which]} → ${v}`);
+  const v = clamp(toInt(raw, c.stats[t][which]), 0, 999);
+  if (v === c.stats[t][which]) return;
+  doOp({ type: 'edit', cid: c.id, field: (which === 'base' ? 'statBase:' : 'statEnh:') + t, value: v });
 }
-function editSkill(name, fn, label) {
-  const c = cur();
-  if (!c) return;
-  const r = clone(c);
-  const s = r.skills.find((x) => x.n === name);
+// A skill's rank (B15-AC1): 0 to 15, Heal at most 1
+function rankTo(name, v) {
+  const c = cur(),
+    s = c && c.skills.find((x) => x.n === name);
   if (!s) return;
-  if (fn(s, r) === false) return;
-  if (JSON.stringify(r) === JSON.stringify(c)) return;
-  commit(r, label);
+  const w = clamp(v, 0, s.n === 'Heal' ? 1 : 15);
+  if (w !== s.rk) doOp({ type: 'edit', cid: c.id, field: 'skillRank:' + name, value: w });
 }
+const RESERVED = ['__proto__', 'constructor', 'prototype'];
 function addSkill() {
   const c = cur();
   if (!c) return;
@@ -1929,6 +1735,10 @@ function addSkill() {
   const bookN = R.SKILL_NAMES.find((n) => n.toLowerCase() === raw.toLowerCase()),
     spellN = R.SPELL_NAMES.find((n) => n.toLowerCase() === raw.toLowerCase());
   const name = bookN || spellN || raw;
+  if (RESERVED.indexOf(name) >= 0) {
+    a.msg = "That name can't be used for a skill. Pick another.";
+    return;
+  }
   if (c.skills.some((s) => s.n.toLowerCase() === name.toLowerCase())) {
     a.msg = 'Already on the sheet. Change its rank above.';
     return;
@@ -1938,31 +1748,14 @@ function addSkill() {
     return;
   }
   const rk = clamp(toInt(a.rank, 1), 0, 15);
-  let s;
-  if (spellN) s = { n: spellN, rk, st: 'INT', kind: 'Spell', ck: 'Evade', tick: false, src: 'Added in tracker', bk: 1 };
-  else if (bookN) {
-    const b = own(R.SKILLS, bookN);
-    s = { n: bookN, rk, st: b[0], kind: b[1], ck: b[2], tick: false, src: 'Added in tracker', bk: 1 };
-  } else
-    s = {
-      n: name,
-      rk,
-      st: R.STATS.indexOf(a.stat) >= 0 ? a.stat : '?',
-      kind: 'Utility',
-      ck: 'GM decides',
-      tick: false,
-      src: 'Added in tracker',
-      bk: 0,
-    };
-  const r = clone(c);
-  r.skills.push(s);
-  r.state.untried = r.state.untried.filter((n) => n.toLowerCase() !== name.toLowerCase());
-  commit(r, 'Add ' + name + ' at Rank ' + rk);
+  const stat = R.STATS.indexOf(a.stat) >= 0 ? a.stat : '?';
+  if (!doOp({ type: 'skillAdd', cid: c.id, name, stat, rank: rk })) return;
   ui.addSkill = { name: '', stat: '?', rank: '1', msg: '' };
 }
-function addReminder(c, t, on, label) {
+function addReminder(c, t, on) {
   const r = P.addReminder(c, t, on);
-  if (JSON.stringify(r.state.reminders) !== JSON.stringify(c.state.reminders)) commit(r, label || 'Reminder: ' + t);
+  if (JSON.stringify(r.state.reminders) !== JSON.stringify(c.state.reminders))
+    doOp({ type: 'reminderAdd', cid: c.id, text: t, on: !!on });
 }
 async function copyText(text, el) {
   try {
@@ -2005,7 +1798,7 @@ function logHtml() {
   };
   return `<div class="panel-h"><h2>Roll log</h2><span class="sv">last 50</span></div>
   <div class="u-segfit seg" role="group" aria-label="Show rolls for"><button aria-pressed="${f === 'all'}" data-act="log-filter" data-id="all" ${tid('log-filter-all')}>All</button>${recs.map((r) => `<button aria-pressed="${f === r.id}" data-act="log-filter" data-id="${esc(r.id)}" ${tid('log-filter')}>${esc(r.identity.name)}</button>`).join('')}</div>
-  ${all.length ? `<div class="lg">${all.map((e) => `<div class="le${e.kind === 'damage' ? ' dmg' : ''}" ${tid('log-row')}><span class="tm" ${tid('log-time')}>${tm(e.t)}</span><div class="wh"><b ${tid('log-who')}>${esc(e.who)} · ${esc(e.what)}</b><span class="num" ${tid('log-dice')}>${dice(e)}${e.kind === 'damage' && e.typed ? ` <span class="ch ty" ${tid('log-typed')}>typed</span>` : ''}</span></div><div class="tt"><span ${tid('log-total')}>${esc(e.total)}</span><small ${tid('log-degree')}>${esc(e.degree || '')}&nbsp;</small></div></div>`).join('')}</div>` : `<p class="msg gm" ${tid('log-empty')}>No rolls yet.</p>`}`;
+  ${all.length ? `<div class="lg">${all.map((e) => `<div class="le${e.kind === 'damage' ? ' dmg' : ''}" ${tid('log-row')}><span class="tm" ${tid('log-time')}>${tm(e.t)}</span><div class="wh"><b ${tid('log-who')}>${esc(e.who)} · ${esc(e.what)}</b><span class="num" ${tid('log-dice')}>${dice(e)}${e.kind === 'damage' && e.typed ? ` <span class="ch ty" ${tid('log-typed')}>typed</span>` : ''}</span></div><div class="tt"><span ${tid('log-total')}>${esc(e.total)}</span><small ${tid('log-degree')}>${esc(P.degreeLabel(e.degree) || e.degree || '')}&nbsp;</small></div></div>`).join('')}</div>` : `<p class="msg gm" ${tid('log-empty')}>No rolls yet.</p>`}`;
 }
 
 // ---------------------------------------------------------------- events
@@ -2076,47 +1869,36 @@ function act(a, el) {
       const e = { die: prompt.cw.die, stat: prompt.cw.stat === 'none' ? '' : prompt.cw.stat };
       if (prompt.cw.range === 'Ranged') e.range = 'Ranged';
       prompt.q.rec.attacks[prompt.weapon] = e;
+      // Sent as a customWeapon op once the import op has added the crawler
+      prompt.q.cws = (prompt.q.cws || []).concat([
+        { name: prompt.weapon, die: e.die, stat: e.stat, range: prompt.cw.range === 'Ranged' ? 'Ranged' : 'Melee' },
+      ]);
       prompt = null;
       next();
       break;
     }
-    case 'ai': {
-      if (!c) return;
-      const r = clone(c);
-      r.state.aiFavor = clamp(r.state.aiFavor + +ds.d, 0, 999);
-      if (r.state.aiFavor !== c.state.aiFavor) commit(r, 'AI Favor ' + c.state.aiFavor + ' → ' + r.state.aiFavor);
-      break;
-    }
+    case 'ai':
     case 'pop': {
       if (!c) return;
-      const r = clone(c);
-      r.state.popularity = clamp(r.state.popularity + +ds.d, 0, 999999);
-      if (r.state.popularity !== c.state.popularity)
-        commit(r, 'Popularity ' + c.state.popularity + ' → ' + r.state.popularity);
+      const f = a === 'ai' ? 'aiFavor' : 'popularity',
+        v = c.state[f] + +ds.d;
+      if (v >= 0 && v <= (a === 'ai' ? 999 : 999999)) doOp({ type: 'adjust', cid: c.id, field: f, delta: +ds.d });
       break;
     }
-    case 'standing-clear': {
-      const r = clone(c);
-      r.state.standing = { v: 0, note: '' };
-      commit(r, 'Clear standing modifier');
+    case 'standing-clear':
+      if (c.state.standing.v) doOp({ type: 'edit', cid: c.id, field: 'standing', value: 0 });
+      if (cur().state.standing.note) doOp({ type: 'edit', cid: c.id, field: 'standingNote', value: '' });
       break;
-    }
     case 'rem-toggle': {
-      const r = clone(c),
-        x = r.state.reminders[+ds.i];
+      const x = c.state.reminders[+ds.i];
       if (!x) return;
-      x.on = !x.on;
-      commit(r, (x.on ? 'Start ' : 'Pause ') + x.t);
+      doOp({ type: 'reminderToggle', cid: c.id, index: +ds.i, on: !x.on });
       break;
     }
-    case 'rem-clear': {
-      const r = clone(c),
-        x = r.state.reminders[+ds.i];
-      if (!x) return;
-      r.state.reminders.splice(+ds.i, 1);
-      commit(r, 'Clear ' + x.t);
+    case 'rem-clear':
+      if (!c.state.reminders[+ds.i]) return;
+      doOp({ type: 'reminderClear', cid: c.id, index: +ds.i });
       break;
-    }
     case 'rem-add': {
       const k = ui.rem.kind,
         t = k === 'Other…' ? String(ui.rem.text).trim().slice(0, 120) : k;
@@ -2126,48 +1908,28 @@ function act(a, el) {
       break;
     }
     case 'combat': {
-      const r = clone(c);
-      r.state.inCombat = !r.state.inCombat;
-      if (r.state.inCombat) {
-        r.state.actions = 2;
-        r.state.extraBought = false;
-        r.state.evaded = false;
-      }
-      commit(r, r.state.inCombat ? 'Combat on' : 'Combat off');
+      if (!doOp({ type: 'round', cid: c.id, action: c.state.inCombat ? 'combatOff' : 'combatOn' })) break;
+      const r = cur();
       // Injuries noted by Evade start "after combat": ask once when combat ends (review R-B9)
       ui.injAsk = !r.state.inCombat && r.state.reminders.some((x) => x.pen && !x.on) ? c.id : null;
       break;
     }
-    case 'inj-start': {
-      const r = clone(c);
-      r.state.reminders.forEach((x) => {
-        if (x.pen && !x.on) x.on = true;
+    case 'inj-start':
+      c.state.reminders.forEach((x, i) => {
+        if (x.pen && !x.on) doOp({ type: 'reminderToggle', cid: c.id, index: i, on: true });
       });
-      commit(r, 'Start injury penalties');
       ui.injAsk = null;
       break;
-    }
     case 'inj-skip':
       ui.injAsk = null;
       break;
-    case 'new-round': {
-      const r = clone(c);
-      r.state.actions = 2;
-      r.state.extraBought = false;
-      r.state.evaded = false;
-      commit(r, 'New round');
+    case 'new-round':
+      doOp({ type: 'round', cid: c.id, action: 'newRound' });
       break;
-    }
-    case 'extra': {
+    case 'extra':
       if (c.state.aiFavor < 1 || c.state.extraBought || cantAct(c)) return;
-      const r = clone(c);
-      r.state.aiFavor--;
-      r.state.actions++;
-      r.state.extraBought = true;
-      commit(r, '+1 action for 1 AI Favor');
-      toast('+1 action: non-attack only');
+      if (doOp({ type: 'round', cid: c.id, action: 'extraAction' })) toast('+1 action: non-attack only');
       break;
-    }
     case 'open-damage':
       ui.healMsg = '';
       openDamage();
@@ -2211,7 +1973,7 @@ function act(a, el) {
       castHeal();
       break;
     case 'dying-tick':
-      commit(P.tickDying(c), 'Clean Up tick');
+      doOp({ type: 'dyingTick', cid: c.id });
       break;
     case 'roll-kind':
       rs.kind = ds.v;
@@ -2246,11 +2008,13 @@ function act(a, el) {
       doRoll();
       if (res && !rs.err) setTimeout(() => window.scrollTo(0, 0), 0);
       break;
-    case 'degree':
+    case 'degree': {
       if (!res || el.disabled) return;
+      const was = res.degree;
       res.degree = ds.v;
-      afterDegree();
+      if (!afterDegree()) res.degree = was;
       break;
+    }
     case 'ai-reroll':
       aiReroll();
       break;
@@ -2269,7 +2033,8 @@ function act(a, el) {
       break;
     case 'noggin-lose': {
       res.noggin = 'done';
-      commit(P.takeSlots(c, 1), 'Noggin Nocker: lose 1 slot');
+      // Exactly 1 slot: the slot value as damage with no DR (a Dying crawler's countdown drops by 1 instead)
+      doOp({ type: 'damage', cid: c.id, amount: Math.max(1, P.derive(c).slotValue), mode: 'normal', dr: 0 });
       toast('Lost 1 slot (Noggin Nocker)');
       break;
     }
@@ -2277,7 +2042,11 @@ function act(a, el) {
       res.noggin = 'skip';
       break;
     case 'evade-to-damage':
-      openDamage(res && res.degree ? (res.degree === 'crit' ? 'amazing' : res.degree) : 'none');
+      openDamage(
+        res && res.degree ? evadeChip(res.degree) : 'none',
+        res ? res.logId : undefined,
+        res && res.degree ? res.degree : undefined,
+      );
       break;
     case 'sheet-close':
       sheet = null;
@@ -2324,35 +2093,18 @@ function act(a, el) {
     case 'edit-step':
       editField(ds.f, null, +ds.d);
       break;
-    case 'skill-step':
-      editSkill(
-        ds.name,
-        (s) => {
-          const v = clamp(s.rk + +ds.d, 0, s.n === 'Heal' ? 1 : 15);
-          if (v === s.rk) return false;
-          s.rk = v;
-        },
-        `${ds.name} rank ${+ds.d > 0 ? '+1' : '−1'}`,
-      );
+    case 'skill-step': {
+      const s = c.skills.find((x) => x.n === ds.name);
+      if (s) rankTo(ds.name, s.rk + +ds.d);
       break;
-    case 'skill-tick':
-      editSkill(
-        ds.name,
-        (s) => {
-          s.tick = !s.tick;
-        },
-        ds.name + ' tick',
-      );
+    }
+    case 'skill-tick': {
+      const s = c.skills.find((x) => x.n === ds.name);
+      if (s) doOp({ type: 'edit', cid: c.id, field: 'skillTick:' + ds.name, value: !s.tick });
       break;
+    }
     case 'skill-remove':
-      editSkill(
-        ds.name,
-        (s, r) => {
-          r.skills = r.skills.filter((x) => x.n !== ds.name);
-          if (r.attacks) delete r.attacks[ds.name];
-        },
-        'Remove ' + ds.name,
-      );
+      if (c.skills.some((x) => x.n === ds.name)) doOp({ type: 'skillRemove', cid: c.id, name: ds.name });
       break;
     case 'untried':
       ui.addSkill.name = ds.name;
@@ -2378,11 +2130,7 @@ function act(a, el) {
       break;
     case 'remove-confirm': {
       const id = c.id;
-      recs = recs.filter((r) => r.id !== id);
-      lsDel(KEY + 'crawler.' + id);
-      lsDel(KEY + 'log.' + id);
-      delete logs[id];
-      delete undos[id];
+      if (!doOp({ type: 'remove', cid: id })) break;
       ui.cur = recs[0] ? recs[0].id : null;
       ui.tab = 'party';
       ui.removeAsk = false;
@@ -2476,23 +2224,19 @@ document.addEventListener('change', (e) => {
     editStat(ds.stat, ds.which, el.value);
     render();
   } else if (ds.rank) {
-    const v = clamp(toInt(el.value, 0), 0, 15);
-    editSkill(
-      ds.rank,
-      (s) => {
-        const w = s.n === 'Heal' ? Math.min(1, v) : v;
-        if (w === s.rk) return false;
-        s.rk = w;
-      },
-      ds.rank + ' rank → ' + v,
-    );
+    rankTo(ds.rank, clamp(toInt(el.value, 0), 0, 15));
     render();
   } else if (ds.cw) {
     const c = cur();
-    const r = clone(c);
-    r.attacks[ds.name] = Object.assign({}, own(r.attacks, ds.name), { [ds.cw]: el.value });
-    if (ds.cw === 'range' && el.value !== 'Ranged') delete r.attacks[ds.name].range;
-    commit(r, ds.name + ' damage ' + ds.cw);
+    const w = Object.assign({}, own(c.attacks, ds.name), { [ds.cw]: el.value });
+    doOp({
+      type: 'customWeapon',
+      cid: c.id,
+      name: ds.name,
+      die: w.die || '',
+      stat: w.stat || '',
+      range: w.range === 'Ranged' ? 'Ranged' : 'Melee',
+    });
     render();
   } else if (ds.change === 'untr') {
     rs.untr = el.value;
