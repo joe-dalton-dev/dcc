@@ -6,7 +6,8 @@
 //     tracker/  index.html local.js party.js panels.js tracker.js tracker.css         copied from src/tracker/
 //     library/  index.html stores.js page.js library.css                              copied from src/library/ (spec L2)
 //     js/dcc-rules.js   the shared rules modules joined, unchanged and in order (RULES_MODULES): DCCRules, DCCPlay,
-//                       DCCEffects (spec P), DCCSamples, DCCActions and the GM library DCCLibrary (src/library/library.js, spec L1-AC1)
+//                       DCCEffects (spec P), DCCSamples, DCCActions, the GM library DCCLibrary (src/library/library.js, spec L1-AC1)
+//                       and gear, advancement and loot DCCKit (src/rules/kit.js, spec K1-AC1)
 //     js/dom.js         src/shared/dom.js
 //     js/notice.js, css/notice.css   src/shared/notice.{js,css}: the fan notice and rules gate (spec N2, N3)
 //     vendor/           the PDF libraries, byte for byte from vendor/node_modules (pinned by vendor/package-lock.json)
@@ -29,7 +30,8 @@ const DIST = join(ROOT, 'dist');
 const SITE = join(DIST, 'site');
 
 // The shared modules, in load order. Each is a plain script defining one global (and module.exports under Node).
-// The library (spec L1-AC1) is last: it reads the DCCRules and DCCPlay globals defined before it.
+// The library (spec L1-AC1) reads the DCCRules and DCCPlay globals defined before it.
+// The kit (spec K1-AC1) is last; it and play.js find each other when first called, so the order is safe.
 const RULES_MODULES = [
   'src/rules/rules.js',
   'src/rules/play.js',
@@ -37,8 +39,9 @@ const RULES_MODULES = [
   'src/rules/samples.js',
   'src/rules/actions.js',
   'src/library/library.js',
+  'src/rules/kit.js',
 ];
-const RULES_GLOBALS = ['DCCRules', 'DCCPlay', 'DCCEffects', 'DCCSamples', 'DCCActions', 'DCCLibrary'];
+const RULES_GLOBALS = ['DCCRules', 'DCCPlay', 'DCCEffects', 'DCCSamples', 'DCCActions', 'DCCLibrary', 'DCCKit'];
 
 // The served pages and their files (spec F1-AC1, Interfaces)
 const PAGES = {
