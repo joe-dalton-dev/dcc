@@ -18,10 +18,12 @@ import { isLibraryPath } from './library-routes.js';
 import { MAX_BODY_BYTES, parseSessionBody } from './schema.js';
 import { clearCookie, cookieName, importSessionKey, setCookie, signSession, verifySession } from './tokens.js';
 import { clientKey, createMeter } from './usage.js';
+import { joinDemo } from './join.js';
 
 // The Durable Object classes the Wrangler configs name (spec F "Interfaces").
 export { Party } from './party/object.js';
 export { Usage } from './usage.js';
+export { Codes } from './codes.js';
 
 const SITES = new Set(['demo', 'table', 'staging']);
 const METHODS = new Set(['GET', 'HEAD']);
@@ -42,6 +44,15 @@ const API = [
   { re: /^\/api\/parties\/([0-9a-f]{64})\/me$/, method: 'GET', action: 'me', session: true },
   { re: /^\/api\/parties\/([0-9a-f]{64})\/(links\/(?:gm|invite))$/, method: 'POST', session: true, gm: true },
   { re: /^\/api\/parties\/([0-9a-f]{64})$/, method: 'DELETE', action: 'delete', session: true, gm: true },
+  // The party code (spec J1-AC2, AC3): the GM's only
+  { re: /^\/api\/parties\/([0-9a-f]{64})\/code$/, method: 'GET', action: 'code', session: true, gm: true },
+  {
+    re: /^\/api\/parties\/([0-9a-f]{64})\/code\/reset$/,
+    method: 'POST',
+    action: 'code/reset',
+    session: true,
+    gm: true,
+  },
   { re: /^\/api\/parties\/([0-9a-f]{64})\/ws$/, method: 'GET', action: 'ws', session: true, upgrade: true },
 ];
 // /p/<id> is the tracker in party mode; /b/<id> the DM board (spec H4-AC2). Each serves its page's index file.
@@ -264,6 +275,11 @@ export function createHandler(deps = {}) {
     // any route, cookie or party lookup.
     const key = await sessionKey(env.SESSION_KEY);
     if (!key) return json(site, 500, { error: 'config' });
+    if (pathname === '/api/join') {
+      // Spec J1-AC4: join by the short party code (src/worker/join.js)
+      const { res, extra } = await joinDemo(request, env, { key, meter, ctx, readBody });
+      return finish(site, res, extra);
+    }
     const route = API.find(
       (r) => r.method === request.method && r.re.test(pathname) && (!r.upgrade || isUpgrade(request)),
     );

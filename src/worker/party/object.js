@@ -24,6 +24,8 @@ import { MAX_MESSAGE_BYTES, parseClientMessage } from '../schema.js';
 import { hashSecret, newSecret, safeEqual } from '../tokens.js';
 import { createPartyMeter, secondsToMidnight } from '../usage.js';
 import { sqlTime } from '../accounts.js';
+import { formatCode, hashCode, newCode } from '../party-code.js';
+import { registerCode, unregisterCode } from '../codes.js';
 
 export const CAPS = Object.freeze({
   crawlers: 12,
@@ -510,6 +512,12 @@ export class Party {
         return this.resetLink(request, action.slice(6));
       case 'delete':
         return this.remove(request);
+      case 'code':
+        return this.getCode(request);
+      case 'code/reset':
+        return this.resetCode(request);
+      case 'code-join':
+        return this.codeJoin(request);
       case 'busy':
         // The Worker refused a socket because the site is busy (F4-AC10): every open socket closes 4029 too. No HTTP
         // route produces this action.
@@ -536,6 +544,7 @@ export class Party {
     const inviteHash = await hashSecret(inviteSecret);
     const now = Date.now();
     const partyId = this.ctx.id.toString();
+    const partyCode = await this.makeCode(partyId);
     const seat = newSecret();
     const records = R.DCCSamples.codes().map((code, i) =>
       R.DCCPlay.fromCode(code, { now, id: `c${now.toString(36)}s${i}` }),
@@ -553,6 +562,7 @@ export class Party {
         inviteHash,
         gmEpoch: 1,
         inviteEpoch: 1,
+        partyCode,
       };
       for (const [k, v] of Object.entries(meta)) this.setMeta(k, v);
       records.forEach((rec, i) =>
@@ -567,7 +577,11 @@ export class Party {
       this.sql.exec("INSERT INTO seats (seat, role, epoch, crawler, created) VALUES (?, 'gm', 1, '', ?)", seat, now);
     });
     this.scheduleIdle(now);
-    return json(201, { partyId, gmSecret, inviteSecret }, { 'X-DCC-Session': `gm.${seat}.1` });
+    return json(
+      201,
+      { partyId, gmSecret, inviteSecret, partyCode: formatCode(partyCode) },
+      { 'X-DCC-Session': `gm.${seat}.1` },
+    );
   }
 
   // ---------------------------------------------------------------- table mode (spec H2)
@@ -588,6 +602,7 @@ export class Party {
     const inviteHash = await hashSecret(inviteSecret);
     const now = Date.now();
     const partyId = this.ctx.id.toString();
+    const partyCode = await this.makeCode(partyId);
     const records = R.DCCSamples.codes().map((code, i) =>
       R.DCCPlay.fromCode(code, { now, id: `c${now.toString(36)}s${i}` }),
     );
@@ -604,6 +619,7 @@ export class Party {
         inviteHash,
         owner,
         members: JSON.stringify({ [owner]: 'gm' }),
+        partyCode,
       };
       for (const [k, v] of Object.entries(meta)) this.setMeta(k, v);
       records.forEach((rec, i) =>
@@ -617,7 +633,7 @@ export class Party {
       );
     });
     this.markMirror(now);
-    return json(201, { partyId, inviteSecret });
+    return json(201, { partyId, inviteSecret, partyCode: formatCode(partyCode) });
   }
 
   // POST /api/parties/<id>/session on the table (H2-AC4): the invite secret, compared by hash. Misses are counted per
@@ -866,6 +882,100 @@ export class Party {
     return claimed.map((c) => view({ rec: c.rec, ver: version, owner: '' }));
   }
 
+  // ---------------------------------------------------------------- the party code (spec Workstream J)
+  // The object keeps the code itself (meta row `partyCode`, normalised) so the GM can read it on any device; only the
+  // GM reads it, and it is never in a snapshot, an event or a log. The lookup index (Codes) holds only its SHA-256.
+
+  /**
+   * A new code registered in the index for this party (a collision with another party's code makes another one). A
+   * failed registration still gives a code: the GM's next GET .../code registers it again.
+   */
+  async makeCode(partyId) {
+    let code = newCode();
+    for (let i = 0; i < 5; i++) {
+      let out;
+      try {
+        out = await registerCode(this.env, await hashCode(code), partyId);
+      } catch {
+        return code;
+      }
+      if (out !== 'taken') return code;
+      code = newCode();
+    }
+    return code;
+  }
+
+  /** The GM's session, or a Response refusing the caller. */
+  gmSession(request) {
+    const s = this.session(request);
+    if (s instanceof Response) return s;
+    return s.role === 'gm' ? s : error(403, 'forbidden');
+  }
+
+  // GET /api/parties/<id>/code (J1-AC2, GM only): the code, made and registered if the party has none (a party made
+  // before Workstream J). An existing code is registered again, so a registration that failed is mended here.
+  async getCode(request) {
+    const s = this.gmSession(request);
+    if (s instanceof Response) return s;
+    let code = s.meta.partyCode;
+    if (code) {
+      let out = 'ok';
+      try {
+        out = await registerCode(this.env, await hashCode(code), s.meta.partyId);
+      } catch {}
+      if (out === 'taken') code = null;
+    }
+    if (!code) {
+      code = await this.makeCode(s.meta.partyId);
+      if (!this.meta()) return error(404, 'not_found'); // deleted meanwhile
+      this.setMeta('partyCode', code);
+    }
+    return json(200, { partyCode: formatCode(code) });
+  }
+
+  // POST /api/parties/<id>/code/reset (J1-AC3, GM only): a new code; the old one leaves the index and is refused here
+  // from now on (codeJoin compares with the stored code). Players already in stay in.
+  async resetCode(request) {
+    const s = this.gmSession(request);
+    if (s instanceof Response) return s;
+    const old = s.meta.partyCode;
+    const code = await this.makeCode(s.meta.partyId);
+    if (!this.meta()) return error(404, 'not_found');
+    this.setMeta('partyCode', code);
+    this.active(Date.now());
+    if (old && old !== code) await unregisterCode(this.env, await hashCode(old), s.meta.partyId);
+    return json(200, { partyCode: formatCode(code) });
+  }
+
+  // POST code-join { code } (J1-AC4; from the Worker after the index named this party): the same exchange as trading
+  // the invite link. The code must be this party's current one. Demo: a device that is already this party's GM stays
+  // GM (no new cookie); otherwise its current player seat, or a new player seat on the invite epoch, and the player
+  // cookie. Table: the Worker adds the member and writes the audit row; here only the check.
+  async codeJoin(request) {
+    let body;
+    try {
+      body = await request.json();
+    } catch {
+      return error(400, 'invalid');
+    }
+    const meta = this.meta();
+    if (!meta) return error(404, 'not_found');
+    if (!meta.partyCode || !safeEqual(String(body?.code), meta.partyCode)) return error(404, 'not_found');
+    const now = Date.now();
+    const partyId = meta.partyId;
+    if (this.table) {
+      this.active(now);
+      return json(200, { partyId });
+    }
+    const s = this.session(request);
+    if (!(s instanceof Response) && s.role === 'gm') return json(200, { partyId, role: 'gm' });
+    const epoch = meta.inviteEpoch;
+    const seat = this.reusableSeat(request, 'player') || this.newSeat('player', epoch, now);
+    if (!seat) return error(409, 'full');
+    this.active(now);
+    return json(200, { partyId, role: 'player' }, { 'X-DCC-Session': `player.${seat}.${epoch}` });
+  }
+
   // DELETE /api/parties/<id> (F3-AC15): every socket closed 4004, all storage deleted.
   async remove(request) {
     const s = this.session(request);
@@ -875,6 +985,9 @@ export class Party {
   }
 
   async destroy() {
+    // Spec J1-AC5: a deleted or idled-out party's code leaves the lookup index.
+    const meta = this.storedMeta();
+    if (meta && meta.partyCode) await unregisterCode(this.env, await hashCode(meta.partyCode), meta.partyId);
     for (const ws of this.ctx.getWebSockets()) this.close(ws, CLOSE.deleted, 'party deleted');
     await this.ctx.storage.deleteAll();
     return json(204, null, { 'X-DCC-Clear-Session': '1' });

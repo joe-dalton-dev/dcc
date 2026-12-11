@@ -31,6 +31,50 @@
   let invite = null;
   let madeHere = null; // a link made on this page, memory only
   let inviteMsg = null;
+  // Spec J2-AC1: the party code, fetched from GET .../code each time the board opens; memory only
+  const PARTY_CODE = /^[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}$/;
+  let code = null;
+  let codeAsk = false;
+  let codeMsg = null;
+  async function loadCode() {
+    const r = await PartyApi.code(partyId);
+    if (r.status === 200 && r.json && PARTY_CODE.test(String(r.json.partyCode))) code = r.json.partyCode;
+    else codeMsg = { kind: 'error', t: "Couldn't load the party code. Reload to try again." };
+    header();
+  }
+  // Copy text to the clipboard; when that is blocked, select the element showing it. The message to show.
+  async function copyText(text, what, testid) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return { kind: 'ok', t: `${what} copied.` };
+    } catch (e) {
+      const el = document.querySelector(`[data-testid="${testid}"]`);
+      if (el) window.getSelection().selectAllChildren(el);
+      return { kind: 'ok', t: `Copying was blocked here. The ${what.toLowerCase()} is selected: copy it yourself.` };
+    }
+  }
+  async function codeAct(a) {
+    codeAsk = a === 'reset';
+    if (a === 'copy' && code) codeMsg = await copyText(code, 'Party code', 'board-party-code');
+    else if (a === 'confirm') {
+      const r = await PartyApi.codeReset(partyId);
+      const ok = r.status === 200 && r.json && PARTY_CODE.test(String(r.json.partyCode));
+      if (ok) code = r.json.partyCode;
+      codeMsg = ok
+        ? { kind: 'ok', t: 'New party code made. The old code no longer works.' }
+        : { kind: 'error', t: "Couldn't make a new code. Try again." };
+    }
+    header();
+  }
+  function codeBlock() {
+    const msg = codeMsg
+      ? `<div class="msg${codeMsg.kind === 'ok' ? ' okm' : ''}" data-kind="${codeMsg.kind}" role="status" ${tid('board-party-code-msg')}>${esc(codeMsg.t)}</div>`
+      : '';
+    const buttons = codeAsk
+      ? `<p class="sm">The old code stops working. Players already in stay in.</p><div class="row"><button type="button" class="btn red" data-code="confirm" ${tid('board-party-code-reset-confirm')}>Make a new code</button><button type="button" class="btn" data-code="cancel" ${tid('board-party-code-reset-cancel')}>Keep this code</button></div>`
+      : `<div class="row"><button type="button" class="btn" data-code="copy" ${tid('board-party-code-copy')} ${code ? '' : 'disabled'}>Copy code</button><button type="button" class="btn" data-code="reset" ${tid('board-party-code-reset')}>New code</button></div>`;
+    return `<div class="pcode"><span class="lbl">Party code</span><b class="pcode-v" ${tid('board-party-code')} aria-live="polite">${code ? esc(code) : '····-····'}</b><p class="sm">Read it out: players type it at <b>${esc(location.host)}/join/</b>.</p>${buttons}${msg}</div>`;
+  }
   const readKept = () => {
     try {
       const k = INVITE_KEY && localStorage.getItem(INVITE_KEY);
@@ -44,23 +88,15 @@
     const msg = inviteMsg
       ? `<div class="msg${inviteMsg.kind === 'ok' ? ' okm' : ''}" data-kind="${inviteMsg.kind}" role="status">${esc(inviteMsg.t)}</div>`
       : '';
-    return `<div class="card gold bd-invite" ${tid('board-invite')}><div class="h4"><b class="lbl">Invite players</b></div>${
+    return `<div class="card gold bd-invite" ${tid('board-invite')}><div class="h4"><b class="lbl">Invite players</b></div>${codeBlock()}<div class="pinv">${
       invite
-        ? `<code class="lnk" ${tid('board-invite-link')}>${esc(invite)}</code><p class="sm">Players open this link to join.</p><div class="row"><button type="button" class="btn" data-inv="copy" ${tid('board-invite-copy')}>Copy invite link</button></div>`
+        ? `<span class="lbl">Or share the invite link</span><code class="lnk" ${tid('board-invite-link')}>${esc(invite)}</code><p class="sm">Players open this link to join.</p><div class="row"><button type="button" class="btn" data-inv="copy" ${tid('board-invite-copy')}>Copy invite link</button></div>`
         : `<p class="sm">Make a new invite link to see it here. It is shown once and never kept on the table (players then open the new one).</p><div class="row"><button type="button" class="btn" data-inv="new" ${tid('board-invite-new')}>New invite link</button></div>`
-    }${msg}</div>`;
+    }${msg}</div></div>`;
   }
   async function inviteAct(a) {
-    if (a === 'copy' && invite) {
-      try {
-        await navigator.clipboard.writeText(invite);
-        inviteMsg = { kind: 'ok', t: 'Invite link copied.' };
-      } catch (e) {
-        const el = document.querySelector('[data-testid="board-invite-link"]');
-        if (el) window.getSelection().selectAllChildren(el);
-        inviteMsg = { kind: 'ok', t: 'Copying was blocked here. The link is selected: copy it yourself.' };
-      }
-    } else if (a === 'new') {
+    if (a === 'copy' && invite) inviteMsg = await copyText(invite, 'Invite link', 'board-invite-link');
+    else if (a === 'new') {
       const r = await PartyApi.reset(partyId, 'invite');
       if (r.status === 200 && r.json && /^[A-Za-z0-9_-]{1,128}$/.test(String(r.json.secret))) {
         madeHere = `${location.origin}/p/${partyId}#join=${r.json.secret}`;
@@ -83,6 +119,8 @@
   document.addEventListener('click', (e) => {
     const b = e.target.closest && e.target.closest('[data-inv]');
     if (b) inviteAct(b.dataset.inv);
+    const c = e.target.closest && e.target.closest('[data-code]');
+    if (c) codeAct(c.dataset.code);
   });
 
   function header() {
@@ -159,6 +197,7 @@
     }
     role = me.json.role === 'gm' ? 'gm' : 'player';
     invite = readKept();
+    if (role === 'gm') loadCode();
     header();
     const root = $('board');
     let h = '';

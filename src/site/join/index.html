@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="description" content="Join a live party with the short code your DM reads out." />
+    <title>Join a party</title>
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/site.css" />
+    <link rel="stylesheet" href="/join/join.css" />
+    <link rel="stylesheet" href="/css/notice.css" />
+  </head>
+  <body data-testid="join-page">
+    <header class="top">
+      <div class="in">
+        <p class="brand" data-testid="brand">Crawler Tools</p>
+        <p class="credit" data-testid="credit">Brought to you by Dungeon Crawler Joe</p>
+        <h1>Join a party</h1>
+        <p class="sub">Type the party code your DM reads out.</p>
+      </div>
+    </header>
+    <main>
+      <section class="card" aria-labelledby="join-h">
+        <h2 id="join-h">Party code</h2>
+        <form id="join-form" class="join-form" novalidate>
+          <label for="join-code" class="lbl">Party code</label>
+          <input
+            id="join-code"
+            class="code-in"
+            data-testid="join-code-input"
+            type="text"
+            inputmode="text"
+            autocomplete="off"
+            autocapitalize="characters"
+            spellcheck="false"
+            maxlength="20"
+            placeholder="XXXX-XXXX"
+            aria-describedby="join-msg"
+          />
+          <button type="submit" class="go" id="join-go" data-testid="join-code-go">Join</button>
+        </form>
+        <p id="join-msg" class="mut" data-testid="join-code-msg" role="status" aria-live="polite"></p>
+        <p class="mut">
+          Got an invite link instead? Just open it. Then pick your crawler, or paste your crawler's code.
+        </p>
+        <a class="go alt" data-testid="join-home" href="/">Back to the start page</a>
+      </section>
+    </main>
+    <footer class="mut" data-testid="fan-notice">
+      <p>A fan-made table tool for game night.</p>
+    </footer>
+    <script src="/js/notice.js"></script>
+    <script src="/js/dom.js"></script>
+    <script src="/js/logout.js"></script>
+    <script src="/join/join.js"></script>
+  </body>
+</html>

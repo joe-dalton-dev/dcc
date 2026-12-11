@@ -1505,3 +1505,30 @@ hr.sp {
   text-decoration: none;
   color: var(--ink);
 }
+
+/* Spec J2-AC1: the party code leads the GM's invite strip (tracker and DM board), in large Bungee type; the invite
+   link controls stay below it, smaller */
+.pcode {
+  display: grid;
+  gap: 6px;
+}
+.pcode-v {
+  display: block;
+  font:
+    400 40px/1.1 Bungee,
+    Impact,
+    sans-serif;
+  letter-spacing: 0.06em;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+.pinv {
+  display: grid;
+  gap: 6px;
+  border-top: 2px solid var(--line);
+  padding-top: 8px;
+}
+.pinv .lnk {
+  font-size: 12px;
+}

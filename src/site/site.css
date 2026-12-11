@@ -203,3 +203,11 @@ main > .note {
   font-size: 15px;
   letter-spacing: 0.02em;
 }
+
+/* Two links side by side (demo home: Open the tracker and Join a party, spec J2-AC3) */
+.gos {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+}

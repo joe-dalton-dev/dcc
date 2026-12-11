@@ -31,6 +31,10 @@
       {
         "name": "USAGE",
         "class_name": "Usage"
+      },
+      {
+        "name": "CODES",
+        "class_name": "Codes"
       }
     ]
   },
@@ -38,6 +42,10 @@
     {
       "tag": "v1",
       "new_sqlite_classes": ["Party", "Usage"]
+    },
+    {
+      "tag": "v2",
+      "new_sqlite_classes": ["Codes"]
     }
   ],
   "triggers": {
