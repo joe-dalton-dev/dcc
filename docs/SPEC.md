@@ -1084,3 +1084,25 @@ Ops (added to the op table; all crawler ops carry `cid` and `base`):
 - Unit (node:test): `DCCEffects` at 95% lines and branches; every new reducer path in `DCCActions` keeps its 95% gate; the property test over random op sequences (F2-AC7) includes the new ops; `schema.js` and `authz.js` keep their gates (new ops parsed strictly; `popAward` and `popLoss` GM only).
 - Browser (tracker, this-device mode): add, tick and remove a debuff; Clean Up with a seeded rng; forced Disadvantage; show check with each pick; awards and losses; feed rows marked app and typed; axe-core at 390 px and 1200 px light and dark on the new screens; hostile text.
 - Content: `check-content` passes; the catalogue text is our own words.
+
+## Workstream N: Credit, fan-project notice and the rules gate (GM, 11 Dec 2026)
+
+The GM asked for: a "brought to you by" credit under the product name, a notice that this is a free fan project with a link to buy the official rules, and a disclaimer with a checkbox where the user confirms they have bought the books. The game's title may appear in the notice and the gate only; every other content rule stands.
+
+Official links (Renegade Game Studios): core rulebook https://renegadegamestudios.com/dungeon-crawler-carl-rpg-core-rulebook/ ; starter set https://renegadegamestudios.com/dungeon-crawler-carl-rpg-starter-set/
+
+### N1. Credit
+- AC1. Directly under the product name "Crawler Tools" on the home page (`/`), the table home and the tour, a line `data-testid="credit"` reads exactly "Brought to you by Dungeon Crawler Joe".
+
+### N2. Fan-project notice
+- AC1. Every served page (home, builder, tracker, board, library, tour, table home, holding, maintenance, busy) has a footer `data-testid="fan-notice"` that says, in our words: Crawler Tools is a free fan project; it is not affiliated with or endorsed by Renegade Game Studios; Dungeon Crawler Carl is a trademark of its owners; to play you need the official rules, sold by Renegade Game Studios. It links (`data-testid="fan-notice-buy"`) to the core rulebook URL above, with `rel="noopener noreferrer"` and `target="_blank"`. The starter set link may be added as a second link (`data-testid="fan-notice-starter"`).
+- AC2. Links are plain navigation: no request to another origin is made when a page loads (the existing "no other-origin requests" checks stay green). CSP and Trusted Types unchanged; markup goes through DCCDom or static HTML.
+
+### N3. Rules gate
+- AC1. On first use of a tool page (builder, tracker, board, library; not home, tour, table home, holding, maintenance, busy), before the tool is usable, a dialog `data-testid="rules-gate"` (role="dialog", aria-modal="true", labelled) says the user must buy the official books from the official site to use these tools, with the same buy link (`data-testid="rules-gate-buy"`), a checkbox `data-testid="rules-gate-check"` labelled "I have bought the official Dungeon Crawler Carl RPG rules", and a button `data-testid="rules-gate-continue"` that is disabled until the box is ticked.
+- AC2. Continue stores `localStorage["dccRules.v1.owned"] = "1"` (nothing else, no personal data, nothing sent to the server) and closes the dialog; focus returns to the page. With the key set, the gate never shows. Clearing it shows the gate again. If localStorage is unavailable, the gate still opens and Continue works for that page view.
+- AC3. While the gate is open the tool behind it is inert (`inert` on the main content) and the dialog traps focus; Escape does not dismiss it. Keyboard-only and screen-reader usable; axe clean in light and dark at 390 px and 1200 px; tap targets ≥ 44 px; game-show style (Bungee/Barlow, black/gold/red).
+- AC4. Existing browser suites keep working: test harnesses may pre-set `dccRules.v1.owned` before page scripts run, and the guided tour's screenshot script does the same.
+
+### N4. Content check
+- AC1. `content/denylist.json` gains scoped allows: an allow entry may carry `"in": [paths or globs]`, and then the phrase is allowed only in those files (source and their built copies under dist/). The game's full title is allowed only in the notice/gate module and its built copies. It is still refused everywhere else, including page `<title>`, meta tags and other text.
