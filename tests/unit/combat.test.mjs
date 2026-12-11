@@ -136,6 +136,7 @@ test('M1-AC1 combat.js runs as a classic script after DCCLibrary, and DCCActions
   const files = [
     'src/rules/rules.js',
     'src/rules/play.js',
+    'src/rules/effects.js',
     'src/rules/samples.js',
     'src/rules/actions.js',
     'src/library/library.js',
@@ -146,7 +147,7 @@ test('M1-AC1 combat.js runs as a classic script after DCCLibrary, and DCCActions
     vm.runInContext(readFileSync(file, 'utf8'), sandbox, { filename: file });
   }
   assert.equal(vm.runInContext('typeof module', sandbox), 'undefined', 'no module object in the page');
-  for (const g of ['DCCRules', 'DCCPlay', 'DCCSamples', 'DCCActions', 'DCCLibrary', 'DCCCombat'])
+  for (const g of ['DCCRules', 'DCCPlay', 'DCCEffects', 'DCCSamples', 'DCCActions', 'DCCLibrary', 'DCCCombat'])
     assert.equal(vm.runInContext(`typeof ${g}`, sandbox), 'object', g);
   assert.equal(vm.runInContext('DCCCombat.actionsFor("boss", 3)', sandbox), 3);
   // actions.js loads before combat.js in the bundle, so it must find DCCCombat when an op runs, not when it loads
@@ -170,7 +171,9 @@ test('M1-AC1 M1-AC7 DCCActions.OPS keeps every crawler and party op and gains th
   const ops = Array.isArray(A.OPS) ? A.OPS : Object.keys(A.OPS);
   for (const o of OLD_OPS) assert.ok(ops.includes(o), `OPS still lists ${o}`);
   for (const o of FIGHT_OPS) assert.ok(ops.includes(o), `OPS lists the fight op ${o}`);
-  assert.equal(ops.length, OLD_OPS.length + FIGHT_OPS.length, 'no other op types');
+  // Workstream P (Phase 4a, merged first) adds its own five crawler ops; M adds exactly the ten fight ops
+  const P_OPS = ['effectAdd', 'effectRemove', 'cleanUp', 'popAward', 'popLoss'];
+  assert.equal(ops.length, OLD_OPS.length + P_OPS.length + FIGHT_OPS.length, 'no other op types');
 });
 
 test('M1-AC1 newState(...).fight is null', () => {

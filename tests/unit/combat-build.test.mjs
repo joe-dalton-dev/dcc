@@ -39,7 +39,7 @@ const built = () => {
 const MONSTER = { name: 'Test Mob', kind: 'mob', hb: { slots: 4, each: 1 } };
 
 test(
-  'M1-AC1 dist/site/js/dcc-rules.js joins the five rules files and then combat.js, unchanged, in order',
+  'M1-AC1 dist/site/js/dcc-rules.js joins the rules files and then combat.js, unchanged, in order',
   { skip: NO_VENDOR },
   () => {
     const { dist } = built();
