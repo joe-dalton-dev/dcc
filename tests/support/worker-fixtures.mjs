@@ -25,12 +25,24 @@ export const PRIVATE_EXTRA = Object.freeze({
 });
 // E1-AC5 (added 10 Dec 2026 by the lead): no-transform everywhere, so the edge never rewrites a page.
 export const DEMO_EXTRA = Object.freeze({ 'Cache-Control': 'public, max-age=0, must-revalidate, no-transform' });
-export const expectedHeaders = (site) =>
-  site === 'table' || site === 'staging' ? { ...BASE_HEADERS, ...PRIVATE_EXTRA } : { ...BASE_HEADERS, ...DEMO_EXTRA };
+// Lead decision 3 from review-F3 (SPEC F3, 11 Dec 2026): every `/api/` response carries `Cache-Control: no-store` on
+// every site; with E1-AC5 (no-transform on every response) that is `no-store, no-transform`, as on the private sites.
+export const API_CACHE = 'no-store, no-transform';
+export const expectedHeaders = (site, { api = false } = {}) => {
+  const want =
+    site === 'table' || site === 'staging' ? { ...BASE_HEADERS, ...PRIVATE_EXTRA } : { ...BASE_HEADERS, ...DEMO_EXTRA };
+  if (api) want['Cache-Control'] = API_CACHE;
+  return want;
+};
+/** Whether a label names an /api/ path ("/api/..." or "METHOD /api/..."). */
+export const isApiLabel = (label) => /(^|\s)\/api\//.test(String(label));
 
-/** E1-AC1..AC3 on a Response: every expected header with its exact value, and no Access-Control-* header. */
-export function assertE1(res, site, label = '') {
-  const want = expectedHeaders(site);
+/**
+ * E1-AC1..AC3 on a Response: every expected header with its exact value, and no Access-Control-* header. An /api/
+ * response (opts.api, or a label that names an /api/ path) must carry Cache-Control no-store (review-F3 decision 3).
+ */
+export function assertE1(res, site, label = '', { api = isApiLabel(label) } = {}) {
+  const want = expectedHeaders(site, { api });
   for (const [name, value] of Object.entries(want)) {
     assert.equal(res.headers.get(name), value, `${label} status ${res.status}: header ${name}`);
   }

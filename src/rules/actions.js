@@ -77,6 +77,10 @@ var DCCActions = (function () {
   function check(ok) {
     if (!ok) fail('invalid');
   }
+  // `GM` is the log's label for the GM, so no crawler may carry it as a name, in any case (lead decision, review-F3 5)
+  function gmName(n) {
+    return String(n).trim().toLowerCase() === 'gm';
+  }
   function clone(o) {
     return JSON.parse(JSON.stringify(o));
   }
@@ -677,7 +681,7 @@ var DCCActions = (function () {
   }
   function textEdit(key, cap, name) {
     return function (x, v) {
-      check(typeof v === 'string' && v.trim().length <= cap && (key !== 'name' || v.trim()));
+      check(typeof v === 'string' && v.trim().length <= cap && (key !== 'name' || (v.trim() && !gmName(v))));
       x.r.identity[key] = v.trim();
       return name;
     };
@@ -893,6 +897,7 @@ var DCCActions = (function () {
         check(t.indexOf('DCC5.') === 0);
         return P.fromCode(code, { now: x.now, id: id });
       });
+    check(!gmName(rec.identity.name));
     rec.id = id;
     rec.owner = '';
     rec.updated = { at: x.iso, by: x.by };

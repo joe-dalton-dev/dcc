@@ -1,0 +1,129 @@
+// Every client message and request body is checked here (spec F3-AC12), with zod strict objects: unknown keys,
+// wrong types and out-of-range values are refused. Size is checked before JSON.parse (F3-AC14). The ranges are the
+// op table's (spec F "Message protocol"); ranges the op table leaves to the reducer ("range-checked per field" for
+// edit, skill and log names) are checked again by DCCActions.applyOp on the stored record.
+// Each parser returns { ok: true, value } or { ok: false, code: 'invalid' | 'too_big' } and never throws.
+import { z } from 'zod';
+
+export const MAX_MESSAGE_BYTES = 128 * 1024; // client frames (spec F "Caps")
+export const MAX_BODY_BYTES = 4 * 1024; // request bodies (spec F "HTTP routes")
+const MAX_DCC5 = 20000;
+const MAX_DCT1 = 60000;
+const BAD_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+const invalid = { ok: false, code: 'invalid' };
+const tooBig = { ok: false, code: 'too_big' };
+
+// ---------------------------------------------------------------- field types
+const int = (lo, hi) => z.number().int().min(lo).max(hi);
+const bool = z.boolean();
+const id = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/); // crawler ids and log ids
+const name = z.string().max(60);
+const opId = z.string().regex(/^[A-Za-z0-9_-]{8,40}$/);
+const degree = z.enum(['crit', 'amazing', 'success', 'near', 'fail', 'major', 'critfail']);
+const mode = z.enum(['normal', 'resist', 'vuln', 'immune']);
+const amount = int(0, 9999);
+const dr = int(0, 99);
+const d20 = z.strictObject({ d20: z.array(int(1, 20)).min(1).max(2) });
+const dice = z.array(int(0, 999)).max(20);
+const code = z.string().refine((c) => {
+  const t = c.trim();
+  return (t.startsWith('DCC5.') && c.length <= MAX_DCC5) || (t.startsWith('DCT1.') && c.length <= MAX_DCT1);
+});
+
+// ---------------------------------------------------------------- ops (the op table)
+// Crawler ops carry cid and base; party ops are checked on meaning and carry neither (except the crawler they name).
+const crawlerOp = (type, fields) =>
+  z.strictObject({ opId, type: z.literal(type), cid: id, base: z.number().int().min(0), ...fields });
+const partyOp = (type, fields) => z.strictObject({ opId, type: z.literal(type), ...fields });
+
+const OP = z.discriminatedUnion('type', [
+  crawlerOp('roll', {
+    kind: z.enum(['skill', 'attack', 'spell', 'stat', 'evade']),
+    name,
+    untrained: bool.optional(),
+    adv: bool.optional(),
+    dis: bool.optional(),
+    mod: int(-99, 99),
+    target: int(0, 99).nullable(),
+    typed: d20.optional(),
+  }),
+  crawlerOp('degree', { logId: id, degree }),
+  crawlerOp('damageTyped', { logId: id, typed: z.strictObject({ base: dice, rank: dice }) }),
+  crawlerOp('reroll', { logId: id, typed: d20.optional() }),
+  crawlerOp('evadeResult', { logId: id.optional(), degree, amount, area: bool, mode, dr: dr.optional() }),
+  crawlerOp('damage', { amount, mode, dr: dr.optional() }),
+  crawlerOp('heal', { slots: int(1, 10) }),
+  crawlerOp('restoreMana', { amount: z.union([int(1, 999), z.literal('full')]) }),
+  crawlerOp('rest', { kind: z.enum(['hour', 'short', 'long', 'day']) }),
+  crawlerOp('dyingTick', {}),
+  crawlerOp('round', { action: z.enum(['combatOn', 'combatOff', 'newRound', 'extraAction']) }),
+  crawlerOp('adjust', { field: z.enum(['aiFavor', 'popularity']), delta: z.union([z.literal(1), z.literal(-1)]) }),
+  crawlerOp('edit', {
+    field: z.string().max(80),
+    value: z.union([z.string().max(200), z.number().int().min(-999999).max(999999), bool]),
+  }),
+  crawlerOp('skillAdd', { name, stat: z.string().max(8), rank: int(0, 15) }),
+  crawlerOp('skillRemove', { name }),
+  crawlerOp('reminderAdd', { text: z.string().max(120), on: bool }),
+  crawlerOp('reminderToggle', { index: int(0, 999), on: bool }),
+  crawlerOp('reminderClear', { index: int(0, 999) }),
+  crawlerOp('customWeapon', { name, die: z.string().max(8), stat: z.string().max(8), range: z.string().max(8) }),
+  crawlerOp('undo', {}),
+  partyOp('import', { codes: z.array(code).min(1).max(4), replace: id.optional() }),
+  partyOp('remove', { cid: id }),
+  partyOp('release', { cid: id }),
+  partyOp('claim', { cid: id }),
+  partyOp('rename', { name: z.string().min(1).max(40) }),
+]);
+
+const FRAME = z.discriminatedUnion('type', [
+  z.strictObject({ type: z.literal('op'), op: OP }),
+  z.strictObject({ type: z.literal('resync') }),
+]);
+
+const SESSION = z.strictObject({ kind: z.enum(['gm', 'join']), secret: z.string().min(1).max(128) });
+
+// ---------------------------------------------------------------- parsing
+// JSON.parse keeps a "__proto__" key as an own property; any such key, at any depth, refuses the whole text.
+function parseJson(text) {
+  try {
+    return {
+      ok: true,
+      value: JSON.parse(text, (key, value) => {
+        if (BAD_KEYS.has(key)) throw new Error('key');
+        return value;
+      }),
+    };
+  } catch {
+    return invalid;
+  }
+}
+
+function check(schema, value) {
+  const out = schema.safeParse(value);
+  return out.success ? { ok: true, value: out.data } : invalid;
+}
+
+// Text of at most `max` UTF-8 bytes, parsed and checked; the byte count comes before JSON.parse.
+function parseText(text, max, schema) {
+  if (typeof text !== 'string') return invalid;
+  if (text.length > max || new TextEncoder().encode(text).length > max) return tooBig;
+  const json = parseJson(text);
+  return json.ok ? check(schema, json.value) : json;
+}
+
+/** A WebSocket text frame: { type: 'op', op } or { type: 'resync' }. Binary frames are invalid. */
+export function parseClientMessage(text) {
+  return parseText(text, MAX_MESSAGE_BYTES, FRAME);
+}
+
+/** The session exchange body as text: { kind: 'gm' | 'join', secret }. */
+export function parseSessionBody(body) {
+  return parseText(body, MAX_BODY_BYTES, SESSION);
+}
+
+/** An op already parsed from JSON. */
+export function parseOp(obj) {
+  return check(OP, obj);
+}

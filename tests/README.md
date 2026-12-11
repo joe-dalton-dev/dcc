@@ -36,6 +36,18 @@ the suites run in file mode against `dist/builder.html` / `dist/tracker.html`, a
 F1 unit tests (no browser): `node --test tests/unit/f1-*.test.mjs tests/unit/samples.test.mjs tests/unit/worker-routing.test.mjs tests/unit/vendor-versions.test.mjs`.
 The build checks run `node build.mjs` in a temporary copy of the repository (`tests/support/build-temp.mjs`).
 
+Party server (F3). Unit tests (no runtime) and the Workers integration suite (Vitest in the Workers runtime,
+`@cloudflare/vitest-plugin`, config `vitest.config.mjs`, Wrangler config `tests/workers/wrangler.test.json`):
+
+```sh
+node --test tests/unit/f3-*.test.mjs
+node build.mjs && npx vitest run            # tests/workers/*.test.mjs; add --coverage for the object.js / index.js gates
+```
+
+Shapes the spec leaves open (client frames, role names, `authorize`'s view, the session body as text) are pinned in
+one place, `tests/support/f3-readings.mjs`. `DCC_F3_WORKER_DIR=<dir>` points the F3 unit tests at another copy of
+`src/worker/`. The test Wrangler config uses compatibility date 2026-08-22, the newest the pool's workerd supports.
+
 Party Tracker (workstream B) only:
 
 ```sh
@@ -70,6 +82,13 @@ Node 22 note: `node --test tests/unit/` (a bare directory) is treated as a modul
 | `unit/samples.test.mjs` | F1-AC9: `src/rules/samples.js` (`DCCSamples`): exactly three `DRAFTS` (Dana, Marcus, Sam), `codes()` = `DCCRules.encode(DRAFTS[i])`, each decoding to the same crawler as `golden/samples_golden.json` (the stage 1 builder's samples), finished and importable by `DCCPlay.fromCode` |
 | `unit/worker-routing.test.mjs` | F1-AC8 through `createHandler` with a fake `ASSETS` holding `dist/site` (`siteAssets` in `support/worker-fixtures.mjs`): `APP=demo` serves `/`, `/builder/`, `/tracker/` and their files (demo and staging); `APP=holding` serves `holding.html` at `/`, `site.css`, `favicon.svg`, `/fonts/*`, `maintenance.html` and 404 for the rest (demo and table); E1, E2-AC2/AC3 and E3 on those routes; APP missing or unknown never serves the tools (test writer's reading: fail safe as holding) |
 | `unit/f1-eslint-sinks.test.mjs` | F1-AC3: ESLint (the repo config, node API `lintText`) refuses `innerHTML`, `outerHTML`, `insertAdjacentHTML`, `document.write`, `srcdoc` and a script element's `.src` in the page files and allows them in `src/shared/dom.js`. Fixtures in `fixtures/f1-ac3/` (`.txt`, so they are never linted as tests) |
+| `unit/f3-tokens.test.mjs` | F3-AC1/AC2/AC5/AC15: `src/worker/tokens.js`: secrets (16 random bytes, base64url, from `crypto.getRandomValues`), SHA-256 hex, `safeEqual`, session key, `signSession`/`verifySession` (format, HMAC, tamper, other party, other key, unknown role, never throws, valid 7 days later), cookie name and attributes, `clearCookie` |
+| `unit/f3-schema.test.mjs` | F3-AC11..AC14: `src/worker/schema.js`: 128 KiB in UTF-8 bytes checked before `JSON.parse`, frames, every op type, strict objects, opId, cid/base, every range the op table states, codes per import and their lengths, session body |
+| `unit/f3-authz.test.mjs` | F3-AC10: `authorize(actor, op, view)`, every role x every op type x own / other / unclaimed / missing crawler |
+| `unit/f3-routes.test.mjs` | F3-AC2/AC3/AC5/AC10 through `createHandler` with a recording fake `env.PARTY`: Origin, Content-Type, 4 KiB, id shape, all before any lookup; cookie checks; X-DCC-* from the cookie only, never the client's; `/p/<id>`; E1 |
+| `unit/f3-static.test.mjs` | F3-AC17 (console calls with fixed messages only), AC11 (no `Math.random`/seed in `src/worker/`), AC16 (admin script refuses bad ids with nothing called; runbook), staging and table Wrangler bindings |
+| `workers/*.test.mjs` | F3-AC1..AC17 end to end in the Workers runtime through `SELF` and the Party object: create, exchange, link reset, cookies, delete, WebSocket snapshot/ack/event, stale, dedupe and replay, authorize, server dice, schema on every frame, crafted codes, every cap, restart (`evictDurableObject`), hibernation (a fresh `Party` instance on the same state), console capture. Helpers in `workers/helpers.mjs`; `workers/entry.mjs` re-exports the Worker |
+| `support/f3-readings.mjs` | F3: the readings where the spec leaves a shape open, the op table, one example per op type |
 | `support/serve.py` | F1-AC7: the served-mode static server (stdlib), with the demo E1 headers from `src/worker/headers.js` |
 | `support/build-temp.mjs` | Runs `node build.mjs` in a temporary copy of the repository for the unit tests |
 | `golden/samples_golden.json` | The three builder sample drafts as stage 1 held them (F1-AC9 golden) |

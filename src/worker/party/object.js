@@ -1,0 +1,633 @@
+// The Party Durable Object (spec F3): one per party, SQLite storage, WebSockets through the Hibernation API.
+// Called only by the Worker (src/worker/index.js), which has already checked the Origin, the body and the session
+// cookie, and passes the checked identity in X-DCC-Role, X-DCC-Seat and X-DCC-Epoch (and, on a link exchange, the
+// client's address in X-DCC-Client). The object never sees a cookie or the session key. Its answers may carry X-DCC-Session (<role>.<seat>.<epoch>: the Worker signs that cookie) and
+// X-DCC-Clear-Session; the Worker strips both before anything reaches a client.
+//
+// Ops go through DCCActions.applyOp (dist/lib/dcc-rules.mjs, built by `node build.mjs`), loaded on first use so
+// that src/worker/index.js still imports under Node without a build. From reading the state to writing it, an op is
+// handled synchronously (ctx.storage.sql, no await), so ops apply one at a time in arrival order.
+// Dice come only from crypto.getRandomValues. No per-connection state is kept in memory: a socket's role, seat,
+// epoch and rate counters live in its attachment, so a socket keeps working after the object hibernates.
+/* global WebSocketPair, WebSocketRequestResponsePair */
+import { authorize } from './authz.js';
+import { MAX_MESSAGE_BYTES, parseClientMessage } from '../schema.js';
+import { hashSecret, newSecret, safeEqual } from '../tokens.js';
+
+export const CAPS = Object.freeze({
+  crawlers: 12,
+  seats: 40,
+  gmSeats: 4,
+  playerSeats: 36,
+  connections: 20,
+  socketsPerSeat: 4,
+  messageBytes: MAX_MESSAGE_BYTES,
+  messagesPer10s: 30,
+  codesPerImport: 4,
+  log: 50,
+  undo: 20,
+  opIds: 1000,
+  failedExchangesPerHour: 20,
+});
+const SCHEMA_VERSION = 1;
+const DEFAULT_NAME = 'New party';
+const HOUR = 3600 * 1000;
+const MINUTE = 60 * 1000;
+const RATE_WINDOW = 10 * 1000;
+const OP_ID = /^[A-Za-z0-9_-]{8,40}$/;
+// Failed link exchanges are kept for an hour, at most this many rows per party (oldest dropped first): 20 per client
+// for 100 clients. The count is per client (review-F3 decision 1), so a full table only loosens old clients' counts.
+const FAIL_ROWS = 2000;
+const REJECTED = new Set([
+  'stale',
+  'forbidden',
+  'invalid',
+  'too_big',
+  'rate',
+  'cap',
+  'taken',
+  'mana',
+  'dying',
+  'not_found',
+  'busy',
+]);
+const CLOSE = { signedOut: 4001, replaced: 4002, deleted: 4004, rate: 4008, tooBig: 1009 };
+
+// One row per failed link exchange: key = SHA-256 of the client's address and the party id. IF NOT EXISTS, so a party
+// created before this table existed gets it on its next exchange or link reset.
+const FAILS_TABLE = 'CREATE TABLE IF NOT EXISTS fails (key TEXT NOT NULL, t INTEGER NOT NULL)';
+
+const TABLES = [
+  'CREATE TABLE meta (k TEXT PRIMARY KEY, v)',
+  'CREATE TABLE crawlers (id TEXT PRIMARY KEY, ord INTEGER NOT NULL, ver INTEGER NOT NULL, owner TEXT NOT NULL, rec TEXT NOT NULL)',
+  'CREATE TABLE logs (id TEXT NOT NULL, cid TEXT NOT NULL, t INTEGER NOT NULL, entry TEXT NOT NULL, PRIMARY KEY (cid, id))',
+  'CREATE TABLE undo (cid TEXT NOT NULL, seq INTEGER NOT NULL, label TEXT NOT NULL, "by" TEXT NOT NULL, rec TEXT NOT NULL, PRIMARY KEY (cid, seq))',
+  'CREATE TABLE seats (seat TEXT PRIMARY KEY, role TEXT NOT NULL, epoch INTEGER NOT NULL, crawler TEXT NOT NULL, created INTEGER NOT NULL)',
+  'CREATE TABLE ops (key TEXT PRIMARY KEY, version INTEGER NOT NULL, outcome TEXT NOT NULL, t INTEGER NOT NULL)',
+  FAILS_TABLE,
+];
+
+// The shared rules (DCCPlay, DCCSamples, DCCActions), loaded once per isolate.
+let rules = null;
+async function loadRules() {
+  rules = rules || (await import('../../../dist/lib/dcc-rules.mjs'));
+  return rules;
+}
+
+/** A float in [0, 1) from crypto.getRandomValues: the only source of app dice. */
+function rng() {
+  return crypto.getRandomValues(new Uint32Array(1))[0] / 4294967296;
+}
+
+function json(status, body, headers = {}) {
+  return new Response(body === null ? null : JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json', ...headers },
+  });
+}
+const error = (status, code) => json(status, { error: code });
+
+/** The opId of a frame that failed the schema, when it can be read; otherwise null. */
+function opIdOf(message) {
+  if (typeof message !== 'string' || message.length > MAX_MESSAGE_BYTES) return null;
+  try {
+    const id = JSON.parse(message).op.opId;
+    return OP_ID.test(id) ? id : null;
+  } catch {
+    return null;
+  }
+}
+
+const roleEpoch = (meta, role) => (role === 'gm' ? meta.gmEpoch : meta.inviteEpoch);
+const isOpen = (ws) => ws.readyState === WebSocket.OPEN;
+const seatTag = (seat) => `seat:${seat}`;
+const view = (c) => ({ rec: c.rec, ver: c.ver, claimed: c.owner !== '' });
+
+export class Party {
+  constructor(ctx, env) {
+    this.ctx = ctx;
+    this.env = env;
+    this.sql = ctx.storage.sql;
+    // 'ping' is answered without waking the object (spec F "Message protocol").
+    ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'));
+  }
+
+  // ---------------------------------------------------------------- storage helpers
+  /** The meta rows as an object, or null when the party does not exist (never created, or deleted). */
+  meta() {
+    const table = this.sql.exec("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'meta'").toArray();
+    if (table.length === 0) return null;
+    const out = {};
+    for (const { k, v } of this.sql.exec('SELECT k, v FROM meta')) out[k] = v;
+    return out.partyId ? out : null;
+  }
+  setMeta(k, v) {
+    this.sql.exec('INSERT INTO meta (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v', k, v);
+  }
+  seat(seat) {
+    return this.sql.exec('SELECT seat, role, epoch FROM seats WHERE seat = ?', seat).toArray()[0] || null;
+  }
+  crawlers() {
+    return this.sql
+      .exec('SELECT id, ver, owner, rec FROM crawlers ORDER BY ord')
+      .toArray()
+      .map((r) => ({ rec: JSON.parse(r.rec), ver: r.ver, owner: r.owner }));
+  }
+
+  /** The checked identity from the Worker, still current: { role, seat, epoch, meta } or a Response. */
+  session(request) {
+    const meta = this.meta();
+    if (!meta) return error(404, 'not_found');
+    const role = request.headers.get('X-DCC-Role');
+    const seat = request.headers.get('X-DCC-Seat');
+    const epoch = Number(request.headers.get('X-DCC-Epoch'));
+    const row = this.seat(seat);
+    const current = row && row.role === role && row.epoch === epoch && roleEpoch(meta, role) === epoch;
+    return current ? { role, seat, epoch, meta } : error(401, 'signed_out');
+  }
+
+  // ---------------------------------------------------------------- HTTP (from the Worker only)
+  async fetch(request) {
+    const action = new URL(request.url).pathname.slice(1);
+    const R = await loadRules();
+    switch (action) {
+      case 'create':
+        return this.create(R);
+      case 'session':
+        return this.exchange(request);
+      case 'me':
+        return this.me(request);
+      case 'links/gm':
+      case 'links/invite':
+        return this.resetLink(request, action.slice(6));
+      case 'delete':
+        return this.remove(request);
+      case 'admin-delete':
+        return this.meta() ? this.destroy() : error(404, 'not_found');
+      case 'ws':
+        return this.connect(request);
+      default:
+        return error(404, 'not_found');
+    }
+  }
+
+  // POST /api/parties (F3-AC1): the three samples, two secrets returned once, only their hashes kept. The Worker
+  // sends this only to a new object (newUniqueId).
+  async create(R) {
+    const gmSecret = newSecret();
+    const inviteSecret = newSecret();
+    const gmHash = await hashSecret(gmSecret);
+    const inviteHash = await hashSecret(inviteSecret);
+    const now = Date.now();
+    const partyId = this.ctx.id.toString();
+    const seat = newSecret();
+    const records = R.DCCSamples.codes().map((code, i) =>
+      R.DCCPlay.fromCode(code, { now, id: `c${now.toString(36)}s${i}` }),
+    );
+    this.ctx.storage.transactionSync(() => {
+      for (const t of TABLES) this.sql.exec(t);
+      const meta = {
+        schema: SCHEMA_VERSION,
+        partyId,
+        name: DEFAULT_NAME,
+        version: 0,
+        created: now,
+        lastActive: now,
+        gmHash,
+        inviteHash,
+        gmEpoch: 1,
+        inviteEpoch: 1,
+      };
+      for (const [k, v] of Object.entries(meta)) this.setMeta(k, v);
+      records.forEach((rec, i) =>
+        this.sql.exec(
+          'INSERT INTO crawlers (id, ord, ver, owner, rec) VALUES (?, ?, 0, ?, ?)',
+          rec.id,
+          i,
+          '',
+          JSON.stringify(rec),
+        ),
+      );
+      this.sql.exec("INSERT INTO seats (seat, role, epoch, crawler, created) VALUES (?, 'gm', 1, '', ?)", seat, now);
+    });
+    return json(201, { partyId, gmSecret, inviteSecret }, { 'X-DCC-Session': `gm.${seat}.1` });
+  }
+
+  // POST /api/parties/<id>/session (F3-AC2, review-F3 decisions 1 and 2): compare hashes. Misses are counted per
+  // client (the address the Worker passes in X-DCC-Client, hashed with the party id); 20 in an hour lock out that
+  // client only, even with a right secret. A hit from a device whose cookie already holds a current seat of the same
+  // role keeps that seat; otherwise it is a new seat on that link's epoch, within the role's own seat limit.
+  async exchange(request) {
+    const body = await request.json();
+    const hash = await hashSecret(String(body.secret));
+    const client = await hashSecret(`${request.headers.get('X-DCC-Client') || ''}|${this.ctx.id.toString()}`);
+    // From here to the answer there is no await, so the checks and writes can't interleave with another request.
+    const meta = this.meta();
+    if (!meta) return error(404, 'not_found');
+    const now = Date.now();
+    this.sql.exec(FAILS_TABLE);
+    const misses = this.sql.exec('SELECT COUNT(*) AS n FROM fails WHERE key = ? AND t > ?', client, now - HOUR).one().n;
+    if (misses >= CAPS.failedExchangesPerHour) return error(429, 'rate');
+    const role = body.kind === 'gm' ? 'gm' : 'player';
+    if (!safeEqual(hash, role === 'gm' ? meta.gmHash : meta.inviteHash)) {
+      this.sql.exec('DELETE FROM fails WHERE t <= ?', now - HOUR);
+      this.sql.exec('INSERT INTO fails (key, t) VALUES (?, ?)', client, now);
+      // Rows are only ever added at the top, so this keeps the newest FAIL_ROWS.
+      this.sql.exec('DELETE FROM fails WHERE rowid <= (SELECT MAX(rowid) FROM fails) - ?', FAIL_ROWS);
+      return error(403, 'forbidden');
+    }
+    const epoch = roleEpoch(meta, role);
+    const seat = this.reusableSeat(request, role) || this.newSeat(role, epoch, now);
+    if (!seat) return error(409, 'full');
+    this.setMeta('lastActive', now);
+    return json(200, { role }, { 'X-DCC-Session': `${role}.${seat}.${epoch}` });
+  }
+
+  /** The seat of the caller's own cookie when it is still current (as session() checks it) and of this role. */
+  reusableSeat(request, role) {
+    const s = this.session(request);
+    return !(s instanceof Response) && s.role === role ? s.seat : null;
+  }
+
+  /**
+   * A new seat, or null when the role's seats are full. GM seats (4) and player seats (36) never compete. When the
+   * player seats are full, the oldest player seat with no claimed crawler and no open socket is freed first.
+   */
+  newSeat(role, epoch, now) {
+    const count = this.sql.exec('SELECT COUNT(*) AS n FROM seats WHERE role = ?', role).one().n;
+    if (count >= (role === 'gm' ? CAPS.gmSeats : CAPS.playerSeats)) {
+      if (role === 'gm') return null;
+      const connected = new Set(
+        this.ctx
+          .getWebSockets()
+          .filter(isOpen)
+          .map((ws) => ws.deserializeAttachment().seat),
+      );
+      const idle = this.sql
+        .exec(
+          "SELECT seat FROM seats WHERE role = 'player' AND NOT EXISTS (SELECT 1 FROM crawlers WHERE owner = seats.seat) " +
+            'ORDER BY created, rowid',
+        )
+        .toArray()
+        .find((r) => !connected.has(r.seat));
+      if (!idle) return null;
+      this.sql.exec('DELETE FROM seats WHERE seat = ?', idle.seat);
+    }
+    const seat = newSecret();
+    this.sql.exec(
+      "INSERT INTO seats (seat, role, epoch, crawler, created) VALUES (?, ?, ?, '', ?)",
+      seat,
+      role,
+      epoch,
+      now,
+    );
+    return seat;
+  }
+
+  // GET /api/parties/<id>/me
+  me(request) {
+    const s = this.session(request);
+    if (s instanceof Response) return s;
+    const own = this.crawlers().find((c) => c.owner === s.seat);
+    return json(200, { role: s.role, crawlerId: own ? own.rec.id : null, name: s.meta.name });
+  }
+
+  // POST /api/parties/<id>/links/<gm|invite> (F3-AC4): a new secret, the link's epoch bumped, its sockets closed 4001.
+  async resetLink(request, which) {
+    const secret = newSecret();
+    const hash = await hashSecret(secret);
+    const s = this.session(request);
+    if (s instanceof Response) return s;
+    if (s.role !== 'gm') return error(403, 'forbidden');
+    const role = which === 'gm' ? 'gm' : 'player';
+    const old = roleEpoch(s.meta, role);
+    const epoch = old + 1;
+    let released = [];
+    this.ctx.storage.transactionSync(() => {
+      this.setMeta(role === 'gm' ? 'gmHash' : 'inviteHash', hash);
+      this.setMeta(role === 'gm' ? 'gmEpoch' : 'inviteEpoch', epoch);
+      this.setMeta('lastActive', Date.now());
+      if (role === 'gm') {
+        // Other GM devices are signed out; the caller keeps its seat on the new epoch.
+        this.sql.exec("DELETE FROM seats WHERE role = 'gm' AND seat != ?", s.seat);
+        this.sql.exec('UPDATE seats SET epoch = ? WHERE seat = ?', epoch, s.seat);
+        // The GM's way out of a lockout: a GM reset clears every client's miss count (review-F3 decision 1).
+        this.sql.exec(FAILS_TABLE);
+        this.sql.exec('DELETE FROM fails');
+      } else {
+        // Every player is signed out and every claim released.
+        this.sql.exec("DELETE FROM seats WHERE role = 'player'");
+        released = this.releaseAll(s.meta);
+      }
+    });
+    for (const ws of this.ctx.getWebSockets(`${role}:${old}`)) this.close(ws, CLOSE.signedOut, 'signed out');
+    if (released.length) {
+      this.broadcast({ type: 'event', version: released[0].ver, by: 'GM', crawlers: released, removed: [], log: [] });
+    }
+    const headers = role === 'gm' ? { 'X-DCC-Session': `gm.${s.seat}.${epoch}` } : {};
+    return json(200, { secret }, headers);
+  }
+
+  /** Release every claimed crawler as one version step; returns their views for the event. */
+  releaseAll(meta) {
+    const claimed = this.crawlers().filter((c) => c.owner !== '');
+    if (!claimed.length) return [];
+    const version = meta.version + 1;
+    this.setMeta('version', version);
+    this.sql.exec("UPDATE crawlers SET owner = '', ver = ? WHERE owner != ''", version);
+    this.sql.exec("UPDATE seats SET crawler = ''");
+    return claimed.map((c) => view({ rec: c.rec, ver: version, owner: '' }));
+  }
+
+  // DELETE /api/parties/<id> (F3-AC15): every socket closed 4004, all storage deleted.
+  async remove(request) {
+    const s = this.session(request);
+    if (s instanceof Response) return s;
+    if (s.role !== 'gm') return error(403, 'forbidden');
+    return this.destroy();
+  }
+
+  async destroy() {
+    for (const ws of this.ctx.getWebSockets()) this.close(ws, CLOSE.deleted, 'party deleted');
+    await this.ctx.storage.deleteAll();
+    return json(204, null, { 'X-DCC-Clear-Session': '1' });
+  }
+
+  // GET /api/parties/<id>/ws (F3-AC6): role, epoch and the connection cap checked, then the Hibernation API. The
+  // Worker forwards only WebSocket upgrade requests here.
+  connect(request) {
+    const s = this.session(request);
+    if (s instanceof Response) return s;
+    // At most 4 open sockets per seat (review-F3 decision 4): the new one replaces that seat's oldest, closed 4002.
+    // Replacing comes first, so a seat at its own limit never meets the party cap.
+    // Sockets opened in the same millisecond keep the runtime's order (sort is stable).
+    const opened = (ws) => ws.deserializeAttachment().opened;
+    const mine = this.ctx
+      .getWebSockets(seatTag(s.seat))
+      .filter(isOpen)
+      .sort((a, b) => opened(a) - opened(b));
+    for (const ws of mine.slice(0, Math.max(0, mine.length - CAPS.socketsPerSeat + 1))) {
+      this.close(ws, CLOSE.replaced, 'replaced');
+    }
+    const open = this.ctx.getWebSockets().filter(isOpen).length;
+    if (open >= CAPS.connections) return error(429, 'full');
+    const [client, server] = Object.values(new WebSocketPair());
+    this.ctx.acceptWebSocket(server, [s.role, `${s.role}:${s.epoch}`, seatTag(s.seat)]);
+    const att = {
+      role: s.role,
+      seat: s.seat,
+      epoch: s.epoch,
+      opened: Date.now(),
+      tokens: CAPS.messagesPer10s,
+      at: Date.now(),
+      rated: [],
+      big: [],
+    };
+    server.serializeAttachment(att);
+    server.send(JSON.stringify(this.snapshot(s.meta, s.seat, s.role)));
+    return new Response(null, { status: 101, webSocket: client });
+  }
+
+  snapshot(meta, seat, role) {
+    const crawlers = this.crawlers();
+    const logs = {};
+    for (const c of crawlers) logs[c.rec.id] = [];
+    for (const r of this.sql.exec('SELECT cid, entry FROM logs ORDER BY rowid')) {
+      logs[r.cid].push(JSON.parse(r.entry)); // a crawler's log rows go with it (persist)
+    }
+    const own = crawlers.find((c) => c.owner === seat);
+    return {
+      type: 'snapshot',
+      version: meta.version,
+      party: { id: meta.partyId, name: meta.name },
+      crawlers: crawlers.map(view),
+      logs,
+      you: { role, crawlerId: role === 'player' && own ? own.rec.id : null },
+      caps: CAPS,
+    };
+  }
+
+  // ---------------------------------------------------------------- WebSocket (Hibernation API)
+  async webSocketMessage(ws, message) {
+    const R = await loadRules();
+    this.onMessage(ws, message, R);
+  }
+
+  webSocketClose(ws) {
+    this.close(ws, 1000, 'closed');
+  }
+
+  webSocketError(ws) {
+    this.close(ws, 1011, 'error');
+  }
+
+  close(ws, code, reason) {
+    try {
+      ws.close(code, reason);
+    } catch {}
+  }
+
+  send(ws, frame) {
+    try {
+      ws.send(JSON.stringify(frame));
+    } catch {}
+  }
+
+  broadcast(frame) {
+    const text = JSON.stringify(frame);
+    for (const ws of this.ctx.getWebSockets()) {
+      try {
+        ws.send(text);
+      } catch {}
+    }
+  }
+
+  /** One frame, handled synchronously from reading state to writing it. */
+  onMessage(ws, message, R) {
+    const meta = this.meta();
+    if (!meta) return this.close(ws, CLOSE.deleted, 'party deleted');
+    const att = ws.deserializeAttachment();
+    const row = this.seat(att.seat);
+    if (!row || row.role !== att.role || roleEpoch(meta, att.role) !== att.epoch) {
+      return this.close(ws, CLOSE.signedOut, 'signed out');
+    }
+    const now = Date.now();
+
+    // 30 messages per 10 s per connection (token bucket); three refusals within 60 s close 4008.
+    att.tokens = Math.min(CAPS.messagesPer10s, att.tokens + ((now - att.at) * CAPS.messagesPer10s) / RATE_WINDOW);
+    att.at = now;
+    if (att.tokens < 1) {
+      att.rated = [...att.rated.filter((t) => now - t < MINUTE), now];
+      ws.serializeAttachment(att);
+      this.send(ws, { type: 'rejected', opId: opIdOf(message), code: 'rate' });
+      if (att.rated.length >= 3) this.close(ws, CLOSE.rate, 'rate');
+      return;
+    }
+    att.tokens -= 1;
+
+    // 128 KiB, checked before parsing; a second oversized frame within 60 s closes 1009.
+    const parsed = parseClientMessage(message);
+    if (!parsed.ok && parsed.code === 'too_big') {
+      att.big = att.big.filter((t) => now - t < MINUTE);
+      const again = att.big.length > 0;
+      att.big.push(now);
+      ws.serializeAttachment(att);
+      if (again) return this.close(ws, CLOSE.tooBig, 'too big');
+      return this.send(ws, { type: 'rejected', opId: null, code: 'too_big' });
+    }
+    ws.serializeAttachment(att);
+    if (!parsed.ok) return this.send(ws, { type: 'rejected', opId: opIdOf(message), code: 'invalid' });
+    if (parsed.value.type === 'resync') return this.send(ws, this.snapshot(meta, att.seat, att.role));
+    return this.applyClientOp(ws, att, meta, parsed.value.op, R, now);
+  }
+
+  applyClientOp(ws, att, meta, op, R, now) {
+    const reject = (code) => this.send(ws, { type: 'rejected', opId: op.opId, code });
+    // A repeated opId from the same seat gets the stored outcome, never a second application (F3-AC8).
+    const key = `${att.seat}:${op.opId}`;
+    const prior = this.sql.exec('SELECT version, outcome FROM ops WHERE key = ?', key).toArray()[0];
+    if (prior) {
+      const { result } = JSON.parse(prior.outcome);
+      return this.send(ws, { type: 'ack', opId: op.opId, version: prior.version, result, dup: true });
+    }
+
+    const state = this.loadState(meta, op);
+    const own = state.crawlers.find((c) => c.owner === att.seat);
+    const label = att.role === 'gm' ? 'GM' : own ? own.rec.identity.name : 'Player';
+    const actor = { role: att.role, seat: att.seat, label };
+    const allowed = authorize(actor, op, state);
+    if (!allowed.ok) return reject(allowed.code);
+    let out;
+    try {
+      out = R.DCCActions.applyOp(state, op, { rng, now: () => now, actor });
+    } catch (e) {
+      return reject(REJECTED.has(Object(e).message) ? e.message : 'invalid');
+    }
+
+    const next = out.state;
+    this.ctx.storage.transactionSync(() => {
+      this.persist(state, next, now);
+      this.sql.exec(
+        'INSERT INTO ops (key, version, outcome, t) VALUES (?, ?, ?, ?)',
+        key,
+        next.version,
+        JSON.stringify({ result: out.result }),
+        now,
+      );
+      // The last 1,000 outcomes: rows are only ever added at the top, so rowids stay contiguous.
+      this.sql.exec('DELETE FROM ops WHERE rowid <= (SELECT MAX(rowid) FROM ops) - ?', CAPS.opIds);
+    });
+
+    this.send(ws, { type: 'ack', opId: op.opId, version: next.version, result: out.result });
+    const before = new Set(state.crawlers);
+    const ids = new Set(next.crawlers.map((c) => c.rec.id));
+    const event = {
+      type: 'event',
+      version: next.version,
+      by: label,
+      crawlers: next.crawlers.filter((c) => !before.has(c)).map(view),
+      removed: state.crawlers.filter((c) => !ids.has(c.rec.id)).map((c) => c.rec.id),
+      log: out.log,
+    };
+    if (out.result.dropped) event.dropped = out.result.dropped;
+    if (next.name !== state.name) event.party = { id: meta.partyId, name: next.name };
+    this.broadcast(event);
+  }
+
+  /**
+   * The party state in DCCActions' shape. Logs and undo steps are loaded only for the crawler the op changes (the
+   * reducer touches no other); seq/id bookkeeping is kept beside the entries so persist() writes only what changed.
+   */
+  loadState(meta, op) {
+    const crawlers = this.crawlers();
+    const logs = Object.create(null);
+    const undo = Object.create(null);
+    this.seqs = new Map();
+    for (const cid of [op.cid, op.replace]) {
+      if (!crawlers.some((c) => c.rec.id === cid)) continue;
+      logs[cid] = this.sql
+        .exec('SELECT entry FROM logs WHERE cid = ? ORDER BY rowid', cid)
+        .toArray()
+        .map((r) => JSON.parse(r.entry));
+      undo[cid] = this.sql
+        .exec('SELECT seq, label, "by", rec FROM undo WHERE cid = ? ORDER BY seq', cid)
+        .toArray()
+        .map((r) => {
+          const step = { rec: JSON.parse(r.rec), label: r.label, by: r.by };
+          this.seqs.set(step, r.seq);
+          return step;
+        });
+    }
+    return { version: meta.version, name: meta.name, crawlers, logs, undo };
+  }
+
+  /** Write the difference between two states (entries the reducer kept are the same objects). */
+  persist(state, next, now) {
+    const ids = new Set(next.crawlers.map((c) => c.rec.id));
+    for (const c of state.crawlers) {
+      if (ids.has(c.rec.id)) continue;
+      for (const t of ['crawlers WHERE id', 'logs WHERE cid', 'undo WHERE cid']) {
+        this.sql.exec(`DELETE FROM ${t} = ?`, c.rec.id);
+      }
+      this.sql.exec("UPDATE seats SET crawler = '' WHERE crawler = ?", c.rec.id);
+    }
+    const before = new Map(state.crawlers.map((c) => [c.rec.id, c]));
+    for (const c of next.crawlers) {
+      const old = before.get(c.rec.id);
+      if (old === c) continue;
+      this.sql.exec(
+        'INSERT INTO crawlers (id, ord, ver, owner, rec) VALUES (?, (SELECT COALESCE(MAX(ord), -1) + 1 FROM crawlers), ?, ?, ?) ' +
+          'ON CONFLICT(id) DO UPDATE SET ver = excluded.ver, owner = excluded.owner, rec = excluded.rec',
+        c.rec.id,
+        c.ver,
+        c.owner,
+        JSON.stringify(c.rec),
+      );
+      if (old && old.owner !== c.owner) {
+        this.sql.exec("UPDATE seats SET crawler = '' WHERE seat = ?", old.owner);
+        this.sql.exec('UPDATE seats SET crawler = ? WHERE seat = ?', c.rec.id, c.owner);
+      }
+    }
+    // The reducer keeps logs and undo only for crawlers it keeps (remove deletes both keys).
+    for (const cid of Object.keys(next.logs)) this.persistLog(cid, state.logs[cid] || [], next.logs[cid]);
+    for (const cid of Object.keys(next.undo)) this.persistUndo(cid, state.undo[cid] || [], next.undo[cid]);
+    this.setMeta('version', next.version);
+    if (next.name !== state.name) this.setMeta('name', next.name);
+    this.setMeta('lastActive', now);
+  }
+
+  persistLog(cid, before, after) {
+    const kept = new Set(after.map((e) => e.id));
+    for (const e of before) if (!kept.has(e.id)) this.sql.exec('DELETE FROM logs WHERE cid = ? AND id = ?', cid, e.id);
+    const same = new Set(before);
+    for (const e of after) {
+      if (same.has(e)) continue;
+      this.sql.exec(
+        'INSERT INTO logs (id, cid, t, entry) VALUES (?, ?, ?, ?) ON CONFLICT(cid, id) DO UPDATE SET t = excluded.t, entry = excluded.entry',
+        e.id,
+        cid,
+        e.t,
+        JSON.stringify(e),
+      );
+    }
+  }
+
+  persistUndo(cid, before, after) {
+    const kept = new Set(after);
+    for (const step of before) {
+      if (!kept.has(step)) this.sql.exec('DELETE FROM undo WHERE cid = ? AND seq = ?', cid, this.seqs.get(step));
+    }
+    const same = new Set(before);
+    for (const step of after) {
+      if (same.has(step)) continue;
+      this.sql.exec(
+        'INSERT INTO undo (cid, seq, label, "by", rec) VALUES (?, (SELECT COALESCE(MAX(seq), 0) + 1 FROM undo WHERE cid = ?), ?, ?, ?)',
+        cid,
+        cid,
+        step.label,
+        step.by,
+        JSON.stringify(step.rec),
+      );
+    }
+  }
+}
