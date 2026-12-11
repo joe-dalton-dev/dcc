@@ -1,0 +1,961 @@
+#!/usr/bin/env python3
+"""Browser tests for the DM board (SPEC H4: shell, panel registry, the panel contract and the built-in panels),
+against `wrangler dev` running the demo config locally, like tests/e2e/party/test_party.py (whose server setup this
+copies). The board is `/b/<partyId>` (SPEC H "Interfaces", Pages), served on both apps; this suite covers the demo.
+
+Usage: node build.mjs && python3 tests/e2e/board/test_board.py
+       (needs `npm ci`, `(cd vendor && npm ci)`, Playwright and Chromium; no network)
+Env:   DCC_BOARD_PORT (default: a free port)    DCC_BOARD_KEEP=1 keeps the temporary folder (state and logs)
+Writes reports/test_board.json ({"suite","passed","failed","metrics"}), reports/board-wrangler.log and screenshots in
+reports/board-shots/. Chromium V8 coverage of the page scripts goes to reports/v8cov/test_board-<pid>.json
+(tests/support/v8cov.py; the H coverage table gates src/board/*.js and src/board/panels/*.js at 80%).
+Every check id starts with the AC id it covers. Exit code 1 if any check failed.
+
+The page is driven through the testids of SPEC H4-AC1 (docs/TRACKER-UI.md "DM board"), the hook window.__dccBoard
+= { panels(), mounted(), subscribers() }, the F4 party testids (party-start, link-invite, claim, signed-out) and test
+panels the suite registers itself.
+
+Test panels (AC4, AC5). The response for the board's own script (any same-origin URL ending in /board.js) gets
+PROBE_JS appended, which calls DCCBoard.register for these panels; it runs right after the shell defines DCCBoard
+and before the panel files and start() (SPEC: each panel file calls DCCBoard.register; panels.json is the load
+order). They record into window.__h4:
+  h4-probe       roles gm+player, order -1000: keeps ctx, subscribes, counts callbacks; unmount unsubscribes
+  h4-default     no roles, no apps (defaults: gm, both apps), order 1001
+  h4-cb-throws   order 1002: its subscribe callback throws once window.__h4.cbArmed is true
+  h4-mount-throws order 1003: mount throws
+  h4-table-only  apps ['table'], order 1004 (never mounted on the demo)
+  h4-player-only roles ['player'], order 1005 (never mounted for a GM)
+Unmounts are counted in sessionStorage (`h4.unmounts`) so they can be read after the page is left.
+
+Readings (where SPEC H4 leaves a detail open; listed in the test report):
+B1  window.__dccBoard.panels() and mounted() return panel ids or panel objects with `id`; mounted() is the panels
+    mounted now. subscribers() is a number: the live ctx.subscribe callbacks.
+B2  getState() has the party store's state shape (src/tracker/party.js: { version, party, crawlers: [{ rec, ver,
+    claimed }], logs, you }); a crawler's name is rec.identity.name, its AI Favor rec.state.aiFavor.
+B3  "subscribe fires once per snapshot or event": the callbacks a panel gets equal the `snapshot` and `event` frames
+    the board page's WebSocket received over the same period (counted from the first quiet point after mount).
+B4  "leaving the page": navigating the tab to another page of the site. Unmount may run on pagehide or unload; the
+    suite records subscribers() in its own pagehide and unload listeners (added after the board's) and passes when
+    either saw 0.
+B5  Each panel's box is `section[data-testid=board-panel][data-panel=<id>]` inside `board-grid`, with a heading
+    (h2-h4 or role=heading) holding the panel's title and a `panel-collapse` button that carries aria-expanded.
+    A collapsed panel's content (e.g. roster-card) is not visible.
+B6  One column: every panel box has the same left edge. More columns: at least two different left edges.
+B7  roster-damage / roster-heal: a click either sends the op at once or shows a number field (in the card or in an
+    open dialog); the suite then fills 1 and presses Enter. Only the op sent (type and cid) is checked.
+B8  roster-open is a link (href) or a button that navigates; either way the target is /p/<id>?crawler=<cid>.
+B9  On the demo the members panel shows the invite link the device holds (F4-AC2 keeps it in
+    dccParty.v1.invite.<id>) or none; invite-reset shows the new link from the reset response, and the GM link
+    (`#gm=`) never appears on the board.
+B10 "44 px targets": visible button, [role=button], select, input (not hidden, not checkbox/radio) and a[data-testid]
+    inside `board` are at least 44 x 44 CSS px.
+B11 A panel's thrown error is the board's to catch: no uncaught page error. Console messages naming the test panels'
+    own errors (h4 ... boom) are allowed; any other console error fails N8 as in the party suite.
+B12 A player opening /b/<id> sees board-gm-only (with a link to /p/<id>) and no GM panel (roster, members). Whether a
+    player also gets panels whose roles include 'player' is not checked (the spec does not say).
+"""
+import sys, os, re, json, time, signal, socket, shutil, base64, secrets, tempfile, subprocess, traceback, copy, atexit
+import urllib.request, urllib.error
+
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+sys.path.insert(0, ROOT + '/tests/support')
+from common import CSP_INIT  # noqa: E402
+import v8cov  # noqa: E402
+from playwright.sync_api import sync_playwright  # noqa: E402
+
+REPORTS = ROOT + '/reports'
+SHOTS = REPORTS + '/board-shots'
+os.makedirs(SHOTS, exist_ok=True)
+SITE = ROOT + '/dist/site'
+CONFIG = 'wrangler/demo.json'
+ID_RE = r'[0-9a-f]{64}'
+OPID_RE = re.compile(r'^[A-Za-z0-9_-]{8,40}$')
+TEST_PANELS = ['h4-probe', 'h4-default', 'h4-cb-throws', 'h4-mount-throws', 'h4-table-only', 'h4-player-only']
+HOSTILE = '<img src=x onerror="window.__xss=1">Rex'
+
+passed, failed, ERRORS, CSP_VIOLATIONS, OUTSIDE = [], [], [], [], []
+METRICS = {}
+S = {}
+
+
+def check(cid, cond, detail=''):
+    if cond:
+        passed.append(cid)
+        print('PASS', cid, flush=True)
+    else:
+        d = str(detail)
+        failed.append({'id': cid, 'detail': d[:800]})
+        print('FAIL', cid, '::', d[:300], flush=True)
+    return bool(cond)
+
+
+def section(cid, f, *a, **k):
+    try:
+        return f(*a, **k)
+    except Exception as e:  # noqa: BLE001
+        traceback.print_exc()
+        check(cid + ' ran to completion', False, f'{type(e).__name__}: {str(e).splitlines()[0] if str(e) else ""}')
+        return None
+
+
+def need(key, what):
+    if S.get(key) is None:
+        raise RuntimeError(f'needs {what} from an earlier section')
+    return S[key]
+
+
+# ------------------------------------------------------------------ the server (wrangler dev, demo config)
+def free_port():
+    s = socket.socket()
+    s.bind(('127.0.0.1', 0))
+    p = s.getsockname()[1]
+    s.close()
+    return p
+
+
+class Server:
+    """As in test_party.py: wrangler dev with the demo config, a session key made for the run outside the repo."""
+
+    def __init__(self):
+        self.tmp = tempfile.mkdtemp(prefix='dcc-board-')
+        self.port = int(os.environ.get('DCC_BOARD_PORT') or free_port())
+        self.inspector = free_port()
+        self.base = f'http://localhost:{self.port}'
+        self.state = os.path.join(self.tmp, 'state')
+        self.vars = os.path.join(self.tmp, '.dev.vars')
+        key = base64.urlsafe_b64encode(secrets.token_bytes(32)).decode().rstrip('=')
+        with open(self.vars, 'w') as f:
+            f.write(f'SESSION_KEY={key}\n')
+        os.chmod(self.vars, 0o600)
+        self.proc = None
+        self.log = open(REPORTS + '/board-wrangler.log', 'w')
+
+    def cmd(self):
+        wr = os.path.join(ROOT, 'node_modules', '.bin', 'wrangler')
+        head = [wr] if os.path.exists(wr) else ['npx', 'wrangler']
+        return head + ['dev', '-c', CONFIG, '--local', '--port', str(self.port), '--local-upstream', f'localhost:{self.port}',
+                       '--var', f'ORIGIN:{self.base}', '--persist-to', self.state, '--env-file', self.vars,
+                       '--inspector-port', str(self.inspector), '--show-interactive-dev-session=false']
+
+    def start(self, timeout=90):
+        env = {**os.environ, 'WRANGLER_SEND_METRICS': 'false', 'NO_COLOR': '1', 'CI': '1'}
+        self.log.write(f'\n== start {time.strftime("%H:%M:%S")}: {" ".join(self.cmd())}\n')
+        self.log.flush()
+        self.proc = subprocess.Popen(self.cmd(), cwd=ROOT, stdout=self.log, stderr=subprocess.STDOUT, env=env,
+                                     start_new_session=True)
+        end = time.time() + timeout
+        while time.time() < end:
+            if self.proc.poll() is not None:
+                raise RuntimeError(f'wrangler dev exited with {self.proc.returncode} (see reports/board-wrangler.log)')
+            try:
+                urllib.request.urlopen(self.base + '/favicon.svg', timeout=2)
+                return True
+            except urllib.error.HTTPError:
+                return True
+            except Exception:  # noqa: BLE001
+                time.sleep(0.3)
+        raise RuntimeError(f'wrangler dev did not answer on {self.base} within {timeout} s')
+
+    def stop(self):
+        if not self.proc or self.proc.poll() is not None:
+            return
+        try:
+            os.killpg(self.proc.pid, signal.SIGTERM)
+            self.proc.wait(timeout=15)
+        except Exception:  # noqa: BLE001
+            try:
+                os.killpg(self.proc.pid, signal.SIGKILL)
+                self.proc.wait(timeout=5)
+            except Exception:  # noqa: BLE001
+                pass
+
+    def cleanup(self):
+        self.stop()
+        if not os.environ.get('DCC_BOARD_KEEP'):
+            shutil.rmtree(self.tmp, ignore_errors=True)
+
+
+# ------------------------------------------------------------------ the test panels (appended to board.js)
+PROBE_JS = r"""
+;(function () {
+  'use strict';
+  var B = typeof DCCBoard !== 'undefined' ? DCCBoard : window.DCCBoard;
+  var H = (window.__h4 = { injected: !!B, calls: 0, versions: [], last: null, mounts: {}, unmounts: {}, ctx: null,
+    keys: null, cbArmed: false, cbThrown: 0, regErrors: [], args: null });
+  if (!B || typeof B.register !== 'function') return;
+  function persist(id) {
+    try {
+      var o = JSON.parse(sessionStorage.getItem('h4.unmounts') || '{}');
+      o[id] = (o[id] || 0) + 1;
+      sessionStorage.setItem('h4.unmounts', JSON.stringify(o));
+    } catch (e) {}
+  }
+  function reg(p) { try { B.register(p); } catch (e) { H.regErrors.push(p.id + ': ' + (e && e.message)); } }
+  function mounted(id) { H.mounts[id] = (H.mounts[id] || 0) + 1; }
+  function unmounted(id) { H.unmounts[id] = (H.unmounts[id] || 0) + 1; persist(id); }
+  function plain(id, extra) {
+    var p = { id: id, title: 'Test ' + id, order: 1000, mount: function (c) {
+      mounted(id); c.textContent = 'Test panel ' + id;
+      return function () { unmounted(id); };
+    } };
+    for (var k in extra) p[k] = extra[k];
+    return p;
+  }
+  reg({ id: 'h4-probe', title: 'Test probe', roles: ['gm', 'player'], apps: ['demo', 'table'], order: -1000,
+    mount: function (c, ctx) {
+      mounted('h4-probe');
+      H.args = arguments.length;
+      H.container = c;
+      H.ctx = ctx;
+      H.keys = ctx && typeof ctx === 'object' ? Object.keys(ctx).sort() : null;
+      c.textContent = 'Test probe';
+      var un = ctx.subscribe(function (s) { H.calls++; H.versions.push(s && s.version); H.last = s; });
+      H.unsubType = typeof un;
+      return function () { unmounted('h4-probe'); if (typeof un === 'function') un(); };
+    } });
+  reg({ id: 'h4-default', title: 'Test defaults', order: 1001, mount: plain('h4-default').mount });
+  reg({ id: 'h4-cb-throws', title: 'Test callback error', order: 1002, mount: function (c, ctx) {
+      mounted('h4-cb-throws'); c.textContent = 'Test callback panel';
+      var un = ctx.subscribe(function () { if (H.cbArmed) { H.cbThrown++; throw new Error('h4 callback boom'); } });
+      return function () { unmounted('h4-cb-throws'); if (typeof un === 'function') un(); };
+    } });
+  reg({ id: 'h4-mount-throws', title: 'Test mount error', order: 1003, mount: function () {
+      mounted('h4-mount-throws'); throw new Error('h4 mount boom');
+    } });
+  reg(plain('h4-table-only', { title: 'Test table only', apps: ['table'], order: 1004 }));
+  reg(plain('h4-player-only', { title: 'Test player only', roles: ['player'], order: 1005 }));
+})();
+"""
+
+
+# ------------------------------------------------------------------ browser contexts
+NOISE = re.compile(r'Failed to load resource|net::ERR_|WebSocket connection to .* failed', re.I)
+OWN_BOOM = re.compile(r'h4 (mount|callback) boom')
+
+
+def new_ctx(tag, vp=(1200, 900), scheme='light', state=None, probe=True):
+    """A browser context limited to the local server, recording CSP violations, page and console errors."""
+    browser, base = need('browser', 'the browser'), need('base', 'the server')
+    kw = {'viewport': {'width': vp[0], 'height': vp[1]}, 'color_scheme': scheme}
+    if state is not None:
+        kw['storage_state'] = state
+    ctx = browser.new_context(**kw)
+    ctx.expose_binding('__dccCspViolation', lambda source, v: CSP_VIOLATIONS.append(f'{tag}: {v}'))
+    ctx.add_init_script(CSP_INIT)
+    ctx.injected = []
+
+    def guard(r):
+        u = r.request.url
+        if u == base or u.startswith(base + '/') or u.startswith(('data:', 'blob:', 'about:')):
+            r.continue_()
+        else:
+            OUTSIDE.append(u)
+            r.abort()
+    ctx.route('**/*', guard)
+
+    def inject(r):
+        u = r.request.url
+        if not u.startswith(base + '/'):
+            return r.continue_()
+        res = r.fetch()
+        ctx.injected.append(u)
+        r.fulfill(response=res, body=res.text() + '\n' + PROBE_JS)
+    if probe:
+        ctx.route(re.compile(r'/board\.js(\?[^#]*)?$'), inject)  # registered last, so tried first
+    v8cov.track(ctx)
+
+    def on_page(p):
+        p.on('pageerror', lambda e: ERRORS.append(f'{tag} pageerror: {e}'))
+        p.on('console', lambda m: (m.type == 'error' and not NOISE.search(m.text) and not OWN_BOOM.search(m.text))
+             and ERRORS.append(f'{tag} console: {m.text}'))
+        p.on('dialog', lambda d: d.accept())
+    ctx.on('page', on_page)
+    return ctx
+
+
+def watch_ws(p):
+    """Record the board page's WebSocket frames: p.frames_in (parsed server frames), p.frames_out (client frames)."""
+    p.frames_in, p.frames_out = [], []
+
+    def parse(payload):
+        try:
+            return json.loads(payload)
+        except Exception:  # noqa: BLE001
+            return None
+
+    def on_ws(ws):
+        ws.on('framereceived', lambda payload: p.frames_in.append(parse(payload)))
+        ws.on('framesent', lambda payload: p.frames_out.append(parse(payload)))
+    p.on('websocket', on_ws)
+    return p
+
+
+def T(p, tid):
+    return p.get_by_test_id(tid)
+
+
+def shown(loc):
+    return loc.count() > 0 and loc.first.is_visible()
+
+
+def txt(loc):
+    return loc.first.inner_text().strip() if loc.count() else ''
+
+
+def wait_for(fn, timeout=10.0, step=0.1, page=None):
+    end = time.time() + timeout
+    v = None
+    while True:
+        try:
+            v = fn()
+        except Exception:  # noqa: BLE001
+            v = None
+        if v or time.time() >= end:
+            return v
+        if page is not None:
+            page.wait_for_timeout(step * 1000)
+        else:
+            time.sleep(step)
+
+
+def storage(p):
+    return p.evaluate("""() => { const o = {}; for (const s of [localStorage, sessionStorage])
+        for (let i = 0; i < s.length; i++) { const k = s.key(i); o[(s === localStorage ? 'local:' : 'session:') + k] = s.getItem(k); }
+        return o; }""")
+
+
+def link_of(p, tid, kind):
+    loc = T(p, tid)
+    if loc.count() == 0:
+        return None
+    text = loc.first.evaluate("""(el) => { const out = []; const add = (v) => { if (v) out.push(String(v)); };
+        const each = (e) => { add(e.value); add(e.getAttribute && e.getAttribute('href')); add(e.textContent); };
+        each(el); el.querySelectorAll('input, textarea, a, output, code, span, div').forEach(each); return out.join('\\n'); }""")
+    m = re.search(r'https?://[^\s"\'<>#]+/p/(' + ID_RE + r')#' + kind + r'=([A-Za-z0-9_-]+)', text or '')
+    return {'url': m.group(0), 'id': m.group(1), 'secret': m.group(2)} if m else None
+
+
+def hook(p, name):
+    """B1: window.__dccBoard.<name>() with ids for panels."""
+    return p.evaluate("""(n) => { const b = window.__dccBoard; if (!b || typeof b[n] !== 'function') return null;
+        const v = b[n](); if (Array.isArray(v)) return v.map((x) => typeof x === 'string' ? x : (x && x.id));
+        return v; }""", name)
+
+
+def panels_meta(p):
+    return p.evaluate("""() => { const b = window.__dccBoard; if (!b || typeof b.panels !== 'function') return null;
+        return b.panels().map((x) => typeof x === 'string' ? { id: x } : { id: x.id, order: x.order, title: x.title }); }""")
+
+
+def boxes(p):
+    """B5: the panel boxes in DOM order: id, tag, inside board-grid, left/top/width, heading text, collapse button."""
+    return p.evaluate("""() => [...document.querySelectorAll('[data-testid="board-panel"]')].map((el) => {
+        const r = el.getBoundingClientRect();
+        const h = el.querySelector('h2, h3, h4, [role="heading"]');
+        const c = el.querySelector('[data-testid="panel-collapse"]');
+        return { id: el.getAttribute('data-panel'), tag: el.tagName, inGrid: !!el.closest('[data-testid="board-grid"]'),
+                 left: Math.round(r.left), top: Math.round(r.top), width: Math.round(r.width), visible: r.width > 0 && r.height > 0,
+                 heading: h ? h.textContent.trim() : null, collapse: !!c,
+                 expanded: c ? c.getAttribute('aria-expanded') : null,
+                 error: !!el.querySelector('[data-testid="panel-error"]') }; })""")
+
+
+def box(p, pid):
+    return p.locator(f'[data-testid="board-panel"][data-panel="{pid}"]')
+
+
+def h4(p, expr):
+    return p.evaluate(f'() => {{ const H = window.__h4; return {expr}; }}')
+
+
+def state_of(p):
+    return p.evaluate('() => window.__h4 && window.__h4.ctx ? JSON.parse(JSON.stringify(window.__h4.ctx.getState())) : null')
+
+
+def crawler(p, name):
+    s = state_of(p) or {}
+    for c in s.get('crawlers') or []:
+        if name in ((c.get('rec') or {}).get('identity') or {}).get('name', ''):
+            return c
+    return None
+
+
+def send(p, op):
+    """ctx.send(op) from the probe: {'ok': result} or {'err': message, 'isError': bool}."""
+    return p.evaluate("""async (op) => { try { const r = await window.__h4.ctx.send(op); return { ok: r === undefined ? null : r, resolved: true }; }
+        catch (e) { return { err: e && e.message, isError: e instanceof Error }; } }""", op)
+
+
+def card(p, name):
+    return p.locator('[data-testid="roster-card"]').filter(has_text=name)
+
+
+def counted(p):
+    return len([f for f in p.frames_in if isinstance(f, dict) and f.get('type') in ('snapshot', 'event')])
+
+
+def open_board(ctx, pid, ready=True):
+    p = watch_ws(ctx.new_page())
+    p.goto(f'{S["base"]}/b/{pid}')
+    if ready:
+        T(p, 'board').first.wait_for(timeout=15000)
+        wait_for(lambda: h4(p, 'H.ctx !== null && H.mounts["h4-probe"] >= 1'), 15, page=p)
+        wait_for(lambda: p.locator('[data-testid="roster-card"]').count() >= 3, 15, page=p)
+        p.wait_for_timeout(300)
+    return p
+
+
+def make_hostile_code():
+    golden = json.load(open(ROOT + '/tests/golden/builder_golden.json'))['crawlers']
+    d = copy.deepcopy(next(c['draft'] for c in golden if c['id'] == 1))
+    d['n'] = HOSTILE
+    d['no'] = '6660668'
+    js = ("const R=require(process.argv[1]);const d=JSON.parse(require('fs').readFileSync(0,'utf8'));"
+          "process.stdout.write(R.encode(d));")
+    return subprocess.run(['node', '-e', js, ROOT + '/src/rules/rules.js'], input=json.dumps(d), capture_output=True,
+                          text=True, check=True).stdout
+
+
+AXE = next((x for x in [ROOT + '/vendor/node_modules/axe-core/axe.min.js'] if os.path.exists(x)), None)
+
+
+def axe(p):
+    p.evaluate(open(AXE, encoding='utf-8').read())
+    return p.evaluate("""async () => { const r = await axe.run(document, { resultTypes: ['violations'] });
+        return r.violations.map(x => `${x.id} (${x.impact}) x${x.nodes.length}: ${x.nodes.slice(0, 3).map(n => n.target.join(' ')).join(' | ')}`); }""")
+
+
+def small_targets(p):
+    """B10: visible controls inside `board` under 44 x 44 px."""
+    return p.evaluate("""() => { const root = document.querySelector('[data-testid="board"]'); if (!root) return ['no board'];
+        const sel = 'button, [role="button"], select, input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"]), a[data-testid]';
+        return [...root.querySelectorAll(sel)].filter((e) => { const r = e.getBoundingClientRect(); const cs = getComputedStyle(e);
+            return r.width > 0 && r.height > 0 && cs.visibility !== 'hidden' && (r.width < 44 || r.height < 44); })
+          .map((e) => `${e.tagName.toLowerCase()}[${e.getAttribute('data-testid') || e.textContent.trim().slice(0, 20)}] ${Math.round(e.getBoundingClientRect().width)}x${Math.round(e.getBoundingClientRect().height)}`); }""")
+
+
+def no_sideways(p):
+    sw = p.evaluate('() => [document.documentElement.scrollWidth, document.documentElement.clientWidth]')
+    return sw[0] <= sw[1] + 1, sw
+
+
+# ------------------------------------------------------------------ AC8 headers on /b/<id>
+def t_headers():
+    base = need('base', 'the server')
+    for path in ['/b/' + '0' * 64, '/b/' + 'a' * 64]:
+        r = subprocess.run(['node', 'scripts/check-headers.mjs', base + path, 'demo'], cwd=ROOT, capture_output=True,
+                           text=True, timeout=60)
+        check(f'H4-AC8 E1 check-headers.mjs passes on {path[:10]}… (wrangler dev, demo config)', r.returncode == 0,
+              (r.stdout + r.stderr)[-500:])
+        try:
+            res = urllib.request.urlopen(base + path, timeout=10)
+            body, status = res.read().decode('utf-8', 'replace'), res.status
+        except urllib.error.HTTPError as e:
+            body, status = '', e.code
+        check(f'H4-AC2 GET {path[:10]}… answers 200 with the board page (data-testid="board" in it or a board script)',
+              status == 200 and ('board' in body), status)
+
+
+# ------------------------------------------------------------------ set up: a GM starts a party on the demo
+def t_setup():
+    base = need('base', 'the server')
+    A = new_ctx('A')
+    S['A'] = A
+    p = A.new_page()
+    p.goto(base + '/tracker/')
+    T(p, 'party-start').first.wait_for(timeout=15000)
+    T(p, 'party-start').first.click()
+    p.wait_for_url(re.compile(r'/p/' + ID_RE), timeout=15000)
+    pid = re.search(r'/p/(' + ID_RE + ')', p.url).group(1)
+    T(p, 'party-links').first.wait_for(timeout=15000)
+    S['pid'], S['ptracker'] = pid, p
+    S['invite'] = link_of(p, 'link-invite', 'join')
+    S['gmlink'] = link_of(p, 'link-gm', 'gm')
+    p.locator('[data-testid="party-row"]').first.wait_for(timeout=15000)
+    S['keys0'] = set(storage(p))
+    check('H4 setup: a demo party was started (3 samples) and its invite link is known', S['invite'] is not None, S['invite'])
+
+
+# ------------------------------------------------------------------ AC2 mounting
+def t_mount():
+    pid, A = need('pid', 'a party'), need('A', 'the GM context')
+    p = open_board(A, pid)
+    S['pb'] = p
+    check('H4-AC2 the test panels were added to the served board.js (a same-origin script ending /board.js)',
+          A.injected and h4(p, 'H && H.injected'), A.injected)
+    check('H4-AC2 the test panels registered without error', h4(p, 'H.regErrors') == [], h4(p, 'H.regErrors'))
+    check('H4-AC1 window.__dccBoard has panels(), mounted() and subscribers()',
+          p.evaluate("""() => !!window.__dccBoard && ['panels', 'mounted', 'subscribers']
+              .every((k) => typeof window.__dccBoard[k] === 'function')"""))
+    check('H4-AC2 /b/<id> shows the board (board, board-grid)', shown(T(p, 'board')) and T(p, 'board-grid').count() > 0)
+    registered = hook(p, 'panels') or []
+    check('H4-AC2 panels() lists the built-in panels and the test panels',
+          all(i in registered for i in ['roster', 'members'] + TEST_PANELS), registered)
+    mounted = hook(p, 'mounted') or []
+    want = ['roster', 'members', 'h4-probe', 'h4-default', 'h4-cb-throws']
+    check('H4-AC2 the GM board mounts every panel whose roles include gm and apps include demo (B1)',
+          all(i in mounted for i in want), mounted)
+    check('H4-AC2 a panel for the table only is not mounted on the demo',
+          'h4-table-only' not in mounted and not h4(p, 'H.mounts["h4-table-only"]') and box(p, 'h4-table-only').count() == 0,
+          mounted)
+    check('H4-AC2 a player-only panel is not mounted for the GM',
+          'h4-player-only' not in mounted and not h4(p, 'H.mounts["h4-player-only"]') and box(p, 'h4-player-only').count() == 0,
+          mounted)
+    check('H4-AC2 (Interfaces) a panel with no roles and apps gets the defaults (GM, both apps): mounted for the GM on the demo',
+          h4(p, 'H.mounts["h4-default"]') == 1, h4(p, 'H.mounts'))
+    check('H4-AC2 each panel is mounted once', all((h4(p, 'H.mounts') or {}).get(i) == 1 for i in
+                                                   ['h4-probe', 'h4-default', 'h4-cb-throws']), h4(p, 'H.mounts'))
+    bx = boxes(p)
+    ids = [b['id'] for b in bx]
+    check('H4-AC2 B5 each mounted panel has its own section[data-testid=board-panel][data-panel=<id>] in board-grid',
+          all(ids.count(i) == 1 for i in want + ['h4-mount-throws'])
+          and all(b['tag'] == 'SECTION' and b['inGrid'] for b in bx), bx)
+    meta = {m['id']: m for m in (panels_meta(p) or [])}
+    titles_ok = all(b['heading'] and meta.get(b['id'], {}).get('title') and meta[b['id']]['title'] in b['heading'] for b in bx)
+    check('H4-AC2 B5 each panel section has a heading with the panel title', titles_ok,
+          [(b['id'], b['heading']) for b in bx])
+    check('H4-AC2 B5 each panel section has a collapse button (panel-collapse) with aria-expanded',
+          all(b['collapse'] and b['expanded'] in ('true', 'false') for b in bx), [(b['id'], b['collapse'], b['expanded']) for b in bx])
+    orders = [meta.get(i, {}).get('order') for i in ids]
+    check('H4-AC2 panels are mounted in `order` (DOM order of the sections)',
+          all(isinstance(o, (int, float)) for o in orders) and orders == sorted(orders), list(zip(ids, orders)))
+    check('H4-AC2 the probe (order -1000) is first and the GM panels are in the DOM', ids[:1] == ['h4-probe'], ids)
+    p.screenshot(path=f'{SHOTS}/gm-board-1200.png', full_page=True)
+
+
+# ------------------------------------------------------------------ AC4 the contract
+def t_contract():
+    p = need('pb', 'the GM board')
+    check('H4-AC4 mount(container, ctx): the panel gets its container and ctx (2 arguments)',
+          h4(p, 'H.args >= 2 && H.container instanceof HTMLElement && !!H.container.closest(\'[data-testid="board-panel"]\')'))
+    check('H4-AC4 ctx has exactly the documented keys: dom, getState, role, send, subscribe',
+          h4(p, 'H.keys') == ['dom', 'getState', 'role', 'send', 'subscribe'], h4(p, 'H.keys'))
+    check('H4-AC4 ctx is frozen', h4(p, 'Object.isFrozen(H.ctx)'))
+    check('H4-AC4 ctx cannot be changed (send replaced, a key added)', p.evaluate("""() => { const c = window.__h4.ctx;
+        try { c.send = null; } catch (e) {} try { c.extra = 1; } catch (e) {}
+        return typeof c.send === 'function' && !('extra' in c); }"""))
+    check('H4-AC4 ctx.role is "gm" on the GM board', h4(p, 'H.ctx.role') == 'gm', h4(p, 'H.ctx.role'))
+    check('H4-AC4 ctx.dom is DCCDom', h4(p, 'H.ctx.dom === window.DCCDom && typeof H.ctx.dom.html === "function"'))
+    check('H4-AC4 getState, subscribe and send are functions',
+          h4(p, '["getState", "subscribe", "send"].every((k) => typeof H.ctx[k] === "function")'))
+    st = p.evaluate("""() => { const s = window.__h4.ctx.getState(); const seen = new Set(); const bad = [];
+        (function walk(o, path) { if (o === null || typeof o !== 'object' || seen.has(o)) return; seen.add(o);
+          if (!Object.isFrozen(o)) bad.push(path); for (const k of Object.keys(o)) walk(o[k], path + '.' + k); })(s, 'state');
+        return { ok: !!s && typeof s.version === 'number' && Array.isArray(s.crawlers), n: s && s.crawlers && s.crawlers.length, bad: bad.slice(0, 8) }; }""")
+    check('H4-AC4 B2 getState() is the party snapshot (version, crawlers: the 3 samples)', st['ok'] and st['n'] == 3, st)
+    check('H4-AC4 getState() is deep-frozen (every nested object and array)', st['ok'] and not st['bad'], st['bad'])
+    same = p.evaluate("""() => { const c = window.__h4.ctx; const s = c.getState(); const v = s.version;
+        const n = s.crawlers[0].rec.identity.name, f = s.crawlers[0].rec.state.aiFavor, len = s.crawlers.length;
+        try { s.version = -5; } catch (e) {} try { s.crawlers[0].rec.identity.name = 'Changed'; } catch (e) {}
+        try { s.crawlers.push({}); } catch (e) {} try { s.crawlers[0].rec.state.aiFavor = 999; } catch (e) {}
+        try { delete s.crawlers; } catch (e) {}
+        const t = c.getState();
+        return t.version === v && t.crawlers.length === len && t.crawlers[0].rec.identity.name === n
+          && t.crawlers[0].rec.state.aiFavor === f && n !== 'Changed'; }""")
+    check('H4-AC4 changes to getState() cannot reach the store (a later getState() is unchanged)', same)
+    p.wait_for_timeout(300)
+    check('H4-AC4 ... and the roster still shows the original names (no card says "Changed")',
+          card(p, 'Changed').count() == 0 and card(p, 'Dana').count() == 1, card(p, 'Dana').count())
+    check('H4-AC4 subscribe returns an unsubscribe function', h4(p, 'H.unsubType') == 'function', h4(p, 'H.unsubType'))
+
+    # unsubscribe works and subscribers() follows it
+    n0 = hook(p, 'subscribers')
+    extra = p.evaluate("""() => { const H = window.__h4; H.extraCalls = 0;
+        H.extraUn = H.ctx.subscribe(() => { H.extraCalls++; }); return window.__dccBoard.subscribers(); }""")
+    check('H4-AC1 H4-AC4 subscribers() counts a new subscription (+1)', isinstance(n0, int) and extra == n0 + 1, (n0, extra))
+    after = p.evaluate('() => { window.__h4.extraUn(); return window.__dccBoard.subscribers(); }')
+    check('H4-AC4 calling the unsubscribe function removes it (subscribers() back to before)', after == n0, (n0, after))
+
+    # subscribe fires once per snapshot or event (B3)
+    wait_for(lambda: h4(p, 'H.last && H.last.version') == (state_of(p) or {}).get('version'), 5, page=p)
+    p.wait_for_timeout(500)
+    c0, f0 = h4(p, 'H.calls'), counted(p)
+    r = send(p, {'type': 'rename', 'name': 'Board Test Party'})
+    check('H4-AC4 send(op) resolves for an applied op (rename)', r.get('resolved'), r)
+    sent = [f['op'] for f in p.frames_out if isinstance(f, dict) and f.get('type') == 'op' and (f.get('op') or {}).get('type') == 'rename']
+    check('H4-AC4 send adds an opId when the op has none', sent and OPID_RE.match(str(sent[-1].get('opId'))), sent[-1:])
+    acks = [f for f in p.frames_in if isinstance(f, dict) and f.get('type') == 'ack' and sent and f.get('opId') == sent[-1].get('opId')]
+    check('H4-AC4 send resolves with the ack result', acks and json.dumps(acks[0].get('result'), sort_keys=True)
+          == json.dumps(r.get('ok'), sort_keys=True), (acks[:1], r))
+    r2 = send(p, {'type': 'rename', 'name': 'Board Test Party 2', 'opId': 'h4explicit-0001'})
+    sent2 = [f['op'] for f in p.frames_out if isinstance(f, dict) and f.get('type') == 'op' and (f.get('op') or {}).get('opId') == 'h4explicit-0001']
+    check('H4-AC4 send keeps an opId the op already has', r2.get('resolved') and len(sent2) == 1, (r2, sent2))
+    # a change from another device (B: same GM, own board page)
+    B = new_ctx('B-gm', state=need('A', 'the GM context').storage_state())
+    S['B'] = B
+    q = open_board(B, S['pid'])
+    S['qb'] = q
+    dana = crawler(q, 'Dana')
+    rb = send(q, {'type': 'adjust', 'cid': dana['rec']['id'], 'base': dana['ver'], 'field': 'aiFavor', 'delta': 1})
+    check('H4-AC4 (device B) send(adjust) resolves', rb.get('resolved'), rb)
+    wait_for(lambda: (crawler(p, 'Dana') or {}).get('ver') == dana['ver'] + 1, 5, page=p)
+    p.wait_for_timeout(700)
+    c1, f1 = h4(p, 'H.calls'), counted(p)
+    check('H4-AC4 B3 subscribe fires once per snapshot or event (callbacks = snapshot+event frames since)',
+          f1 - f0 >= 3 and c1 - c0 == f1 - f0, {'callbacks': c1 - c0, 'frames': f1 - f0})
+    check('H4-AC4 the callback gets the current state (its version = getState().version)',
+          h4(p, 'H.last && H.last.version === H.ctx.getState().version'))
+    check('H4-AC4 getState() follows the store (Dana AI Favor +1 from device B)',
+          (crawler(p, 'Dana') or {}).get('rec', {}).get('state', {}).get('aiFavor') == dana['rec']['state']['aiFavor'] + 1)
+    check('H4-AC4 the unsubscribed callback was not called again', h4(p, 'H.extraCalls') == 0, h4(p, 'H.extraCalls'))
+    # rejected → Error(code)
+    d = crawler(p, 'Dana')
+    rr = send(p, {'type': 'adjust', 'cid': d['rec']['id'], 'base': d['ver'] + 1000, 'field': 'aiFavor', 'delta': 1})
+    check('H4-AC4 send rejects with Error(code) on `rejected` (stale base → "stale")', rr.get('isError') and rr.get('err') == 'stale', rr)
+
+
+# ------------------------------------------------------------------ AC5 a failing panel
+def t_errors():
+    p = need('pb', 'the GM board')
+    pe = box(p, 'h4-mount-throws').locator('[data-testid="panel-error"]')
+    check('H4-AC5 a panel that throws in mount shows panel-error in its own section', shown(pe), boxes(p))
+    others = [b['id'] for b in boxes(p) if b['error'] and b['id'] not in ('h4-mount-throws',)]
+    check('H4-AC5 ... and no other section shows panel-error', not others, others)
+    check('H4-AC5 the other panels are mounted and working (roster shows the 3 crawlers)',
+          p.locator('[data-testid="roster-card"]').count() >= 3)
+    p.evaluate('() => { window.__h4.cbArmed = true; }')
+    c0 = h4(p, 'H.calls')
+    send(p, {'type': 'rename', 'name': 'Board Test Party 3'})
+    ce = box(p, 'h4-cb-throws').locator('[data-testid="panel-error"]')
+    wait_for(lambda: shown(ce), 5, page=p)
+    check('H4-AC5 a panel whose subscribe callback throws shows panel-error in its own section',
+          h4(p, 'H.cbThrown') >= 1 and shown(ce), {'thrown': h4(p, 'H.cbThrown'), 'boxes': boxes(p)})
+    check('H4-AC5 ... the probe still got that update', h4(p, 'H.calls') > c0, (c0, h4(p, 'H.calls')))
+    d = crawler(p, 'Dana')
+    t0 = txt(card(p, 'Dana'))
+    send(p, {'type': 'adjust', 'cid': d['rec']['id'], 'base': d['ver'], 'field': 'aiFavor', 'delta': 1})
+    ok = wait_for(lambda: txt(card(p, 'Dana')) != t0, 5, page=p)
+    check('H4-AC5 ... and the roster keeps updating after the other panel failed', ok, (t0, txt(card(p, 'Dana'))))
+    others = [b['id'] for b in boxes(p) if b['error'] and b['id'] not in ('h4-mount-throws', 'h4-cb-throws')]
+    check('H4-AC5 ... no healthy panel shows panel-error', not others, others)
+    check('H4-AC5 B11 a panel error is caught by the board (no uncaught page error)',
+          not [e for e in ERRORS if 'pageerror' in e], [e for e in ERRORS if 'pageerror' in e][:5])
+    p.evaluate('() => { window.__h4.cbArmed = false; }')
+    p.screenshot(path=f'{SHOTS}/gm-board-errors.png', full_page=True)
+
+
+# ------------------------------------------------------------------ AC6 roster
+def t_roster():
+    p, q = need('pb', 'the GM board'), need('qb', 'device B board')
+    cards = p.locator('[data-testid="roster-card"]')
+    s = state_of(p)
+    check('H4-AC6 one roster-card per crawler', cards.count() == len(s['crawlers']), (cards.count(), len(s['crawlers'])))
+    for name in ['Dana', 'Marcus', 'Sam']:
+        t = txt(card(p, name))
+        check(f'H4-AC6 {name}\'s card shows the name and AI Favor', name in t and re.search(r'AI\s*Favou?r', t, re.I), t[:200])
+        check(f'H4-AC6 {name}\'s card hides Popularity on Floor 1', not re.search(r'popularity', t, re.I), t[:200])
+        for tid in ['roster-open', 'roster-favor-up', 'roster-favor-down', 'roster-damage', 'roster-heal']:
+            check(f'H4-AC6 {name}\'s card has {tid}', card(p, name).locator(f'[data-testid="{tid}"]').count() == 1)
+    # quick actions
+    for tid, delta in (('roster-favor-up', 1), ('roster-favor-down', -1)):
+        d = crawler(p, 'Dana')
+        n = len(p.frames_out)
+        card(p, 'Dana').locator(f'[data-testid="{tid}"]').first.click()
+        ok = wait_for(lambda: (crawler(p, 'Dana') or {}).get('rec', {}).get('state', {}).get('aiFavor') == d['rec']['state']['aiFavor'] + delta, 5, page=p)
+        ops = [f['op'] for f in p.frames_out[n:] if isinstance(f, dict) and f.get('type') == 'op']
+        check(f'H4-AC6 {tid} sends adjust aiFavor {delta:+d} for that crawler',
+              any(o.get('type') == 'adjust' and o.get('field') == 'aiFavor' and o.get('delta') == delta
+                  and o.get('cid') == d['rec']['id'] for o in ops), ops)
+        check(f'H4-AC6 {tid}: the change is applied (getState and the card)', ok)
+    for tid, typ in (('roster-damage', 'damage'), ('roster-heal', 'heal')):
+        d = crawler(p, 'Dana')
+        n = len(p.frames_out)
+        card(p, 'Dana').locator(f'[data-testid="{tid}"]').first.click()
+        p.wait_for_timeout(300)
+        if not any(isinstance(f, dict) and f.get('type') == 'op' for f in p.frames_out[n:]):
+            fld = p.locator('dialog[open] input[type="number"], [role="dialog"] input[type="number"]')
+            if fld.count() == 0:
+                fld = card(p, 'Dana').locator('input[type="number"], input[inputmode="numeric"]')
+            if fld.count():
+                fld.first.fill('1')
+                fld.first.press('Enter')
+        wait_for(lambda: any(isinstance(f, dict) and f.get('type') == 'op' for f in p.frames_out[n:]), 5, page=p)
+        ops = [f['op'] for f in p.frames_out[n:] if isinstance(f, dict) and f.get('type') == 'op']
+        check(f'H4-AC6 B7 {tid} sends a {typ} op for that crawler',
+              any(o.get('type') == typ and o.get('cid') == d['rec']['id'] for o in ops), ops)
+    # two devices: a change on B shows on A's board within 1 s
+    lat = []
+    for i in range(5):
+        d = crawler(q, 'Dana')
+        p.evaluate("""() => { const W = window; W.__h4lat = null;
+            const read = () => { const c = [...document.querySelectorAll('[data-testid="roster-card"]')].find((x) => x.textContent.includes('Dana'));
+              return c ? c.textContent : ''; };
+            const t0 = read(); const mo = new MutationObserver(() => { if (W.__h4lat === null && read() !== t0) {
+              W.__h4lat = performance.timeOrigin + performance.now(); mo.disconnect(); } });
+            mo.observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true }); }""")
+        t_send = q.evaluate("""(op) => { const t = performance.timeOrigin + performance.now(); window.__h4.ctx.send(op).catch(() => {}); return t; }""",
+                            {'type': 'adjust', 'cid': d['rec']['id'], 'base': d['ver'], 'field': 'aiFavor', 'delta': 1 if i % 2 == 0 else -1})
+        wait_for(lambda: p.evaluate('window.__h4lat') is not None, 5, page=p)
+        t_seen = p.evaluate('window.__h4lat')
+        lat.append(None if t_seen is None else round(t_seen - t_send, 1))
+        wait_for(lambda: (crawler(q, 'Dana') or {}).get('ver') == d['ver'] + 1, 5, page=q)
+    METRICS['roster_latency_ms'] = lat
+    check('H4-AC6 two devices: a change on device B shows on the board within 1 s (5 changes)',
+          all(x is not None and x <= 1000 for x in lat), lat)
+    # roster-open
+    d = crawler(p, 'Dana')
+    o = card(p, 'Dana').locator('[data-testid="roster-open"]').first
+    href = o.get_attribute('href')
+    if href:
+        target = href
+    else:
+        o.click()
+        p.wait_for_url(re.compile(r'/p/'), timeout=10000)
+        target = p.url
+    want = f'/p/{S["pid"]}?crawler={d["rec"]["id"]}'
+    check('H4-AC6 B8 roster-open opens /p/<id>?crawler=<cid>', target.endswith(want) or (want in target), (target, want))
+    if not href:
+        p.go_back()
+        T(p, 'board').first.wait_for(timeout=15000)
+        wait_for(lambda: p.locator('[data-testid="roster-card"]').count() >= 3, 15, page=p)
+
+
+# ------------------------------------------------------------------ AC7 members (demo)
+def t_members():
+    p, pid = need('pb', 'the GM board'), need('pid', 'a party')
+    m = box(p, 'members')
+    check('H4-AC7 the members panel is on the demo board', m.count() == 1)
+    check('H4-AC7 on the demo the members panel has invite-reset', m.locator('[data-testid="invite-reset"]').count() == 1)
+    check('H4-AC7 no table-only member controls on the demo (member-add, member-remove, assign)',
+          all(p.locator(f'[data-testid="{t}"]').count() == 0 for t in ('member-add', 'member-remove', 'assign')))
+    shown_link = link_of(p, 'invite-link', 'join')
+    old = need('invite', 'the invite link')
+    check('H4-AC7 B9 the invite link shown (if any) is this party\'s current one',
+          shown_link is None or (shown_link['id'] == pid and shown_link['secret'] == old['secret']), shown_link)
+    check('H4-AC7 the GM link never appears on the board', '#gm=' not in p.content()
+          and (S.get('gmlink') is None or S['gmlink']['secret'] not in p.content()))
+    m.locator('[data-testid="invite-reset"]').first.click()
+    new = wait_for(lambda: (lambda x: x if x and x['secret'] != old['secret'] else None)(link_of(p, 'invite-link', 'join')), 10, page=p)
+    check('H4-AC7 invite-reset shows a new invite link /p/<id>#join=<secret>', new and new['id'] == pid, new)
+    if not new:
+        return
+    S['invite'] = new
+    st = storage(p)
+    check('H4-AC7 the new invite secret is kept only where F4-AC2 keeps it (dccParty.v1.invite.<id>)',
+          all(new['secret'] not in (v or '') or k == f'local:dccParty.v1.invite.{pid}' for k, v in st.items()), list(st))
+    check('H4-AC7 the old secret appears nowhere on the page or in storage',
+          old['secret'] not in p.content() and not any(old['secret'] in (v or '') for v in st.values()))
+    C = new_ctx('C-links', probe=False)
+    c = C.new_page()
+    c.goto(S['base'] + '/favicon.svg')
+    code = c.evaluate("""async ([id, s]) => (await fetch(`/api/parties/${id}/session`, { method: 'POST',
+        headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ kind: 'join', secret: s }) })).status""", [pid, old['secret']])
+    check('H4-AC7 after the reset the old invite link no longer works', code in (401, 403), code)
+    C.close()
+    p.reload()
+    T(p, 'board').first.wait_for(timeout=15000)
+    wait_for(lambda: p.locator('[data-testid="roster-card"]').count() >= 3, 15, page=p)
+    check('H4-AC7 after a reload the GM link still never appears', '#gm=' not in p.content())
+
+
+# ------------------------------------------------------------------ AC2 player and non-member
+def t_player():
+    pid, inv = need('pid', 'a party'), need('invite', 'the invite link')
+    P = new_ctx('P-player', vp=(390, 800))
+    pp = P.new_page()
+    pp.goto(inv['url'])
+    wait_for(lambda: T(pp, 'claim').count() > 0, 15, page=pp)
+    check('H4 setup: a player joined by the invite link', T(pp, 'claim').count() > 0)
+    S['P_state'] = P.storage_state()
+    b = watch_ws(P.new_page())
+    b.goto(f'{S["base"]}/b/{pid}')
+    g = T(b, 'board-gm-only')
+    wait_for(lambda: shown(g), 15, page=b)
+    check('H4-AC2 a player opening /b/<id> sees board-gm-only', shown(g))
+    hrefs = g.first.evaluate("(el) => [el, ...el.querySelectorAll('a')].map((a) => a.getAttribute && a.getAttribute('href')).filter(Boolean)") if g.count() else []
+    check('H4-AC2 board-gm-only links to /p/<id>', any(h.rstrip('/').endswith(f'/p/{pid}') for h in hrefs), hrefs)
+    b.wait_for_timeout(500)
+    check('H4-AC2 B12 the player gets no GM panel (roster, members) and no roster card',
+          box(b, 'roster').count() == 0 and box(b, 'members').count() == 0 and T(b, 'roster-card').count() == 0
+          and 'roster' not in (hook(b, 'mounted') or []))
+    check('H4-AC2 the player is shown no invite reset and no GM link', T(b, 'invite-reset').count() == 0 and '#gm=' not in b.content())
+    if AXE:
+        v = axe(b)
+        check('H4-AC8 axe: the player\'s board-gm-only view has no violations (390 light)', not v, '; '.join(v)[:700])
+    b.screenshot(path=f'{SHOTS}/player-board-390.png', full_page=True)
+    P.close()
+    N = new_ctx('N-stranger')
+    n = N.new_page()
+    n.goto(f'{S["base"]}/b/{pid}')
+    so = T(n, 'signed-out')
+    wait_for(lambda: shown(so), 15, page=n)
+    check('H4-AC2 a device with no session for the party sees signed-out', shown(so))
+    check('H4-AC2 ... and no panel or roster card', T(n, 'roster-card').count() == 0 and box(n, 'roster').count() == 0)
+    N.close()
+
+
+# ------------------------------------------------------------------ AC3 layout and storage
+def t_layout():
+    pid, A = need('pid', 'a party'), need('A', 'the GM context')
+    gm = A.storage_state()
+    for vp, cols in (((390, 800), 1), ((900, 900), 2), ((1200, 900), 2)):
+        L = new_ctx(f'layout-{vp[0]}', vp=vp, state=gm)
+        p = open_board(L, pid)
+        bx = [b for b in boxes(p) if b['visible']]
+        lefts = sorted({b['left'] for b in bx})
+        if cols == 1:
+            check(f'H4-AC3 B6 one column at {vp[0]} px (every panel box has the same left edge)',
+                  len(bx) >= 3 and (max(lefts) - min(lefts) <= 2), lefts)
+        else:
+            check(f'H4-AC3 B6 more than one column at {vp[0]} px', len(bx) >= 3 and len(lefts) >= 2, lefts)
+        ok, sw = no_sideways(p)
+        check(f'H4-AC3 no sideways scroll at {vp[0]} px', ok, sw)
+        small = small_targets(p)
+        check(f'H4-AC8 B10 44 px targets on the board at {vp[0]} px', not small, small[:10])
+        p.screenshot(path=f'{SHOTS}/layout-{vp[0]}.png', full_page=True)
+        L.close()
+    # collapse kept in localStorage dccBoard.v1.layout
+    L = new_ctx('layout-collapse', state=gm)
+    p = open_board(L, pid)
+    keys0 = set(storage(p))
+    btn = box(p, 'roster').locator('[data-testid="panel-collapse"]').first
+    before = btn.get_attribute('aria-expanded')
+    btn.click()
+    p.wait_for_timeout(300)
+    check('H4-AC3 B5 panel-collapse collapses the roster (aria-expanded false, cards hidden)',
+          before == 'true' and btn.get_attribute('aria-expanded') == 'false'
+          and not any(c.is_visible() for c in p.locator('[data-testid="roster-card"]').all()),
+          (before, btn.get_attribute('aria-expanded')))
+    raw = p.evaluate("() => localStorage.getItem('dccBoard.v1.layout')")
+    check('H4-AC3 the layout is kept in localStorage dccBoard.v1.layout (JSON naming the roster)',
+          raw is not None and (lambda: (json.loads(raw), 'roster' in raw))()[1], raw)
+    names = [((c.get('rec') or {}).get('identity') or {}).get('name') for c in (state_of(p) or {}).get('crawlers', [])]
+    secrets_ = [x['secret'] for x in (S.get('invite'), S.get('gmlink')) if x]
+    check('H4-AC3 the layout key holds UI only: no crawler name, no secret, no game field',
+          raw is not None and not any(n and n in raw for n in names) and not any(s in raw for s in secrets_)
+          and not re.search(r'aiFavor|popularity|slotsLost|mana', raw), raw)
+    p.reload()
+    T(p, 'board').first.wait_for(timeout=15000)
+    p.wait_for_timeout(1000)
+    btn = box(p, 'roster').locator('[data-testid="panel-collapse"]').first
+    check('H4-AC3 after a reload the roster is still collapsed',
+          btn.get_attribute('aria-expanded') == 'false' and not any(c.is_visible() for c in p.locator('[data-testid="roster-card"]').all()))
+    btn.click()
+    p.wait_for_timeout(300)
+    check('H4-AC3 expanding again shows the roster cards', btn.get_attribute('aria-expanded') == 'true'
+          and wait_for(lambda: p.locator('[data-testid="roster-card"]').first.is_visible(), 5, page=p))
+    new_keys = {k for k in set(storage(p)) - keys0 if k.startswith('local:')}
+    check('H4-AC3 the board adds no localStorage key but dccBoard.v1.layout', new_keys <= {'local:dccBoard.v1.layout'}, new_keys)
+    allk = {k for k in storage(p) if k.startswith('local:')}
+    check('H4-AC3 no crawler or log data is kept on the device', not any(k.startswith(('local:dccTracker.v1.crawler.', 'local:dccTracker.v1.log.')) for k in allk), allk)
+    L.close()
+
+
+# ------------------------------------------------------------------ AC8 markup, axe, light/dark
+def t_markup():
+    p = need('pb', 'the GM board')
+    r = send(p, {'type': 'import', 'codes': [make_hostile_code()]})
+    check('H4-AC8 setup: the GM imports a crawler whose name holds markup (ctx.send import)', r.get('resolved'), r)
+    ok = wait_for(lambda: card(p, 'Rex').count() == 1 and HOSTILE in txt(card(p, 'Rex')), 10, page=p)
+    check('H4-AC8 a name with markup shows as text on its roster card', ok, txt(card(p, 'Rex'))[:200])
+    check('H4-AC8 ... no element was made from it (no img[src=x], window.__xss unset)',
+          p.evaluate('() => window.__xss === undefined && !document.querySelector(\'img[src="x"]\')'))
+    q = S.get('qb')
+    if q is not None:
+        ok = wait_for(lambda: HOSTILE in txt(card(q, 'Rex')), 10, page=q)
+        check('H4-AC8 ... and on the other device\'s board', ok)
+
+
+def t_axe():
+    pid, A = need('pid', 'a party'), need('A', 'the GM context')
+    if not check('H4-AC8 axe-core available (vendor/node_modules/axe-core)', AXE):
+        return
+    gm = A.storage_state()
+    bg = {}
+    for vp in ((1200, 900), (390, 800)):
+        for scheme in ('light', 'dark'):
+            tag = f'{vp[0]}-{scheme}'
+            # without the test panels: the board as users get it
+            G = new_ctx(f'axe-{tag}', vp=vp, scheme=scheme, state=gm, probe=False)
+            p = G.new_page()
+            p.goto(f'{S["base"]}/b/{pid}')
+            T(p, 'board').first.wait_for(timeout=15000)
+            wait_for(lambda: p.locator('[data-testid="roster-card"]').count() >= 3, 15, page=p)
+            p.wait_for_timeout(300)
+            v = axe(p)
+            check(f'H4-AC8 axe: the GM board has no violations ({tag})', not v, '; '.join(v)[:700])
+            small = small_targets(p)
+            check(f'H4-AC8 B10 44 px targets ({tag})', not small, small[:10])
+            bg[tag] = p.evaluate('() => getComputedStyle(document.body).backgroundColor')
+            p.screenshot(path=f'{SHOTS}/axe-{tag}.png', full_page=True)
+            G.close()
+    check('H4-AC8 light and dark differ (body background)', bg.get('1200-light') != bg.get('1200-dark')
+          and bg.get('390-light') != bg.get('390-dark'), bg)
+
+
+# ------------------------------------------------------------------ AC4 leaving the page
+def t_leave():
+    p = need('pb', 'the GM board')
+    n = hook(p, 'subscribers')
+    check('H4-AC4 before leaving, subscribers() > 0', isinstance(n, int) and n > 0, n)
+    p.evaluate("""() => { const rec = (ev) => { try { const b = window.__dccBoard;
+        sessionStorage.setItem('h4.leave.' + ev, JSON.stringify({ subs: b.subscribers(), mounted: (b.mounted() || []).length })); }
+        catch (e) { sessionStorage.setItem('h4.leave.' + ev, JSON.stringify({ error: String(e) })); } };
+        addEventListener('pagehide', () => rec('pagehide')); addEventListener('unload', () => rec('unload')); }""")
+    p.goto(S['base'] + '/builder/')
+    got = p.evaluate("""() => ({ unmounts: JSON.parse(sessionStorage.getItem('h4.unmounts') || '{}'),
+        pagehide: JSON.parse(sessionStorage.getItem('h4.leave.pagehide') || 'null'),
+        unload: JSON.parse(sessionStorage.getItem('h4.leave.unload') || 'null') })""")
+    um = got['unmounts']
+    check('H4-AC4 leaving the page calls every unmount (the test panels that mounted)',
+          all(um.get(i, 0) >= 1 for i in ('h4-probe', 'h4-default', 'h4-cb-throws')), um)
+    recs = [r for r in (got['pagehide'], got['unload']) if r]
+    check('H4-AC4 B4 after the unmounts, subscribers() is 0', any(r.get('subs') == 0 for r in recs), recs)
+
+
+# ------------------------------------------------------------------ main
+def main():
+    print('# test_board.py (SPEC H4) against wrangler dev, demo config', flush=True)
+    v8cov.reset()
+    if not check('H4 dist/site/board/index.html is built (node build.mjs)', os.path.isfile(SITE + '/board/index.html'), SITE):
+        return finish()
+    server = Server()
+    atexit.register(server.cleanup)
+    try:
+        server.start()
+    except Exception as e:  # noqa: BLE001
+        check('H4 wrangler dev starts with the demo config', False, e)
+        server.cleanup()
+        return finish()
+    S['base'] = server.base
+    print(f'# server {server.base}', flush=True)
+    try:
+        section('H4-AC8 headers', t_headers)
+        with sync_playwright() as pw:
+            S['browser'] = pw.chromium.launch()
+            section('H4 setup', t_setup)
+            if 'pid' in S:
+                section('H4-AC2 mount', t_mount)
+                if 'pb' in S:
+                    section('H4-AC4 contract', t_contract)
+                    section('H4-AC5 errors', t_errors)
+                    section('H4-AC6 roster', t_roster)
+                    section('H4-AC7 members', t_members)
+                    section('H4-AC8 markup', t_markup)
+                section('H4-AC2 player', t_player)
+                section('H4-AC3 layout', t_layout)
+                section('H4-AC8 axe', t_axe)
+                if 'pb' in S:
+                    section('H4-AC4 leave', t_leave)
+            try:
+                S['browser'].close()
+            except Exception:  # noqa: BLE001
+                pass
+        check('H4-AC8 F1-AC2 zero CSP violations during the whole run', not CSP_VIOLATIONS, CSP_VIOLATIONS[:10])
+        check('H4-AC8 F1-AC4 nothing requested from another origin', not OUTSIDE, sorted(set(OUTSIDE))[:10])
+        check('H4 N8 zero console errors (B11)', not ERRORS, '\n'.join(ERRORS[:20]))
+    finally:
+        server.cleanup()
+    return finish()
+
+
+def finish():
+    os.makedirs(REPORTS, exist_ok=True)
+    with open(f'{REPORTS}/test_board.json', 'w') as f:
+        json.dump({'suite': 'test_board', 'passed': passed, 'failed': failed, 'metrics': METRICS}, f, indent=1)
+    print(f'\n{len(passed)} passed, {len(failed)} failed', flush=True)
+    sys.exit(1 if failed else 0)
+
+
+if __name__ == '__main__':
+    main()

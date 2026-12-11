@@ -36,6 +36,10 @@ SERVED = {
     '/builder/builder.js': 'src/builder/builder.js',
     '/js/dom.js': 'src/shared/dom.js',
 }
+# SPEC H4: the DM board's scripts, served under /board/ as copies of src/board/ (the board suite's reading H5)
+for _dir, _sub in (('src/board', ''), ('src/board/panels', 'panels/')):
+    for _f in sorted(glob.glob(os.path.join(ROOT, _dir, '*.js'))):
+        SERVED[f'/board/{_sub}{os.path.basename(_f)}'] = f'{_dir}/{os.path.basename(_f)}'
 SUITE = os.path.splitext(os.path.basename(sys.argv[0] or 'suite'))[0]
 
 _covered = {}  # src path -> set of covered line numbers (1-based)

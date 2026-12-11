@@ -74,6 +74,17 @@ node build.mjs && npx vitest run --project budgets --project meter
 python3 tests/support/page_coverage.py     # after the served builder, tracker and party suites; writes reports/page-coverage.json, exit 1 under 80%
 ```
 
+DM board (SPEC H4). Unit checks (registry, panels.json and panel files, the "DM board" section of
+docs/TRACKER-UI.md, ESLint sinks on src/board, the built page, `/b/<id>` on the demo) and the browser suite against
+`wrangler dev` with the demo config (it starts and stops the server itself, like the party suite). The suite appends
+test panels to the served `board.js` (Playwright route) to check the panel contract and error boxes; readings B1..B12
+are in its docstring, H1..H5 at the top of the unit file:
+
+```sh
+node --test tests/unit/h4-board.test.mjs
+node build.mjs && python3 tests/e2e/board/test_board.py      # writes reports/test_board.json and reports/board-shots/
+```
+
 Party Tracker (workstream B) only:
 
 ```sh
@@ -118,6 +129,8 @@ Node 22 note: `node --test tests/unit/` (a bare directory) is treated as a modul
 | `unit/f4-check-headers.test.mjs` | F4-AC11: `check-headers.mjs` passes on an `/api` error response (Cache-Control no-store, no-transform) and still checks pages as before; also on the Worker's own `/api` 401 headers |
 | `workers/usage/*.test.mjs` | F4-AC9, AC10 in the Workers runtime with low limits: flush every 50 requests or 30 s, Party message and row counting, one Usage row per metric per UTC day, the busy flag cache, busy at BUSY_SHARE x a limit and on a daily-limit error, 503 `busy.html` with Retry-After to 00:00 UTC and its own files served, `busy` on creation and upgrades, sockets closed 4029, 10 creations per address per hour (hashed) |
 | `e2e/party/test_party.py` | F4-AC2..AC8 (and AC1's hook, AC11 on the live server): two or more browser contexts against `wrangler dev -c wrangler/demo.json --local`: start, links, fragment, join, claim, read-only, latency (p95/max), stale, reconnect and resend, browser and server restart, GM link, link resets, delete, markup names, CSP, console, axe at 390/1200 light and dark |
+| `unit/h4-board.test.mjs` | H4 without a browser: `DCCBoard.register`/`panels()` (id pattern, duplicates, roles/apps and their defaults, mount) in a `vm` context; `panels.json` vs `src/board/panels/*.js`, one panel per file, `roster` and `members` GM panels on both apps; AC1 the "DM board" section (testids, `window.__dccBoard`, `dccBoard.v1.layout`); AC8 ESLint sink rules on src/board, no eval; the temp build writes `board/index.html` and its scripts (byte copies, F1-AC2 rules); `/b/<id>` on the demo serves the page under E1 with no party lookup |
+| `e2e/board/test_board.py` | H4-AC2..AC8 against `wrangler dev -c wrangler/demo.json --local`: mounting by roles/apps/order in sections with heading and collapse, the ctx contract (keys, frozen, deep-frozen state, subscribe per snapshot/event, unsubscribe, send resolves/rejects, opId), panel-error for a panel failing in mount or a callback, roster cards and quick actions (ops sent), two-device latency (<= 1 s), `roster-open`, demo members (invite link and reset), player `board-gm-only`, stranger `signed-out`, layout at 390/900/1200 and `dccBoard.v1.layout`, markup names, axe light/dark, 44 px, CSP, unmount on leaving |
 | `support/f4-readings.mjs` | F4: readings for the usage tests and check-headers (U1..U10) |
 | `support/f3-readings.mjs` | F3: the readings where the spec leaves a shape open, the op table, one example per op type |
 | `support/serve.py` | F1-AC7: the served-mode static server (stdlib), with the demo E1 headers from `src/worker/headers.js` |
