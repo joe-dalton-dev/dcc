@@ -1,6 +1,6 @@
 # Runbook: the three sites on Cloudflare
 
-One page for running `dcc.joedalton.us` (demo), `table.dcc.joedalton.us` (private table) and `staging.dcc.joedalton.us` (staging). Spec: workstream E in `docs/SPEC.md`.
+One page for running `dcc.joedalton.us` (demo), `dm.dcc.joedalton.us` (private table; the old name `table.dcc.joedalton.us` is a second custom domain that only redirects, 301, to dm, set by `REDIRECT_HOSTS` in `wrangler/table.json`) and `staging.dcc.joedalton.us` (staging). Spec: workstream E in `docs/SPEC.md`.
 
 | Site    | Worker        | Config                  | Who can open it          | Deploys                                |
 | ------- | ------------- | ----------------------- | ------------------------ | -------------------------------------- |

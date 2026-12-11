@@ -164,6 +164,8 @@ jobs:
           TAG: ${{ inputs.tag || format('main {0}', github.event.workflow_run.head_sha) }}
         run: npx wrangler deploy -c wrangler/table.json --message "$TAG"
       - name: Smoke test table
+        run: bash scripts/smoke-access.sh https://dm.dcc.joedalton.us/
+      - name: Smoke test the old table name (Access login or a redirect to dm)
         run: bash scripts/smoke-access.sh https://table.dcc.joedalton.us/
       - name: Deploy dcc-demo
         env:

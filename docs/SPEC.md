@@ -1511,3 +1511,20 @@ Official links (Renegade Game Studios): core rulebook https://renegadegamestudio
 
 ### N4. Content check
 - AC1. `content/denylist.json` gains scoped allows: an allow entry may carry `"in": [paths or globs]`, and then the phrase is allowed only in those files (source and their built copies under dist/). The game's full title is allowed only in the notice/gate module and its built copies. It is still refused everywhere else, including page `<title>`, meta tags and other text.
+
+## Workstream D: The private table moves to dm.dcc.joedalton.us (GM, 11 Dec 2026)
+
+The GM asked to rename the private table's subdomain from `table.dcc.joedalton.us` to `dm.dcc.joedalton.us`. The Worker (`dcc-table`), its D1 database, Durable Objects and Access app stay the same; only the hostname changes. The old name keeps working as a redirect so saved links don't break.
+
+### Decisions (lead, under the GM's standing authority; the GM may overrule)
+
+- Access: the existing "DCC table" Access app covers both hostnames (dm. first, table. second); its AUD is unchanged, so `ACCESS_AUD` stays. Done in the Cloudflare dashboard API on 11 Dec 2026 with the GM's request as the approval.
+- The Worker serves `dm.dcc.joedalton.us` as a custom domain and keeps `table.dcc.joedalton.us` as a second custom domain that only redirects. `ORIGIN` becomes `https://dm.dcc.joedalton.us`, so every exact-origin check, WebSocket upgrade and link the table makes uses dm.
+- Internal names (`APP=table`, `SITE=table`, the Worker name `dcc-table`, the D1 name `dcc-table`, file names) stay: renaming them would touch storage for no user-visible gain.
+
+### D1. Hostname and redirect
+
+- AC1. `wrangler/table.json` routes `dm.dcc.joedalton.us` and `table.dcc.joedalton.us` as custom domains; `ORIGIN` is `https://dm.dcc.joedalton.us`; a new var `REDIRECT_HOSTS` is `"table.dcc.joedalton.us"`.
+- AC2. A request whose host is listed in `REDIRECT_HOSTS` gets `301` to the same path and query on `ORIGIN` (the browser keeps any `#fragment`), before any routing, Access check or storage access, for every method; the response carries the E1 headers. A host not listed is unaffected. `REDIRECT_HOSTS` empty or unset (demo, staging) changes nothing.
+- AC3. The deploy smoke test checks `https://dm.dcc.joedalton.us/` (sent to the Access login) and that `https://table.dcc.joedalton.us/` is not served unsigned (Access login or a redirect to dm).
+- AC4. Docs (`CLAUDE.md`, `docs/RUNBOOK.md`) name `dm.dcc.joedalton.us` as the table's address and mention the redirect. Tests that pin the table config are updated to the new values.
