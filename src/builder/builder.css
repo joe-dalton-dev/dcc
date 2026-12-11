@@ -944,3 +944,18 @@ th.n {
   min-height: 140px;
   margin-top: 8px;
 }
+/* Visible crawler codes (spec V1): read-only, selectable, wrap at any width */
+.codebox {
+  width: 100%;
+  font:
+    600 14px/1.3 'Barlow Condensed',
+    Barlow,
+    sans-serif;
+  overflow-wrap: anywhere;
+  word-break: break-all;
+  resize: vertical;
+  min-height: 64px;
+}
+.codefld {
+  margin: 10px 0;
+}

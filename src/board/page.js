@@ -24,6 +24,66 @@
   let app = 'demo';
   let final = null;
   let why = '';
+  let role = null;
+  // Spec V3-AC2/AC3: the GM's invite link in the header above the panels. Read from the link the demo kept (F4-AC2), or held
+  // in memory from the response that made it. The table keeps nothing; this page stores nothing.
+  const INVITE_KEY = partyId ? 'dccParty.v1.invite.' + partyId : '';
+  let invite = null;
+  let madeHere = null; // a link made on this page, memory only
+  let inviteMsg = null;
+  const readKept = () => {
+    try {
+      const k = INVITE_KEY && localStorage.getItem(INVITE_KEY);
+      return (k && k.indexOf(location.origin + '/p/' + partyId + '#join=') === 0 ? k : null) || madeHere;
+    } catch (e) {
+      return null;
+    }
+  };
+  function inviteStrip() {
+    if (role !== 'gm' || final) return '';
+    const msg = inviteMsg
+      ? `<div class="msg${inviteMsg.kind === 'ok' ? ' okm' : ''}" data-kind="${inviteMsg.kind}" role="status">${esc(inviteMsg.t)}</div>`
+      : '';
+    return `<div class="card gold bd-invite" ${tid('board-invite')}><div class="h4"><b class="lbl">Invite players</b></div>${
+      invite
+        ? `<code class="lnk" ${tid('board-invite-link')}>${esc(invite)}</code><p class="sm">Players open this link to join.</p><div class="row"><button type="button" class="btn" data-inv="copy" ${tid('board-invite-copy')}>Copy invite link</button></div>`
+        : `<p class="sm">Make a new invite link to see it here. It is shown once and never kept on the table (players then open the new one).</p><div class="row"><button type="button" class="btn" data-inv="new" ${tid('board-invite-new')}>New invite link</button></div>`
+    }${msg}</div>`;
+  }
+  async function inviteAct(a) {
+    if (a === 'copy' && invite) {
+      try {
+        await navigator.clipboard.writeText(invite);
+        inviteMsg = { kind: 'ok', t: 'Invite link copied.' };
+      } catch (e) {
+        const el = document.querySelector('[data-testid="board-invite-link"]');
+        if (el) window.getSelection().selectAllChildren(el);
+        inviteMsg = { kind: 'ok', t: 'Copying was blocked here. The link is selected: copy it yourself.' };
+      }
+    } else if (a === 'new') {
+      const r = await PartyApi.reset(partyId, 'invite');
+      if (r.status === 200 && r.json && /^[A-Za-z0-9_-]{1,128}$/.test(String(r.json.secret))) {
+        madeHere = `${location.origin}/p/${partyId}#join=${r.json.secret}`;
+        try {
+          // the old kept link is now dead: remove it. The new link is held in memory only, never written.
+          if (INVITE_KEY) localStorage.removeItem(INVITE_KEY);
+        } catch (e) {}
+        invite = madeHere;
+        inviteMsg = { kind: 'ok', t: 'New invite link made. Players must open it again.' };
+        window.dispatchEvent(new CustomEvent('dcc-invite-changed', { detail: madeHere }));
+      } else inviteMsg = { kind: 'error', t: "Couldn't make a new link. Try again." };
+    } else return;
+    header();
+  }
+  window.addEventListener('dcc-invite-changed', (e) => {
+    if (e.detail) madeHere = e.detail;
+    invite = readKept();
+    header();
+  });
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest && e.target.closest('[data-inv]');
+    if (b) inviteAct(b.dataset.inv);
+  });
 
   function header() {
     const st = store ? store.status() : 'connecting';
@@ -35,6 +95,7 @@
       `<div class="in"><div class="r1"><h1>DM board</h1><span class="sv conn ${conn}" data-state="${conn}" role="status" ${tid('conn-state')}>${CONN[conn]}</span></div>
       <div class="r1"><small><b ${tid('party-name')}>${esc(name)}</b></small>${partyId && !final ? `<a class="hlink" href="/p/${partyId}" ${tid('board-tracker')}>Open the tracker</a>` : ''}</div></div>`,
     );
+    if ($('board-invite-slot')) html($('board-invite-slot'), inviteStrip());
   }
 
   const NOTICES = {
@@ -94,7 +155,9 @@
           : 'The party server had a problem. Try again later.',
       );
     }
-    const role = me.json.role === 'gm' ? 'gm' : 'player';
+    role = me.json.role === 'gm' ? 'gm' : 'player';
+    invite = readKept();
+    header();
     const root = $('board');
     let h = '';
     if (role !== 'gm')
@@ -104,7 +167,8 @@
       html(root, h);
       return;
     }
-    html(root, `${h}<div id="board-root"></div>`);
+    html(root, `${h}<div id="board-invite-slot"></div><div id="board-root"></div>`);
+    header();
     store = PartyStore.create({ partyId });
     store.subscribe((ev) => {
       if (final) return;

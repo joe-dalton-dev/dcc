@@ -335,6 +335,7 @@ const ui = {
   removeAsk: false,
   healMsg: '',
   exportMsg: '',
+  codeMsg: '',
   addSkill: { name: '', stat: '?', rank: '1', msg: '' },
   rem: { kind: 'Minor Injury', text: '' },
   fx: { kind: FX.CATALOGUE[0].id, text: '', rounds: '' },
@@ -670,7 +671,7 @@ function render() {
   html($('tabs'), tabsHtml(c));
   html(
     $('main'),
-    `<div class="view" ${tid('view-' + ui.tab)} id="view">${{ party: partyHtml, status: statusHtml, roll: rollHtml, kit: kitHtml, log: logHtml, edit: editHtml }[ui.tab](c)}</div>`,
+    `${pm ? inviteStripHtml() : ''}<div class="view" ${tid('view-' + ui.tab)} id="view">${{ party: partyHtml, status: statusHtml, roll: rollHtml, kit: kitHtml, log: logHtml, edit: editHtml }[ui.tab](c)}</div>`,
   );
   html($('sheet'), sheet && c ? sheetHtml(c) : kui.preview && c && ui.tab === 'kit' ? kitPreviewHtml(c) : '');
   hostPanels();
@@ -986,6 +987,16 @@ function healthHtml(c, d) {
   <div class="hb ${d.band}" data-band="${d.band}" role="img" aria-label="Health Bar: ${d.slotsNow} of 10 slots, ${d.healthNow} of ${d.health} health, ${d.pct} percent, ${bandWord}" ${tid('health-bar')}>${slots.join('')}</div>
   <div class="legend"><span><i class="u-bggrn"></i>green 100–70%</span><span><i class="u-bgyel"></i>yellow 60–40%</span><span><i class="u-bghred"></i>red 30–0%</span><span>▨ lost</span></div>`;
 }
+// Spec V2: the crawler's DCT1 export code, in view at the top of Status (a player sees it only for their own crawler)
+function crawlerCodeCard(c) {
+  if (pm && !mayAct(c)) return '';
+  const code = exportOf(c);
+  return `<div class="card" ${tid('crawler-code-card')}><div class="h4"><b class="lbl">Crawler code</b></div><p class="sm mut">Paste this into a party's import box to bring this crawler.</p>${
+    code
+      ? `<label class="vh" for="cct">Crawler code</label><textarea class="inp" id="cct" readonly rows="3" ${tid('crawler-code-top')}>${esc(code)}</textarea><div class="row"><button class="btn pri" data-act="code-top-copy" ${tid('crawler-code-top-copy')}>Copy code</button>${ui.codeMsg ? `<span class="sm" role="status">${esc(ui.codeMsg)}</span>` : ''}</div>`
+      : `<p class="sm" role="status">${esc(TOO_BIG)}</p>`
+  }</div>`;
+}
 function statusHtml(c) {
   const d = P.derive(c),
     st = c.state,
@@ -1001,6 +1012,7 @@ function statusHtml(c) {
     h += `<div class="dying" role="status" ${tid('dead-banner')}><h2>Countdown over</h2><p>The Dying countdown reached 0: ${esc(sname(c))} is dead. The GM has the final word; Undo still works.</p></div>`;
   else if (dying(c))
     h += `<div class="dying" role="status" ${tid('dying-banner')}><h2>Dying</h2><div class="cd" ${tid('dying-count')}>${st.dying}</div><p>rounds left · countdown started at CON mod (${sg(d.mods.CON)})</p><div class="u-jc row"><button class="btn gold" data-act="dying-tick" ${tid('dying-tick')}>Clean Up tick<small>&nbsp;countdown −1</small></button></div></div>`;
+  h += crawlerCodeCard(c);
   h += `<div class="cols st-cols"><div class="col">${healthHtml(c, d)}
   <div class="tiles">
     <div class="tile"><small>Mana</small><b ${tid('mana-now')}>${st.mana}/${mx}</b>${manaDots}</div>
@@ -2722,6 +2734,7 @@ function act(a, el) {
       ui.removeAsk = false;
       ui.healMsg = '';
       ui.exportMsg = '';
+      ui.codeMsg = '';
       saveUi();
       window.scrollTo(0, 0);
       break;
@@ -3053,6 +3066,12 @@ function act(a, el) {
       }
       copyText(exportOf(c), $('exc')).then((m) => {
         ui.exportMsg = m;
+        render();
+      });
+      return;
+    case 'code-top-copy':
+      copyText(exportOf(c), $('cct')).then((m) => {
+        ui.codeMsg = m;
         render();
       });
       return;
@@ -3448,7 +3467,11 @@ async function deleteParty() {
   render();
 }
 async function copyLink(which) {
-  const el = document.querySelector(`[data-testid="link-${which}"]`);
+  const el = document.querySelector(
+    which === 'invite'
+      ? '[data-testid="invite-strip-link"],[data-testid="link-invite"]'
+      : `[data-testid="link-${which}"]`,
+  );
   const text = which === 'gm' ? pm.gmLink : pm.invite;
   if (!text) return;
   try {
@@ -3616,6 +3639,16 @@ function noticeHtml() {
       : notice;
   return `<div class="view"><div class="card warn notice" role="alert" ${tid(id)}><h2>${title}</h2><p>${esc(text || pm.why || 'Try again later.')}</p><a class="btn pri" href="${esc(location.origin)}/tracker/" ${tid('party-home')}>Open the tracker on this device</a></div></div>`;
 }
+// Spec V3-AC1: the GM's invite link, in view on every tab of the party page
+function inviteStripHtml() {
+  if (!pm || pm.final || !isGm()) return '';
+  const lm = ui.tab === 'party' ? null : pm.linkMsg;
+  return `<div class="card gold" ${tid('invite-strip')}><div class="h4"><b class="lbl">Invite players</b></div>${
+    pm.invite
+      ? `<code class="lnk" ${tid('invite-strip-link')}>${esc(pm.invite)}</code><p class="sm">Players open this link to join.</p><div class="row"><button class="btn" data-act="link-copy" data-v="invite" ${tid('invite-strip-copy')}>Copy invite link</button></div>`
+      : `<p class="sm">This device has no invite link. Make a new one to share it (players then open the new one).</p><div class="row"><button class="btn" data-act="link-reset" data-v="invite" ${tid('invite-strip-new')}>New invite link</button></div>`
+  }${lm ? `<div class="msg${lm.kind === 'ok' ? ' okm' : ''}" data-kind="${lm.kind}" role="status">${esc(lm.t)}</div>` : ''}</div>`;
+}
 function partyBannerHtml() {
   let h = '';
   if (pm.gmNote)
@@ -3660,6 +3693,7 @@ const FREE_ACTS = new Set([
   'sheet-close',
   'ov',
   'export-copy',
+  'code-top-copy',
   'link-copy',
   'link-reset',
   'party-delete',

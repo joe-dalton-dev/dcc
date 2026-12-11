@@ -5,6 +5,7 @@
 // spec H "Table API") and a crawler-to-member `assign` select per crawler (op `assign`, spec H2-AC6).
 // Secrets: a new invite link is shown from the response that made it and is never stored. On the demo the link this
 // device kept when it made the party (F4-AC2, the one exception) is shown until it is replaced; a reset removes it.
+// The header strip (page.js) and this panel tell each other a new link through a window event, in memory only.
 DCCBoard.register({
   id: 'members',
   title: 'Members and links',
@@ -24,18 +25,29 @@ DCCBoard.register({
     const EMAIL = /^[^\s@]{1,64}@[^\s@]{1,190}$/;
     let gone = false;
     let invite = null;
+    let madeHere = null; // a link made on this page, memory only
     let inviteMsg = null;
     let members = null; // table: [{ email, role, crawlers }] or null while loading
     let listErr = '';
     let memberMsg = null;
     let busy = false;
 
-    if (!table) {
+    const readKept = () => {
       try {
         const kept = localStorage.getItem(INVITE_KEY);
-        if (kept && kept.indexOf(location.origin + '/p/' + id + '#join=') === 0) invite = kept;
-      } catch (e) {}
-    }
+        return (kept && kept.indexOf(location.origin + '/p/' + id + '#join=') === 0 ? kept : null) || madeHere;
+      } catch (e) {
+        return null;
+      }
+    };
+    invite = readKept();
+    // The header strip made or replaced the kept link
+    const onKept = (e) => {
+      if (e.detail) madeHere = e.detail;
+      invite = readKept();
+      if (!gone) drawInvite();
+    };
+    window.addEventListener('dcc-invite-changed', onKept);
 
     ctx.dom.html(
       container,
@@ -145,11 +157,13 @@ DCCBoard.register({
         typeof r.json.secret === 'string' &&
         /^[A-Za-z0-9_-]{1,128}$/.test(r.json.secret)
       ) {
-        invite = `${location.origin}/p/${id}#join=${r.json.secret}`;
-        // The kept link (demo) no longer works: remove it rather than keep a dead one or store the new secret
+        madeHere = `${location.origin}/p/${id}#join=${r.json.secret}`;
+        invite = madeHere;
+        // The old kept link is now dead: remove it. The new link is held in memory only, never written.
         try {
           localStorage.removeItem(INVITE_KEY);
         } catch (e) {}
+        window.dispatchEvent(new CustomEvent('dcc-invite-changed', { detail: madeHere }));
         inviteMsg = { kind: 'ok', t: 'New invite link made. The old one no longer works.' };
       } else inviteMsg = { kind: 'error', t: "Couldn't make a new link. Try again." };
       drawInvite();
@@ -243,6 +257,7 @@ DCCBoard.register({
     if (table) loadMembers();
     return () => {
       gone = true;
+      window.removeEventListener('dcc-invite-changed', onKept);
       off();
       root.removeEventListener('click', onClick);
       root.removeEventListener('change', onChange);
