@@ -3,8 +3,9 @@
 // Built-in panel `members` (spec H4-AC7; docs/TRACKER-UI.md "Panel members").
 // Both apps: the invite link with copy and reset. Table only: the member list with add and remove (the table API,
 // spec H "Table API") and a crawler-to-member `assign` select per crawler (op `assign`, spec H2-AC6).
-// Secrets: a new invite link is shown from the response that made it and is never stored. On the demo the link this
-// device kept when it made the party (F4-AC2, the one exception) is shown until it is replaced; a reset removes it.
+// Secrets: the GM link is never stored. The invite link, on both apps, is kept on this device (spec V3-AC3, as the demo
+// does under F4-AC2) so the board header strip and this panel can show it again; a new one replaces the kept one. The
+// header strip (page.js) and this panel tell each other through a window event.
 DCCBoard.register({
   id: 'members',
   title: 'Members and links',
@@ -30,12 +31,21 @@ DCCBoard.register({
     let memberMsg = null;
     let busy = false;
 
-    if (!table) {
+    const readKept = () => {
       try {
         const kept = localStorage.getItem(INVITE_KEY);
-        if (kept && kept.indexOf(location.origin + '/p/' + id + '#join=') === 0) invite = kept;
-      } catch (e) {}
-    }
+        return kept && kept.indexOf(location.origin + '/p/' + id + '#join=') === 0 ? kept : null;
+      } catch (e) {
+        return null;
+      }
+    };
+    invite = readKept();
+    // The header strip made or replaced the kept link
+    const onKept = () => {
+      invite = readKept();
+      if (!gone) drawInvite();
+    };
+    window.addEventListener('dcc-invite-changed', onKept);
 
     ctx.dom.html(
       container,
@@ -59,7 +69,7 @@ DCCBoard.register({
         `<div class="fld"><span class="lbl">Invite link for players</span>${
           invite
             ? `<code class="lnk" ${tid('invite-link')}>${esc(invite)}</code>`
-            : `<p class="sm mut" ${tid('invite-hidden')}>${table ? 'Make a new invite link to see it here. It is shown once and never kept.' : 'Not on this device. Make a new one to share it (players then open the new one).'}</p>`
+            : `<p class="sm mut" ${tid('invite-hidden')}>Not on this device. Make a new one to share it (players then open the new one).</p>`
         }</div>
       <div class="row">${invite ? `<button class="btn" data-act="invite-copy" ${tid('invite-copy')}>Copy invite link</button>` : ''}<button class="btn" data-act="invite-reset" ${tid('invite-reset')}>New invite link</button></div>
       ${line(inviteMsg, 'invite-msg')}
@@ -146,10 +156,12 @@ DCCBoard.register({
         /^[A-Za-z0-9_-]{1,128}$/.test(r.json.secret)
       ) {
         invite = `${location.origin}/p/${id}#join=${r.json.secret}`;
-        // The kept link (demo) no longer works: remove it rather than keep a dead one or store the new secret
+        // The new link replaces the kept one (the old one no longer works)
         try {
-          localStorage.removeItem(INVITE_KEY);
+          // codeql[js/clear-text-storage-of-sensitive-data]
+          localStorage.setItem(INVITE_KEY, invite);
         } catch (e) {}
+        window.dispatchEvent(new Event('dcc-invite-changed'));
         inviteMsg = { kind: 'ok', t: 'New invite link made. The old one no longer works.' };
       } else inviteMsg = { kind: 'error', t: "Couldn't make a new link. Try again." };
       drawInvite();
@@ -243,6 +255,7 @@ DCCBoard.register({
     if (table) loadMembers();
     return () => {
       gone = true;
+      window.removeEventListener('dcc-invite-changed', onKept);
       off();
       root.removeEventListener('click', onClick);
       root.removeEventListener('change', onChange);

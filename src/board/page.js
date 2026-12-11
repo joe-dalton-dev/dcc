@@ -24,6 +24,62 @@
   let app = 'demo';
   let final = null;
   let why = '';
+  let role = null;
+  // Spec V3-AC2: the GM's invite link, kept on this device (never the GM link), in the header above the panels
+  const INVITE_KEY = partyId ? 'dccParty.v1.invite.' + partyId : '';
+  let invite = null;
+  let inviteMsg = null;
+  const readKept = () => {
+    try {
+      const k = INVITE_KEY && localStorage.getItem(INVITE_KEY);
+      return k && k.indexOf(location.origin + '/p/' + partyId + '#join=') === 0 ? k : null;
+    } catch (e) {
+      return null;
+    }
+  };
+  function inviteStrip() {
+    if (role !== 'gm' || final) return '';
+    const msg = inviteMsg
+      ? `<div class="msg${inviteMsg.kind === 'ok' ? ' okm' : ''}" data-kind="${inviteMsg.kind}" role="status">${esc(inviteMsg.t)}</div>`
+      : '';
+    return `<div class="card gold bd-invite" ${tid('board-invite')}><div class="h4"><b class="lbl">Invite players</b></div>${
+      invite
+        ? `<code class="lnk" ${tid('board-invite-link')}>${esc(invite)}</code><p class="sm">Players open this link to join.</p><div class="row"><button type="button" class="btn" data-inv="copy" ${tid('board-invite-copy')}>Copy invite link</button></div>`
+        : `<p class="sm">This device has no invite link. Make a new one to share it (players then open the new one).</p><div class="row"><button type="button" class="btn" data-inv="new" ${tid('board-invite-new')}>New invite link</button></div>`
+    }${msg}</div>`;
+  }
+  async function inviteAct(a) {
+    if (a === 'copy' && invite) {
+      try {
+        await navigator.clipboard.writeText(invite);
+        inviteMsg = { kind: 'ok', t: 'Invite link copied.' };
+      } catch (e) {
+        const el = document.querySelector('[data-testid="board-invite-link"]');
+        if (el) window.getSelection().selectAllChildren(el);
+        inviteMsg = { kind: 'ok', t: 'Copying was blocked here. The link is selected: copy it yourself.' };
+      }
+    } else if (a === 'new') {
+      const r = await PartyApi.reset(partyId, 'invite');
+      if (r.status === 200 && r.json && /^[A-Za-z0-9_-]{1,128}$/.test(String(r.json.secret))) {
+        invite = `${location.origin}/p/${partyId}#join=${r.json.secret}`;
+        try {
+          // codeql[js/clear-text-storage-of-sensitive-data]
+          localStorage.setItem(INVITE_KEY, invite);
+        } catch (e) {}
+        inviteMsg = { kind: 'ok', t: 'New invite link made. Players must open it again.' };
+        window.dispatchEvent(new Event('dcc-invite-changed'));
+      } else inviteMsg = { kind: 'error', t: "Couldn't make a new link. Try again." };
+    } else return;
+    header();
+  }
+  window.addEventListener('dcc-invite-changed', () => {
+    invite = readKept();
+    header();
+  });
+  $('hdr').addEventListener('click', (e) => {
+    const b = e.target.closest && e.target.closest('[data-inv]');
+    if (b) inviteAct(b.dataset.inv);
+  });
 
   function header() {
     const st = store ? store.status() : 'connecting';
@@ -35,6 +91,7 @@
       `<div class="in"><div class="r1"><h1>DM board</h1><span class="sv conn ${conn}" data-state="${conn}" role="status" ${tid('conn-state')}>${CONN[conn]}</span></div>
       <div class="r1"><small><b ${tid('party-name')}>${esc(name)}</b></small>${partyId && !final ? `<a class="hlink" href="/p/${partyId}" ${tid('board-tracker')}>Open the tracker</a>` : ''}</div></div>`,
     );
+    if ($('board-invite-slot')) html($('board-invite-slot'), inviteStrip());
   }
 
   const NOTICES = {
@@ -94,7 +151,9 @@
           : 'The party server had a problem. Try again later.',
       );
     }
-    const role = me.json.role === 'gm' ? 'gm' : 'player';
+    role = me.json.role === 'gm' ? 'gm' : 'player';
+    invite = readKept();
+    header();
     const root = $('board');
     let h = '';
     if (role !== 'gm')
@@ -104,7 +163,7 @@
       html(root, h);
       return;
     }
-    html(root, `${h}<div id="board-root"></div>`);
+    html(root, `${h}<div id="board-invite-slot"></div><div id="board-root"></div>`);
     store = PartyStore.create({ partyId });
     store.subscribe((ev) => {
       if (final) return;

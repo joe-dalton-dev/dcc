@@ -1,7 +1,7 @@
 /* The table home (spec H1-AC6): the signed-in email's parties from GET /api/me, and "New party" for a GM only.
    A classic script loaded after /js/dom.js. Markup reaches the page only through DCCDom.html, and every value from
-   the server is escaped first, so a party name holding markup shows as text. Nothing is kept in storage. */
-/* global DCCDom, document, fetch, location */
+   the server is escaped first, so a party name holding markup shows as text. The only thing kept in storage is the new party's invite link (spec V3-AC3). */
+/* global DCCDom, document, fetch, location, localStorage */
 (function () {
   'use strict';
 
@@ -105,6 +105,17 @@
       })
       .then(function (out) {
         if (out.status === 201 && ID.test(String(out.body.partyId))) {
+          // Keep the invite link on this device so the board shows it at once (spec V3-AC3); the GM link is never kept.
+          // The link goes to storage only, never into the address of the next page.
+          if (/^[A-Za-z0-9_-]{1,128}$/.test(String(out.body.inviteSecret))) {
+            try {
+              // codeql[js/clear-text-storage-of-sensitive-data]
+              localStorage.setItem(
+                'dccParty.v1.invite.' + out.body.partyId,
+                location.origin + '/p/' + out.body.partyId + '#join=' + out.body.inviteSecret,
+              );
+            } catch (e) {}
+          }
           location.assign('/b/' + out.body.partyId);
           return;
         }

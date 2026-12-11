@@ -420,6 +420,7 @@
     <div class="fld"><label for="f-pk">Pocket items</label><small>A bit of food, a notebook, a lighter…</small><input id="f-pk" value="${esc(dr.pk)}" autocomplete="off"></div>
     <div class="fld"><label for="f-od">One odd thing you always carry</label><small>Guitar picks, dice, a tape measure…</small><input id="f-od" value="${esc(dr.od)}" autocomplete="off"></div>
     <h3 class="sub3">Your sheet</h3><p class="u-mt0 note">Laid out like the paper sheet, so you can copy it across.</p>${previewHTML(dr)}
+    <div class="fld codefld"><label for="sheet-code">Party code</label><small>Send this to your GM, or paste it into the party tab or the tracker.</small><textarea id="sheet-code" data-testid="sheet-code" class="codebox" readonly rows="3">${esc(safeCode(dr))}</textarea></div>
     <div class="row"><button class="btn pri" id="toParty">Save crawler</button><button class="btn" id="dlSheet">Download sheet (PDF)</button><button class="btn" id="cpSheet">Copy character sheet</button><button class="btn" id="cpCode">Copy party code</button><button class="btn" id="restart">Start over</button></div>
     <div class="msg" id="imsg" role="status"></div><textarea id="fallback"></textarea>
     <div class="nav"><button class="btn" data-go="${dr.step - 1}">Back</button></div></div>`;
@@ -428,6 +429,14 @@
   }
 
   const myCode = () => enc(dr);
+  // The code text for display; empty if the draft can't be encoded yet
+  const safeCode = (p) => {
+    try {
+      return enc(p);
+    } catch (e) {
+      return '';
+    }
+  };
   function sheetText(p) {
     const st = stats(p),
       sk = skills(p),
@@ -936,6 +945,15 @@
         return `<tr><td data-l="Crawler">${esc(p.n)}<span class="tag">${p.an ? esc(p.sp || 'Animal') : 'Human'} · Level ${R.derived(p).level} · ${p.m === 'real' ? 'measures' : 'questions'}${pr.length ? ' · unfinished' : ''}</span></td>${ST.map((t) => `<td class="n" data-l="${t}">${st[t] === 6 ? `<span class="hi">6</span>` : st[t]}</td>`).join('')}<td class="n" data-l="Health">${R.derived(p).health}</td><td data-l="Extra combat">${esc(cb.n || '-')}<span class="tag">${cb.k === 'spell' ? 'Spell' : cb.k === 'fist' ? 'Unarmed style' : cb.k === 'nat' ? 'Natural weapon' : cb.k === 'weapon' ? 'Weapon' : ''}</span></td><td data-l=""><button class="x" data-sheet="${i}" aria-label="Download PDF sheet for ${esc(p.n)}">PDF</button> <button class="x" data-rm="${i}" aria-label="Remove ${esc(p.n)}">Remove</button></td></tr>`;
       })
       .join('');
+    const codesHtml = cs.some(({ p }) => !p.smp)
+      ? `<h3>Crawler codes</h3><p class="note">Each code brings that crawler into the builder's party tab or the tracker.</p>${cs
+          .map(({ p }, i) =>
+            p.smp
+              ? ''
+              : `<div class="fld codefld"><label for="cc-${i}">${esc(p.n)}</label><textarea id="cc-${i}" class="codebox" data-testid="crawler-code" data-name="${esc(p.n)}" readonly rows="3">${esc(safeCode(p))}</textarea><div class="row"><button class="btn" data-testid="crawler-code-copy" data-cc="${i}" aria-label="Copy code for ${esc(p.n)}">Copy code</button></div></div>`,
+          )
+          .join('')}`
+      : '';
     const own = {};
     cs.forEach(({ p, sk }) =>
       sk.forEach((s) => {
@@ -964,7 +982,7 @@
       $('pbody'),
       `${smp ? '<p class="note">These three are sample crawlers so you can see the view working. Adding or saving a real one clears them.</p>' : ''}
   <p><b>Balanced by the book: every crawler uses the 6-5-4-3-2 array and the same 11 skill ranks.</b> Gold marks each crawler's best stat. ${casters ? `${casters} starting spellcaster${casters > 1 ? 's' : ''}.` : 'No starting spellcasters.'}</p>${animals > 1 ? `<div class="warn">${animals} animal crawlers. The book allows only one per party.</div>` : ''}
-  <div class="u-mb12 row"><button class="btn" id="dlAll">Download all sheets (one PDF)</button></div><div class="scroll" tabindex="0" role="region" aria-label="Party crawlers table"><table class="stack"><thead><tr><th>Crawler</th>${ST.map((t) => `<th class="n">${t}</th>`).join('')}<th class="n">Health</th><th>Extra combat</th><th><span class="u-vh">Actions</span></th></tr></thead><tbody>${rows}</tbody></table></div>
+  ${codesHtml}<div class="u-mb12 row"><button class="btn" id="dlAll">Download all sheets (one PDF)</button></div><div class="scroll" tabindex="0" role="region" aria-label="Party crawlers table"><table class="stack"><thead><tr><th>Crawler</th>${ST.map((t) => `<th class="n">${t}</th>`).join('')}<th class="n">Health</th><th>Extra combat</th><th><span class="u-vh">Actions</span></th></tr></thead><tbody>${rows}</tbody></table></div>
   <div class="cols"><div><h3>Who covers what</h3><div class="scroll" tabindex="0" role="region" aria-label="Who covers what table"><table class="stack"><thead><tr><th>Skill</th><th>Who, and rank</th></tr></thead><tbody>${have}</tbody></table></div><p class="note">Unarmed Combat and Heal are left out, since everyone has them.</p></div>
   <div><h3>Party strengths</h3><p>${ST.map((t) => `<b>${SN[t]}:</b> ${sixes[t] ? esc(sixes[t].join(', ')) : '<span class="u-mut">nobody\'s best</span>'}`).join('<br>')}</p>
   <h3 class="u-mt18">Handy skills nobody has</h3><p>${gaps.length ? gaps.join(', ') : 'All covered.'}</p><p class="note">Anyone can try an untrained skill and start ranking it up through use.</p></div></div>`,
@@ -1007,6 +1025,21 @@
     }
     if (e.target.closest('#dlAll')) {
       saveSheets(party, $('pmsg'));
+      return;
+    }
+    const cc = e.target.closest('[data-cc]');
+    if (cc) {
+      const ta = cc.closest('.codefld').querySelector('textarea');
+      navigator.clipboard.writeText(ta.value).then(
+        () => {
+          $('pmsg').textContent = 'Party code copied. Send it to your GM.';
+        },
+        () => {
+          ta.focus();
+          ta.select();
+          $('pmsg').textContent = 'Copying was blocked here. The code is selected; copy it yourself.';
+        },
+      );
       return;
     }
     const b = e.target.closest('[data-rm]');
