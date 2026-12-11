@@ -14,17 +14,14 @@
 // answers `not_found`). Bodies are JSON only (415), at most 16 KiB (413). Store results map `invalid` -> 400 with
 // `errors`, `not_found` -> 404, `stale` and `limit` -> 409 (H3-AC3). Errors carry `error` (the table API's shape)
 // and `code` (the L-Routes client's, src/library/stores.js) with the same value.
-import { z } from 'zod';
 import { isGm, touchUser } from './accounts.js';
+import { MAX_LIBRARY_BODY_BYTES, parseLibraryPutBody } from './schema.js';
 import { libraryStore } from '../library/store.js';
 
-export const MAX_LIBRARY_BODY_BYTES = 16 * 1024;
 const KINDS = new Set(['monsters', 'items', 'encounters', 'loot']);
 // /api/library/<kind> or /api/library/<kind>/<id>; any other shape is 404. Ids are checked again by the store.
 const PATH = /^\/api\/library\/([a-z]+)(?:\/([A-Za-z0-9_-]{1,64}))?$/;
 const BAD_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
-// The PUT envelope (H7-AC3: strict); the value itself is checked by the store's DCCLibrary validator.
-const PUT_BODY = z.strictObject({ version: z.number().int().min(1), value: z.unknown() });
 
 /** Whether a path belongs to the library routes (used by index.js and table.js). */
 export const isLibraryPath = (pathname) => pathname === '/api/library' || pathname.startsWith('/api/library/');
@@ -92,10 +89,13 @@ export async function libraryApi(request, env, { pathname, email, now, readBody 
   if (request.method === 'GET') return answer(await store.get(id));
   if (request.method === 'DELETE') return answer(await store.remove(id), 204);
 
+  if (request.method === 'PUT') {
+    // The envelope is zod-checked in schema.js (strict, H7-AC3).
+    const put = parseLibraryPutBody(body);
+    if (!put.ok) return badBody();
+    return answer(await store.update(id, put.value.value, put.value.version));
+  }
   const parsed = parseJson(body);
   if (!parsed.ok) return badBody();
-  if (request.method === 'POST') return answer(await store.create(parsed.value), 201);
-  const put = PUT_BODY.safeParse(parsed.value);
-  if (!put.success) return badBody();
-  return answer(await store.update(id, put.data.value, put.data.version));
+  return answer(await store.create(parsed.value), 201);
 }

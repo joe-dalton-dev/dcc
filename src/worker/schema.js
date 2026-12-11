@@ -91,6 +91,9 @@ const SESSION = z.strictObject({ kind: z.enum(['gm', 'join']), secret: z.string(
 // Table bodies (spec H "Interfaces"): a member's email (checked again by accounts.identity) and a new party's name.
 const MEMBER = z.strictObject({ email });
 const CREATE = z.strictObject({ name: z.string().trim().min(1).max(40).optional() });
+// The library's PUT envelope (spec H3, H7-AC3: strict); `value` itself is checked by the store's DCCLibrary validator.
+export const MAX_LIBRARY_BODY_BYTES = 16 * 1024;
+const LIBRARY_PUT = z.strictObject({ version: z.number().int().min(1), value: z.unknown() });
 
 // ---------------------------------------------------------------- parsing
 // JSON.parse keeps a "__proto__" key as an own property; any such key, at any depth, refuses the whole text.
@@ -139,6 +142,11 @@ export function parseMemberBody(body) {
 /** A table party-creation body as text: { name? } (1 to 40 characters once trimmed). */
 export function parseCreateBody(body) {
   return parseText(body, MAX_BODY_BYTES, CREATE);
+}
+
+/** A library PUT body as text (at most 16 KiB): { version, value }. */
+export function parseLibraryPutBody(body) {
+  return parseText(body, MAX_LIBRARY_BODY_BYTES, LIBRARY_PUT);
 }
 
 /** An op already parsed from JSON. */
