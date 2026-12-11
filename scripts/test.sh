@@ -3,7 +3,7 @@
 #   1. node build.mjs
 #   2. node --test on tests/unit/*.test.mjs
 #   3. every tests/e2e/<page>/test_*.py against dist/<page>.html (file mode; site: dist/site)
-#   4. the builder and tracker suites again in served mode (spec F1-AC7): dist/site served by
+#   4. the builder, tracker and library suites again in served mode (spec F1-AC7): dist/site served by
 #      tests/support/serve.py with the demo E1 headers, each suite given --base-url http://localhost:<port>/<page>/
 #   5. the live party suite (spec F4): tests/e2e/party/test_party.py starts and stops `wrangler dev` with the demo
 #      config itself (a free port, a temporary state folder and session key outside the repository); the DM board
@@ -51,7 +51,7 @@ done
 
 echo "== e2e tests, served mode"
 SERVE=tests/support/serve.py
-SERVED_PAGES=(builder tracker)
+SERVED_PAGES=(builder tracker library) # as CI step 5 (served mode); library: spec L2
 if [ ! -f "$SERVE" ]; then
   echo "served mode SKIPPED: $SERVE not found (it serves dist/site with the demo headers; spec F1-AC7)"
   NAMES+=("e2e served mode ($SERVE missing)"); RESULTS+=(SKIP)
