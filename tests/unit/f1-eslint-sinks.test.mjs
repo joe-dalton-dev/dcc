@@ -24,7 +24,13 @@ const SINKS = {
   'srcdoc.js.txt': 3,
   'script-src.js.txt': 4,
 };
-const PAGE_FILES = ['src/builder/builder.js', 'src/tracker/tracker.js', 'src/tracker/local.js', 'src/tracker/party.js'];
+const PAGE_FILES = [
+  'src/builder/builder.js',
+  'src/tracker/tracker.js',
+  'src/tracker/local.js',
+  'src/tracker/party.js',
+  'src/tracker/panels.js',
+];
 const DOM_FILE = 'src/shared/dom.js';
 // rules that would fire for reasons other than the sink; they don't count as "ESLint refuses the sink"
 const NOT_THE_SINK = new Set(['no-undef', 'no-unused-vars', null]);

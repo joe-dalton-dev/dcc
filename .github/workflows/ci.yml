@@ -171,6 +171,8 @@ jobs:
           python "tests/e2e/$PAGE/test_$PAGE.py" "$target" || status=1
           # Spec G1-AC5: the guided tour, served from dist/site like the site suite.
           if [ "$PAGE" = site ]; then python tests/e2e/site/test_tour.py dist/site || status=1; fi
+          # Spec P: debuffs, roll feed and Popularity
+          if [ "$PAGE" = tracker ]; then python tests/e2e/tracker/test_tracker_p.py dist/tracker.html || status=1; fi
           exit $status
       # Spec F1-AC7: the same suites against dist/site served with the demo headers (strict CSP).
       - name: Browser checks, served mode
@@ -181,6 +183,7 @@ jobs:
           python tests/support/serve.py dist/site --port 8790 > serve.log 2>&1 &
           for i in $(seq 1 50); do curl -fsS -o /dev/null http://localhost:8790/ && break; sleep 0.2; done
           python "tests/e2e/$PAGE/test_$PAGE.py" --base-url "http://localhost:8790/$PAGE/"
+          if [ "$PAGE" = tracker ]; then python tests/e2e/tracker/test_tracker_p.py --base-url "http://localhost:8790/tracker/"; fi
       - if: matrix.page != 'site'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

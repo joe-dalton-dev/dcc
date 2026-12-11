@@ -74,6 +74,9 @@ else
       if [ ! -f "$t" ]; then echo "missing $t"; record "$t (served)" FAIL; continue; fi
       if python3 "$t" --base-url "$url"; then record "$t (served)" PASS; else record "$t (served)" FAIL; fi
     done
+    # Spec P: the tracker's workstream P suite in served mode too (file mode runs it in the e2e loop above)
+    t=tests/e2e/tracker/test_tracker_p.py; url="http://localhost:$port/tracker/"; echo "-- $t  ($url)"
+    if python3 "$t" --base-url "$url"; then record "$t (served)" PASS; else record "$t (served)" FAIL; fi
   fi
   kill "$serve_pid" 2>/dev/null
   wait "$serve_pid" 2>/dev/null
