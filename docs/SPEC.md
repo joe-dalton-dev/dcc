@@ -845,3 +845,7 @@ Source: the plan, "Phase 5: Showcase and launch" and "Showcase". G1 is a paralle
 - AC7. Content: `check-content` passes on `dist/`, `README.md` and `docs/SHOWCASE.md`; none of `src/site/**`, `README.md`, `docs/SHOWCASE.md` contains `table.dcc.` or `staging.dcc.`.
 - AC8. `README.md` has the sections (as `##` headings) "Try it", "How it's built", "Security", "Tests" and "Licence"; it links `https://dcc.joedalton.us/`, `https://dcc.joedalton.us/tour/` and `docs/SHOWCASE.md`, and shows at least one tour image by relative path. `docs/SHOWCASE.md` has "How it's built", "Threat model" and "Test evidence". Every relative link and image in both files resolves to a file in the repository.
 - AC9. G1 deploys to staging with the next merge to `main`; production goes out with the GM's next release.
+
+## Automatic production releases (GM, 11 Dec 2026)
+
+The GM removed the approval step on the `production` environment. E6-AC1 changes: after CI passes on a push to `main`, staging deploys and is smoke-tested, then the same commit deploys to the table and the demo, each smoke-tested. Starting Deploy by hand with a release tag still works, for a rollback or a redeploy. Pull requests still never deploy and never see the deploy secrets. A failed staging deploy or smoke test stops production.
