@@ -1,0 +1,370 @@
+#!/usr/bin/env python3
+"""Browser tests for the tracker's visible codes (SPEC Workstream V: V2-AC1 to AC3, V3-AC1, V3-AC4, with V4).
+
+Usage: python3 tests/e2e/tracker/test_visible_codes.py [dist/tracker.html]                     (file mode)
+       python3 tests/e2e/tracker/test_visible_codes.py --base-url http://127.0.0.1:8790/tracker/   (served mode)
+Part 1 (V2-AC1, AC2, V4) runs against the page in either mode. Part 2 (V2-AC3, V3-AC1, V3-AC4: the live party at
+/p/<id>) starts its own `wrangler dev` with the demo config like tests/e2e/party/test_party.py (a free port, a temporary
+state and session key outside the repository) and runs in file mode only, so one run of the script does not start
+the server twice. Writes reports/test_visible_codes_tracker.json. Every check id starts with the AC id it covers.
+
+Testids (docs/TRACKER-UI.md "Visible codes"): crawler-code-card, crawler-code-top, crawler-code-top-copy (Status tab);
+invite-strip, invite-strip-link, invite-strip-copy, invite-strip-new (GM, every tab of /p/<id>). Existing: export-code
+(Edit tab), import-code, import-add, party-start, link-invite, claim, party-row, tab-<name>. Readings V-R1 to V-R5
+are in tests/support/vcommon.py. In addition:
+VT1 The one line on the card is looked for as text inside crawler-code-card.
+VT2 On a party page a crawler is opened by tapping its name in the party list, as in the party suite.
+VT3 "Every tab": every element with a data-testid starting `tab-` and role=tab (or inside a tablist).
+VT4 With no invite link on the device, the strip's text says so ("no invite link" or "this device" or "new invite link").
+VT5 A player is one who joined by the invite link (no GM cookie). Their own crawler is the one they claimed.
+"""
+import sys, os, re, json, subprocess, atexit
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+sys.path.insert(0, ROOT + '/tests/support')
+from common import setup, inject_axe, served_checks, positional, SERVED, BASE_URL  # noqa: E402
+import v8cov  # noqa: E402
+import rules_gate  # noqa: E402
+rules_gate.install()  # N3-AC4: every context pre-sets dccRules.v1.owned before page scripts run
+import vcommon as V  # noqa: E402
+from playwright.sync_api import sync_playwright  # noqa: E402
+
+ARGS = positional()
+PAGE = os.path.abspath(ARGS[0]) if ARGS else ROOT + '/dist/tracker.html'
+URL = BASE_URL if SERVED else 'file://' + PAGE
+AXE = V.AXE
+R = V.Suite('test_visible_codes_tracker')
+check, section, T, S = R.check, R.section, V.T, R.S
+GOLD = {c['id']: c for c in json.load(open(ROOT + '/tests/golden/builder_golden.json'))['crawlers']}
+CARD_LINE = "Paste this into a party's import box to bring this crawler."
+
+
+def make_codes():
+    drafts = {str(k): v['draft'] for k, v in GOLD.items()}
+    js = ("const R=require(process.argv[1]);const d=JSON.parse(require('fs').readFileSync(0,'utf8'));"
+          "const o={};for(const k in d)o[k]=R.encode(d[k]);process.stdout.write(JSON.stringify(o));")
+    return json.loads(subprocess.run(['node', '-e', js, ROOT + '/src/rules/rules.js'], input=json.dumps(drafts),
+                                     capture_output=True, text=True, check=True).stdout)
+
+
+CODES = make_codes()
+
+
+# ------------------------------------------------------------------ helpers
+def tab(p, name):
+    t = T(p, f'tab-{name}')
+    if t.count() and t.first.get_attribute('aria-selected') != 'true':
+        t.first.click()
+
+
+def import_codes(p, codes):
+    tab(p, 'party')
+    T(p, 'import-code').first.fill('\n'.join(codes))
+    T(p, 'import-add').first.click()
+    for _ in range(30):
+        if V.shown(T(p, 'dup-prompt')):
+            T(p, 'dup-replace').first.click()
+        elif V.shown(T(p, 'cw-prompt')):
+            T(p, 'cw-die-1d6').first.click()
+            T(p, 'cw-stat-STR').first.click()
+            T(p, 'cw-confirm').first.click()
+        else:
+            break
+
+
+def names(p):
+    return p.evaluate('() => window.__dccTracker.records().map((r) => r.identity.name)')
+
+
+def select_local(p, name):
+    tab(p, 'party')
+    p.locator('[data-testid="party-row"]').filter(has_text=name).first.locator('[data-testid="party-row-name"]').first.click()
+    tab(p, 'status')
+
+
+def local_page(b, tag, vp=(1200, 900), scheme='light'):
+    ctx = b.new_context(viewport={'width': vp[0], 'height': vp[1]}, color_scheme=scheme,
+                        permissions=['clipboard-read', 'clipboard-write'])
+    setup(ctx)
+    ctx.on('page', lambda p: (p.on('pageerror', lambda e: R.errors.append(f'{tag} pageerror: {e}')),
+                              p.on('console', lambda m: (m.type == 'error' and 'net::' not in m.text) and R.errors.append(f'{tag} console: {m.text}'))))
+    p = ctx.new_page()
+    p.goto(URL)
+    p.wait_for_selector('[data-testid="app-title"]')
+    return ctx, p
+
+
+# ------------------------------------------------------------------ part 1: this-device tracker
+def t_card(b):
+    ctx, p = local_page(b, 'card')
+    import_codes(p, [CODES['5'], CODES['2']])
+    check('V2 setup: two crawlers imported', len(names(p)) == 2, names(p))
+    select_local(p, 'Dana')
+    card = T(p, 'crawler-code-card')
+    ok = check('V2-AC1 the Status tab shows the Crawler code card (crawler-code-card)', V.shown(card), card.count())
+    top = T(p, 'crawler-code-top')
+    f = V.field(top) if top.count() else None
+    check('V2-AC1 crawler-code-top holds a DCT1. code as text', f and f['value'].startswith('DCT1.') and len(f['value']) > 20, f)
+    check('V2-AC1 crawler-code-top is a read-only, selectable field (V-R1)', f and f['readonly'] and f['selectable'], f)
+    check('V2-AC1 the card is inside crawler-code-card and says "Crawler code"', ok and re.search(r'crawler code', txt_of(card), re.I), txt_of(card)[:200])
+    check('V2-AC1 VT1 the card has the one line "Paste this into a party\'s import box to bring this crawler."',
+          ok and CARD_LINE in re.sub(r'\s+', ' ', txt_of(card)).replace('’', "'"), txt_of(card)[:300])
+    check('V2-AC1 V-R5 the card is near the top of the Status tab',
+          ok and card.first.evaluate('(e) => e.getBoundingClientRect().top') < 700, None)
+    cp = T(p, 'crawler-code-top-copy')
+    check('V2-AC1 a Copy button (crawler-code-top-copy) sits in the card', cp.count() == 1 and V.shown(cp) and
+          card.first.evaluate('(e) => !!e.querySelector("[data-testid=crawler-code-top-copy]")') if ok else False, cp.count())
+    clip = V.clip_after(p, cp) if cp.count() else ''
+    check('V2-AC1 the code shown equals what Copy puts on the clipboard (V-R2)', f and clip == f['value'], (clip[:30], (f or {}).get('value', '')[:30]))
+    # AC2: the Edit tab keeps its move box
+    tab(p, 'edit')
+    ex = T(p, 'export-code')
+    check('V2-AC2 the Edit tab keeps export-code (Move ... to another device)', V.shown(ex), ex.count())
+    check('V2-AC2 ... and its DCT1. code equals the one on the Status card', f and ex.count() and ex.first.input_value() == f['value'], None)
+    check('V2-AC2 ... and the box is still labelled for moving to another device', re.search(r'another device', p.inner_text('body'), re.I), None)
+    # a second crawler gets its own code
+    select_local(p, 'Marcus')
+    f2 = V.field(T(p, 'crawler-code-top')) if T(p, 'crawler-code-top').count() else None
+    check('V2-AC1 each crawler\'s card shows its own code', f and f2 and f2['value'].startswith('DCT1.') and f2['value'] != f['value'], None)
+    # round trip: the shown code moves the crawler to another device
+    if f:
+        ctx2, p2 = local_page(b, 'card-device2')
+        import_codes(p2, [f['value']])
+        check('V2-AC1 round trip: pasting the shown code into another tracker gives the same crawler', names(p2) == ['Dana'], names(p2))
+        ctx2.close()
+    served_checks(check, 'tracker crawler code card')
+    ctx.close()
+
+
+def txt_of(loc):
+    return loc.first.inner_text() if loc.count() else ''
+
+
+def t_quality(b):
+    for vp in V.VIEWPORTS:
+        for scheme in V.SCHEMES:
+            tag = f'{vp[0]} {scheme}'
+            ctx, p = local_page(b, f'quality {tag}', vp, scheme)
+            import_codes(p, [CODES['5']])
+            select_local(p, 'Dana')
+            ok, sw = V.no_sideways(p)
+            check(f'V4-AC1 Status tab with the code card has no horizontal scroll ({tag})', ok, sw)
+            top = T(p, 'crawler-code-top')
+            f = V.field(top) if top.count() else None
+            check(f'V4-AC1 the long code wraps inside its field ({tag})', f is not None and not f['overflowX'] and
+                  top.first.evaluate('(e) => e.getBoundingClientRect().right <= document.documentElement.clientWidth + 1'), f)
+            cp = T(p, 'crawler-code-top-copy')
+            check(f'V4-AC1 the Copy button is at least 44 px tall ({tag})', cp.count() and V.height_of(cp) >= 43.5, V.height_of(cp))
+            if AXE:
+                inject_axe(p, AXE)
+                v = p.evaluate("""async () => (await axe.run(document, {resultTypes: ['violations']})).violations.map(x => x.id + ' x' + x.nodes.length)""")
+                check(f'V4-AC2 axe clean on the Status tab with the code card ({tag})', not v, v)
+            served_checks(check, f'tracker quality {tag}')
+            ctx.close()
+
+
+# ------------------------------------------------------------------ part 2: the live party (demo, wrangler dev)
+def tab_names(p):
+    return p.evaluate("""() => [...document.querySelectorAll('[data-testid^="tab-"]')].map((e) => e.getAttribute('data-testid').slice(4))""")
+
+
+def open_crawler(p, name):
+    tab(p, 'party')
+    r = p.locator('[data-testid="party-row"]').filter(has_text=name).first
+    r.wait_for(timeout=10000)
+    r.locator('[data-testid="party-row-name"]').first.click()
+    tab(p, 'status')
+
+
+def t_party_gm(b):
+    base = S['base']
+    A = V.new_ctx(R, b, base, 'gm')
+    S['A'] = A
+    p = A.new_page()
+    p.goto(base + '/tracker/')
+    T(p, 'party-start').first.wait_for(timeout=15000)
+    T(p, 'party-start').first.click()
+    p.wait_for_url(re.compile(r'/p/' + V.ID_RE), timeout=15000)
+    pid = re.search(r'/p/(' + V.ID_RE + ')', p.url).group(1)
+    p.locator('[data-testid="party-row"]').first.wait_for(timeout=15000)
+    T(p, 'party-links').first.wait_for(timeout=15000)
+    inv = V.link_in(p, 'link-invite')
+    check('V3-AC1 setup: a demo party was started and its invite link is known', inv and inv['id'] == pid, inv)
+    S['pid'], S['inv'], S['gmpage'] = pid, inv, p
+    kept = V.kept_invite(p, pid)
+    check('V3-AC1 setup: the invite is kept on the GM device (F4-AC2)', kept and inv and inv['secret'] in kept, kept)
+    tabs = tab_names(p)
+    check('V3-AC1 VT3 the party page has several tabs', len(tabs) >= 3 and 'party' in tabs and 'status' in tabs, tabs)
+    for t in tabs:
+        tab(p, t)
+        strip = T(p, 'invite-strip')
+        check(f'V3-AC1 the GM sees the Invite players strip on the {t} tab', V.shown(strip), strip.count())
+        if not V.shown(strip):
+            continue
+        link = V.link_in(p, 'invite-strip-link')
+        check(f'V3-AC1 the strip on the {t} tab shows the invite link as text', link and inv and link['url'] == inv['url'], link)
+        check(f'V3-AC1 the strip on the {t} tab says "Players open this link to join."', 'Players open this link to join.' in strip.first.inner_text(), strip.first.inner_text()[:200])
+    # the field and the copy button
+    tab(p, 'status')
+    f = V.field(T(p, 'invite-strip-link'))
+    check('V3-AC1 the link is in a read-only, selectable field (V-R1)', f and f['readonly'] and f['selectable'], f)
+    clip = V.clip_after(p, T(p, 'invite-strip-copy')) if T(p, 'invite-strip-copy').count() else ''
+    check('V3-AC1 the link shown equals what the strip\'s Copy puts on the clipboard (V-R2)', f and clip == f['value'] and inv and clip == inv['url'], (clip[:60], f))
+    check('V3-AC1 the strip has no "New invite link" button while the device holds a link', not V.shown(T(p, 'invite-strip-new')), T(p, 'invite-strip-new').count())
+    # V2-AC3: the GM sees the code card for every crawler
+    for name in ('Dana', 'Marcus', 'Sam'):
+        open_crawler(p, name)
+        c = T(p, 'crawler-code-top')
+        fv = V.field(c) if c.count() else None
+        check(f'V2-AC3 the GM sees the Crawler code card for {name}', V.shown(T(p, 'crawler-code-card')) and fv and fv['value'].startswith('DCT1.'), fv)
+    # V3-AC4: the secret is in no URL, path or query
+    sec = inv['secret'] if inv else 'x' * 30
+    check('V3-AC4 the invite secret is in no page URL and no request URL of the GM device',
+          sec not in p.url and not [u for u in A.requests if sec in u], [u for u in A.requests if sec in u][:3])
+    S['gm_state'] = A.storage_state()
+
+
+def t_party_player(b):
+    base, inv = S["base"], S["inv"]
+    P = V.new_ctx(R, b, base, 'player', vp=(390, 800))
+    p = P.new_page()
+    p.goto(inv['url'])
+    p.locator('[data-testid="party-row"]').first.wait_for(timeout=15000)
+    T(p, 'claim').first.wait_for(timeout=10000)
+    tabs = tab_names(p)
+    for t in tabs:
+        tab(p, t)
+        check(f'V3-AC1 a player never sees the invite strip ({t} tab)', T(p, 'invite-strip').count() == 0 and not V.shown(T(p, 'invite-strip-link'))
+              and not V.shown(T(p, 'invite-strip-new')) and not V.shown(T(p, 'invite-strip-copy')), T(p, 'invite-strip').count())
+    check('V3-AC1 the invite secret is not on the player\'s page', inv['secret'] not in p.content(), None)
+    # not their crawler yet: no card
+    open_crawler(p, 'Dana')
+    check('V2-AC3 a player has no code card on a crawler they do not own (Dana, unclaimed)', not V.shown(T(p, 'crawler-code-card')) and T(p, 'crawler-code-top').count() == 0, T(p, 'crawler-code-card').count())
+    # claim Dana: their own crawler now has the card; another does not
+    tab(p, 'party')
+    dana = p.locator('[data-testid="party-row"]').filter(has_text='Dana').first
+    claim = dana.locator('[data-testid="claim"]')
+    (claim.first if claim.count() else p.locator(f'[data-testid="claim"][data-id="{dana.get_attribute("data-id")}"]').first).click()
+    V.wait_for(lambda: 'Dana' in V.txt(T(p, 'party-role')), 10, page=p)
+    open_crawler(p, 'Dana')
+    c = T(p, 'crawler-code-top')
+    fv = V.field(c) if c.count() else None
+    check('V2-AC3 VT5 a player sees the card for their own crawler (Dana, claimed)', V.shown(T(p, 'crawler-code-card')) and fv and fv['value'].startswith('DCT1.'), fv)
+    open_crawler(p, 'Marcus')
+    check('V2-AC3 a player has no card on a crawler they do not own (Marcus)', not V.shown(T(p, 'crawler-code-card')) and T(p, 'crawler-code-top').count() == 0, T(p, 'crawler-code-card').count())
+    for t in tab_names(p):
+        tab(p, t)
+        if T(p, 'invite-strip').count():
+            check(f'V3-AC1 a player never sees the invite strip after claiming ({t} tab)', False, t)
+    check('V3-AC1 the invite key is not stored on a player device', not [k for k in V.storage(p) if 'dccParty.v1.invite.' in k], list(V.storage(p)))
+    ok, sw = V.no_sideways(p)
+    check('V4-AC1 the player\'s page has no horizontal scroll at 390', ok, sw)
+    P.close()
+
+
+def t_new_invite(b):
+    base, pid, inv = S['base'], S['pid'], S['inv']
+    G = V.new_ctx(R, b, base, 'gm-no-invite', state=S['gm_state'])
+    p = G.new_page()
+    p.goto(f'{base}/p/{pid}')
+    p.locator('[data-testid="party-row"]').first.wait_for(timeout=15000)
+    p.evaluate('(id) => localStorage.removeItem("dccParty.v1.invite." + id)', pid)
+    p.reload()
+    p.locator('[data-testid="party-row"]').first.wait_for(timeout=15000)
+    for t in ('status', 'party'):
+        tab(p, t)
+        check(f'V3-AC1 with no invite link on this device the strip still shows ({t} tab)', V.shown(T(p, 'invite-strip')), T(p, 'invite-strip').count())
+        check(f'V3-AC1 VT4 ... with no link text, and "New invite link" ({t} tab)', not V.link_in(p, 'invite-strip-link')
+              and V.shown(T(p, 'invite-strip-new')) and re.search(r'new invite link', V.txt(T(p, 'invite-strip-new')), re.I), V.txt(T(p, 'invite-strip')))
+        check(f'V3-AC1 VT4 ... and the strip says this device has no link ({t} tab)', re.search(r'no invite link|this device|not on this device', V.txt(T(p, 'invite-strip')), re.I), V.txt(T(p, 'invite-strip'))[:200])
+    tab(p, 'status')
+    if not V.shown(T(p, 'invite-strip-new')):
+        check('V3-AC1 "New invite link" (invite-strip-new) can be clicked', False, 'not shown')
+        G.close()
+        return
+    T(p, 'invite-strip-new').first.click()
+    new = V.wait_for(lambda: (lambda x: x if x and x['secret'] != inv['secret'] else None)(V.link_in(p, 'invite-strip-link')), 10, page=p)
+    check('V3-AC1 "New invite link" shows a new link /p/<id>#join=<secret> in the strip', new and new['id'] == pid, new)
+    if new:
+        kept = V.kept_invite(p, pid)
+        check('V3-AC1 the new link is kept on the device (dccParty.v1.invite.<id>)', kept and new['secret'] in kept, kept)
+        check('V3-AC1 the strip\'s New invite link button gives way to the link', not V.shown(T(p, 'invite-strip-new')), None)
+        tab(p, 'party')
+        check('V3-AC1 the same new link shows on the Party tab strip and in link-invite', (V.link_in(p, 'invite-strip-link') or {}).get('secret') == new['secret']
+              and (V.link_in(p, 'link-invite') or {}).get('secret') == new['secret'], V.link_in(p, 'link-invite'))
+        code = p.evaluate("""async ([id, s]) => (await fetch(`/api/parties/${id}/session`, { method: 'POST',
+            headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ kind: 'join', secret: s }) })).status""", [pid, inv['secret']])
+        check('V3-AC1 the old invite link no longer works after "New invite link"', code in (401, 403), code)
+        check('V3-AC4 the new secret is in no URL of the GM device', new['secret'] not in p.url and not [u for u in G.requests if new['secret'] in u], None)
+        S['inv'] = new
+    G.close()
+
+
+def t_party_quality(b):
+    base, pid = S['base'], S['pid']
+    for vp in V.VIEWPORTS:
+        for scheme in V.SCHEMES:
+            tag = f'{vp[0]} {scheme}'
+            G = V.new_ctx(R, b, base, f'party-quality {tag}', vp=vp, scheme=scheme, state=S['A'].storage_state())
+            p = G.new_page()
+            p.goto(f'{base}/p/{pid}')
+            p.locator('[data-testid="party-row"]').first.wait_for(timeout=15000)
+            V.wait_for(lambda: V.shown(T(p, 'invite-strip')), 10, page=p)
+            for t in ('party', 'status'):
+                tab(p, t)
+                if t == 'status':
+                    open_crawler(p, 'Dana')
+                ok, sw = V.no_sideways(p)
+                check(f'V4-AC1 /p/<id> {t} tab with the strip has no horizontal scroll ({tag})', ok, sw)
+                lk = T(p, 'invite-strip-link')
+                f = V.field(lk) if lk.count() else None
+                check(f'V4-AC1 the link wraps inside its field on the {t} tab ({tag})', f is not None and not f['overflowX']
+                      and lk.first.evaluate('(e) => e.getBoundingClientRect().right <= document.documentElement.clientWidth + 1'), f)
+                small = [i for i in ('invite-strip-copy',) if V.height_of(T(p, i)) < 43.5]
+                check(f'V4-AC1 the strip\'s Copy button is at least 44 px tall on the {t} tab ({tag})', not small, V.height_of(T(p, 'invite-strip-copy')))
+                v = V.axe(p)
+                check(f'V4-AC2 axe clean on /p/<id> {t} tab with strip and card ({tag})', not v, '; '.join(v)[:500])
+            G.close()
+
+
+def run_party(pw):
+    server = V.Server('demo', tag='visible-codes-tracker')
+    atexit.register(server.cleanup)
+    try:
+        server.start()
+    except Exception as e:  # noqa: BLE001
+        check('V2 V3 wrangler dev starts with the demo config', False, e)
+        server.cleanup()
+        return
+    S['base'] = server.base
+    b = pw.chromium.launch()
+    try:
+        section('V3-AC1 GM strip', t_party_gm, b)
+        if 'gm_state' in S:
+            section('V2-AC3 V3-AC1 player', t_party_player, b)
+            section('V3-AC1 new invite link', t_new_invite, b)
+            section('V4 party quality', t_party_quality, b)
+    finally:
+        b.close()
+        server.cleanup()
+    R.final_checks('party')
+
+
+def main():
+    print('# test_visible_codes.py (tracker, SPEC Workstream V)', flush=True)
+    v8cov.reset()
+    with sync_playwright() as pw:
+        b = pw.chromium.launch()
+        section('V2-AC1 code card', t_card, b)
+        section('V4 quality', t_quality, b)
+        b.close()
+        if not SERVED:
+            if not os.path.isfile(ROOT + '/dist/site/tracker/index.html'):
+                check('V3 dist/site is built (node build.mjs)', False, ROOT + '/dist/site')
+            else:
+                run_party(pw)
+    check('V4-AC2 zero console errors and page errors', not R.errors, R.errors[:10])
+    R.finish()
+
+
+if __name__ == '__main__':
+    main()
