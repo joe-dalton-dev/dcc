@@ -158,3 +158,18 @@ node scripts/coverage.mjs --file <path> --lines <n> --branches <n> [--tests <fil
 - Otherwise it runs `node --test --experimental-test-coverage --test-coverage-include=<file> --test-coverage-lines=<n> --test-coverage-branches=<n> <tests>` and passes the output through. It exits 0 only when every test passes, both thresholds are met, and the file was loaded. Otherwise it exits non-zero.
 - Its first line is `coverage gate: <path> lines >= <n>% branches >= <n>%`.
 - The thresholds live in `package.json` (`test:unit:*` scripts). Lowering one needs the GM's approval, recorded in the PR.
+
+### One run for every gate (`scripts/coverage-all.mjs`, 11 Dec 2026)
+
+Running `scripts/coverage.mjs` once per file ran the whole unit suite once per gated file (eleven times, about five minutes on two cores). `npm run test:unit` now runs the suite once and checks every file from the same coverage report (about 30 seconds). Tests: `tests/unit/coverage-all.test.mjs`.
+
+```
+node scripts/coverage-all.mjs [--config <json-file>] [--tests <file> ...]
+```
+
+- The gates are `coverageGates` in `package.json`, an array of `{"file", "lines", "branches"}`, or the same array in a `--config` file. The thresholds are the same numbers the `test:unit:*` scripts use; `tests/unit/coverage-all.test.mjs` fails if any is missing or lower.
+- Usage errors exit 2 with `coverage gate: ...` on stderr: an unknown argument, a missing or invalid config, an entry without `file`, `lines` or `branches`, a threshold that is not a whole number from 0 to 100, a gate file that does not exist (`coverage gate: <path> not found`), a file listed twice, or no test files.
+- It runs `node --test --experimental-test-coverage` once, with one `--test-coverage-include` per gate file, and an lcov reporter to a temp file. Each file's line and branch percentages come from its lcov record (`LH/LF`, `BRH/BRF`; none found counts as 100%).
+- Output: first line `coverage gate: <N> files, one test run`, then one line per file ending in `PASS` or `FAIL`. A file with no lcov record prints `coverage gate: <path> was not loaded by any test` and fails.
+- It exits 0 only when every test passed, every file was loaded and every file met both thresholds.
+- `npm run test:unit:each` still runs the per-file gate, for checking one module on its own.

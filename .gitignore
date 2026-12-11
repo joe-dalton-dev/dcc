@@ -6,6 +6,8 @@ __pycache__/
 node_modules/
 /coverage/
 .wrangler/
+# sub-agent worktrees (docs/PROCESS.md, "Running in parallel")
+.claude/worktrees/
 
 # local Wrangler secrets (never committed)
 .dev.vars

@@ -18,3 +18,16 @@ Rules for every agent:
 - Finish with a short report: what you did, by requirement id; what passes; what doesn't; open questions.
 
 Flow per workstream: tests (fail first) ∥ build → verify → review → fixes → verify → GM acceptance → release.
+
+## Running in parallel (GM, 11 Dec 2026)
+
+The GM wants the build to run in parallel wherever the work allows, at the lowest cost that keeps quality.
+
+- **Roles are defined in `.claude/agents/`**, each with its model pinned, its tool list and `isolation: worktree`. `.claude/settings.json` sets `worktree.baseRef` to `head`, so each agent's worktree starts from the lead's current commit, not from `main`.
+- **Models.** Planner: Fable, once per phase. Lead: Opus. Test writer, builder, designer: Sonnet. Builder on Opus (pass `model: opus` on the call) only for large, cross-module or security-sensitive tasks. Verifier: Haiku. Reviewer: Opus.
+- **Plan first.** Each phase starts with the planner writing `docs/plans/<phase>.md`, with tasks, write paths and **parallel groups**.
+- **Launch a whole group in one message.** The lead sends one Agent call per task in the group, all in the same message, all in the background. Never run tasks of the same group one after another. Independent workstreams run side by side too.
+- **No shared write paths inside a group.** Two tasks that write the same file never run at the same time.
+- **Integrate.** For each finished worktree, the lead copies its changes onto the branch (`git -C <worktree> add -A && git -C <worktree> diff --cached --binary | git apply --index`), checks the file list against the role's write paths, runs `npm run lint` and `npm run test:unit`, then commits. Then `git worktree remove` the worktree.
+- **Size.** Three to five agents at once is the sweet spot. More adds coordination cost faster than it saves time.
+- **Sign-off stays serial.** The GM still signs off each phase. Parallel work never merges to `main` without it.
