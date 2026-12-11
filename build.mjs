@@ -173,6 +173,19 @@ const servedFile = (path) => {
   if (!path.startsWith('/') || !p.startsWith(SITE) || !existsSync(p)) fail(`single-file build: unknown path ${path}`);
   return p;
 };
+// The template's external script tags, exactly as written: [[tag, src], …].
+function scriptTags(html) {
+  const open = '<script src="';
+  const close = '"></script>';
+  const tags = [];
+  for (let i = html.indexOf(open); i !== -1; i = html.indexOf(open, i + 1)) {
+    const end = html.indexOf(close, i + open.length);
+    if (end === -1) fail('single-file build: unterminated script tag');
+    tags.push([html.slice(i, end + close.length), html.slice(i + open.length, end)]);
+  }
+  return tags;
+}
+
 // split/join, never String.replace with the text, so "$" sequences in the files are copied literally
 function inline(html, find, text) {
   const parts = html.split(find);
@@ -188,7 +201,8 @@ for (const page of Object.keys(PAGES)) {
     checkInlineable(m[1], css, 'style');
     html = inline(html, m[0], `<style>\n${css}</style>`);
   }
-  for (const m of [...html.matchAll(/<script src="([^"]+)"><\/script[^>]*>/g)]) {
+  // Plain string scan of our own template's `<script src="…"></script>` tags (no HTML-matching regex).
+  for (const m of scriptTags(html)) {
     let pre = '';
     if (m[1] === `/${page}/${page}.js`) {
       for (const lib of INLINE_VENDOR[page] || []) pre += `<script src="site/vendor/${lib}"></script>\n`;
