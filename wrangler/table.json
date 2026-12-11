@@ -6,6 +6,10 @@
   "preview_urls": false,
   "routes": [
     {
+      "pattern": "dm.dcc.joedalton.us",
+      "custom_domain": true
+    },
+    {
       "pattern": "table.dcc.joedalton.us",
       "custom_domain": true
     }
@@ -20,7 +24,8 @@
     "APP": "table",
     "ACCESS_TEAM_DOMAIN": "little-flower-b346.cloudflareaccess.com",
     "ACCESS_AUD": "e5561b155be14e542934c6de159821740365bd762f4ca140c6fca54c7a3808df",
-    "ORIGIN": "https://table.dcc.joedalton.us"
+    "ORIGIN": "https://dm.dcc.joedalton.us",
+    "REDIRECT_HOSTS": "table.dcc.joedalton.us"
   },
   "durable_objects": {
     "bindings": [

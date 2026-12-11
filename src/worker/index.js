@@ -70,6 +70,19 @@ function finish(site, response, extra = {}) {
   return out;
 }
 
+// Spec D1-AC2: env.REDIRECT_HOSTS (comma-separated host names) lists hosts that only redirect: 301 to the same
+// path and query on env.ORIGIN, for every method, with the E1 headers. Unset or empty: null, nothing changes.
+function redirectMoved(request, env) {
+  if (!env.REDIRECT_HOSTS) return null;
+  const url = new URL(request.url);
+  const hosts = String(env.REDIRECT_HOSTS)
+    .split(',')
+    .map((h) => h.trim().toLowerCase());
+  if (!hosts.includes(url.hostname)) return null;
+  const target = String(env.ORIGIN).replace(/\/+$/, '') + url.pathname + url.search;
+  return finish(env.SITE, new Response(null, { status: 301 }), { Location: target });
+}
+
 // Short generic bodies only (E2-AC5): never the request, a token or a reason.
 function text(site, body, status, extra) {
   return finish(site, new Response(body, { status, headers: { 'Content-Type': 'text/plain; charset=utf-8' } }), extra);
@@ -165,6 +178,8 @@ export function createHandler(deps = {}) {
   async function route(request, env, ctx) {
     const site = env.SITE;
     if (!SITES.has(site)) return text(site, 'Server error', 500); // E2-AC4: fails closed
+    const moved = redirectMoved(request, env);
+    if (moved) return moved; // spec D1-AC2: an old host redirects before Access, routing or storage
     const isTable = env.APP === 'table';
     if (isTable && site === 'demo') return text(site, 'Server error', 500); // the table app needs Access
 

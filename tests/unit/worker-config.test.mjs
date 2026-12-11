@@ -15,7 +15,7 @@ const DIR = path.join(ROOT, 'wrangler');
 
 const SITES = {
   demo: { name: 'dcc-demo', host: 'dcc.joedalton.us' },
-  table: { name: 'dcc-table', host: 'table.dcc.joedalton.us' },
+  table: { name: 'dcc-table', host: 'dm.dcc.joedalton.us' },
   staging: { name: 'dcc-staging', host: 'staging.dcc.joedalton.us' },
 };
 const TABLE_DB = { name: 'dcc-table', id: '8428a23e-cb8f-4076-942c-30c533a47a9c' };
@@ -80,8 +80,10 @@ for (const [site, want] of Object.entries(SITES)) {
     assert.equal(conf(site).preview_urls, false);
   });
 
-  test(`E4-AC1: wrangler/${site}.json routes is exactly [{ pattern: "${want.host}", custom_domain: true }]`, () => {
-    assert.deepEqual(conf(site).routes, [{ pattern: want.host, custom_domain: true }]);
+  test(`E4-AC1 (D1-AC1): wrangler/${site}.json routes are the custom domain "${want.host}"${site === 'table' ? ' then the redirect-only table.dcc.joedalton.us' : ''}`, () => {
+    const routes = [{ pattern: want.host, custom_domain: true }];
+    if (site === 'table') routes.push({ pattern: 'table.dcc.joedalton.us', custom_domain: true });
+    assert.deepEqual(conf(site).routes, routes);
     assert.equal(conf(site).route, undefined, 'no singular route key');
   });
 
@@ -153,7 +155,7 @@ test('E4-AC1: the three configs are the only Worker names and hosts, in order de
   const names = ['demo', 'table', 'staging'].map((s) => conf(s).name);
   assert.deepEqual(names, ['dcc-demo', 'dcc-table', 'dcc-staging']);
   const hosts = ['demo', 'table', 'staging'].map((s) => conf(s).routes?.[0]?.pattern);
-  assert.deepEqual(hosts, ['dcc.joedalton.us', 'table.dcc.joedalton.us', 'staging.dcc.joedalton.us']);
+  assert.deepEqual(hosts, ['dcc.joedalton.us', 'dm.dcc.joedalton.us', 'staging.dcc.joedalton.us']);
 });
 
 // E4-AC3 (amended for F4, 11 Dec 2026): the demo's only Durable Objects are its own PARTY (class Party) and USAGE

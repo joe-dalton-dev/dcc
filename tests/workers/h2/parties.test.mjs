@@ -142,7 +142,7 @@ describe('H2-AC1 POST /api/parties (GM)', () => {
     });
     const r = await direct('POST', '/api/parties', {
       email: gm,
-      headers: { Origin: 'https://table.dcc.joedalton.us', 'Content-Type': 'application/json' },
+      headers: { Origin: 'https://dm.dcc.joedalton.us', 'Content-Type': 'application/json' },
       body: '{}',
       over: { PARTY: broken },
     });
@@ -249,7 +249,7 @@ describe('H2-AC3 the role comes from D1, for every party route and upgrade', () 
     ];
     for (const [method, path, body, extra = {}] of routes) {
       const spy = counted();
-      const headers = { Origin: 'https://table.dcc.joedalton.us', ...extra };
+      const headers = { Origin: 'https://dm.dcc.joedalton.us', ...extra };
       if (method !== 'GET') headers['Content-Type'] = 'application/json';
       const r = await direct(method, path, { email: stranger, headers, body, over: spy.over });
       expect([r.status, r.json], `${method} ${path}`).toEqual([404, { error: 'not_found' }]);
