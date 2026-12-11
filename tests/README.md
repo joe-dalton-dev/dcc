@@ -74,6 +74,17 @@ node build.mjs && npx vitest run --project budgets --project meter
 python3 tests/support/page_coverage.py     # after the served builder, tracker and party suites; writes reports/page-coverage.json, exit 1 under 80%
 ```
 
+Demo idle deletion (H6). Three Workers projects: `idle` (the demo with `IDLE_MS` one hour: deletion, activity
+moving the job, the usage meter on the shared alarm), `idle-table` and `idle-staging` (APP=table with `IDLE_MS` set and
+a local D1: the idle job is never scheduled), plus the 90-day default in the demo project and the config guard. Readings
+I1..I6 are in the headers of `tests/workers/idle/idle.test.mjs` and `tests/workers/idle-table/table-idle.mjs`:
+
+```sh
+node --test tests/unit/h6-config.test.mjs
+node build.mjs && npx vitest run --project idle --project idle-table --project idle-staging
+node build.mjs && npx vitest run --project demo tests/workers/h6-idle-default.test.mjs
+```
+
 Party Tracker (workstream B) only:
 
 ```sh
