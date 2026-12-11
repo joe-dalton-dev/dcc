@@ -1292,3 +1292,91 @@ hr.sp {
   display: inline-flex;
   align-items: center;
 }
+
+/* Workstream P: debuffs, the roll feed and Popularity (docs/TRACKER-UI.md "Workstream P") */
+.fx-card .li b .ch {
+  margin-left: 4px;
+  vertical-align: middle;
+}
+.le .chips,
+.pop-panel .chips {
+  margin-top: 4px;
+}
+.le .ch,
+.pop-panel .ch,
+.fx-card .ch {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.le .lmeta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  margin-top: 4px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--mut);
+}
+.le .lmeta .ch {
+  font-size: 12px;
+  padding: 1px 7px;
+}
+.le.popr {
+  background: color-mix(in srgb, var(--gold) 14%, var(--bg));
+}
+.pop-rank {
+  border: 2px solid var(--line);
+  border-radius: 12px;
+  padding: 8px 10px;
+  background: var(--bg);
+  display: grid;
+  gap: 8px;
+}
+.pop-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+.pop-top b {
+  overflow-wrap: anywhere;
+}
+.pop-v {
+  font:
+    400 26px/1 Bungee,
+    sans-serif;
+  min-width: 2ch;
+  text-align: right;
+}
+.pop-panel button.ch[disabled] {
+  opacity: 0.6;
+}
+.pop-loss-form {
+  border: 2px dashed var(--line);
+  border-radius: 10px;
+  margin: 0;
+  padding: 8px 10px;
+  display: grid;
+  gap: 4px;
+}
+.pop-loss-form legend {
+  font-weight: 700;
+  padding: 0 4px;
+}
+.pop-chk {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  font-size: 14px;
+}
+.pop-chk input {
+  width: 24px;
+  height: 24px;
+  flex: none;
+  accent-color: var(--red);
+}
+.show-card .btn small {
+  font-weight: 600;
+}

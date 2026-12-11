@@ -27,7 +27,14 @@ const CRAWLER_OPS = new Set([
   'reminderClear',
   'customWeapon',
   'undo',
+  'effectAdd',
+  'effectRemove',
+  'cleanUp',
+  'popAward',
+  'popLoss',
 ]);
+// Crawler ops only the GM may send (Popularity awards and losses, spec P5); the reducer checks the role again
+const GM_CRAWLER_OPS = new Set(['popAward', 'popLoss']);
 const GM_OPS = new Set(['import', 'remove', 'release', 'rename']);
 const ROLES = new Set(['gm', 'player']);
 
@@ -41,6 +48,7 @@ export function authorize(actor, op, view) {
   const gm = actor.role === 'gm';
   const seat = actor.seat;
   if (CRAWLER_OPS.has(op.type)) {
+    if (GM_CRAWLER_OPS.has(op.type) && !gm) return refuse('forbidden');
     const c = crawlerOf(view, op.cid);
     return gm || (c && seat && c.owner === seat) ? { ok: true } : refuse('forbidden');
   }

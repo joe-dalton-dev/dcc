@@ -406,3 +406,69 @@ Opening a link: the page reads `#gm=<secret>` or `#join=<secret>`, removes the f
 link, it is not traded: the page opens as GM and shows `gm-note` (review-F4 decision 5). 403 → `signed-out`; 404 → `party-missing`; 429 → `party-error` with `Too many
 tries` text; 503 → `party-busy`. With no fragment the page asks `/me`: 200 opens the socket, 401 → `signed-out`,
 404 → `party-missing`.
+
+## Workstream P: debuffs, roll feed and Popularity (spec P)
+
+Written by the lead before the UI. Same conventions as above. Both modes (this-device and party).
+
+### Status additions (`view-status`)
+
+| testid | What |
+|---|---|
+| `effects` | the debuff list (always rendered; empty list shows `effects-empty`: `No debuffs`) |
+| `effect` (many) | one chip per `state.effects` entry, `data-id` = catalogue id (or `custom`), `data-index` = its index. Text: the name (custom: its text), `×N` when stacks > 1, `N rounds` / `1 round` when it has a timer, and the one-line catalogue text |
+| `effect-dmg` (many, inside `effect`) | damage debuffs only: e.g. `1d8 + 1 Poison each round` (die + Floor, type when it has one) |
+| `effect-remove` (many, inside `effect`) | removes it (`effectRemove`) |
+| `effect-add-kind` | select: every catalogue debuff by name (catalogue order; value = id), then `Custom…` (value `custom`) |
+| `effect-add-text` | text for `Custom…` (max 40) |
+| `effect-add-rounds` | optional round count (number input, empty = the debuff's default) |
+| `effect-add` | adds it (`effectAdd`). Reminder debuffs (Fatigued, injuries) appear under `reminders` as in stage 1 |
+| `clean-up` | `Clean Up`: sends `cleanUp`. `disabled` when dead. The toast says what happened |
+| `no-heal` | shown while The Taint is on: `The Taint: no healing` |
+
+### Roll additions (`view-roll`)
+
+| testid | What |
+|---|---|
+| `roll-fx` | shown when debuffs force Disadvantage on the picked roll: `Disadvantage from <names>` |
+| `show-toggle` | `Show check` (`aria-pressed`), only rendered from Floor 2; kept on across rolls until switched off (per crawler on this page, not stored) |
+| `show-note` | while on: `Show check: Popularity changes when the degree is called` |
+| `show-pick` (many) | on the last roll's result, when it is a show check whose called degree needs a pick: `data-pick` = `self` (`+2 for me`), `party` (`+1 for the party`), `two` (`−2`), `one` (`−1, host annoyed`). Tapping sends `degree` with that degree and pick |
+| `show-result` | after Popularity was applied to the last roll: e.g. `Popularity +2 (host likes you)` |
+
+For a show roll, the existing degree chips (`degree-success`, `degree-near`, `degree-fail`) apply Table 10 straight away; for `degree-crit`, `degree-amazing`, `degree-major` and `degree-critfail` the chip selects the degree and the `show-pick` buttons appear. A show roll rolled with a target already has its degree: the page shows the `show-pick` buttons when that degree needs a pick, and otherwise `show-apply` (`Apply Popularity`), which sends `degree` with the same degree.
+
+### Log additions (`view-log`)
+
+| testid | What |
+|---|---|
+| `log-source` (many, inside `log-row`) | `app` or `typed` (every row) |
+| `log-by` (many, inside `log-row`) | who acted, e.g. `by GM`, when the entry has `by` |
+| `log-row` | also for `effect` and `pop` entries; `data-kind` = `d20` \| `damage` \| `effect` \| `pop` |
+| `log-pop` (many, inside a show-check `log-row`) | e.g. `Popularity +1` / `Popularity −2 · host annoyed` / `+1 for the party` |
+| `log-brink` (many, inside an `effect` row) | `Saved from the brink` or `Brink check failed`, with the CON check total and target |
+
+The All list (`log-filter-all`) is `DCCEffects.feed(...)` over every crawler: newest 50 overall.
+
+### Popularity panel (`DCCPanels.popularity`), in `view-party` from Floor 2
+
+| testid | What |
+|---|---|
+| `pop-panel` | the panel; rendered in `view-party` when any crawler is on Floor 2 or more |
+| `pop-rank` (many) | one row per crawler, highest Popularity first (ties by name), `data-id`; `pop-rank-name` and `pop-rank-value` inside |
+| `pop-award` (many, GM only, inside `pop-rank`) | `data-reason` = an `AWARDS` id; disabled when a once-only award was given or its need isn't met |
+| `pop-award-all` (many, GM only) | `data-reason` = `entertaining` or `event`: +1 for every crawler (one `popAward` per crawler) |
+| `pop-loss-open` (many, GM only, inside `pop-rank`) | opens that crawler's end-of-Floor-2 losses form |
+| `pop-loss` (many) | checkbox per `LOSSES` id (`data-reason`), already-taken ones disabled; `lowCharisma` pre-ticked when enhanced CHA ≤ 5 and not taken |
+| `pop-loss-apply` | sends `popLoss` with the ticked reasons |
+
+In this-device mode the viewer is the GM (stage 1), so the GM controls show.
+
+### Feed panel (`DCCPanels.feed`)
+
+| testid | What |
+|---|---|
+| `feed-panel` | the panel |
+| `feed-filter` | select: `Everyone` (value empty) or one crawler (value = id) |
+| `feed-row` (many) | same content and inner testids as `log-row` (`log-time`, `log-who`, `log-dice`, `log-total`, `log-degree`, `log-source`, `log-by`, `log-typed`, `log-reroll`, `log-pop`, `log-brink`), `data-kind` |
+| `feed-empty` | no entries |

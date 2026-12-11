@@ -1,8 +1,9 @@
 'use strict';
-/* global LocalStore, PartyStore, PartyApi, DCCActions */
+/* global LocalStore, PartyStore, PartyApi, DCCActions, DCCEffects, DCCFeedView, DCCPanels */
 // ---------------------------------------------------------------- basics
 const R = DCCRules,
   P = DCCPlay,
+  FX = DCCEffects,
   html = DCCDom.html;
 window.DCCRules = R;
 window.DCCPlay = P;
@@ -156,7 +157,7 @@ function cleanEntry(e) {
   const int = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
   const str = (v, n) => (typeof v === 'string' ? v.slice(0, n) : null);
   const d20s = (v) => Array.isArray(v) && v.length >= 1 && v.length <= 2 && v.every((x) => int(x, 1, 20));
-  if (e.kind !== 'd20' && e.kind !== 'damage') return null;
+  if (['d20', 'damage', 'effect', 'pop'].indexOf(e.kind) < 0) return null;
   if (typeof e.t !== 'number' || !isFinite(e.t) || typeof e.total !== 'number' || !isFinite(e.total)) return null;
   const who = str(e.who, 40),
     what = str(e.what, 80),
@@ -202,6 +203,26 @@ function cleanEntry(e) {
   if (e.kind === 'damage' && str(e.of, 40) && e.rolls && dice(e.rolls.base) && dice(e.rolls.rank)) {
     out.of = e.of;
     out.rolls = { base: e.rolls.base.slice(), rank: e.rolls.rank.slice() };
+  }
+  // Workstream P fields: debuffs that forced Disadvantage, a show check and its Popularity change, Clean Up damage
+  // (dice, slots lost, type, the brink check) and a Popularity entry's change and note
+  const names = (v) => Array.isArray(v) && v.length <= 30 && v.every((x) => str(x, 40) === x);
+  if (e.kind === 'd20' && names(e.fx) && e.fx.length) out.fx = e.fx.slice();
+  if (out.roll && ro.show === true) out.roll.show = true;
+  const pp = e.pop;
+  if (out.roll && out.roll.show && pp && typeof pp === 'object' && int(pp.delta, -2, 2) && str(pp.note, 80))
+    out.pop = { delta: pp.delta, party: pp.party === true, note: pp.note };
+  if (e.kind === 'effect') {
+    out.dice = Array.isArray(e.dice) && e.dice.length <= 20 && e.dice.every((x) => int(x, 1, 20)) ? e.dice.slice() : [];
+    out.slots = int(e.slots, 0, 10) ? e.slots : 0;
+    if (str(e.type, 20)) out.type = e.type;
+    const b = e.brink;
+    if (b && typeof b === 'object' && d20s(b.dice) && int(b.total, -99, 99) && int(b.target, 0, 199))
+      out.brink = { dice: b.dice.slice(), total: b.total, target: b.target, saved: b.saved === true };
+  }
+  if (e.kind === 'pop') {
+    out.delta = int(e.delta, -5, 5) ? e.delta : 0;
+    if (str(e.note, 60)) out.note = e.note;
   }
   if (e.kind === 'd20') {
     if (['normal', 'adv', 'dis'].indexOf(e.mode) < 0 || !d20s(e.dice)) return null;
@@ -259,6 +280,8 @@ const ui = {
   exportMsg: '',
   addSkill: { name: '', stat: '?', rank: '1', msg: '' },
   rem: { kind: 'Minor Injury', text: '' },
+  fx: { kind: FX.CATALOGUE[0].id, text: '', rounds: '' },
+  show: Object.create(null), // crawler id -> true while the Show check toggle is on (this page only, not stored)
   injAsk: null,
   revive: null,
 };
@@ -353,11 +376,28 @@ const REFUSED = {
 // `fail(err)` when it was refused. In this-device mode doOp returns the outcome (null when refused); in party mode
 // it returns true once the op is queued (null when this device can't send it now).
 function doOp(op, then, fail) {
-  if (pm) return partyOp(op, then, fail);
+  const after = (out) => {
+    const n0 = toastN;
+    if (then) then(out);
+    fxNotes(op, out, toastN !== n0);
+  };
+  if (pm) return partyOp(op, after, fail);
   const out = localOp(op);
-  if (out && then) then(out);
+  if (out) after(out);
   if (!out && fail) fail(null);
   return out;
+}
+// Debuffs an op ended (a roll, a rest, combat off, a slot lost or healed) and The Taint's note join the op's own toast
+// (P1-AC5); Clean Up says its own
+function fxNotes(op, out, joined) {
+  const r = (out && out.result) || {};
+  if (op.type === 'cleanUp') return;
+  const add = [];
+  if (r.ended && r.ended.length) add.push('Ended: ' + r.ended.join(', '));
+  if (r.note && /Taint/.test(r.note) && op.type !== 'roll') add.push(r.note);
+  if (!add.length) return;
+  const prev = joined ? $('toast').textContent : '';
+  toast((prev ? prev + ' · ' : '') + add.join(' · '));
 }
 function localOp(op) {
   const id = op.cid !== undefined ? op.cid : op.replace;
@@ -448,8 +488,10 @@ window.addEventListener('storage', (e) => {
 });
 
 // Toast: replaced by the next one, gone after a few seconds or when switching crawler
-let toastT = 0;
+let toastT = 0,
+  toastN = 0;
 function toast(t) {
+  toastN++;
   const el = $('toast');
   el.textContent = t;
   el.classList.add('on');
@@ -544,9 +586,12 @@ function render() {
     `<div class="view" ${tid('view-' + ui.tab)} id="view">${{ party: partyHtml, status: statusHtml, roll: rollHtml, log: logHtml, edit: editHtml }[ui.tab](c)}</div>`,
   );
   html($('sheet'), sheet && c ? sheetHtml(c) : '');
+  hostPanels();
   lockControls();
   restoreFocus(fk);
 }
+// Which of several controls with one testid had focus: a panel control's own key, else its row's name
+const nameKey = (x) => x.dataset.k || x.dataset.name || x.closest('[data-name]')?.dataset.name || null;
 function focusKey() {
   const a = document.activeElement;
   if (!a || !a.dataset || !a.dataset.testid) return null;
@@ -556,13 +601,12 @@ function focusKey() {
     s = a.selectionStart;
     e = a.selectionEnd;
   } catch (x) {}
-  return { id: a.dataset.testid, name: a.dataset.name || a.closest('[data-name]')?.dataset.name || null, s, e };
+  return { id: a.dataset.testid, name: nameKey(a), s, e };
 }
 function restoreFocus(k) {
   if (!k) return;
   const els = [...document.querySelectorAll(`[data-testid="${k.id}"]`)];
-  const el =
-    els.find((x) => !k.name || (x.dataset.name || x.closest('[data-name]')?.dataset.name) === k.name) || els[0];
+  const el = els.find((x) => !k.name || nameKey(x) === k.name) || els[0];
   if (!el) return;
   try {
     el.focus({ preventScroll: true });
@@ -634,7 +678,7 @@ function partyHtml(c) {
             : '';
       return `<div class="pitem" ${tid('party-item')} data-id="${esc(r.id)}">${row}${extra}</div>`;
     })
-    .join('')}</div></div>`;
+    .join('')}</div>${recs.some((r) => r.state.floor >= 2) ? '<div id="pop-host"></div>' : ''}</div>`;
   if (pm && !gm) return h + '</div>';
   h += `<div class="col">${pm ? linksHtml() : ''}<div class="h4"><h2>Add crawlers</h2></div>
   <div class="fld"><label for="imp">Paste DCC5 or DCT1 codes</label><textarea class="inp${importMsg && importMsg.kind === 'error' ? ' err' : ''}" id="imp" data-live="importText" ${tid('import-code')} placeholder="DCC5.…" spellcheck="false" autocomplete="off">${esc(ui.importText)}</textarea><small class="mut sm">One or several, any order. ${pm ? 'They join this party for everyone.' : 'Codes stay on this device.'}</small></div>
@@ -860,6 +904,7 @@ function statusHtml(c) {
     ${st.floor >= 2 ? `<div class="tile wide" ${tid('pop-row')}><div><small>Popularity</small><div class="mut sm">Floor 2 and up.</div></div><div class="mstp"><button aria-label="Popularity minus 1" data-act="pop" data-d="-1" ${tid('pop-minus')} ${st.popularity <= 0 ? 'disabled' : ''}>−</button><b ${tid('pop-value')}>${st.popularity}</b><button aria-label="Popularity plus 1" data-act="pop" data-d="1" ${tid('pop-plus')}>+</button></div></div>` : ''}
     <div class="tile wide${d.standing ? ' redb' : ''}"><div><small>Standing modifier</small><div class="sm"><b ${tid('standing-value')} class="u-fi">${d.standing ? sg(d.standing) : 'None'}</b> <span ${tid('standing-detail')}>${d.standingParts.map((p) => esc(sg(p.v) + ' ' + p.t)).join(' · ')}</span>${d.standing ? ' · every d20 roll' : ''}</div></div>${st.standing.v ? `<button class="btn" data-act="standing-clear" ${tid('standing-clear')}>Clear</button>` : `<button class="btn" data-act="tab" data-v="edit">Set</button>`}</div>
   </div>
+  ${effectsHtml(c)}
   ${remindersHtml(c)}</div><div class="col">
   ${
     ui.injAsk === c.id
@@ -897,6 +942,70 @@ function statusHtml(c) {
   <p class="sm mut">Skills and stat checks: Roll tab. ${c.skills.length} skills, ${c.skills.filter((s) => s.tick).length} ticked.</p>
   </div></div>`;
   return h;
+}
+// ---------------------------------------------------------------- debuffs (spec P1, P2; docs/TRACKER-UI.md "Status additions")
+const fxName = (e) => (e.id === 'custom' ? e.text : (FX.find(e.id) || { name: e.id }).name);
+function effectsHtml(c) {
+  const st = c.state,
+    list = st.effects || [],
+    f = ui.fx;
+  const chip = (e, i) => {
+    const d = FX.find(e.id),
+      bits = [];
+    if (e.stacks > 1) bits.push('×' + e.stacks);
+    if (e.rounds !== null && e.rounds !== undefined) bits.push(e.rounds + (e.rounds === 1 ? ' round' : ' rounds'));
+    const dmg =
+      d && d.dmg
+        ? `<span class="ch rm" ${tid('effect-dmg')}>${esc(d.dmg)} + ${st.floor}${d.type ? ' ' + esc(d.type) : ''} each round${e.stacks > 1 ? ', ×' + e.stacks : ''}</span>`
+        : '';
+    return `<div class="li fx" ${tid('effect')} data-id="${esc(e.id)}" data-index="${i}" data-name="fx-${i}"><div><b>${esc(fxName(e))}${bits.length ? ` <span class="ch ai">${bits.join(' · ')}</span>` : ''}</b>${d && d.text ? `<span class="sm mut">${esc(d.text)}</span>` : e.id === 'custom' ? '<span class="sm mut">Custom debuff: the GM says what it does.</span>' : ''}${dmg ? `<div class="chips">${dmg}</div>` : ''}</div><button class="btn" aria-label="Remove ${esc(fxName(e))}" data-act="fx-remove" data-i="${i}" ${tid('effect-remove')}>✕</button></div>`;
+  };
+  const kind = FX.find(f.kind),
+    custom = f.kind === 'custom';
+  const dflt = custom ? 'until removed' : kind && kind.rounds ? 'default ' + kind.rounds : '';
+  const timed = custom || (kind && (kind.until === 'rounds' || kind.until === 'hit'));
+  return `<div class="card fx-card"><div class="h4"><h3>Debuffs</h3><button class="btn gold" data-act="clean-up" ${tid('clean-up')} ${st.dead ? 'disabled' : ''}>Clean Up</button></div>
+  ${FX.noHeal(list) ? `<p class="msg" ${tid('no-heal')}>The Taint: no healing</p>` : ''}
+  <div class="ls" ${tid('effects')}>${list.length ? list.map(chip).join('') : `<p class="sm mut" ${tid('effects-empty')}>No debuffs</p>`}</div>
+  <div class="g2"><div class="fld"><label for="fxk">Debuff</label><select class="inp" id="fxk" data-live="fx.kind" ${tid('effect-add-kind')}>${FX.CATALOGUE.map((d) => `<option value="${d.id}"${f.kind === d.id ? ' selected' : ''}>${esc(d.name)}</option>`).join('')}<option value="custom"${custom ? ' selected' : ''}>Custom…</option></select></div>
+  <div class="fld"><label for="fxr">Rounds (optional)</label><input class="inp" id="fxr" type="number" min="1" max="99" inputmode="numeric" data-live="fx.rounds" ${tid('effect-add-rounds')} value="${esc(f.rounds)}" placeholder="${esc(timed ? dflt : 'not timed')}"></div></div>
+  ${custom ? `<div class="fld"><label for="fxt">Custom debuff</label><input class="inp" id="fxt" data-live="fx.text" ${tid('effect-add-text')} value="${esc(f.text)}" maxlength="40" placeholder="e.g. Covered in glue"></div>` : ''}
+  ${kind && kind.reminder ? '<p class="sm mut">Goes under Reminders with its penalty on.</p>' : ''}
+  <button class="btn" data-act="fx-add" ${tid('effect-add')}>Add debuff</button>
+  <p class="sm mut">Clean Up runs the end of a round: debuff damage (die + Floor, no DR), timers, Dying −1, and a new round in combat.</p></div>`;
+}
+function addEffect(c) {
+  const f = ui.fx,
+    d = FX.find(f.kind);
+  const op = { type: 'effectAdd', cid: c.id, effect: f.kind };
+  if (f.kind === 'custom') {
+    const t = String(f.text).trim().slice(0, 40);
+    if (!t) {
+      toast('Type the custom debuff first.');
+      return;
+    }
+    op.text = t;
+  } else if (!d) return;
+  const n = String(f.rounds).trim() === '' ? null : toInt(f.rounds, null);
+  if (n !== null && !(d && d.reminder)) op.rounds = clamp(n, 1, 99);
+  doOp(op, () => {
+    ui.fx.text = '';
+    ui.fx.rounds = '';
+    toast('Debuff added: ' + (d ? d.name : op.text) + (d && d.also ? ' (and ' + FX.find(d.also).name + ')' : ''));
+  });
+}
+// What Clean Up did (P2-AC2): each hit, each save from the brink, each debuff that ended
+function cleanUpText(r, before, after) {
+  const parts = [];
+  if (before && dying(before) && after && after.state.dying !== before.state.dying)
+    parts.push(`Dying countdown ${before.state.dying} → ${after.state.dying}`);
+  (r.hits || []).forEach((h) => {
+    if (h.saved) parts.push(`Saved from the brink: ${h.name} ends`);
+    else if (before && dying(before)) parts.push(`${h.name} ${h.total}: Dying countdown −1`);
+    else parts.push(`${h.name} ${h.total} → ${h.slotsNow}/10 slots`);
+  });
+  (r.ended || []).forEach((n) => parts.push(n + ' ends'));
+  return parts.length ? parts.join(' · ') : 'Clean Up: nothing to take';
 }
 function remindersHtml(c) {
   const st = c.state;
@@ -1142,6 +1251,15 @@ function rollHtml(c) {
   if (sj && sj.blocked)
     setup += `<div class="card warn"><div class="h4"><h3>Blocked</h3></div><p class="sm" ${tid('roll-blocked')}>${esc(sj.blocked)}</p></div>`;
   const tgt = rs.target === '' ? null : toInt(rs.target, null);
+  if (c.state.floor >= 2) {
+    const on = showOn(c);
+    setup += `<button class="tg" aria-pressed="${on}" data-act="show-toggle" ${tid('show-toggle')}>Show check</button>`;
+    if (on)
+      setup += `<p class="msg gm" ${tid('show-note')}>Show check: Popularity changes when the degree is called${showKind(rs.kind) ? '' : ' (skill and stat checks only: this roll is not one)'}</p>`;
+  }
+  const fxn = fxDis(sj);
+  if (fxn.length)
+    setup += `<p class="msg" ${tid('roll-fx')} role="status">Disadvantage from ${esc(fxn.join(', '))}</p>`;
   setup += `<div class="g2"><button class="tg" aria-pressed="${rs.adv}" data-act="roll-adv" ${tid('roll-adv')}>Advantage</button><button class="tg" aria-pressed="${rs.dis}" data-act="roll-dis" ${tid('roll-dis')}>Disadvantage</button></div>
   <p class="u-mtn6 sm mut">Both on cancel out to a plain d20.${sj && sj.untrained ? ' Untrained adds a Disadvantage.' : ''}</p>
   <div class="g2"><div class="fld"><label for="rm">Modifier this roll</label><div class="stp"><button aria-label="Modifier minus 1" data-act="roll-mod" data-d="-1" ${tid('roll-mod-minus')}>−</button><input id="rm" inputmode="numeric" data-live="rs.mod" ${tid('roll-mod')} value="${esc(rs.mod)}"><button aria-label="Modifier plus 1" data-act="roll-mod" data-d="1" ${tid('roll-mod-plus')}>+</button></div></div>
@@ -1175,8 +1293,15 @@ function rollHtml(c) {
   const result = res && res.cid === c.id ? resultHtml(c) : '';
   return `<div class="cols roll-cols"><div class="col">${setup}</div><div class="col res-col">${result || '<p class="sm mut">Pick what to roll, set Advantage, Disadvantage and a modifier, then roll (or type a physical die). With no target the GM calls the degree and you tap it.</p>'}</div></div>`;
 }
+// Debuffs forcing Disadvantage on this roll (P1-AC3, P2-AC3): names, from the current crawler's list
+function fxDis(sj) {
+  const c = cur();
+  return c && sj ? FX.forcesDis(c.state.effects || [], !!sj.isAttack) : [];
+}
+const showOn = (c) => !!c && c.state.floor >= 2 && !!own(ui.show, c.id);
+const showKind = (k) => k === 'skill' || k === 'stat';
 function rollMode(sj) {
-  const dis = rs.dis || !!(sj && sj.untrained);
+  const dis = rs.dis || !!(sj && sj.untrained) || fxDis(sj).length > 0;
   return rs.adv && !dis ? 'adv' : dis && !rs.adv ? 'dis' : 'normal';
 }
 const D20MSG = 'A d20 shows 1 to 20. Check the die and type it again.';
@@ -1218,6 +1343,7 @@ function doRoll() {
     target,
   };
   if (typed) op.typed = { d20: typed };
+  if (showOn(c) && showKind(sj.kind)) op.show = true;
   doOp(op, (out) => rolled(out, c, sj, d, mod, target, typed));
 }
 function rolled(out, c, sj, d, mod, target, typed) {
@@ -1264,10 +1390,45 @@ function rolled(out, c, sj, d, mod, target, typed) {
     advRem: false,
     terms: e.terms,
     logId: e.id,
+    show: !!(e.roll && e.roll.show),
+    pop: null,
+    fx: e.fx || null,
   };
   // A degree known at once (a target, or a natural 20 or 1) on a hit rolls its damage, as a tapped one does
   if (res.degree && res.sj.isAttack && P.isHit(res.degree)) afterDegree();
 }
+const needsPick = (g) => !!(own(FX.TABLE10, g) || {}).picks;
+// Table 10 on a show roll (P4-AC2, P4-AC4): the `degree` op with the degree shown and, where needed, the pick
+function showPick(pick) {
+  const c = cur();
+  if (!c || !res || !res.show || res.pop || !res.degree) return;
+  const at = res,
+    op = { type: 'degree', cid: c.id, logId: res.logId, degree: res.degree };
+  if (pick !== undefined) op.pick = pick;
+  doOp(op, (out) => {
+    if (res !== at) return;
+    res.pop = (out.result && out.result.pop) || null;
+    if (res.pop) toast(showText(res.pop));
+  });
+}
+// "Popularity +2 (host likes you)" (docs/TRACKER-UI.md, show-result)
+function showText(p) {
+  const n = String(p.note || '');
+  const why = p.party
+    ? 'whole party'
+    : /likes you/.test(n)
+      ? 'host likes you'
+      : /annoyed/.test(n)
+        ? 'host annoyed'
+        : '';
+  return `Popularity ${sg(p.delta)}${why ? ' (' + why + ')' : ''}`;
+}
+const PICKS = {
+  self: '+2 for me',
+  party: '+1 for the party',
+  two: M + '2',
+  one: M + '1, host annoyed',
+};
 const chkOf = (e) => ({ roll: { dice: e.dice, kept: e.kept, mode: e.mode }, natural: e.kept, total: e.total });
 // Degree chosen (tapped or by target): the `degree` op records it and rolls, keeps or drops the damage (B6-AC3, B5-AC3)
 function afterDegree(fail) {
@@ -1401,7 +1562,8 @@ function resultHtml(c) {
   <div class="total"><span class="mut">Total${R0.target !== null ? ' vs target ' + R0.target : ''}</span><span class="t" ${tid('result-total')}>${chk.total}</span></div>
   <div class="h4"><h3>Degree</h3></div>
   <div class="deg" role="group" aria-label="Degree">${P.DEGREES.map((g) => {
-    const locked = nat === 20 || nat === 1 ? g.id !== R0.degree : g.id === 'crit' || g.id === 'critfail';
+    const locked =
+      (R0.show && !!R0.pop) || (nat === 20 || nat === 1 ? g.id !== R0.degree : g.id === 'crit' || g.id === 'critfail');
     const lab = {
       crit: 'Critical Hit<br><small>nat 20 only</small>',
       amazing: 'Amazing',
@@ -1417,6 +1579,7 @@ function resultHtml(c) {
   ${R0.typedMode && !R0.rerolled && c.state.aiFavor >= 1 && nat !== 1 && !cantAct(c) ? `<div class="g2"><div class="fld"><label for="rr1">New d20 for a reroll</label><input class="inp num" id="rr1" inputmode="numeric" data-live="rs.r1" ${tid('reroll-d20-1')} value="${esc(rs.r1)}"></div>${roll.mode !== 'normal' ? `<div class="fld"><label for="rr2">second new d20</label><input class="inp num" id="rr2" inputmode="numeric" data-live="rs.r2" ${tid('reroll-d20-2')} value="${esc(rs.r2)}"></div>` : ''}</div>` : ''}
   ${rs.rerr ? `<div class="msg" ${tid('reroll-error')} role="alert">${esc(rs.rerr)}</div>` : ''}
   <div class="row"><button class="btn grow" data-act="ai-reroll" ${tid('ai-reroll')} ${R0.rerolled || c.state.aiFavor < 1 || nat === 1 || cantAct(c) ? 'disabled' : ''}>AI Favor reroll<small>&nbsp;· ${c.state.aiFavor} left${nat === 1 ? ' · not on a natural 1' : R0.rerolled ? ' · used' : ''}</small></button></div>`;
+  if (R0.show) h += showResultHtml(R0);
   if (R0.ticked) h += `<div class="msg gm" ${tid('tick-msg')}>✓ ${esc(R0.ticked)} ticked for advancement.</div>`;
   if (R0.untr)
     h += `<div class="msg okm" ${tid('untrained-msg')}>${esc(R0.untr)} added to Tried untrained (${c.state.untried.length} so far: ${esc(c.state.untried.join(', '))}). Pick one for Rank 1 at the end of the session.</div>`;
@@ -1440,6 +1603,17 @@ function resultHtml(c) {
   if (sj.isAttack && R0.dmg) h += damageHtml(c);
   h += `<button class="btn pri" data-act="roll-done" ${tid('roll-done')}>Done</button></div>`;
   return h;
+}
+function showResultHtml(R0) {
+  if (R0.pop) return `<div class="msg okm" role="status" ${tid('show-result')}>${esc(showText(R0.pop))}</div>`;
+  let h = `<div class="card gold show-card"><div class="h4"><h3>Show check</h3></div>`;
+  if (!R0.degree) return h + `<p class="sm">Tap the degree the GM calls: Popularity changes with it.</p></div>`;
+  const row = own(FX.TABLE10, R0.degree);
+  if (row && row.picks)
+    h += `<p class="sm"><b>${esc(P.degreeLabel(R0.degree))}:</b> pick one.</p><div class="g2">${row.picks.map((k) => `<button class="btn${k === 'self' || k === 'party' ? ' gold' : ' red'}" data-act="show-pick" data-pick="${k}" ${tid('show-pick')}>${esc(PICKS[k])}</button>`).join('')}</div>`;
+  else
+    h += `<button class="btn pri" data-act="show-apply" ${tid('show-apply')}>Apply Popularity<small>&nbsp;${esc(P.degreeLabel(R0.degree))}: ${sg(row ? row.delta : 0)}</small></button>`;
+  return h + '</div>';
 }
 function damageHtml(c) {
   const dm = res.dmg;
@@ -1688,9 +1862,13 @@ function healBy(n, label) {
   const c = cur();
   if (!c) return;
   const before = P.derive(c);
-  doOp({ type: 'heal', cid: c.id, slots: n }, () => {
+  doOp({ type: 'heal', cid: c.id, slots: n }, (out) => {
     const r = recs.find((x) => x.id === c.id);
     if (!r) return;
+    if (out.result && out.result.note) {
+      ui.healMsg = `${label}: ${out.result.note} Still ${P.derive(r).slotsNow}/10.`;
+      return;
+    }
     const after = P.derive(r),
       over = Math.max(0, n - (after.slotsNow - before.slotsNow));
     ui.healMsg = `${label}: +${n} slot${n === 1 ? '' : 's'} → ${after.slotsNow}/10${over ? ` (${over} over the cap ignored)` : ''}`;
@@ -1711,7 +1889,10 @@ function manaBy(n, label) {
 function doRest(kind) {
   const c = cur();
   if (!c) return;
-  doOp({ type: 'rest', cid: c.id, kind }, () => rested(c, kind));
+  doOp({ type: 'rest', cid: c.id, kind }, (out) => {
+    rested(c, kind);
+    if (out.result && out.result.note) ui.healMsg += ' · ' + out.result.note;
+  });
 }
 function rested(c, kind) {
   const r = recs.find((x) => x.id === c.id);
@@ -1893,34 +2074,24 @@ async function copyText(text, el) {
 }
 
 // ---------------------------------------------------------------- 6 log (B10)
+// The All list is the roll feed (P3-AC1): DCCEffects.feed over every crawler's log, newest 50, each row marked app or
+// typed with who acted. The rows are the feed panel's own (DCCFeedView), read from the store's state (oldest first).
+function panelState() {
+  const st = pm ? pm.store && pm.store.state() : store.state();
+  if (!st) return { crawlers: [], logs: {} };
+  return {
+    crawlers: st.crawlers.map((c) =>
+      pm ? { rec: c.rec, ver: c.ver, claimed: !!c.claimed } : { rec: c.rec, ver: c.ver },
+    ),
+    logs: st.logs,
+  };
+}
 function logHtml() {
   const f = ui.logFilter;
-  let all = [];
-  if (f === 'all') recs.forEach((r) => (all = all.concat(logs[r.id] || [])));
-  else all = (logs[f] || []).slice();
-  all.sort((a, b) => b.t - a.t);
-  all = all.slice(0, 50);
-  const tm = (t) => {
-    const d = new Date(t);
-    return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
-  };
-  const dice = (e) => {
-    if (e.kind !== 'd20') return esc(e.terms);
-    const ds = (arr, kept, mode) => {
-      const ki =
-        arr.length > 1
-          ? mode === 'adv'
-            ? arr.indexOf(Math.max.apply(null, arr))
-            : arr.indexOf(Math.min.apply(null, arr))
-          : 0;
-      return '[' + arr.map((v, i) => (i === ki ? esc(v) : `<s>${esc(v)}</s>`)).join(', ') + ']';
-    };
-    const pre = e.mode === 'adv' ? 'Adv ' : e.mode === 'dis' ? 'Dis ' : '';
-    return `${pre}d20 ${e.first ? ds(e.first, e.firstKept, e.mode) + ` → <span class="ch ai" ${tid('log-reroll')}>AI Favor reroll</span> ` : ''}${ds(e.dice, e.kept, e.mode)}${e.typed ? ` <span class="ch ty" ${tid('log-typed')}>typed</span>` : ''} ${esc(e.terms)}`;
-  };
+  const all = DCCFeedView.rows(panelState(), f === 'all' ? '' : f);
   return `<div class="panel-h"><h2>Roll log</h2><span class="sv">last 50</span></div>
   <div class="u-segfit seg" role="group" aria-label="Show rolls for"><button aria-pressed="${f === 'all'}" data-act="log-filter" data-id="all" ${tid('log-filter-all')}>All</button>${recs.map((r) => `<button aria-pressed="${f === r.id}" data-act="log-filter" data-id="${esc(r.id)}" ${tid('log-filter')}>${esc(sname(r))}</button>`).join('')}</div>
-  ${all.length ? `<div class="lg">${all.map((e) => `<div class="le${e.kind === 'damage' ? ' dmg' : ''}" ${tid('log-row')}><span class="tm" ${tid('log-time')}>${tm(e.t)}</span><div class="wh"><b ${tid('log-who')}>${esc(e.who)} · ${esc(e.what)}</b><span class="num" ${tid('log-dice')}>${dice(e)}${e.kind === 'damage' && e.typed ? ` <span class="ch ty" ${tid('log-typed')}>typed</span>` : ''}</span></div><div class="tt"><span ${tid('log-total')}>${esc(e.total)}</span><small ${tid('log-degree')}>${esc(P.degreeLabel(e.degree) || e.degree || '')}&nbsp;</small></div></div>`).join('')}</div>` : `<p class="msg gm" ${tid('log-empty')}>No rolls yet.</p>`}`;
+  ${all.length ? `<div class="lg">${all.map((e) => DCCFeedView.rowHtml(e, 'log-row')).join('')}</div>` : `<p class="msg gm" ${tid('log-empty')}>No rolls yet.</p>`}`;
 }
 
 // ---------------------------------------------------------------- events
@@ -2099,6 +2270,37 @@ function act(a, el) {
     case 'dying-tick':
       doOp({ type: 'dyingTick', cid: c.id });
       break;
+    case 'fx-add':
+      addEffect(c);
+      break;
+    case 'fx-remove': {
+      const e = (c.state.effects || [])[+ds.i];
+      if (!e) return;
+      doOp({ type: 'effectRemove', cid: c.id, index: +ds.i }, () => toast('Removed: ' + fxName(e)));
+      break;
+    }
+    case 'clean-up':
+      if (c.state.dead) return;
+      doOp({ type: 'cleanUp', cid: c.id }, (out) => {
+        toast(
+          cleanUpText(
+            out.result || {},
+            c,
+            recs.find((x) => x.id === c.id),
+          ),
+        );
+      });
+      break;
+    case 'show-toggle':
+      if (ui.show[c.id]) delete ui.show[c.id];
+      else ui.show[c.id] = true;
+      break;
+    case 'show-pick':
+      showPick(ds.pick);
+      break;
+    case 'show-apply':
+      if (res && res.degree) showPick(undefined);
+      break;
     case 'roll-kind':
       rs.kind = ds.v;
       rs.name = null;
@@ -2134,6 +2336,13 @@ function act(a, el) {
       break;
     case 'degree': {
       if (!res || el.disabled) return;
+      if (res.show) {
+        // A show check (P4): Success, Near Miss and Fail apply Table 10 at once; the big degrees wait for a pick
+        if (res.pop) return;
+        res.degree = ds.v;
+        if (!needsPick(ds.v)) showPick(undefined);
+        break;
+      }
       const was = res.degree,
         at = res;
       res.degree = ds.v;
@@ -2326,6 +2535,9 @@ document.addEventListener('input', (e) => {
   else if (a === 'sheet' && sheet) sheet[b] = el.value;
   else if (a === 'rem') {
     ui.rem[b] = el.value;
+    if (b === 'kind') render();
+  } else if (a === 'fx') {
+    ui.fx[b] = el.value;
     if (b === 'kind') render();
   } else if (a === 'addSkill') {
     ui.addSkill[b] = el.value;
@@ -2733,6 +2945,7 @@ const FREE_ACTS = new Set([
   'cw-die',
   'cw-stat',
   'cw-range',
+  'show-toggle',
 ]);
 const PARTY_VIEW_OPS = new Set(['claim', 'imp-add', 'party-release', 'dup-replace', 'dup-keep', 'cw-confirm']);
 function lockControls() {
@@ -2756,6 +2969,52 @@ function lockControls() {
     });
 }
 
+// ---------------------------------------------------------------- panels (spec P3-AC3, P5-AC3)
+// Until the DM board lands the tracker mounts the Popularity panel itself, in the Party view from Floor 2, with a ctx
+// over its own store: this-device mode is the GM (stage 1); in a party the viewer's role. The panel keeps its own node,
+// which each render puts back into the Party view, so its open form and ticks survive a redraw.
+const panelSubs = new Set();
+function panelCtx(role) {
+  return {
+    role,
+    getState: panelState,
+    subscribe(cb) {
+      panelSubs.add(cb);
+      return () => panelSubs.delete(cb);
+    },
+    // Crawler ops carry cid and base as the page's own do (the stores fill base when it is missing)
+    send(op) {
+      return new Promise((resolve, reject) => {
+        doOp(
+          op,
+          (out) => resolve((out && out.result) || {}),
+          (e) => reject(e || new Error('refused')),
+        );
+        if (!pm) render();
+      });
+    },
+    dom: DCCDom,
+  };
+}
+let popHosted = null; // { el, role, unmount }
+function hostPanels() {
+  const host = $('pop-host');
+  if (host) hostPop(host);
+  panelSubs.forEach((fn) => fn());
+}
+function hostPop(host) {
+  const role = pm ? (isGm() ? 'gm' : 'player') : 'gm';
+  if (popHosted && popHosted.role !== role) {
+    popHosted.unmount();
+    popHosted = null;
+  }
+  if (!popHosted) {
+    const el = document.createElement('div');
+    popHosted = { el, role, unmount: DCCPanels.popularity.mount(el, panelCtx(role)) };
+  }
+  host.appendChild(popHosted.el);
+}
+
 // ---------------------------------------------------------------- test hook (docs/TRACKER-UI.md)
 window.__dccTracker = {
   records: () => clone(recs),
@@ -2765,6 +3024,8 @@ window.__dccTracker = {
   },
   log: (id) => clone(logs[id || ui.cur] || []),
   undoDepth: () => (undos[ui.cur] || []).length,
+  // A panel ctx over this page's store (role 'gm' in this-device mode), e.g. to mount DCCPanels.feed in a test
+  panelCtx: () => panelCtx(pm ? (isGm() ? 'gm' : 'player') : 'gm'),
 };
 
 // Party mode's hook (docs/TRACKER-UI.md), set when the page opens in party mode or switches to it
