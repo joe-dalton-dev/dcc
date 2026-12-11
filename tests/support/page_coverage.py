@@ -5,8 +5,8 @@ Merges the Chromium V8 coverage the served suites wrote (reports/v8cov/<suite>-<
 test_builder and test_tracker with --base-url, and test_party), writes reports/page-coverage.json, prints a table and
 exits 1 when a gated file is under 80% of its lines, or a suite's coverage is missing.
 
-Gated (decision 7): every src/tracker/*.js and src/builder/builder.js, each file on its own, from the three suites
-combined. src/shared/dom.js is reported but not gated (decision 7 names only the tracker and builder files).
+Gated (decision 7): every src/tracker/*.js and src/builder/builder.js, each file on its own, from the suites
+combined; SPEC H coverage adds src/board/*.js and src/board/panels/*.js (test_board, H4). src/shared/dom.js is reported but not gated (decision 7 names only the tracker and builder files).
 A served copy that differs from its source (dist/site is out of date) fails too: its line numbers would not match.
 
 Usage: python3 tests/support/page_coverage.py [--allow-missing]   (after the three served suites)
@@ -21,12 +21,13 @@ sys.path.insert(0, HERE)
 from v8cov import OUT_DIR, ROOT, SERVED, SITE, executable_lines  # noqa: E402
 
 THRESHOLD = 80.0
-SUITES = ['test_builder', 'test_tracker', 'test_party', 'test_library']
+SUITES = ['test_builder', 'test_tracker', 'test_party', 'test_library', 'test_board']
 REPORT = os.path.join(ROOT, 'reports', 'page-coverage.json')
 
 
 def gated():
-    return sorted({os.path.relpath(f, ROOT) for f in glob.glob(os.path.join(ROOT, 'src', 'tracker', '*.js'))}
+    board = glob.glob(os.path.join(ROOT, 'src', 'board', '*.js')) + glob.glob(os.path.join(ROOT, 'src', 'board', 'panels', '*.js'))
+    return sorted({os.path.relpath(f, ROOT) for f in glob.glob(os.path.join(ROOT, 'src', 'tracker', '*.js')) + board}
                   | {'src/builder/builder.js', 'src/library/page.js', 'src/library/stores.js'})
 
 
