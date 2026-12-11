@@ -7,7 +7,11 @@
 #      tests/support/serve.py with the demo E1 headers, each suite given --base-url http://localhost:<port>/<page>/
 #   5. the live party suite (spec F4): tests/e2e/party/test_party.py starts and stops `wrangler dev` with the demo
 #      config itself (a free port, a temporary state folder and session key outside the repository); the DM board
-#      suite (spec H4, tests/e2e/board/test_board.py) does the same, right after it
+#      suite (spec H4, tests/e2e/board/test_board.py) does the same, right after it; then the table parties and the
+#      board's members panel on the table (spec H2, H4-AC7, tests/e2e/board-table/test_board_table.py) against
+#      `wrangler dev` with the table config and a test Access setup
+#   (the table library suite, tests/e2e/library/test_library_table.py, runs in step 3 with the library suites; it
+#    starts the table app itself and ignores the dist/library.html argument)
 set -u
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
@@ -41,6 +45,7 @@ for t in "${e2e[@]}"; do
   page="$(basename "$(dirname "$t")")"
   [ "$page" = party ] && continue # runs against wrangler dev, below
   [ "$page" = board ] && continue # runs against wrangler dev, below
+  [ "$page" = board-table ] && continue # runs against wrangler dev (table), below
   target="$ROOT/dist/$page.html"
   [ "$page" = site ] && target="$ROOT/dist/site"
   [ "$page" = table ] && target="$ROOT/dist/site" # serves dist/site itself (spec H1-AC6)
@@ -96,6 +101,13 @@ if [ ! -f "$BOARD" ]; then
   echo "missing $BOARD"
   record "$BOARD" FAIL
 elif python3 "$BOARD"; then record "$BOARD" PASS; else record "$BOARD" FAIL; fi
+
+echo "== e2e tests, table parties and the board on the table (wrangler dev, table config)"
+BOARD_TABLE=tests/e2e/board-table/test_board_table.py
+if [ ! -f "$BOARD_TABLE" ]; then
+  echo "missing $BOARD_TABLE"
+  record "$BOARD_TABLE" FAIL
+elif python3 "$BOARD_TABLE"; then record "$BOARD_TABLE" PASS; else record "$BOARD_TABLE" FAIL; fi
 
 echo "== page-script coverage (review-F4 decision 7, SPEC H coverage: 80% of lines per gated page file)"
 if python3 tests/support/page_coverage.py; then record "page-script coverage" PASS; else record "page-script coverage" FAIL; fi
