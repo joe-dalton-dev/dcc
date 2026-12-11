@@ -25,14 +25,16 @@
   let final = null;
   let why = '';
   let role = null;
-  // Spec V3-AC2: the GM's invite link, kept on this device (never the GM link), in the header above the panels
+  // Spec V3-AC2/AC3: the GM's invite link in the header above the panels. Read from the link the demo kept (F4-AC2), or held
+  // in memory from the response that made it. The table keeps nothing; this page stores nothing.
   const INVITE_KEY = partyId ? 'dccParty.v1.invite.' + partyId : '';
   let invite = null;
+  let madeHere = null; // a link made on this page, memory only
   let inviteMsg = null;
   const readKept = () => {
     try {
       const k = INVITE_KEY && localStorage.getItem(INVITE_KEY);
-      return k && k.indexOf(location.origin + '/p/' + partyId + '#join=') === 0 ? k : null;
+      return (k && k.indexOf(location.origin + '/p/' + partyId + '#join=') === 0 ? k : null) || madeHere;
     } catch (e) {
       return null;
     }
@@ -45,7 +47,7 @@
     return `<div class="card gold bd-invite" ${tid('board-invite')}><div class="h4"><b class="lbl">Invite players</b></div>${
       invite
         ? `<code class="lnk" ${tid('board-invite-link')}>${esc(invite)}</code><p class="sm">Players open this link to join.</p><div class="row"><button type="button" class="btn" data-inv="copy" ${tid('board-invite-copy')}>Copy invite link</button></div>`
-        : `<p class="sm">This device has no invite link. Make a new one to share it (players then open the new one).</p><div class="row"><button type="button" class="btn" data-inv="new" ${tid('board-invite-new')}>New invite link</button></div>`
+        : `<p class="sm">Make a new invite link to see it here. It is shown once and never kept on the table (players then open the new one).</p><div class="row"><button type="button" class="btn" data-inv="new" ${tid('board-invite-new')}>New invite link</button></div>`
     }${msg}</div>`;
   }
   async function inviteAct(a) {
@@ -61,18 +63,20 @@
     } else if (a === 'new') {
       const r = await PartyApi.reset(partyId, 'invite');
       if (r.status === 200 && r.json && /^[A-Za-z0-9_-]{1,128}$/.test(String(r.json.secret))) {
-        invite = `${location.origin}/p/${partyId}#join=${r.json.secret}`;
+        madeHere = `${location.origin}/p/${partyId}#join=${r.json.secret}`;
         try {
-          // codeql[js/clear-text-storage-of-sensitive-data]
-          localStorage.setItem(INVITE_KEY, invite);
+          // the kept link (demo) no longer works
+          localStorage.removeItem(INVITE_KEY);
         } catch (e) {}
+        invite = madeHere;
         inviteMsg = { kind: 'ok', t: 'New invite link made. Players must open it again.' };
-        window.dispatchEvent(new Event('dcc-invite-changed'));
+        window.dispatchEvent(new CustomEvent('dcc-invite-changed', { detail: madeHere }));
       } else inviteMsg = { kind: 'error', t: "Couldn't make a new link. Try again." };
     } else return;
     header();
   }
-  window.addEventListener('dcc-invite-changed', () => {
+  window.addEventListener('dcc-invite-changed', (e) => {
+    if (e.detail) madeHere = e.detail;
     invite = readKept();
     header();
   });
