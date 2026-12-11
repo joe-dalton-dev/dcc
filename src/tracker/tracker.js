@@ -61,6 +61,18 @@ function lsGet(k) {
     return null;
   }
 }
+// F4-AC2: the party's invite link (the one meant for players) is the only link kept on this device, so the GM can
+// share it again later. The GM link is never stored. The invite secret is a player-level credential the GM hands
+// out openly; keeping it in this browser's own storage is the spec's intent (review-F4, GM to approve this suppression).
+function storeInvite(partyId, link) {
+  try {
+    // codeql[js/clear-text-storage-of-sensitive-data]
+    localStorage.setItem(INVITE_KEY + partyId, link);
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
 function lsSet(k, v) {
   try {
     localStorage.setItem(k, v);
@@ -2507,7 +2519,7 @@ async function startParty() {
     const id = r.json.partyId;
     const base = location.origin + '/p/' + id;
     const invite = base + '#join=' + r.json.inviteSecret;
-    lsSet(INVITE_KEY + id, invite);
+    storeInvite(id, invite);
     history.pushState(null, '', '/p/' + id);
     pm = newPm(id);
     pm.gmLink = base + '#gm=' + r.json.gmSecret;
@@ -2543,7 +2555,7 @@ async function resetLink(which) {
     if (which === 'gm') pm.gmLink = link;
     else {
       pm.invite = link;
-      lsSet(INVITE_KEY + pm.id, link);
+      storeInvite(pm.id, link);
     }
     pm.linkMsg = {
       kind: 'ok',

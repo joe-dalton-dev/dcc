@@ -137,15 +137,15 @@ async function main() {
       const ws = new WebSocket(`ws://localhost:${port}/api/parties/${partyId}/ws`, {
         headers: { Cookie: cookie, Origin: base },
       });
-      const sock = { ws, idx: s, snap: null, waiting: null, vers: {}, seen: 0 };
+      const sock = { ws, idx: s, snap: null, waiting: null, vers: new Map(), seen: 0 };
       ws.onmessage = (ev) => {
         const m = JSON.parse(ev.data);
         if (m.type === 'snapshot') {
           sock.snap = m;
-          for (const c of m.crawlers) sock.vers[c.rec.id] = c.ver;
+          for (const c of m.crawlers) sock.vers.set(c.rec.id, c.ver);
           sock.seen = m.version;
         } else if (m.type === 'event') {
-          for (const c of m.crawlers) sock.vers[c.rec.id] = c.ver;
+          for (const c of m.crawlers) sock.vers.set(c.rec.id, c.ver);
           sock.seen = m.version;
         } else if ((m.type === 'ack' || m.type === 'rejected') && sock.waiting) sock.waiting(m);
       };
@@ -179,10 +179,10 @@ async function main() {
         const opId = `cpu${si}x${i}${randomBytes(4).toString('hex')}`;
         const op =
           kind === 0
-            ? { opId, type: 'adjust', cid, base: s.vers[cid], field: 'popularity', delta: i % 2 ? -1 : 1 }
+            ? { opId, type: 'adjust', cid, base: s.vers.get(cid), field: 'popularity', delta: i % 2 ? -1 : 1 }
             : kind === 1
-              ? { opId, type: 'edit', cid, base: s.vers[cid], field: 'standingNote', value: `note ${i}` }
-              : { opId, type: 'roll', cid, base: s.vers[cid], ...roll };
+              ? { opId, type: 'edit', cid, base: s.vers.get(cid), field: 'standingNote', value: `note ${i}` }
+              : { opId, type: 'roll', cid, base: s.vers.get(cid), ...roll };
         const start = performance.now();
         const answer = new Promise((r) => (s.waiting = r));
         s.ws.send(JSON.stringify({ type: 'op', op }));

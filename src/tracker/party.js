@@ -52,9 +52,6 @@ const PartyStore = (() => {
   const PING_MS = 25000;
   const PONG_MS = 10000;
   const FINAL = { 4001: 'signed-out', 4004: 'missing', 4029: 'busy' };
-  // Own keys only (a crawler id may be any [A-Za-z0-9_-] text)
-  const put = (o, k, v) =>
-    Object.defineProperty(o, k, { value: v, writable: true, enumerable: true, configurable: true });
   const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
   const opIdOf = () => {
     const b = new Uint8Array(12);
@@ -93,48 +90,49 @@ const PartyStore = (() => {
 
     // ------------------------------------------------------------ state
     function applySnapshot(m) {
-      const logs = {};
-      m.crawlers.forEach((c) => put(logs, c.rec.id, (has(m.logs || {}, c.rec.id) && m.logs[c.rec.id]) || []));
+      // Crawler ids come from the server: keep them as Map keys, never as property names being written.
+      const logs = new Map();
+      m.crawlers.forEach((c) => logs.set(c.rec.id, (has(m.logs || {}, c.rec.id) && m.logs[c.rec.id]) || []));
       state = {
         version: m.version,
         party: m.party,
         crawlers: m.crawlers.map((c) => ({ rec: c.rec, ver: c.ver, claimed: !!c.claimed })),
-        logs,
+        logMap: logs,
+        logs: Object.fromEntries(logs),
         you: m.you || { role: 'player', crawlerId: null },
       };
     }
     function applyEvent(m) {
       const gap = m.version !== state.version + 1;
       const crawlers = state.crawlers.slice();
-      const logs = Object.assign({}, state.logs);
+      const logs = new Map(state.logMap);
       (m.crawlers || []).forEach((c) => {
         const v = { rec: c.rec, ver: c.ver, claimed: !!c.claimed };
         const i = crawlers.findIndex((x) => x.rec.id === c.rec.id);
         if (i >= 0) crawlers[i] = v;
         else {
           crawlers.push(v);
-          if (!has(logs, c.rec.id)) put(logs, c.rec.id, []);
+          if (!logs.has(c.rec.id)) logs.set(c.rec.id, []);
         }
       });
       const removed = m.removed || [];
-      removed.forEach((cid) => delete logs[cid]);
+      removed.forEach((cid) => logs.delete(cid));
       const kept = crawlers.filter((c) => removed.indexOf(c.rec.id) < 0);
       const dropped = m.dropped || [];
       if (dropped.length)
-        Object.keys(logs).forEach((cid) =>
-          put(
-            logs,
+        logs.forEach((l, cid) =>
+          logs.set(
             cid,
-            logs[cid].filter((e) => dropped.indexOf(e.id) < 0),
+            l.filter((e) => dropped.indexOf(e.id) < 0),
           ),
         );
       (m.log || []).forEach((e) => {
-        if (!has(logs, e.cid)) return;
-        const l = logs[e.cid].slice();
+        if (!logs.has(e.cid)) return;
+        const l = logs.get(e.cid).slice();
         const i = l.findIndex((x) => x.id === e.id);
         if (i >= 0) l[i] = e;
         else l.push(e);
-        put(logs, e.cid, l.slice(-50));
+        logs.set(e.cid, l.slice(-50));
       });
       const you = Object.assign({}, state.you);
       if (you.crawlerId) {
@@ -145,7 +143,8 @@ const PartyStore = (() => {
         version: m.version,
         party: m.party || state.party,
         crawlers: kept,
-        logs,
+        logMap: logs,
+        logs: Object.fromEntries(logs),
         you,
       };
       if (gap) send({ type: 'resync' });
