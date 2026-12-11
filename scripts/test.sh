@@ -124,6 +124,9 @@ elif python3 "$BOARD"; then record "$BOARD" PASS; else record "$BOARD" FAIL; fi
 # Spec V3-AC2/AC3: the board's invite strip, demo and table (it starts its own wrangler dev servers)
 t=tests/e2e/board/test_board_invite.py; echo "-- $t"
 if python3 "$t"; then record "$t" PASS; else record "$t" FAIL; fi
+# Spec J2: the party code on the strips and the /join/ page, demo and table (its own wrangler dev servers)
+t=tests/e2e/board/test_join.py; echo "-- $t"
+if python3 "$t"; then record "$t" PASS; else record "$t" FAIL; fi
 
 echo "== e2e tests, table parties and the board on the table (wrangler dev, table config)"
 BOARD_TABLE=tests/e2e/board-table/test_board_table.py
