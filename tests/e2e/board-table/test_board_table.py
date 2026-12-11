@@ -33,7 +33,7 @@ BT5 `assign` is a <select> per crawler (data-id = crawler id); the option for a 
 BT6 roster-player on the GM board shows the member's email for an assigned crawler and stops showing it after an
     unassign or a removal.
 BT7 A removed member's open tracker page shows `signed-out` (close 4001, TRACKER-UI); reopening the party it sees
-    `signed-out` on the board (H4 table rule) and `signed-out` or `party-missing` on the tracker (/me answers 404).
+    `signed-out` on the board (H4 table rule) and on the tracker (/me answers 404; lead, wave 2 decision 7).
 BT8 An assigned member opening /p/<id> lands on its crawler (H5-AC4): that party-row has aria-current="true" and
     party-role says Player.
 BT9 "44 px targets", axe-core, CSP and console rules as in tests/e2e/board/test_board.py (B10, B11).
@@ -554,6 +554,8 @@ def t_player_views():
     # own crawler: actions on; another crawler: read-only
     T(a, 'tab-status').first.click()
     check('H2-AC7 on her own crawler Ann has the state-changing controls', wait_for(lambda: enabled(T(a, 'open-damage')), 5, page=a))
+    # integrator, wave 2: the tracker shows one tab's view at a time (view-<tab>), so the party rows are on the Party tab
+    T(a, 'tab-party').first.click()
     a.locator(f'[data-testid="party-row"][data-id="{ids["Marcus"]}"]').first.click()
     T(a, 'tab-status').first.click()
     a.wait_for_timeout(300)
@@ -611,8 +613,10 @@ def t_remove():
     check('H2-AC3 ... and no panel', box(bo2, 'roster').count() == 0 and T(bo2, 'roster-card').count() == 0)
     bo3 = B.new_page()
     bo3.goto(f'{S["base"]}/p/{pid}')
-    check('H2-AC3 BT7 ... and reopening the tracker sees signed-out or party-missing',
-          wait_for(lambda: shown(T(bo3, 'signed-out')) or shown(T(bo3, 'party-missing')), 15, page=bo3))
+    # integrator, wave 2: the lead's answer to BT7 (wave 2 decision 7): on the table the tracker shows signed-out, as the
+    # board does, never party-missing (the party is not revealed).
+    check('H2-AC3 BT7 ... and reopening the tracker sees signed-out (not party-missing)',
+          wait_for(lambda: shown(T(bo3, 'signed-out')), 15, page=bo3) and not shown(T(bo3, 'party-missing')))
     B.close()
     # the add/remove round trip for Cy; and unassign Dana (Nobody), then give her back
     btn = p.locator(f'[data-testid="member-remove"][data-email="{CY}"]')

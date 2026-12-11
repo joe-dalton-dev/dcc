@@ -43,6 +43,7 @@ const newPm = (id) => ({
   busyLinks: false,
   final: null, // signed-out | missing | busy | error, once a full-page notice shows
   why: '',
+  table: false, // a 404 was answered on the table (GET /api/me answers): the notice says signed-out
   want: wantedCrawler(), // ?crawler=<cid>: the crawler to open on first (spec H4-AC6)
 });
 let pm = PARTY_PATH ? newPm(PARTY_PATH[1]) : null;
@@ -2496,8 +2497,12 @@ async function partyBoot() {
   if (r.status !== 200 || !r.json) {
     const s = r.status;
     if (s === 401 || s === 403) partyFinal('signed-out');
-    else if (s === 404) partyFinal('missing');
-    else if (s === 503) partyFinal('busy');
+    else if (s === 404) {
+      // On the table (GET /api/me answers only there) a 404 means "not a member": the party is not revealed, so the
+      // page says signed-out, as the board does (spec H2-AC3, H4 table rule). On the demo it is a missing party.
+      pm.table = await onTable();
+      partyFinal(pm.table ? 'signed-out' : 'missing');
+    } else if (s === 503) partyFinal('busy');
     else
       partyFinal(
         'error',
@@ -2681,8 +2686,16 @@ const NOTICES = {
   ],
   error: ['party-error', 'Something went wrong', ''],
 };
+async function onTable() {
+  const r = await PartyApi.call('GET', '/api/me');
+  return r.status === 200 && !!r.json && typeof r.json.email === 'string';
+}
 function noticeHtml() {
-  const [id, title, text] = NOTICES[pm.final];
+  const [id, title, notice] = NOTICES[pm.final];
+  const text =
+    pm.final === 'signed-out' && pm.table
+      ? "You aren't a member of this party, or it no longer exists. Ask the GM to add you."
+      : notice;
   return `<div class="view"><div class="card warn notice" role="alert" ${tid(id)}><h2>${title}</h2><p>${esc(text || pm.why || 'Try again later.')}</p><a class="btn pri" href="${esc(location.origin)}/tracker/" ${tid('party-home')}>Open the tracker on this device</a></div></div>`;
 }
 function partyBannerHtml() {
