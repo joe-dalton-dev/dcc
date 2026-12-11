@@ -88,7 +88,7 @@ export default [
   },
   {
     // The page scripts (spec F1): classic scripts loaded after /js/dcc-rules.js and /js/dom.js.
-    files: ['src/builder/*.js', 'src/tracker/*.js'],
+    files: ['src/builder/*.js', 'src/tracker/*.js', 'src/board/**/*.js'],
     languageOptions: {
       ecmaVersion: 2022,
       sourceType: 'script',
@@ -119,7 +119,7 @@ export default [
   {
     // F1-AC3: no script URL set directly. Which element a `.src` belongs to can't be known statically, so the page
     // code may not assign `.src` at all (the rules and Worker modules have no DOM; play.js has a record field `src`).
-    files: ['src/builder/**/*.js', 'src/tracker/**/*.js', 'src/shared/**/*.js', 'src/**/*.html'],
+    files: ['src/builder/**/*.js', 'src/tracker/**/*.js', 'src/board/**/*.js', 'src/shared/**/*.js', 'src/**/*.html'],
     ignores: ['src/shared/dom.js'],
     rules: {
       'no-restricted-syntax': [

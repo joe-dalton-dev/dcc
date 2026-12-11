@@ -40,7 +40,9 @@ const API = [
   { re: /^\/api\/parties\/([0-9a-f]{64})$/, method: 'DELETE', action: 'delete', session: true, gm: true },
   { re: /^\/api\/parties\/([0-9a-f]{64})\/ws$/, method: 'GET', action: 'ws', session: true, upgrade: true },
 ];
-const PARTY_PAGE = /^\/p\/[0-9a-f]{64}$/;
+// /p/<id> is the tracker in party mode; /b/<id> the DM board (spec H4-AC2). Each serves its page's index file.
+const PARTY_PAGE = /^\/([pb])\/[0-9a-f]{64}$/;
+const PARTY_PAGES = { p: '/tracker/', b: '/board/' };
 // Files only the table serves (spec H "Interfaces"): the demo answers 404 for them.
 const TABLE_ONLY = /^\/(?:table\/|library\/table(?:\.html)?$)/;
 const DCC_HEADER = /^x-dcc-/i;
@@ -218,11 +220,12 @@ export function createHandler(deps = {}) {
 
     if (api) return party(request, env, site, pathname, ctx);
     if (TABLE_ONLY.test(pathname)) return text(site, 'Not found', 404);
-    if (PARTY_PAGE.test(pathname)) {
-      // GET /p/<id>: the tracker page, with no party lookup (the page opens the party itself).
+    const page = PARTY_PAGE.exec(pathname);
+    if (page) {
+      // GET /p/<id> or /b/<id>: the tracker or the board page, with no party lookup (the page opens the party).
       return finish(
         site,
-        await env.ASSETS.fetch(new Request(new URL('/tracker/', request.url), { method: request.method })),
+        await env.ASSETS.fetch(new Request(new URL(PARTY_PAGES[page[1]], request.url), { method: request.method })),
       );
     }
     return finish(site, await env.ASSETS.fetch(request));
