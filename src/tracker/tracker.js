@@ -940,11 +940,12 @@ function next() {
         ui.cur = id;
         res = null;
         if (q.warn) ui.done.warn = (ui.done.warn || []).concat(q.warn);
-        // The join screen's import (H5-AC2): the crawler is now this player's own; open it like a claim
+        // The join screen's import (H5-AC2): the crawler is now this player's own; like a join-screen claim, the
+        // Party view stays open with its row current (reading J4)
         if (q.join) {
           pm.joinText = '';
           pm.joinMsg = null;
-          ui.tab = 'status';
+          ui.tab = 'party';
           toast(`You are ${sname(recs.find((r) => r.id === id) || q.rec)}`);
         }
         go();
@@ -3512,7 +3513,7 @@ function joinHtml() {
   <p class="sm">Pick the crawler that is yours, or bring your own with its code. Then you change only that one; the others are read-only.</p>
   ${
     free.length
-      ? `<div class="join-picks">${free.map((r) => `<button class="btn gold" data-act="claim" data-id="${esc(r.id)}" ${tid('join-claim')}>This is me: ${esc(sname(r))}</button>`).join('')}</div>`
+      ? `<div class="join-picks">${free.map((r) => `<button class="btn gold" data-act="claim" data-join="1" data-id="${esc(r.id)}" ${tid('join-claim')}>This is me: ${esc(sname(r))}</button>`).join('')}</div>`
       : `<p class="sm">${recs.length ? 'Every crawler here has a player already.' : 'No crawlers here yet.'} Bring yours with its code.</p>`
   }
   <div class="fld"><label for="jimp">Your crawler's code (DCC5 from the builder, or DCT1 from a tracker)</label><textarea class="inp${jm ? ' err' : ''}" id="jimp" data-live="joinText" ${tid('join-import')} placeholder="DCC5.…" spellcheck="false" autocomplete="off"${jm ? ' aria-describedby="jmsg"' : ''}>${esc(pm.joinText)}</textarea><small class="sm">One code: the crawler you made. It joins this party as yours.</small></div>
@@ -3526,10 +3527,13 @@ function partyAct(a, ds) {
       return true;
     case 'claim': {
       const id = ds.id;
+      // From the join screen (H5, reading J4) the Party view stays open with the player's own row current; the F4
+      // claim button opens the crawler's Status
+      const join = ds.join === '1';
       doOp({ type: 'claim', cid: id }, () => {
         const r = recs.find((x) => x.id === id);
         ui.cur = id;
-        ui.tab = 'status';
+        ui.tab = join ? 'party' : 'status';
         res = null;
         if (r) toast(`You are ${sname(r)}`);
       });
