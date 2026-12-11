@@ -1,4 +1,4 @@
-/* global DCCRules, DCCPlay, DCCEffects, DCCKit */
+/* global DCCRules, DCCPlay, DCCEffects, DCCKit, DCCCombat */
 /* DCC Crawler Tools: shared play actions (DCCActions), spec workstream F2.
    Plain script, no imports, like rules.js and play.js: defines the global DCCActions and also works under Node (require).
    One reducer for both tracker modes: the party server applies client ops with it, and this-device mode runs the same
@@ -59,6 +59,21 @@ var DCCActions = (function () {
     'levelUp',
     // The party Floor (SPEC H8): the GM sets every crawler's Floor in one step
     'floorSet',
+    // Fight ops (spec M, M1): GM only, applied by DCCCombat
+    'fightStart',
+    'fightStep',
+    'fightEnd',
+    'fightUndo',
+    'mobAdd',
+    'mobDamage',
+    'mobHeal',
+    'mobEdit',
+    'mobDeclare',
+    'mobRoll',
+    // Mob debuffs and Boss down (spec M4)
+    'mobEffectAdd',
+    'mobEffectRemove',
+    'bossDone',
   ];
   // Caps (SPEC F "Caps"): crawlers per party, codes per import, log entries and undo steps per crawler
   var CAPS = { crawlers: 12, codes: 4, log: 50, undo: 20 };
@@ -1406,13 +1421,71 @@ var DCCActions = (function () {
     floorSet: floorSet,
   };
 
+  // ---------------------------------------------------------------- the fight (spec M, M1): DCCCombat and its effects
+  var FIGHT_OPS = OPS.slice(OPS.indexOf('fightStart'));
+  // Looked up when used: in dcc-rules.js DCCCombat is defined after this module
+  function combat() {
+    return typeof DCCCombat !== 'undefined' ? DCCCombat : require('../combat/combat.js');
+  }
+  // One crawler effect of a fight op, as a normal crawler change (ver, undo step, changed); no base check
+  function crawlerEffect(x, cid, action) {
+    var i = findIndex(x.s, cid);
+    if (i < 0) return;
+    openCrawler(x, { cid: cid, base: x.s.crawlers[i].ver });
+    x.prev = [];
+    x.logged = false;
+    if (action !== 'cleanUp') round(x, { action: action });
+    else if (!x.r.state.inCombat) return;
+    else if (CRAWLER.cleanUp) CRAWLER.cleanUp(x, { type: 'cleanUp', cid: cid });
+    else {
+      round(x, { action: 'newRound' });
+      if (x.r.state.dying !== null) dyingTick(x);
+      x.label = 'Clean Up';
+    }
+    closeCrawler(x);
+  }
+  // Fight ops are the GM's alone; the fight's own result, then each crawler effect in crawler order
+  function fightOp(x, op) {
+    if (x.actor.role !== 'gm') fail('forbidden');
+    var ids = x.s.crawlers.map(function (c) {
+      return c.rec.id;
+    });
+    var logs = x.s.logs;
+    var out = combat().apply(x.s.fight === undefined ? null : x.s.fight, op, {
+      rng: x.rng,
+      now: function () {
+        return x.now;
+      },
+      partySize: Math.max(1, ids.length),
+      crawlerIds: ids,
+      damageEntry: function (cid, logId) {
+        var e = P.own(logs, cid);
+        var hit = (Array.isArray(e) ? e : []).filter(function (l) {
+          return l.id === logId;
+        })[0];
+        return hit ? clone(hit) : null;
+      },
+    });
+    x.s.fight = out.fight;
+    out.crawlers.forEach(function (c) {
+      crawlerEffect(x, c.cid, c.action);
+    });
+    x.result = out.result;
+    x.fightLog = out.log;
+  }
+
   /** Apply one op. Returns { state, changed: [cid], log: [entry], result } or throws Error(code) with no change. */
   function applyOp(state, op, ctx) {
     check(op && typeof op === 'object');
     var t = op.type,
       crawlerOp = typeof t === 'string' && HAS.call(CRAWLER, t);
-    check(crawlerOp || (typeof t === 'string' && HAS.call(PARTY, t)));
+    var fight = typeof t === 'string' && FIGHT_OPS.indexOf(t) >= 0;
+    check(crawlerOp || fight || (typeof t === 'string' && HAS.call(PARTY, t)));
     var x = begin(state, ctx);
+    if (fight) {
+      fightOp(x, op);
+      return { state: x.s, changed: x.changed, log: x.log, result: x.result, fightLog: x.fightLog };
+    }
     if (crawlerOp) {
       openCrawler(x, op);
       CRAWLER[t](x, op);
@@ -1428,7 +1501,7 @@ var DCCActions = (function () {
 
   /** A party state holding these records, each once, unclaimed, with an empty log and undo. */
   function newState(records, now) {
-    var s = { version: 0, crawlers: [], logs: {}, undo: {} };
+    var s = { version: 0, crawlers: [], logs: {}, undo: {}, fight: null };
     records.forEach(function (r) {
       s.crawlers.push({ rec: clone(r), ver: 0, owner: '' });
       put(s.logs, r.id, []);

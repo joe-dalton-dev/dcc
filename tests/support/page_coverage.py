@@ -24,14 +24,15 @@ from v8cov import OUT_DIR, ROOT, SERVED, SITE, executable_lines  # noqa: E402
 
 THRESHOLD = 80.0
 SUITES = ['test_builder', 'test_tracker', 'test_tracker_p', 'test_party', 'test_library', 'test_board', 'test_table_home',
-          'test_board_table']
+          'test_board_table', 'test_kit', 'test_combat']
 REPORT = os.path.join(ROOT, 'reports', 'page-coverage.json')
 
 
 def gated():
     board = glob.glob(os.path.join(ROOT, 'src', 'board', '*.js')) + glob.glob(os.path.join(ROOT, 'src', 'board', 'panels', '*.js'))
     return sorted({os.path.relpath(f, ROOT) for f in glob.glob(os.path.join(ROOT, 'src', 'tracker', '*.js')) + board}
-                  | {'src/builder/builder.js', 'src/library/page.js', 'src/library/stores.js', 'src/site/table/table.js'})
+                  | {'src/builder/builder.js', 'src/library/page.js', 'src/library/stores.js', 'src/site/table/table.js',
+                     'src/combat/board.js', 'src/combat/strip.js', 'src/kit/panel.js'})
 
 
 def main(argv):

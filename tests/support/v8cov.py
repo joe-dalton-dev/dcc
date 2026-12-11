@@ -38,12 +38,30 @@ SERVED = {
     '/js/dom.js': 'src/shared/dom.js',
     '/library/page.js': 'src/library/page.js',
     '/library/stores.js': 'src/library/stores.js',
+    '/kit/panel.js': 'src/kit/panel.js',
     '/table/table.js': 'src/site/table/table.js',  # SPEC H coverage: the table home script (test_table_home, H1)
 }
 # SPEC H4: the DM board's scripts, served under /board/ as copies of src/board/ (the board suite's reading H5)
 for _dir, _sub in (('src/board', ''), ('src/board/panels', 'panels/')):
     for _f in sorted(glob.glob(os.path.join(ROOT, _dir, '*.js'))):
         SERVED[f'/board/{_sub}{os.path.basename(_f)}'] = f'{_dir}/{os.path.basename(_f)}'
+COMBAT_SOURCES = ['src/combat/board.js', 'src/combat/strip.js']  # spec M3-AC8 (wherever the build serves them)
+
+
+def discover_combat():
+    """Map the served copies of the M3 page scripts by content: any .js under dist/site identical to the source."""
+    for src in COMBAT_SOURCES:
+        f = os.path.join(ROOT, src)
+        if src in SERVED.values() or not os.path.exists(f):
+            continue
+        text = open(f, encoding='utf-8').read()
+        for copy in sorted(glob.glob(os.path.join(SITE, '**', os.path.basename(src)), recursive=True)):
+            if open(copy, encoding='utf-8').read() == text:
+                SERVED['/' + os.path.relpath(copy, SITE).replace(os.sep, '/')] = src
+                break
+
+
+discover_combat()
 SUITE = os.path.splitext(os.path.basename(sys.argv[0] or 'suite'))[0]
 
 _covered = {}  # src path -> set of covered line numbers (1-based)

@@ -9,8 +9,12 @@
 //     board/    index.html board.js page.js board.css, panels/<id>.js                from src/board/ (spec H4): the
 //               panels listed in src/board/panels.json, in that order, get their <script> tags in index.html at the
 //               <!-- dcc:panels --> marker (the only file the build changes)
+//     combat/   board.js strip.js board.css   the combat board and the mob strip (spec M3), copied from src/combat/;
+//               the tracker page loads them (and /library/stores.js) and its single-file page inlines them
+//     kit/      panel.js   the GM loot panel DCCKitPanel (spec K2), loaded by the tracker pages
 //     js/dcc-rules.js   the shared rules modules joined, unchanged and in order (RULES_MODULES): DCCRules, DCCPlay,
-//                       DCCEffects (spec P), DCCSamples, DCCActions, the GM library DCCLibrary (src/library/library.js, spec L1-AC1)
+//                       DCCEffects (spec P), DCCSamples, DCCActions, the GM library DCCLibrary (src/library/library.js, spec L1-AC1),
+//                       the fight rules DCCCombat (src/combat/combat.js, spec M1-AC1)
 //                       and gear, advancement and loot DCCKit (src/rules/kit.js, spec K1-AC1)
 //     js/dom.js         src/shared/dom.js
 //     vendor/           the PDF libraries, byte for byte from vendor/node_modules (pinned by vendor/package-lock.json)
@@ -33,6 +37,8 @@ const SITE = join(DIST, 'site');
 
 // The shared modules, in load order. Each is a plain script defining one global (and module.exports under Node).
 // The library (spec L1-AC1) reads the DCCRules and DCCPlay globals defined before it.
+// The fight rules (spec M1-AC1) come after it: they read DCCLibrary and DCCPlay. DCCActions finds DCCCombat when an op
+// runs, not when it loads, so loading it earlier is fine.
 // The kit (spec K1-AC1) is last; it and play.js find each other when first called, so the order is safe.
 const RULES_MODULES = [
   'src/rules/rules.js',
@@ -41,9 +47,19 @@ const RULES_MODULES = [
   'src/rules/samples.js',
   'src/rules/actions.js',
   'src/library/library.js',
+  'src/combat/combat.js',
   'src/rules/kit.js',
 ];
-const RULES_GLOBALS = ['DCCRules', 'DCCPlay', 'DCCEffects', 'DCCSamples', 'DCCActions', 'DCCLibrary', 'DCCKit'];
+const RULES_GLOBALS = [
+  'DCCRules',
+  'DCCPlay',
+  'DCCEffects',
+  'DCCSamples',
+  'DCCActions',
+  'DCCLibrary',
+  'DCCCombat',
+  'DCCKit',
+];
 
 // The served pages and their files (spec F1-AC1, Interfaces)
 const PAGES = {
@@ -54,6 +70,11 @@ const PAGES = {
 };
 // Pages with no single-file test copy (they need the party server)
 const SERVED_ONLY = new Set(['board']);
+
+// Panels that pages load from their own folder (no page of their own): served path folder -> files (spec M3)
+const PANELS = { combat: ['board.js', 'strip.js', 'board.css'] };
+// Scripts served on their own (no page of their own): served path -> source (spec K2: the loot panel)
+const EXTRA = { 'kit/panel.js': 'src/kit/panel.js' };
 
 // Self-hosted PDF libraries: served path -> file in vendor/node_modules (byte-identical copies)
 const VENDOR = {
@@ -195,6 +216,24 @@ for (const [page, files] of Object.entries(PAGES)) {
   const parts = readFileSync(page, 'utf8').split(MARKER);
   if (parts.length !== 2) fail('src/board/index.html must hold the <!-- dcc:panels --> marker line exactly once');
   writeFileSync(page, parts.join(ids.map((id) => `    <script src="/board/panels/${id}.js"></script>\n`).join('')));
+}
+
+// the panels
+for (const [dir, files] of Object.entries(PANELS)) {
+  mkdirSync(join(SITE, dir), { recursive: true });
+  for (const f of files) {
+    const src = join(ROOT, 'src', dir, f);
+    if (!existsSync(src)) fail(`missing ${rel(src)}`);
+    copyFileSync(src, join(SITE, dir, f));
+    count++;
+  }
+}
+for (const [to, from] of Object.entries(EXTRA)) {
+  const text = read(join(ROOT, from));
+  checkInlineable(from, text, 'script');
+  mkdirSync(dirname(join(SITE, to)), { recursive: true });
+  copyFileSync(join(ROOT, from), join(SITE, to));
+  count++;
 }
 
 // js/: the rules modules joined unchanged, and the DOM module

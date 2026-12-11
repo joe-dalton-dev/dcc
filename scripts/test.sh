@@ -12,12 +12,15 @@
 #      `wrangler dev` with the table config and a test Access setup
 #   (the table library suite, tests/e2e/library/test_library_table.py, runs in step 3 with the library suites; it
 #    starts the table app itself and ignores the dist/library.html argument)
+#   The combat suite (spec M3, tests/e2e/combat/test_combat.py) runs against the tracker page in all three: file mode,
+#   served mode (--base-url .../tracker/) and party mode (--party, its own wrangler dev)
 set -u
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 mkdir -p reports
 
 declare -a NAMES=() RESULTS=()
+declare -A seen=()
 fails=0
 record() { NAMES+=("$1"); RESULTS+=("$2"); [ "$2" = PASS ] || fails=$((fails + 1)); }
 
@@ -46,6 +49,7 @@ for t in "${e2e[@]}"; do
   [ "$page" = party ] && continue # runs against wrangler dev, below
   [ "$page" = board ] && continue # runs against wrangler dev, below
   [ "$page" = board-table ] && continue # runs against wrangler dev (table), below
+  [ "$page" = combat ] && continue # runs against dist/tracker.html, below
   target="$ROOT/dist/$page.html"
   [ "$page" = site ] && target="$ROOT/dist/site"
   [ "$page" = table ] && target="$ROOT/dist/site" # serves dist/site itself (spec H1-AC6)
@@ -53,6 +57,10 @@ for t in "${e2e[@]}"; do
   if [ ! -e "$target" ]; then echo "missing $target"; record "$t" FAIL; continue; fi
   if python3 "$t" "$target"; then record "$t" PASS; else record "$t" FAIL; fi
 done
+# Spec M3: the combat board and the mob strip live on the tracker page
+t=tests/e2e/combat/test_combat.py
+echo "-- $t  ($ROOT/dist/tracker.html)"
+if python3 "$t" "$ROOT/dist/tracker.html"; then record "$t" PASS; else record "$t" FAIL; fi
 
 echo "== e2e tests, served mode"
 SERVE=tests/support/serve.py
@@ -76,14 +84,20 @@ else
     record "e2e served mode (server did not start)" FAIL
   else
     for page in "${SERVED_PAGES[@]}"; do
-      t="tests/e2e/$page/test_$page.py"
+      main="tests/e2e/$page/test_$page.py"
       url="http://localhost:$port/$page/"
-      echo "-- $t  ($url)"
-      if [ ! -f "$t" ]; then echo "missing $t"; record "$t (served)" FAIL; continue; fi
-      if python3 "$t" --base-url "$url"; then record "$t (served)" PASS; else record "$t (served)" FAIL; fi
+      if [ ! -f "$main" ]; then echo "missing $main"; record "$main (served)" FAIL; continue; fi
+      # every suite of the page, the page's own first (the tracker also has test_tracker_p.py, spec P, and
+      # test_kit.py, spec K2)
+      for t in "$main" tests/e2e/"$page"/test_*.py; do
+        [ -n "${seen[$t]:-}" ] && continue
+        seen[$t]=1
+        echo "-- $t  ($url)"
+        if python3 "$t" --base-url "$url"; then record "$t (served)" PASS; else record "$t (served)" FAIL; fi
+      done
     done
-    # Spec P: the tracker's workstream P suite in served mode too (file mode runs it in the e2e loop above)
-    t=tests/e2e/tracker/test_tracker_p.py; url="http://localhost:$port/tracker/"; echo "-- $t  ($url)"
+    # Spec M3: the combat suite in served mode (this-device), on the tracker page
+    t=tests/e2e/combat/test_combat.py; url="http://localhost:$port/tracker/"; echo "-- $t  ($url)"
     if python3 "$t" --base-url "$url"; then record "$t (served)" PASS; else record "$t (served)" FAIL; fi
   fi
   kill "$serve_pid" 2>/dev/null
@@ -97,6 +111,9 @@ if [ ! -f "$PARTY" ]; then
   echo "missing $PARTY"
   record "$PARTY" FAIL
 elif python3 "$PARTY"; then record "$PARTY" PASS; else record "$PARTY" FAIL; fi
+# Spec M3: the combat suite in party mode (it starts its own wrangler dev, like the party suite)
+t=tests/e2e/combat/test_combat.py; echo "-- $t  (--party)"
+if python3 "$t" --party; then record "$t (party)" PASS; else record "$t (party)" FAIL; fi
 
 echo "== e2e tests, DM board (wrangler dev)"
 BOARD=tests/e2e/board/test_board.py

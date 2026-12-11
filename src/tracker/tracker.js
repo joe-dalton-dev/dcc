@@ -1,5 +1,5 @@
 'use strict';
-/* global LocalStore, PartyStore, PartyApi, DCCActions, DCCEffects, DCCFeedView, DCCPanels */
+/* global LocalStore, PartyStore, PartyApi, DCCActions, DCCEffects, DCCFeedView, DCCPanels, DCCKit, DCCLibrary, DCCKitPanel, DCCCombatBoard, DCCMobStrip */
 // ---------------------------------------------------------------- basics
 const R = DCCRules,
   P = DCCPlay,
@@ -18,6 +18,15 @@ const sg = (n) => (n < 0 ? M + -n : '+' + n); // +3 / −2
 const sgs = (n) => (n < 0 ? M + ' ' + -n : '+ ' + n); // + 3 / − 2
 const tid = (id) => `data-testid="${id}"`;
 const clone = (o) => JSON.parse(JSON.stringify(o));
+// A record over the size cap has no export code (spec K review decision 1): say why instead of throwing
+const TOO_BIG = 'Too big to export: drop some items first';
+const exportOf = (rec) => {
+  try {
+    return P.exportCode(rec);
+  } catch {
+    return '';
+  }
+};
 const toInt = (v, d) => {
   const n = parseInt(String(v).replace('−', '-'), 10);
   return Number.isFinite(n) ? n : d;
@@ -157,20 +166,40 @@ function saveRec(r) {
 function saveLog(id) {
   return write(KEY + 'log.' + id, JSON.stringify(logs[id] || []));
 }
+// The fight on this device (spec M3): one key, removed when the fight ends
+function saveFight(f) {
+  if (f) return write(KEY + 'fight', JSON.stringify(f));
+  lsDel(KEY + 'fight');
+  failed.delete(KEY + 'fight');
+  settle();
+  return true;
+}
+function readFight() {
+  try {
+    const f = JSON.parse(lsGet(KEY + 'fight') || 'null');
+    const ok = f && f.v === 1 && Array.isArray(f.mobs) && Array.isArray(f.log) && Array.isArray(f.undo);
+    return ok && Array.isArray(f.applied) && Number.isInteger(f.round) && Number.isInteger(f.step) ? f : null;
+  } catch (e) {
+    return null;
+  }
+}
 function saveUi() {
   if (pm) return true; // party mode keeps nothing on the device
   return write(KEY + 'ui', JSON.stringify({ cur: ui.cur, tab: ui.tab, order: recs.map((r) => r.id) }));
 }
+const KIT_LOG = ['use', 'give', 'advance', 'loot', 'level'];
 // Roll log entries from storage: checked field by field, bad ones dropped (review R-B8)
 function cleanEntry(e) {
   if (!e || typeof e !== 'object' || Array.isArray(e)) return null;
   const int = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
   const str = (v, n) => (typeof v === 'string' ? v.slice(0, n) : null);
   const d20s = (v) => Array.isArray(v) && v.length >= 1 && v.length <= 2 && v.every((x) => int(x, 1, 20));
-  if (['d20', 'damage', 'effect', 'pop'].indexOf(e.kind) < 0) return null;
-  if (typeof e.t !== 'number' || !isFinite(e.t) || typeof e.total !== 'number' || !isFinite(e.total)) return null;
+  const kitKind = KIT_LOG.indexOf(e.kind) >= 0; // gear, advancement, loot and level entries (spec K) have no total
+  if (['d20', 'damage', 'effect', 'pop'].indexOf(e.kind) < 0 && !kitKind) return null;
+  const total = typeof e.total === 'number' && isFinite(e.total) ? e.total : null;
+  if (typeof e.t !== 'number' || !isFinite(e.t) || (total === null && !kitKind)) return null;
   const who = str(e.who, 40),
-    what = str(e.what, 80),
+    what = str(e.what, 160),
     terms = str(e.terms === undefined ? '' : e.terms, 300);
   if (who === null || what === null || terms === null) return null;
   const out = {
@@ -186,7 +215,7 @@ function cleanEntry(e) {
     first: null,
     firstKept: null,
     terms,
-    total: e.total,
+    total,
     // Degrees are stored by id (F2); a stage 1 log stored the label
     degree: (P.DEGREES.find((d) => d.id === e.degree || d.label === e.degree) || { id: '' }).id,
     typed: e.typed === true,
@@ -210,6 +239,24 @@ function cleanEntry(e) {
       target: int(ro.target, 0, 99) ? ro.target : null,
     };
   const dice = (v) => Array.isArray(v) && v.length <= 8 && v.every((x) => int(x, 1, 100));
+  if (kitKind) {
+    const strs = (v) =>
+      Array.isArray(v)
+        ? v
+            .slice(0, 20)
+            .filter((x) => typeof x === 'string')
+            .map((x) => x.slice(0, 300))
+        : [];
+    out.notes = strs(e.notes);
+    if (dice(e.dice)) out.dice = e.dice.slice();
+    if (Array.isArray(e.rolls))
+      out.rolls = e.rolls
+        .slice(0, 100)
+        .filter((o) => o && str(o.n, 60) && int(o.rk, 0, 15) && int(o.roll, 1, 20))
+        .map((o) => ({ n: o.n.slice(0, 60), rk: o.rk, roll: o.roll, up: o.up === true, typed: o.typed === true }));
+    if (str(e.learned, 60)) out.learned = e.learned.slice(0, 60);
+    if (str(e.reason, 20)) out.reason = e.reason.slice(0, 20);
+  }
   if (e.kind === 'damage' && str(e.of, 40) && e.rolls && dice(e.rolls.base) && dice(e.rolls.rank)) {
     out.of = e.of;
     out.rolls = { base: e.rolls.base.slice(), rank: e.rolls.rank.slice() };
@@ -362,10 +409,12 @@ function load() {
     stored[r.id] = (readLog(r.id) || []).slice().reverse();
   });
   store.load(found, stored);
+  store.setFight(readFight());
   sync();
   ui.cur = recs.some((r) => r.id === u.cur) ? u.cur : recs[0] ? recs[0].id : null;
   ui.tab =
-    ['party', 'status', 'roll', 'log', 'edit'].indexOf(u.tab) >= 0 && (ui.cur || u.tab === 'party' || u.tab === 'log')
+    ['party', 'status', 'roll', 'kit', 'log', 'edit'].indexOf(u.tab) >= 0 &&
+    (ui.cur || u.tab === 'party' || u.tab === 'log')
       ? u.tab
       : ui.cur
         ? 'status'
@@ -375,7 +424,17 @@ const cur = () => recs.find((r) => r.id === ui.cur) || null;
 
 // Every change to a crawler is an op through the store (F2-AC6, B11-AC1, B3-AC5, B15-AC3), saved straight away.
 // A crawler changed in another tab is never overwritten (review R-B3): the change is refused and the conflict banner offers Reload.
-const LOG_OPS = ['roll', 'degree', 'reroll', 'damageTyped', 'evadeResult'];
+const LOG_OPS = [
+  'roll',
+  'degree',
+  'reroll',
+  'damageTyped',
+  'evadeResult',
+  'itemUse',
+  'itemGive',
+  'advance',
+  'lootRoll',
+];
 const REFUSED = {
   mana: 'Not enough mana.',
   dying: "A Dying crawler can't do that.",
@@ -385,16 +444,20 @@ const REFUSED = {
 // `then(out)` runs once the op has applied (at once in this-device mode; after the server's answer in party mode),
 // `fail(err)` when it was refused. In this-device mode doOp returns the outcome (null when refused); in party mode
 // it returns true once the op is queued (null when this device can't send it now).
-function doOp(op, then, fail) {
+// `quiet`: the caller shows the refusal itself (the gear, advance and loot screens' own message lines), so no toast;
+// `fail` then gets the refusal code (null for a tab conflict in this-device mode).
+let lastRefusal = null;
+function doOp(op, then, fail, quiet) {
   const after = (out) => {
     const n0 = toastN;
     if (then) then(out);
     fxNotes(op, out, toastN !== n0);
   };
-  if (pm) return partyOp(op, after, fail);
-  const out = localOp(op);
+  if (pm) return partyOp(op, after, fail, quiet);
+  lastRefusal = null;
+  const out = localOp(op, quiet);
   if (out) after(out);
-  if (!out && fail) fail(null);
+  if (!out && fail) fail(lastRefusal);
   return out;
 }
 // Debuffs an op ended (a roll, a rest, combat off, a slot lost or healed) and The Taint's note join the op's own toast
@@ -409,21 +472,28 @@ function fxNotes(op, out, joined) {
   const prev = joined ? $('toast').textContent : '';
   toast((prev ? prev + ' · ' : '') + add.join(' · '));
 }
-function localOp(op) {
+function localOp(op, quiet) {
+  try {
+    return localApply(op);
+  } catch (e) {
+    if (e.message === 'conflict') return null;
+    lastRefusal = (e && e.message) || 'invalid';
+    if (!quiet) toast(own(REFUSED, e && e.message) || "That can't be done right now.");
+    return null;
+  }
+}
+// Applies and saves one op; throws Error(code), or Error('conflict') when another tab changed the crawler first
+function localApply(op) {
   const id = op.cid !== undefined ? op.cid : op.replace;
   if (id !== undefined && stale(id)) {
     const r = recs.find((x) => x.id === id);
     conflict = { id, name: r ? r.identity.name : '' };
-    return null;
+    throw new Error('conflict');
   }
   if (id !== undefined && LOG_OPS.indexOf(op.type) >= 0) freshLog(id);
-  let out;
-  try {
-    out = store.applyNow(op);
-  } catch (e) {
-    toast(own(REFUSED, e && e.message) || "That can't be done right now.");
-    return null;
-  }
+  const fightWas = store.state().fight;
+  const out = store.applyNow(op);
+  if (out.state.fight !== fightWas) saveFight(out.state.fight);
   sync();
   out.changed.forEach((cid) => {
     const r = recs.find((x) => x.id === cid);
@@ -459,6 +529,11 @@ function freshLog(cid) {
 // Two tabs (review R-B3): another tab's change refreshes this one
 window.addEventListener('storage', (e) => {
   if (pm || !e.key || e.key.indexOf(KEY) !== 0) return;
+  if (e.key === KEY + 'fight') {
+    store.setFight(readFight());
+    combatNotify();
+    return;
+  }
   if (e.key.indexOf(KEY + 'crawler.') === 0) {
     const id = e.key.slice((KEY + 'crawler.').length),
       i = recs.findIndex((r) => r.id === id);
@@ -578,7 +653,9 @@ function attackText(c, sk) {
 // ---------------------------------------------------------------- render
 function render() {
   const fk = focusKey();
+  combatPending();
   if (pm && pm.final) {
+    combatSync();
     html($('hdr'), headerHtml(null));
     html($('banner'), '');
     html($('tabs'), '');
@@ -593,11 +670,12 @@ function render() {
   html($('tabs'), tabsHtml(c));
   html(
     $('main'),
-    `<div class="view" ${tid('view-' + ui.tab)} id="view">${{ party: partyHtml, status: statusHtml, roll: rollHtml, log: logHtml, edit: editHtml }[ui.tab](c)}</div>`,
+    `<div class="view" ${tid('view-' + ui.tab)} id="view">${{ party: partyHtml, status: statusHtml, roll: rollHtml, kit: kitHtml, log: logHtml, edit: editHtml }[ui.tab](c)}</div>`,
   );
-  html($('sheet'), sheet && c ? sheetHtml(c) : '');
+  html($('sheet'), sheet && c ? sheetHtml(c) : kui.preview && c && ui.tab === 'kit' ? kitPreviewHtml(c) : '');
   hostPanels();
   lockControls();
+  combatSync();
   restoreFocus(fk);
 }
 // Which of several controls with one testid had focus: a panel control's own key, else its row's name
@@ -627,7 +705,7 @@ function restoreFocus(k) {
 function headerHtml(c) {
   const bad = pm ? !partyLive() : saveFailed || conflict;
   const chip = pm ? (partyLive() ? 'Live ✓' : 'Offline') : saveFailed || conflict ? 'Not saved!' : 'Saved ✓';
-  return `<div class="in"><div class="r1"><h1 ${tid('app-title')}>${c ? esc(dname(c)) : 'Party'}</h1><span class="sv${bad ? ' bad' : ''}" ${tid('save-state')}>${chip}</span></div>
+  return `<div class="in"><div class="r1"><h1 ${tid('app-title')}>${c ? esc(dname(c)) : 'Party'}</h1><span class="hb"><span class="sv${bad ? ' bad' : ''}" ${tid('save-state')}>${chip}</span>${combatButtonHtml()}</span></div>
   ${c ? `<div class="r1" ${tid('app-sub')}><small>#${esc(c.identity.no || '—')} · ${esc(c.identity.species || '—')} · ${esc(c.identity.size || '')}</small><small><b><span ${tid('status-level')}>Level ${c.state.level}</span> · <span ${tid('status-floor')}>Floor ${c.state.floor}</span></b></small></div>` : `<small>${recs.length} crawler${recs.length === 1 ? '' : 's'} ${pm ? 'in this party' : 'on this device'}</small>`}${pm && !pm.final ? partyBarHtml() : ''}</div>`;
 }
 function bannerHtml(c) {
@@ -635,7 +713,7 @@ function bannerHtml(c) {
   let h = '';
   if (saveFailed) {
     h += `<div class="ban" role="alert" ${tid('save-banner')}><b>This device can't save</b><p class="sm">${storageBlocked ? "Storage is blocked here, so crawlers from earlier visits can't be read either. " : ''}Changes last only until this page closes.${c ? ` Copy ${esc(sname(c))}'s export code now and paste it back in Party next time.` : ''}</p>
-    ${c ? `<label class="vh" for="sbc">Export code</label><textarea id="sbc" readonly ${tid('save-banner-code')}>${esc(P.exportCode(c))}</textarea><div class="row"><button class="btn pri" data-act="banner-copy" ${tid('save-banner-copy')}>Copy export code</button></div>` : ''}</div>`;
+    ${c ? `<label class="vh" for="sbc">Export code</label><textarea id="sbc" readonly ${tid('save-banner-code')}>${esc(exportOf(c))}</textarea><div class="row"><button class="btn pri" data-act="banner-copy" ${tid('save-banner-copy')}>Copy export code</button></div>` : ''}</div>`;
   }
   if (conflict)
     h += `<div class="ban" role="alert" ${tid('conflict-banner')}><b>Changed in another tab</b><p class="sm">${esc(conflict.name)} was changed or removed in another tab or window on this device. This tab's last change was not saved, so nothing was overwritten. Reload to see the latest.</p><div class="row"><button class="btn pri" data-act="conflict-reload" ${tid('conflict-reload')}>Reload</button></div></div>`;
@@ -650,12 +728,13 @@ function tabsHtml(c) {
     ['party', '☰', 'Party'],
     ['status', '♥', 'Status'],
     ['roll', '⬢', 'Roll'],
+    ['kit', '', 'Gear'],
     ['log', '≡', 'Log'],
     ['edit', '✎', 'Edit'],
   ];
   return T.map(
     ([k, i, l]) =>
-      `<button role="tab" aria-selected="${ui.tab === k}" data-act="tab" data-v="${k}" ${tid('tab-' + k)} ${!c && (k === 'status' || k === 'roll' || k === 'edit') ? 'disabled' : ''}><i aria-hidden="true">${i}</i>${l}</button>`,
+      `<button role="tab" aria-selected="${ui.tab === k}" data-act="tab" data-v="${k}" ${tid('tab-' + k)} ${!c && (k === 'status' || k === 'roll' || k === 'kit' || k === 'edit') ? 'disabled' : ''}><i aria-hidden="true"${i ? '' : ' class="ico-' + k + '"'}>${i}</i>${l}</button>`,
   ).join('');
 }
 
@@ -689,7 +768,7 @@ function partyHtml(c) {
     })
     .join('')}</div>${recs.some((r) => r.state.floor >= 2) ? '<div id="pop-host"></div>' : ''}</div>`;
   if (pm && !gm) return h + '</div>';
-  h += `<div class="col">${pm ? linksHtml() : ''}<div class="h4"><h2>Add crawlers</h2></div>
+  h += `<div class="col">${pm ? linksHtml() : ''}<div id="kit-slot"></div><div class="h4"><h2>Add crawlers</h2></div>
   <div class="fld"><label for="imp">Paste DCC5 or DCT1 codes</label><textarea class="inp${importMsg && importMsg.kind === 'error' ? ' err' : ''}" id="imp" data-live="importText" ${tid('import-code')} placeholder="DCC5.…" spellcheck="false" autocomplete="off">${esc(ui.importText)}</textarea><small class="mut sm">One or several, any order. ${pm ? 'They join this party for everyone.' : 'Codes stay on this device.'}</small></div>
   ${importMsg ? `<div class="msg${importMsg.kind === 'ok' ? ' okm' : ''}" data-kind="${importMsg.kind}" ${tid('import-msg')} role="status">${importMsg.html}</div>` : ''}
   ${importMsg && importMsg.warn ? `<div class="msg gm" ${tid('import-warn')}><b>Unfinished in the builder</b>, added anyway: ${importMsg.warn.map(esc).join('<br>')}</div>` : ''}
@@ -1733,8 +1812,16 @@ function openDamage(evade, logId, logDegree) {
     evade: evade || 'none',
     area: false,
   };
+  // A mob's rolled damage sent here from the combat board (spec M3-AC4) fills the amount once
+  const mh = ui.mobHit;
+  if (mh && mh.cid === c.id) {
+    ui.mobHit = null;
+    if (mh.amount !== null) sheet.amount = String(mh.amount);
+    if (DMG_TYPES.indexOf(mh.type) > 0) sheet.dtype = mh.type;
+  }
 }
 // The Evade chip for a degree: a natural 20 has the same outcome as an Amazing Success
+const DMG_TYPES = ['—', 'Bludgeoning', 'Piercing', 'Slashing', 'Fire', 'Ice', 'Electric', 'Necrotic', 'Other'];
 const evadeChip = (g) => (g === 'crit' ? 'amazing' : g);
 function dmgCalc(c) {
   const d = P.derive(c),
@@ -1842,7 +1929,7 @@ function sheetHtml(c) {
       ['major', 'Major Fail', '+Floor'],
       ['critfail', 'Natural 1', '×2'],
     ];
-    const types = ['—', 'Bludgeoning', 'Piercing', 'Slashing', 'Fire', 'Ice', 'Electric', 'Necrotic', 'Other'];
+    const types = DMG_TYPES;
     return `<div class="ov" data-act="ov"><div class="sh" role="dialog" aria-modal="true" aria-labelledby="shh" ${tid('sheet-damage')}><div class="ah"><h2 id="shh">Take damage</h2><span class="sv">${esc(sname(c))} · ${d.slotsNow}/10</span><button class="btn" data-act="sheet-close" ${tid('sheet-close')} aria-label="Close">✕</button></div><div class="pc">
     <div class="g2"><div class="fld"><label for="da">Amount</label><div class="stp"><button aria-label="Amount minus 1" data-act="dmg-step" data-d="-1" ${tid('dmg-minus')}>−</button><input id="da" inputmode="numeric" data-live="sheet.amount" ${tid('dmg-amount')} value="${esc(s.amount)}"><button aria-label="Amount plus 1" data-act="dmg-step" data-d="1" ${tid('dmg-plus')}>+</button></div></div>
     <div class="fld"><label for="dt">Type</label><select class="inp" id="dt" data-live="sheet.dtype" ${tid('dmg-type')}>${types.map((t) => `<option${s.dtype === t ? ' selected' : ''}>${t}</option>`).join('')}</select></div></div>
@@ -1984,6 +2071,7 @@ function editHtml(c) {
     <button class="u-rmx btn" aria-label="Remove ${esc(s.n)}" data-act="skill-remove" data-name="${esc(s.n)}" ${tid('edit-skill-remove')}>✕</button></div>`;
     })
     .join('')}</div>
+  ${advHtml(c)}${!pm || isGm() ? lvlHtml(c) : ''}
   <div class="card"><div class="h4"><h3>Add a skill</h3></div>
   ${st.untried.length ? `<div class="chips"><span class="sm mut">Tried untrained:</span>${st.untried.map((n) => `<button class="ch ai" data-act="untried" data-name="${esc(n)}" ${tid('untried-chip')}>${esc(n)}</button>`).join('')}</div>` : ''}
   <div class="fld"><label for="asn">Skill or spell</label><input class="inp" id="asn" list="askl" data-live="addSkill.name" ${tid('add-skill-name')} value="${esc(ui.addSkill.name)}" maxlength="60" autocomplete="off"><datalist id="askl">${R.SKILL_NAMES.concat(
@@ -1996,7 +2084,7 @@ function editHtml(c) {
   <button class="btn pri" data-act="add-skill" ${tid('add-skill-go')}>Add${ui.addSkill.name ? ' ' + esc(ui.addSkill.name) : ''} at Rank ${esc(ui.addSkill.rank || '1')}</button></div>
   <button class="btn col" data-act="undo" ${tid('edit-undo')} ${last ? '' : 'disabled'}>Undo<small>${last ? esc(last.label) : 'nothing yet'}</small></button>
   <div class="h4"><h3>Move ${esc(sname(c))} to another device</h3></div>
-  <div class="fld"><label for="exc">Export code</label><textarea class="inp" id="exc" readonly ${tid('export-code')}>${esc(P.exportCode(c))}</textarea></div>
+  <div class="fld"><label for="exc">Export code</label><textarea class="inp" id="exc" readonly ${tid('export-code')}>${esc(exportOf(c))}</textarea></div>
   <div class="row"><button class="btn pri" data-act="export-copy" ${tid('export-copy')}>Copy</button>${ui.exportMsg ? `<span class="sm" ${tid('export-msg')} role="status">${esc(ui.exportMsg)}</span>` : ''}</div>
   <p class="sm mut">Carries stats, skills, health, mana, AI Favor, DR, standing, ticks, tried-untrained and reminders. The roll log stays here. On the new device: Party → paste.</p>
   ${pm && !isGm() ? '' : ui.removeAsk ? `<div class="card warn"><p><b>Remove ${esc(dname(c))} and their roll log from ${pm ? 'the party' : 'this device'}?</b> This can't be undone; copy the export code first if unsure.</p><div class="g2"><button class="btn red" data-act="remove-confirm" ${tid('remove-confirm')}>Remove</button><button class="btn" data-act="remove-cancel" ${tid('remove-cancel')}>Cancel</button></div></div>` : `<button class="btn red" data-act="remove" ${tid('remove-crawler')}>Remove ${esc(sname(c))} from ${pm ? 'the party' : 'this device'}…</button>`}
@@ -2120,11 +2208,490 @@ function logHtml() {
   ${all.length ? `<div class="lg">${all.map((e) => DCCFeedView.rowHtml(e, 'log-row')).join('')}</div>` : `<p class="msg gm" ${tid('log-empty')}>No rolls yet.</p>`}`;
 }
 
+// ---------------------------------------------------------------- 7 gear, advancement and loot (spec K2, docs/KIT-UI.md)
+// Every change is a K op through doOp (LocalStore here, the party store in a party), so undo, ver and the log work as
+// for every other change. Refusals show in words in kit-msg, adv-msg or lvl-msg (never only a toast).
+const SLOT_LABEL = {
+  head: 'Head',
+  torso: 'Torso',
+  hands: 'Hands',
+  held1: 'Held 1',
+  held2: 'Held 2',
+  legs: 'Legs',
+  feet: 'Feet',
+  face: 'Face',
+  neck: 'Neck',
+  waist: 'Waist',
+  ring: 'Ring',
+  other: 'Other',
+};
+const HELD = ['held1', 'held2'];
+const capWord = (t) => (t ? t.charAt(0).toUpperCase() + t.slice(1) : '');
+const kui = {
+  cid: null,
+  msg: '',
+  preview: null, // { type: 'equip' | 'give', itemId, slot, to }
+  add: { name: '', kind: 'gear', qty: '1' },
+  code: '',
+  adv: null, // the last check's result for this crawler: { rolls, learned }
+  advMsg: '',
+  advLearn: '',
+  advAsk: null, // typed dice asked for: { when, names, vals }
+  lvl: { reason: 'hours', n: '1', boss: '1', adjust: '0', d2: false, all: false },
+  lvlMsg: null,
+};
+// Messages, the open preview and the last check's rows belong to one crawler
+function kitFor(c) {
+  if (!c || kui.cid === c.id) return;
+  Object.assign(kui, {
+    cid: c.id,
+    msg: '',
+    preview: null,
+    code: '',
+    adv: null,
+    advMsg: '',
+    advLearn: '',
+    advAsk: null,
+    lvlMsg: null,
+  });
+}
+const kitOf = (c) => c.kit || DCCKit.empty();
+const isWorn = (at) => !!own(SLOT_LABEL, at);
+// A refusal code in words, by op (docs/KIT-UI.md: kit-msg, adv-msg, lvl-msg)
+function kitRefusal(op, code, c) {
+  if (code === null || code === undefined) return 'Not saved: this crawler changed in another tab.';
+  const t = op.type;
+  if (code === 'cap') {
+    if (t === 'stow' || t === 'hotSpell') return 'Hotlist is full';
+    if (t === 'equip') return 'No room: at most 10 accessories, and one belt (waist)';
+    if (t === 'itemGive') return "The other crawler's kit is full (100 items)";
+    if (t === 'advance') return 'The sheet already holds 100 skills';
+    return 'The kit is full (100 items)';
+  }
+  if (code === 'invalid') {
+    if (t === 'itemAdd') return op.code !== undefined ? 'Not a valid item code' : 'That item is not valid';
+    if (t === 'equip') return "That item doesn't go in that slot";
+    if (t === 'itemUse')
+      return c && c.state.inCombat && c.state.actions < 1 ? 'No actions left this round' : "That item can't be used";
+    if (t === 'wealth') return 'That would go below 0 or past the cap';
+    if (t === 'advance') return 'Nothing ticked to check';
+    if (t === 'levelUp') return 'No level to add (Level 99 is the most)';
+    if (t === 'hotSpell') return 'That spell is not on the sheet';
+    return "That can't be done";
+  }
+  if (code === 'not_found')
+    return t === 'itemGive' || t === 'levelUp' ? 'That crawler is no longer here' : 'That item is gone';
+  if (code === 'forbidden') return "That isn't yours to change";
+  if (code === 'stale') return 'Changed on another device first: check it and try again';
+  if (code === 'mana' || code === 'dying') return own(REFUSED, code);
+  return "That can't be done right now";
+}
+function kitSend(area, op, ok) {
+  const c = cur();
+  const set = (t, kind) => {
+    if (area === 'kit') kui.msg = t;
+    else if (area === 'adv') kui.advMsg = t;
+    else kui.lvlMsg = t ? { kind, t } : null;
+  };
+  set('');
+  doOp(
+    op,
+    (out) => {
+      if (ok) ok((out && out.result) || {});
+    },
+    (code) => set(kitRefusal(op, code, c), 'error'),
+    true,
+  );
+}
+
+function kitHtml(c) {
+  kitFor(c);
+  const k = kitOf(c),
+    L = DCCKit.LIMITS,
+    hot = DCCKit.hotlist(c),
+    full = hot.length >= L.hotlist,
+    notes = DCCKit.notes(c),
+    others = recs.some((r) => r.id !== c.id),
+    acc = k.items.filter((e) => DCCKit.ACCESSORY_SLOTS.indexOf(e.at) >= 0),
+    spells = c.skills.filter((s) => s.kind === 'Spell');
+  const money = (f, label) =>
+    `<div class="fld"><label for="kit-${f}">${label}</label><div class="stp"><button aria-label="${label} minus 1" data-act="kit-w" data-f="${f}" data-d="-1" ${tid('kit-' + f + '-minus')}${k[f] <= 0 ? ' disabled' : ''}>−</button><input id="kit-${f}" inputmode="numeric" data-kitw="${f}" ${tid('kit-' + f)} value="${k[f]}"><button aria-label="${label} plus 1" data-act="kit-w" data-f="${f}" data-d="1" ${tid('kit-' + f + '-plus')}${k[f] >= L[f] ? ' disabled' : ''}>+</button></div></div>`;
+  const slotRow = (slot, e) =>
+    `<div class="li kslot" ${tid('kit-slot')} data-slot="${slot}"><span class="sm mut">${SLOT_LABEL[slot]}</span><strong>${e ? esc(e.item.name) : '<span class="mut">Empty</span>'}</strong></div>`;
+  const itemRow = (e) => {
+    const it = e.item,
+      tier = (DCCLibrary.TIERS.find((x) => x.id === it.tier) || { name: it.tier }).name,
+      where = e.at === 'pack' ? 'Pack' : e.at === 'hot' ? 'Hotlist' : 'Worn: ' + (own(SLOT_LABEL, e.at) || e.at),
+      meta = [
+        tier,
+        capWord(it.kind),
+        where,
+        e.qty > 1 ? '×' + e.qty : '',
+        it.uses > 0 && e.left !== undefined ? `${e.left}/${it.uses} uses left` : '',
+      ].filter(Boolean),
+      n = esc(it.name),
+      dis = (ok) => (ok ? '' : ' disabled'),
+      b = (a, label, ok) =>
+        `<button class="btn" data-act="kit-${a}" data-id="${esc(e.id)}" aria-label="${label} ${n}" ${tid('kit-item-' + a)}${dis(ok)}>${label}</button>`;
+    const canEquip = it.slot !== 'none' && (HELD.indexOf(it.slot) >= 0 || e.at !== it.slot),
+      canUse = it.kind === 'consumable' || it.kind === 'scroll' || it.uses > 0;
+    return `<div class="li kit-it" ${tid('kit-item')} data-id="${esc(e.id)}"><div><strong>${n}</strong><span class="sm mut">${meta.map(esc).join(' · ')}</span>${e.note ? `<span class="sm">${esc(e.note)}</span>` : ''}</div>
+    <div class="kacts">${b('equip', 'Equip', canEquip)}${b('hot', 'Hotlist', e.at !== 'hot' && !full)}${b('pack', 'Pack', e.at !== 'pack')}${b('use', 'Use', canUse)}${b('give', 'Give', others)}${b('drop', 'Drop', true)}</div></div>`;
+  };
+  return `<div class="cols"><div class="col"><div class="panel-h"><h2>Gear · ${esc(sname(c))}</h2><span class="sv">Only worn gear changes numbers</span></div>
+  ${kui.msg ? `<div class="msg" role="alert" ${tid('kit-msg')}>${esc(kui.msg)}</div>` : ''}
+  <div class="g2">${money('gold', 'Gold')}${money('junk', 'Junk')}</div>
+  <div class="card"><div class="h4"><h3 ${tid('kit-hot-count')}>Hotlist ${hot.length}/${L.hotlist}</h3></div>
+  ${hot.length ? `<div class="chips">${hot.map((x) => (x.type === 'item' ? `<span class="ch ai" ${tid('kit-hot')} data-id="${esc(x.id)}">${esc(x.name)}</span>` : `<span class="ch" ${tid('kit-hot')} data-name="${esc(x.name)}">${esc(x.name)}</span>`)).join('')}</div>` : '<p class="sm mut">Nothing on the Hotlist yet.</p>'}
+  ${
+    spells.length
+      ? `<span class="lbl">Spells on the Hotlist</span><div class="chips">${spells
+          .map((s) => {
+            const on = k.spells.indexOf(s.n) >= 0;
+            return `<button class="tg" aria-pressed="${on}" data-act="kit-spell" data-name="${esc(s.n)}" ${tid('kit-spell-hot')}${!on && full ? ' disabled' : ''}>${esc(s.n)}</button>`;
+          })
+          .join('')}</div>`
+      : ''
+  }</div>
+  <div class="card"><div class="h4"><h3>Gear slots</h3><span class="sm mut" ${tid('kit-acc-count')}>Accessories ${acc.length}/${L.accessories}</span></div>
+  <div class="ls">${DCCKit.SINGLE_SLOTS.map((s) =>
+    slotRow(
+      s,
+      k.items.find((e) => e.at === s),
+    ),
+  ).join('')}${acc.map((e) => slotRow(e.at, e)).join('')}</div></div>
+  ${notes.length ? `<div class="card"><div class="h4"><h3>Gear notes</h3></div><ul class="kls">${notes.map((t) => `<li ${tid('kit-note')}>${esc(t)}</li>`).join('')}</ul></div>` : ''}
+  </div><div class="col">
+  <div class="h4"><h3>Carried (${k.items.length})</h3></div>
+  ${k.items.length ? `<div class="ls">${k.items.map(itemRow).join('')}</div>` : `<p class="msg gm" ${tid('kit-empty')}>Nothing carried yet</p>`}
+  <div class="card"><div class="h4"><h3>Add an item</h3><span class="sm mut">Bronze tier</span></div>
+  <div class="fld"><label for="kan">Item name</label><input class="inp" id="kan" data-kv="add.name" ${tid('kit-add-name')} value="${esc(kui.add.name)}" maxlength="60" autocomplete="off"></div>
+  <div class="g2"><div class="fld"><label for="kak">Kind</label><select class="inp" id="kak" data-kv="add.kind" ${tid('kit-add-kind')}>${DCCLibrary.ITEM_KINDS.map((x) => `<option value="${x}"${kui.add.kind === x ? ' selected' : ''}>${capWord(x)}</option>`).join('')}</select></div>
+  <div class="fld"><label for="kaq">How many</label><input class="inp" id="kaq" inputmode="numeric" data-kv="add.qty" ${tid('kit-add-qty')} value="${esc(kui.add.qty)}"></div></div>
+  <button class="btn pri" data-act="kit-add" ${tid('kit-add-go')}>Add to the pack</button>
+  <div class="fld"><label for="kac">Or paste an item share code</label><input class="inp" id="kac" data-kv="code" ${tid('kit-add-code')} value="${esc(kui.code)}" placeholder="DIT1.…" spellcheck="false" autocomplete="off"></div>
+  <button class="btn" data-act="kit-code" ${tid('kit-add-code-go')}>Add from the code</button></div>
+  </div></div>`;
+}
+// What giving an item away does to the sheet: unequipping it first (a pack or Hotlist item changes nothing)
+function giveEffects(c, itemId) {
+  const e = kitOf(c).items.find((i) => i.id === itemId);
+  if (!e || !isWorn(e.at)) return [];
+  const x = { r: clone(c), s: { version: 0 }, ids: { n: 0 }, result: {}, cid: c.id };
+  try {
+    DCCKit.apply(x, { type: 'stow', itemId, to: 'pack' }, {});
+  } catch (err) {
+    return [];
+  }
+  const r = x.r,
+    out = [];
+  R.STATS.forEach((t) => {
+    if (c.stats[t].enh !== r.stats[t].enh) out.push(`${t} enhanced ${c.stats[t].enh} → ${r.stats[t].enh}`);
+  });
+  if (c.state.dr !== r.state.dr) out.push(`DR ${c.state.dr} → ${r.state.dr}`);
+  if (c.state.mana !== r.state.mana) out.push(`Mana ${c.state.mana} → ${r.state.mana}`);
+  Object.keys(Object.assign({}, c.attacks, r.attacks)).forEach((n) => {
+    const a = own(c.attacks, n),
+      b = own(r.attacks, n);
+    if (JSON.stringify(a) === JSON.stringify(b)) return;
+    out.push(b ? `${n}: die ${(a && a.die) || 'not set'} → ${b.die || 'not set'}` : `${n}: back to its own die`);
+  });
+  return out;
+}
+function kitPreviewHtml(c) {
+  const p = kui.preview,
+    e = kitOf(c).items.find((i) => i.id === p.itemId);
+  if (!e) {
+    kui.preview = null;
+    return '';
+  }
+  const others = recs.filter((r) => r.id !== c.id);
+  if (p.type === 'give' && !others.some((r) => r.id === p.to)) p.to = others[0] ? others[0].id : '';
+  const lines = p.type === 'equip' ? DCCKit.effects(c, e.id, p.slot) : giveEffects(c, e.id);
+  const held = p.type === 'equip' && HELD.indexOf(e.item.slot) >= 0;
+  return `<div class="ov" data-act="kit-ov"><div class="sh" role="dialog" aria-modal="true" aria-labelledby="kph" ${tid('kit-preview')}><div class="ah"><h2 id="kph">${p.type === 'equip' ? 'Equip' : 'Give away'}</h2><button class="btn" data-act="kit-cancel" aria-label="Close">✕</button></div><div class="pc">
+  <p><strong>${esc(e.item.name)}</strong>${e.qty > 1 && p.type === 'equip' ? ' (one of ' + e.qty + ')' : e.qty > 1 ? ' ×' + e.qty : ''}</p>
+  ${
+    held
+      ? `<div class="fld"><label for="ksp">Which hand</label><select class="inp" id="ksp" data-kv="preview.slot" ${tid('kit-slot-pick')}>${HELD.filter(
+          (s) => s !== e.at,
+        )
+          .map((s) => `<option value="${s}"${p.slot === s ? ' selected' : ''}>${SLOT_LABEL[s]}</option>`)
+          .join('')}</select></div>`
+      : ''
+  }
+  ${p.type === 'give' ? `<div class="fld"><label for="kgt">Give to</label><select class="inp" id="kgt" data-kv="preview.to" ${tid('kit-give-to')}>${others.map((r) => `<option value="${esc(r.id)}"${p.to === r.id ? ' selected' : ''}>${esc(sname(r))}</option>`).join('')}</select></div>` : ''}
+  <div class="h4"><h3>Sheet changes</h3></div>
+  <ul class="kls">${(lines.length ? lines : ['No sheet changes']).map((t) => `<li ${tid('kit-preview-line')}>${esc(t)}</li>`).join('')}</ul>
+  <div class="g2"><button class="btn pri" data-act="kit-ok" ${tid('kit-preview-ok')}>OK</button><button class="btn" data-act="kit-cancel" ${tid('kit-preview-cancel')}>Cancel</button></div></div></div></div>`;
+}
+function kitWealthTo(f, raw) {
+  const c = cur();
+  if (!c || (f !== 'gold' && f !== 'junk')) return;
+  const was = kitOf(c)[f],
+    v = clamp(toInt(raw, was), 0, DCCKit.LIMITS[f]);
+  if (v !== was) kitSend('kit', { type: 'wealth', cid: c.id, field: f, delta: v - was });
+}
+// The gear tab's actions; true when `a` was one of them
+function kitAct(a, ds) {
+  const c = cur();
+  if (!c) return false;
+  kitFor(c);
+  const e = kitOf(c).items.find((i) => i.id === ds.id);
+  switch (a) {
+    case 'kit-w': {
+      const f = ds.f,
+        was = kitOf(c)[f],
+        v = clamp(was + +ds.d, 0, DCCKit.LIMITS[f]);
+      if (v !== was) kitSend('kit', { type: 'wealth', cid: c.id, field: f, delta: v - was });
+      return true;
+    }
+    case 'kit-spell':
+      kitSend('kit', { type: 'hotSpell', cid: c.id, name: ds.name, on: kitOf(c).spells.indexOf(ds.name) < 0 });
+      return true;
+    case 'kit-equip':
+      if (e) {
+        const slot =
+          HELD.indexOf(e.item.slot) >= 0
+            ? e.at === e.item.slot
+              ? HELD.find((s) => s !== e.at)
+              : e.item.slot
+            : e.item.slot;
+        kui.msg = '';
+        kui.preview = { type: 'equip', itemId: e.id, slot };
+      }
+      return true;
+    case 'kit-give':
+      if (e) {
+        const to = recs.find((r) => r.id !== c.id);
+        kui.msg = '';
+        kui.preview = { type: 'give', itemId: e.id, to: to ? to.id : '' };
+      }
+      return true;
+    case 'kit-hot':
+    case 'kit-pack':
+      if (e) kitSend('kit', { type: 'stow', cid: c.id, itemId: e.id, to: a === 'kit-hot' ? 'hot' : 'pack' });
+      return true;
+    case 'kit-use':
+      if (e)
+        kitSend('kit', { type: 'itemUse', cid: c.id, itemId: e.id }, () =>
+          toast((e.item.kind === 'scroll' ? 'Cast ' : 'Used ') + e.item.name),
+        );
+      return true;
+    case 'kit-drop':
+      if (e) kitSend('kit', { type: 'itemRemove', cid: c.id, itemId: e.id });
+      return true;
+    case 'kit-ok': {
+      const p = kui.preview;
+      kui.preview = null;
+      if (!p) return true;
+      if (p.type === 'equip') kitSend('kit', { type: 'equip', cid: c.id, itemId: p.itemId, slot: p.slot });
+      else if (p.to) {
+        const to = recs.find((r) => r.id === p.to);
+        kitSend('kit', { type: 'itemGive', cid: c.id, itemId: p.itemId, to: p.to }, () =>
+          toast('Given to ' + (to ? sname(to) : 'them')),
+        );
+      }
+      return true;
+    }
+    case 'kit-cancel':
+      kui.preview = null;
+      return true;
+    case 'kit-add': {
+      const name = String(kui.add.name || '')
+        .trim()
+        .slice(0, 60);
+      if (!name) {
+        kui.msg = 'Type the item name first';
+        return true;
+      }
+      const qty = clamp(toInt(kui.add.qty, 1), 1, DCCKit.LIMITS.qty);
+      const kind = DCCLibrary.ITEM_KINDS.indexOf(kui.add.kind) >= 0 ? kui.add.kind : 'gear';
+      kitSend('kit', { type: 'itemAdd', cid: c.id, item: { v: 1, name, kind, tier: 'bronze' }, qty }, () => {
+        kui.add = { name: '', kind, qty: '1' };
+      });
+      return true;
+    }
+    case 'kit-code': {
+      const code = String(kui.code || '').trim();
+      const d = code ? DCCLibrary.decode(code) : { ok: false };
+      if (!d.ok || d.kind !== 'item') {
+        kui.msg = 'Not a valid item code';
+        return true;
+      }
+      kitSend('kit', { type: 'itemAdd', cid: c.id, code }, () => {
+        kui.code = '';
+      });
+      return true;
+    }
+    case 'adv':
+      advGo(c, ds.v === 'floor' ? 'floor' : 'session');
+      return true;
+    case 'adv-typed-go':
+      advTypedGo(c);
+      return true;
+    case 'lvl-go':
+      lvlGo(c);
+      return true;
+    default:
+      return false;
+  }
+}
+
+// Advance (spec K decisions, doc 02 section 8): the checks, the Learn picker and the last check's rows
+const advLearnable = (c) => c.state.floor <= 2;
+function advRolled(c, when) {
+  return c.skills
+    .filter((s) => s.tick && s.kind !== 'Passive' && (when === 'floor' || s.rk <= 4) && s.rk < 15)
+    .map((s) => s.n);
+}
+function advGo(c, when, typed) {
+  kui.advMsg = '';
+  const learn = when === 'session' && advLearnable(c) && kui.advLearn ? kui.advLearn : undefined;
+  const ticked = c.skills.some((s) => s.tick && s.kind !== 'Passive' && (when === 'floor' || s.rk <= 4));
+  if (!ticked && !learn) {
+    kui.advAsk = null;
+    kui.advMsg = 'Nothing ticked to check';
+    return;
+  }
+  if (rs.typed && !typed) {
+    const names = advRolled(c, when);
+    if (names.length) {
+      kui.advAsk = { when, names, vals: {} };
+      return;
+    }
+  }
+  const op = { type: 'advance', cid: c.id, when };
+  if (learn !== undefined) op.learn = learn;
+  if (typed) op.typed = typed;
+  kitSend('adv', op, (r) => {
+    kui.adv = { rolls: r.rolls || [], learned: r.learned || null };
+    kui.advAsk = null;
+    kui.advLearn = '';
+  });
+}
+function advTypedGo(c) {
+  const ask = kui.advAsk;
+  if (!ask) return;
+  const typed = {};
+  for (const n of ask.names) {
+    const v = toInt(own(ask.vals, n), NaN);
+    if (!(v >= 1 && v <= 20)) {
+      kui.advMsg = `A d20 shows 1 to 20: type ${n}'s roll`;
+      return;
+    }
+    Object.defineProperty(typed, n, { value: v, enumerable: true, writable: true, configurable: true });
+  }
+  advGo(c, ask.when, typed);
+}
+function advHtml(c) {
+  kitFor(c);
+  const ask = kui.advAsk,
+    st = c.state;
+  if (kui.advLearn && st.untried.indexOf(kui.advLearn) < 0) kui.advLearn = '';
+  const rows = [];
+  if (kui.adv) {
+    kui.adv.rolls.forEach((o) =>
+      rows.push([
+        o.n,
+        o.up ? `${o.n} ${o.rk} → ${o.rk + 1} (rolled ${o.roll})` : `${o.n} stays ${o.rk} (rolled ${o.roll})`,
+      ]),
+    );
+    if (kui.adv.learned) rows.push([kui.adv.learned, `Learned ${kui.adv.learned} (rank 1)`]);
+  }
+  return `<div class="card"><div class="h4"><h3>Advance</h3><span class="sm mut">Ticked skills roll a d20: the rank or more adds 1</span></div>
+  ${advLearnable(c) ? `<div class="fld"><label for="advl">Learn a skill tried untrained (rank 1, session check)</label><select class="inp" id="advl" data-kv="advLearn" ${tid('adv-learn')}><option value="">None</option>${st.untried.map((n) => `<option value="${esc(n)}"${kui.advLearn === n ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select></div>` : ''}
+  <div class="g2"><button class="btn pri" data-act="adv" data-v="session" ${tid('adv-session')}>Session check (ranks 1–4)</button><button class="btn" data-act="adv" data-v="floor" ${tid('adv-floor')}>Floor check (all ranks)</button></div>
+  ${ask ? `<div class="card gold"><span class="lbl">Type a d20 for each skill</span><div class="g2">${ask.names.map((n, i) => `<div class="fld"><label for="advt${i}">${esc(n)} d20</label><input class="inp" id="advt${i}" inputmode="numeric" data-kv="advTyped" data-name="${esc(n)}" ${tid('adv-typed')} value="${esc(own(ask.vals, n) || '')}"></div>`).join('')}</div><button class="btn pri" data-act="adv-typed-go" ${tid('adv-typed-go')}>Use these dice</button></div>` : ''}
+  ${kui.advMsg ? `<div class="msg" role="alert" ${tid('adv-msg')}>${esc(kui.advMsg)}</div>` : ''}
+  ${rows.length ? `<ul class="kls">${rows.map(([n, t]) => `<li ${tid('adv-row')} data-name="${esc(n)}">${esc(t)}</li>`).join('')}</ul>` : ''}</div>`;
+}
+
+// Level up (GM only; this device counts as the GM): one crawler, or the whole party
+const LVL_TEXT = {
+  hours: 'Two hours of play (+1)',
+  quest: 'Quest (+N)',
+  boss: 'Boss (+tier)',
+  kill: 'Kill (1d6 + adjustment)',
+  grind: 'Grind (+1)',
+  other: 'Other (+N)',
+};
+function lvlHtml(c) {
+  const v = kui.lvl,
+    why = v.reason,
+    m = kui.lvlMsg;
+  const n =
+    why === 'quest' || why === 'other'
+      ? `<div class="fld"><label for="lvn">Levels to add (1–15)</label><input class="inp" id="lvn" inputmode="numeric" data-kv="lvl.n" ${tid('lvl-n')} value="${esc(v.n)}"></div>`
+      : why === 'boss'
+        ? `<div class="fld"><label for="lvn">Boss tier</label><select class="inp" id="lvn" data-kv="lvl.boss" ${tid('lvl-n')}>${DCCKit.BOSS_TIERS.map((t) => `<option value="${t.n}"${String(t.n) === v.boss ? ' selected' : ''}>${t.n} ${esc(t.name)}</option>`).join('')}</select></div>`
+        : '';
+  return `<div class="card"><div class="h4"><h3>Level up</h3><span class="sm mut">GM only</span></div>
+  <div class="g2"><div class="fld"><label for="lvr">Reason</label><select class="inp" id="lvr" data-kv="lvl.reason" ${tid('lvl-reason')}>${DCCKit.LEVEL_REASONS.map((r) => `<option value="${r}"${why === r ? ' selected' : ''}>${LVL_TEXT[r] || r}</option>`).join('')}</select></div>${n}
+  ${why === 'kill' ? `<div class="fld"><label for="lva">Adjustment for the level gap (−15 to 15)</label><input class="inp" id="lva" inputmode="numeric" data-kv="lvl.adjust" ${tid('lvl-adjust')} value="${esc(v.adjust)}"></div>` : ''}</div>
+  ${why === 'grind' ? `<label class="kchk"><input type="checkbox" data-kv="lvl.d2" ${tid('lvl-d2')}${v.d2 ? ' checked' : ''}> Roll 1d2 for the lowest level</label>` : ''}
+  <label class="kchk"><input type="checkbox" data-kv="lvl.all" ${tid('lvl-all')}${v.all ? ' checked' : ''}> Whole party (${recs.length})</label>
+  <button class="btn gold" data-act="lvl-go" ${tid('lvl-go')}>${v.all ? 'Level up the party' : 'Level up ' + esc(sname(c))}</button>
+  ${m ? `<div class="msg${m.kind === 'ok' ? ' okm' : ''}" role="${m.kind === 'ok' ? 'status' : 'alert'}" data-kind="${m.kind}" ${tid('lvl-msg')}>${esc(m.t)}</div>` : ''}</div>`;
+}
+function lvlGo(c) {
+  const v = kui.lvl,
+    why = DCCKit.LEVEL_REASONS.indexOf(v.reason) >= 0 ? v.reason : 'hours',
+    cids = v.all ? recs.map((r) => r.id).slice(0, 12) : [c.id],
+    op = { type: 'levelUp', cids, reason: why };
+  if (why === 'quest' || why === 'other') op.n = clamp(toInt(v.n, 1), 1, 15);
+  if (why === 'boss') op.n = clamp(toInt(v.boss, 1), 1, 6);
+  if (why === 'kill') op.adjust = clamp(toInt(v.adjust, 0), -15, 15);
+  if (why === 'grind') op.d2 = !!v.d2;
+  kitSend('lvl', op, (r) => {
+    const t = cids
+      .map((id) => {
+        const x = recs.find((y) => y.id === id);
+        return x ? `${sname(x)} Level ${own(r.level || {}, id) || x.state.level}` : '';
+      })
+      .filter(Boolean)
+      .join(', ');
+    kui.lvlMsg = { kind: 'ok', t };
+  });
+}
+// The fields of the gear, advance and level screens: kept in kui as typed (true when the screen needs redrawing)
+function kitInput(el) {
+  const k = el.dataset.kv,
+    v = el.type === 'checkbox' ? el.checked : el.value;
+  if (k === 'advTyped') {
+    if (kui.advAsk)
+      Object.defineProperty(kui.advAsk.vals, el.dataset.name, {
+        value: v,
+        enumerable: true,
+        writable: true,
+        configurable: true,
+      });
+    return false;
+  }
+  const [a, b] = k.split('.');
+  if (b) {
+    const o = a === 'preview' ? kui.preview : own(kui, a);
+    if (o && typeof o === 'object') o[b] = v;
+  } else if (a === 'code' || a === 'advLearn') kui[a] = v;
+  if (a === 'add' || a === 'code') kui.msg = '';
+  return a === 'preview' || k === 'lvl.reason' || k === 'lvl.all';
+}
+
 // ---------------------------------------------------------------- events
 function act(a, el) {
   const c = cur(),
     ds = el.dataset;
-  if (partyAct(a, ds)) return;
+  if (partyAct(a, ds) || combatAct(a)) return;
+  if (a === 'kit-ov') {
+    if (el !== evTarget) return;
+    kui.preview = null;
+    render();
+    return;
+  }
+  if (/^(kit-|adv|lvl-)/.test(a) && kitAct(a, ds)) {
+    render();
+    return;
+  }
   // Healing or resting a dead crawler asks first: the GM has the final word (lead decision, review R-B19)
   const heals = a === 'heal-apply' || a === 'rest';
   if (heals && c && c.state.dead && !ui.reviveOk) {
@@ -2137,6 +2704,8 @@ function act(a, el) {
       if (el.disabled) return;
       ui.tab = ds.v;
       ui.removeAsk = false;
+      kui.preview = null;
+      if (ds.v === 'party' && kitPanel()) kitPanel().refresh();
       saveUi();
       window.scrollTo(0, 0);
       break;
@@ -2476,13 +3045,19 @@ function act(a, el) {
       addSkill();
       break;
     case 'export-copy':
-      copyText(P.exportCode(c), $('exc')).then((m) => {
+      if (!exportOf(c)) {
+        ui.exportMsg = TOO_BIG;
+        render();
+        return;
+      }
+      copyText(exportOf(c), $('exc')).then((m) => {
         ui.exportMsg = m;
         render();
       });
       return;
     case 'banner-copy':
-      copyText(P.exportCode(c), $('sbc')).then((m) => toast(m));
+      if (!exportOf(c)) toast(TOO_BIG);
+      else copyText(exportOf(c), $('sbc')).then((m) => toast(m));
       return;
     case 'remove':
       ui.removeAsk = true;
@@ -2541,6 +3116,10 @@ document.addEventListener('click', (e) => {
 });
 // Live fields: update the model; redraw only the readouts that depend on them
 document.addEventListener('input', (e) => {
+  if (e.target.dataset && e.target.dataset.kv) {
+    if (kitInput(e.target)) render();
+    return;
+  }
   const el = e.target,
     k = el.dataset && el.dataset.live;
   if (!k) return;
@@ -2597,7 +3176,10 @@ document.addEventListener('input', (e) => {
 document.addEventListener('change', (e) => {
   const el = e.target,
     ds = el.dataset || {};
-  if (ds.edit) {
+  if (ds.kitw) {
+    kitWealthTo(ds.kitw, el.value);
+    render();
+  } else if (ds.edit) {
     editField(ds.edit, el.value);
     render();
   } else if (ds.stat) {
@@ -2694,7 +3276,7 @@ const PARTY_REFUSED = {
   forbidden: "That isn't yours to change.",
   invalid: "That can't be done right now.",
 };
-function partyOp(op, then, fail) {
+function partyOp(op, then, fail, quiet) {
   if (!partyLive()) {
     toast('Not connected: wait for Live, then try again.');
     if (fail) fail(null);
@@ -2712,9 +3294,9 @@ function partyOp(op, then, fail) {
         const r = recs.find((x) => x.id === op.cid);
         pm.stale = { name: r ? sname(r) : 'That crawler' };
       } else if (code === 'rate') pm.rate = true;
-      else if (code !== 'dropped' && code !== 'closed' && code !== 'busy')
+      else if (!quiet && code !== 'dropped' && code !== 'closed' && code !== 'busy')
         toast(own(PARTY_REFUSED, code) || own(REFUSED, code) || "That can't be done right now.");
-      if (fail) fail(e);
+      if (fail) fail(quiet ? code || 'invalid' : e);
       render();
     },
   );
@@ -2726,8 +3308,14 @@ function partyChanged() {
   const st = pm.store.status();
   if (PARTY_FINAL.indexOf(st) >= 0) partyFinal(st);
   sync();
+  combatNotify();
   const a = document.activeElement;
-  if (a && a.dataset && (a.dataset.edit || a.dataset.stat || a.dataset.rank || a.dataset.cw)) renderLater = true;
+  if (
+    a &&
+    a.dataset &&
+    (a.dataset.edit || a.dataset.stat || a.dataset.rank || a.dataset.cw || a.dataset.kitw || a.dataset.kv)
+  )
+    renderLater = true;
   else render();
 }
 document.addEventListener('focusout', () => {
@@ -2801,6 +3389,7 @@ async function startParty() {
     const invite = base + '#join=' + r.json.inviteSecret;
     storeInvite(id, invite);
     history.pushState(null, '', '/p/' + id);
+    rememberTracker();
     pm = newPm(id);
     pm.gmLink = base + '#gm=' + r.json.gmSecret;
     pm.invite = invite;
@@ -3085,6 +3674,8 @@ const FREE_ACTS = new Set([
   'cw-stat',
   'cw-range',
   'show-toggle',
+  'kit-cancel',
+  'kit-ov',
 ]);
 const PARTY_VIEW_OPS = new Set([
   'claim',
@@ -3116,12 +3707,180 @@ function lockControls() {
     });
 }
 
+// ---------------------------------------------------------------- combat (spec M3): the GM's board and the player's strip
+// The board and the strip (src/combat/) mount with the panel contract: { role, getState, subscribe, send, dom, library }.
+// This-device mode: the LocalStore state (DCCActions, fight included), ops applied and saved as every other change.
+// Party mode: the party store's state (the server sends `fight` in snapshots and events), ops sent over the socket.
+const combat = {
+  open: false,
+  board: null,
+  strip: null,
+  subs: [],
+  library: undefined,
+  preselect: null,
+  pendingChecked: false,
+};
+// "Start fight" from the Library (spec M4-AC5). The Library can't know which party is open, so this page notes its
+// own path on load (only /tracker/ or a party page: the single-file test page notes nothing), and the Library leaves
+// { encounterId, at } under COMBAT_PENDING for the tracker to pick up: the board opens with it selected, nothing more.
+const COMBAT_TRACKER = 'dcc.combat.tracker',
+  COMBAT_PENDING = 'dcc.combat.pending',
+  PENDING_MS = 10 * 60 * 1000;
+function rememberTracker() {
+  if (/^\/(tracker\/|p\/[0-9a-f]{64})$/.test(location.pathname)) lsSet(COMBAT_TRACKER, location.pathname);
+}
+// Once, as the GM (or on this device): a pending entry under 10 minutes old opens the Combat panel with it selected.
+// The entry is removed whatever its age; a player's page leaves it for the GM's.
+function combatPending() {
+  if (combat.pendingChecked || !combatGm() || (pm && (pm.final || !pm.store))) return;
+  combat.pendingChecked = true;
+  const raw = lsGet(COMBAT_PENDING);
+  if (raw === null) return;
+  lsDel(COMBAT_PENDING);
+  let p = null;
+  try {
+    p = JSON.parse(raw);
+  } catch (e) {}
+  const age = p && typeof p.at === 'number' ? Date.now() - p.at : NaN;
+  if (!p || typeof p.encounterId !== 'string' || !p.encounterId || p.encounterId.length > 64) return;
+  if (!(age >= 0 && age < PENDING_MS)) return;
+  combat.preselect = { encounterId: p.encounterId };
+  combat.open = true;
+}
+function combatNotify() {
+  combat.subs.slice().forEach((fn) => fn());
+}
+store.subscribe(() => combatNotify());
+const combatGm = () => !pm || isGm();
+function combatState() {
+  const st = pm ? pm.store && pm.store.state() : store.state();
+  const you = pm ? (st && st.you) || null : { role: 'gm', crawlerId: null };
+  return st
+    ? { fight: st.fight || null, crawlers: st.crawlers, logs: st.logs, you }
+    : { fight: null, crawlers: [], logs: {}, you };
+}
+// The GM library: the API store on the table (<meta name="dcc-library" content="api">), else this device's store
+function combatLibrary() {
+  if (combat.library !== undefined) return combat.library;
+  const S = window.DCCLibraryStores;
+  const meta = document.querySelector('meta[name="dcc-library"]');
+  let storage = null;
+  try {
+    storage = window.localStorage;
+  } catch (e) {}
+  combat.library = !S
+    ? null
+    : meta && meta.getAttribute('content') === 'api'
+      ? S.apiStore(window.fetch.bind(window), '/api/library')
+      : S.localStore(storage);
+  return combat.library;
+}
+function combatSend(op) {
+  if (pm) {
+    if (!partyLive()) return Promise.reject(new Error('offline'));
+    return pm.store.send(op).then((out) => {
+      sync();
+      render();
+      return out.result;
+    });
+  }
+  try {
+    const out = localApply(op);
+    render();
+    return Promise.resolve(out.result);
+  } catch (e) {
+    render();
+    return Promise.reject(e);
+  }
+}
+function combatCtx(role) {
+  return {
+    role,
+    getState: combatState,
+    subscribe: (fn) => {
+      combat.subs.push(fn);
+      return () => {
+        combat.subs = combat.subs.filter((x) => x !== fn);
+      };
+    },
+    send: combatSend,
+    dom: DCCDom,
+    library: role === 'gm' ? combatLibrary() : null,
+    openEvade: openEvadeFor,
+    preselect: role === 'gm' ? combat.preselect : null,
+  };
+}
+// "Evade" on a declared attack (M3-AC4): the crawler's Evade roll with the attack's hit as the target; the rolled
+// damage then fills the damage sheet that "Enter the damage…" opens
+function openEvadeFor(cid, info) {
+  if (!recs.some((r) => r.id === cid)) return;
+  ui.cur = cid;
+  ui.tab = 'roll';
+  ui.mobHit = { cid, amount: info.amount, type: info.type || '' };
+  Object.assign(rs, { kind: 'evade', name: 'Evade', untr: '', target: String(info.hit), err: '', note: '' });
+  res = null;
+  sheet = null;
+  saveUi();
+  render();
+  const v = $('main');
+  if (v && v.scrollIntoView) v.scrollIntoView({ block: 'start' });
+}
+function combatButtonHtml() {
+  if ((pm && pm.final) || !combatGm()) return '';
+  const st = combatState();
+  return `<button class="btn gold cbo" data-act="combat-open" aria-expanded="${combat.open}" aria-controls="combat" ${tid('combat-open')}>Combat${st.fight ? ` · Round ${esc(st.fight.round)}` : ''}</button>`;
+}
+function combatAct(a) {
+  if (a !== 'combat-open' && a !== 'combat-close') return false;
+  combat.open = a === 'combat-open';
+  render();
+  if (combat.open) {
+    const el = $('combat');
+    if (el && el.scrollIntoView) el.scrollIntoView({ block: 'start' });
+  }
+  return true;
+}
+// Mounts or unmounts the panel and the strip to match the page: the board for the GM (and this-device mode) while
+// open; the strip for a player in party mode (it shows itself whenever a fight runs)
+function combatSync() {
+  combatPending();
+  const gone = pm && (pm.final || !pm.store);
+  const wantBoard = combat.open && !gone && combatGm();
+  const wantStrip = !!pm && !gone && !combatGm();
+  if (!wantBoard && combat.board) {
+    combat.board();
+    combat.board = null;
+    html($('combat'), '');
+  }
+  if (!wantBoard) combat.open = false;
+  if (wantBoard && !combat.board) {
+    html(
+      $('combat'),
+      `<section class="cpanel" aria-labelledby="cph" ${tid('combat-board')}><div class="cph"><h2 id="cph">Combat</h2><button class="btn" data-act="combat-close" ${tid('combat-close')}>Close</button></div><div id="cbm"></div></section>`,
+    );
+    combat.board = DCCCombatBoard.mount($('cbm'), combatCtx('gm'));
+    combat.preselect = null;
+  }
+  if (!wantStrip && combat.strip) {
+    combat.strip();
+    combat.strip = null;
+  }
+  if (wantStrip && !combat.strip) combat.strip = DCCMobStrip.mount($('mobstrip'), combatCtx('player'));
+}
+
 // ---------------------------------------------------------------- panels (spec P3-AC3, P5-AC3)
 // Until the DM board lands the tracker mounts the Popularity panel itself, in the Party view from Floor 2, with a ctx
 // over its own store: this-device mode is the GM (stage 1); in a party the viewer's role. The panel keeps its own node,
 // which each render puts back into the Party view, so its open form and ticks survive a redraw.
+// ---------------------------------------------------------------- panels (spec P3-AC3, P5-AC3, K2-AC3)
+// Until the DM board lands the tracker hosts the panels itself, each `{ mount(container, ctx) → unmount }`, with a ctx
+// over its own store: this-device mode is the GM (stage 1); in a party the viewer's role. The Popularity panel sits in
+// the Party view from Floor 2, the GM loot panel (DCCKitPanel, src/kit/panel.js) in the GM's Party view. Each panel
+// keeps its own node, which each render puts back into its host, so its open form, ticks and picks survive a redraw.
 const panelSubs = new Set();
-function panelCtx(role) {
+// `quiet`: the panel shows refusals in its own words (the loot panel), so no toast; a refusal then rejects with an
+// Error whose message is the refusal code
+function panelCtx(role, quiet) {
   return {
     role,
     getState: panelState,
@@ -3135,7 +3894,8 @@ function panelCtx(role) {
         doOp(
           op,
           (out) => resolve((out && out.result) || {}),
-          (e) => reject(e || new Error('refused')),
+          (e) => reject(e instanceof Error ? e : new Error(e || (pm ? 'offline' : quiet ? 'conflict' : 'refused'))),
+          quiet,
         );
         if (!pm) render();
       });
@@ -3143,24 +3903,45 @@ function panelCtx(role) {
     dom: DCCDom,
   };
 }
-let popHosted = null; // { el, role, unmount }
+let panelLib = null; // a stores.js-shaped library store for the loot panel (test hook setLibrary), else its default
+const HOSTED = [
+  { key: 'pop', host: 'pop-host', mount: (el, role) => DCCPanels.popularity.mount(el, panelCtx(role)) },
+  {
+    key: 'kit',
+    host: 'kit-slot',
+    mount: (el, role) =>
+      typeof DCCKitPanel === 'undefined'
+        ? null
+        : DCCKitPanel.mount(el, Object.assign(panelCtx(role, true), { library: panelLib || undefined })),
+  },
+];
+const hosted = {}; // key → { el, role, unmount }
 function hostPanels() {
-  const host = $('pop-host');
-  if (host) hostPop(host);
-  panelSubs.forEach((fn) => fn());
-}
-function hostPop(host) {
   const role = pm ? (isGm() ? 'gm' : 'player') : 'gm';
-  if (popHosted && popHosted.role !== role) {
-    popHosted.unmount();
-    popHosted = null;
-  }
-  if (!popHosted) {
-    const el = document.createElement('div');
-    popHosted = { el, role, unmount: DCCPanels.popularity.mount(el, panelCtx(role)) };
-  }
-  host.appendChild(popHosted.el);
+  HOSTED.forEach((p) => {
+    const host = $(p.host);
+    if (!host) return;
+    let h = hosted[p.key];
+    if (h && h.role !== role) {
+      h.unmount();
+      h = hosted[p.key] = null;
+    }
+    if (!h) {
+      const el = document.createElement('div');
+      const unmount = p.mount(el, role);
+      if (typeof unmount !== 'function') return;
+      h = hosted[p.key] = { el, role, unmount };
+    }
+    host.appendChild(h.el);
+  });
+  panelSubs.forEach((fn) => {
+    try {
+      fn();
+    } catch (e) {}
+  });
 }
+// The loot panel's unmount, which also carries refresh() and setLibrary(store); null until first hosted
+const kitPanel = () => (hosted.kit ? hosted.kit.unmount : null);
 
 // ---------------------------------------------------------------- test hook (docs/TRACKER-UI.md)
 window.__dccTracker = {
@@ -3173,6 +3954,15 @@ window.__dccTracker = {
   undoDepth: () => (undos[ui.cur] || []).length,
   // A panel ctx over this page's store (role 'gm' in this-device mode), e.g. to mount DCCPanels.feed in a test
   panelCtx: () => panelCtx(pm ? (isGm() ? 'gm' : 'player') : 'gm'),
+  // docs/KIT-UI.md: the crawler's kit (deep copy), and a stores.js-shaped library store for the loot panel
+  kit: (id) => {
+    const r = recs.find((x) => x.id === (id || ui.cur));
+    return r ? clone(r.kit || DCCKit.empty()) : null;
+  },
+  setLibrary: (lib) => {
+    panelLib = lib || null;
+    return kitPanel() ? kitPanel().setLibrary(panelLib) : undefined;
+  },
 };
 
 // Party mode's hook (docs/TRACKER-UI.md), set when the page opens in party mode or switches to it
@@ -3198,6 +3988,7 @@ window.addEventListener('popstate', () => {
 window.addEventListener('hashchange', () => {
   if (pm && /^#(gm|join)=/.test(location.hash)) location.reload();
 });
+rememberTracker();
 if (pm) {
   partyHook();
   render();
