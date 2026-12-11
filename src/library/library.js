@@ -517,7 +517,7 @@ var DCCLibrary = (function () {
       function (b, p) {
         if (!shape(b, p, BENEFIT_KEYS, c)) return null;
         var r = { kind: oneOf(b, 'kind', p, BENEFIT_KINDS, true, '', c) };
-        if (!absent(own(b, 'stat'))) r.stat = oneOf(b, 'stat', p, STATS, false, '', c);
+        if (!absent(own(b, 'stat'))) r.stat = text(b, 'stat', p, LIMITS.short, true, c);
         if (!absent(own(b, 'skill'))) r.skill = text(b, 'skill', p, LIMITS.short, true, c);
         if (!absent(own(b, 'text'))) r.text = text(b, 'text', p, LIMITS.text, true, c);
         var x = own(b, 'x');
@@ -888,9 +888,10 @@ var DCCLibrary = (function () {
   /** A copy of a plain record without `id` and `owner` (codes never carry them). */
   function withoutIds(rec) {
     if (!isPlain(rec)) return rec;
-    var out = {};
+    // A null-prototype copy keeps an own "__proto__" key as data, so the validator refuses it as unknown (AC3).
+    var out = Object.create(null);
     Object.keys(rec).forEach(function (k) {
-      if (k !== 'id' && k !== 'owner' && k !== '__proto__') out[k] = rec[k];
+      if (k !== 'id' && k !== 'owner') out[k] = rec[k];
     });
     return out;
   }

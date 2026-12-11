@@ -94,7 +94,7 @@ function encodeCursor(updated, id) {
   return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 /** [updated_at, id] from a cursor, or null when it is not one of ours. */
-function decodeCursor(cursor, prefix) {
+function decodeCursor(cursor) {
   if (typeof cursor !== 'string' || cursor.length > 200 || !/^[A-Za-z0-9_-]+$/.test(cursor)) return null;
   try {
     const bin = atob(cursor.replace(/-/g, '+').replace(/_/g, '/'));
@@ -102,7 +102,8 @@ function decodeCursor(cursor, prefix) {
       new TextDecoder('utf-8', { fatal: true }).decode(Uint8Array.from(bin, (c) => c.charCodeAt(0))),
     );
     if (!Array.isArray(v) || v.length !== 2 || typeof v[0] !== 'string' || typeof v[1] !== 'string') return null;
-    if (v[0].length > 40 || !idShape(prefix).test(v[1])) return null;
+    // Only shapes and lengths: the cursor's values are bound parameters in an owner-scoped query.
+    if (v[0].length > 40 || v[1].length === 0 || v[1].length > 64) return null;
     return v;
   } catch {
     return null;
@@ -142,7 +143,7 @@ function kindStore(db, owner, kind) {
       if (!Number.isInteger(limit) || limit < 1 || limit > LIST_MAX) return invalid([{ path: 'limit', code: 'range' }]);
       let after = null;
       if (o.cursor !== undefined && o.cursor !== null && o.cursor !== '') {
-        after = decodeCursor(o.cursor, k.prefix);
+        after = decodeCursor(o.cursor);
         if (!after) return invalid([{ path: 'cursor', code: 'type' }]);
       }
       const cols = 'id, version, data, updated_at';
