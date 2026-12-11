@@ -22,6 +22,7 @@ from urllib.parse import urlsplit, urldefrag
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 sys.path.insert(0, ROOT + '/tests/support')
 import serve  # noqa: E402
+import rules_gate  # noqa: E402  (the official link URLs, N2-AC1)
 from playwright.sync_api import sync_playwright  # noqa: E402
 
 ARGS = [a for a in sys.argv[1:] if not a.startswith('--')]
@@ -57,6 +58,12 @@ def section(cid, f, *a, **k):
         traceback.print_exc()
         check(cid + ' ran to completion', False, f'{type(e).__name__}: {str(e).splitlines()[0] if str(e) else ""}')
         return None
+
+
+# N2-AC1: the fan-project notice and the rules gate link to the official rules (plain navigation, never loaded by the
+# page; N2-AC2 keeps the no-request checks). These two URLs, on <a href> only, are the one exception to "no URL to
+# another origin".
+OFFICIAL_LINKS = (rules_gate.CORE_URL, rules_gate.STARTER_URL)
 
 
 INIT = """window.__csp = [];
@@ -152,8 +159,8 @@ def t_links(browser, base):
     for url in same:
         r = ctx.request.get(url, max_redirects=0)
         check(f'G1-AC5 tour: link {urlsplit(url).path} answers 200', r.status == 200, r.status)
-    other = [h for h in hrefs if not (h.startswith(origin + '/') or h == origin)]
-    check('G1-AC5 tour: no link to another origin', not other, other)
+    other = [h for h in hrefs if not (h.startswith(origin + '/') or h == origin) and h not in OFFICIAL_LINKS]
+    check('G1-AC5 tour: no link to another origin (N2-AC1: except the official rules links)', not other, other)
     ctx.close()
 
 
