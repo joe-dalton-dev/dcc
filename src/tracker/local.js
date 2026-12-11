@@ -73,6 +73,10 @@ const LocalStore = (() => {
       put(s.logs, id, entries.slice(-DCCActions.CAPS.log));
       state = s;
     }
+    // The fight kept on this device (spec M3): taken as it is, like records from storage
+    function setFight(fight) {
+      state = Object.assign(copy(), { fight: fight || null });
+    }
     return {
       apply: (op) => {
         try {
@@ -89,6 +93,7 @@ const LocalStore = (() => {
       setRecord,
       dropRecord,
       setLog,
+      setFight,
     };
   }
   return { create };

@@ -6,17 +6,22 @@
 <title>Party Tracker</title>
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/tracker/tracker.css">
+<link rel="stylesheet" href="/combat/board.css">
 </head>
 <body>
 <header class="top" id="hdr"></header>
 <div id="banner"></div>
+<div id="mobstrip"></div>
 <nav aria-label="Screens"><div class="tb" id="tabs" role="tablist" aria-label="Screens"></div></nav>
+<div id="combat"></div>
 <main id="main"></main>
 <div id="sheet"></div>
 <div class="toast" id="toast" data-testid="toast" role="status" aria-live="polite"></div>
 <script src="/js/dcc-rules.js"></script>
 <script src="/js/dom.js"></script>
 <script src="/library/stores.js"></script>
+<script src="/combat/board.js"></script>
+<script src="/combat/strip.js"></script>
 <script src="/kit/panel.js"></script>
 <script src="/tracker/local.js"></script>
 <script src="/tracker/party.js"></script>
