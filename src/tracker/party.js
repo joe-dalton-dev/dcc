@@ -141,7 +141,8 @@ const PartyStore = (() => {
         else l.push(e);
         logs.set(e.cid, l.slice(-50));
       });
-      const you = Object.assign({}, state.you);
+      // An event carries `you` only for a seat whose own crawler changed hands (an assign, or its own import).
+      const you = Object.assign({}, state.you, m.you ? { crawlerId: m.you.crawlerId } : {});
       if (you.crawlerId) {
         const mine = kept.find((c) => c.rec.id === you.crawlerId);
         if (!mine || !mine.claimed) you.crawlerId = null;

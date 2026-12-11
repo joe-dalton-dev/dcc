@@ -87,13 +87,13 @@ export async function partiesOf(db, email) {
     )
     .bind(email)
     .all();
-  return (results || []).map((r) => ({ id: r.id, name: r.name, role: r.role, updated: r.updated }));
+  return results.map((r) => ({ id: r.id, name: r.name, role: r.role, updated: r.updated }));
 }
 
 /** How many parties the email owns. */
 export async function ownedCount(db, email) {
   const row = await db.prepare('SELECT COUNT(*) AS n FROM parties WHERE owner_email = ?').bind(email).first();
-  return row ? Number(row.n) : 0;
+  return Number(row.n);
 }
 
 /**
@@ -189,13 +189,13 @@ export async function membersOf(db, partyId) {
     .prepare("SELECT email, role FROM party_members WHERE party_id = ? ORDER BY role = 'gm' DESC, added_at, email")
     .bind(partyId)
     .all();
-  return (results || []).map((r) => ({ email: r.email, role: r.role }));
+  return results.map((r) => ({ email: r.email, role: r.role }));
 }
 
 /** How many members the party has. */
 export async function memberCount(db, partyId) {
   const row = await db.prepare('SELECT COUNT(*) AS n FROM party_members WHERE party_id = ?').bind(partyId).first();
-  return row ? Number(row.n) : 0;
+  return Number(row.n);
 }
 
 /** How many member changes the email made since `since` (ms), from its `audit_log` rows. */
@@ -204,7 +204,7 @@ export async function memberChangesSince(db, email, since) {
     .prepare('SELECT COUNT(*) AS n FROM audit_log WHERE actor_email = ? AND action IN (?, ?) AND at > ?')
     .bind(email, MEMBER_ACTIONS.add, MEMBER_ACTIONS.remove, sqlTime(since))
     .first();
-  return row ? Number(row.n) : 0;
+  return Number(row.n);
 }
 
 /** Moves the party's `updated_at` (the party list's order) to `now`. */

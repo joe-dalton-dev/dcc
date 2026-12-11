@@ -635,26 +635,32 @@ export class Party {
   }
 
   /** An event naming changed crawlers (raw { rec, ver, owner }): on the table the GM's sockets also get each player. */
-  broadcastEvent(frame, raw) {
-    if (!this.table) return this.broadcast({ ...frame, crawlers: raw.map(view) });
-    const views = { gm: JSON.stringify({ ...frame, crawlers: raw.map(gmView) }) };
-    views.player = JSON.stringify({ ...frame, crawlers: raw.map(view) });
+  /**
+   * An event to every open socket: the GM's views on the table carry `player`. Sockets of the seats in `moved` (their
+   * own crawler changed hands: an assign, or a player's own import) get the same event with their new `you`, so no
+   * frame arrives outside the protocol's order (snapshots stay on connect and in reply to resync only).
+   */
+  broadcastEvent(frame, raw, moved = []) {
+    const seats = new Set(moved.filter(Boolean));
+    const own = seats.size ? this.crawlers() : [];
+    const texts = {};
+    const textFor = (gm) => {
+      const key = gm ? 'gm' : 'player';
+      if (!(key in texts)) texts[key] = JSON.stringify({ ...frame, crawlers: raw.map(gm ? gmView : view) });
+      return texts[key];
+    };
     for (const ws of this.ctx.getWebSockets()) {
-      try {
-        ws.send(views[attachment(ws)?.role === 'gm' ? 'gm' : 'player']);
-      } catch {}
-    }
-  }
-
-  /** A fresh snapshot to every open socket of these seats (their own crawler changed hands). */
-  resnap(seats) {
-    const meta = this.meta();
-    for (const seat of new Set(seats)) {
-      if (!seat) continue;
-      for (const ws of this.ctx.getWebSockets(seatTag(seat))) {
-        const att = attachment(ws);
-        if (att) this.send(ws, this.snapshot(meta, att.seat, att.role));
+      const att = attachment(ws);
+      const gm = this.table && att?.role === 'gm';
+      let text = textFor(gm);
+      if (att && seats.has(att.seat)) {
+        const mine = att.role === 'player' ? own.find((c) => c.owner === att.seat) : null;
+        const crawlers = raw.map(gm ? gmView : view);
+        text = JSON.stringify({ ...frame, crawlers, you: { role: att.role, crawlerId: mine ? mine.rec.id : null } });
       }
+      try {
+        ws.send(text);
+      } catch {}
     }
   }
 
@@ -1035,7 +1041,7 @@ export class Party {
     if (mine) {
       out.state.crawlers = out.state.crawlers.map((c) => (mine.has(c.rec.id) ? { ...c, owner: att.seat } : c));
     }
-    // The seats whose own crawler changed hands get a fresh snapshot (their `you`), after the event.
+    // The seats whose own crawler changed hands get their new `you` in the event (broadcastEvent).
     const moved = [];
     if (mine) moved.push(att.seat);
     if (op.type === 'assign') moved.push(state.crawlers.find((c) => c.rec.id === op.cid).owner, op.email);
@@ -1070,8 +1076,8 @@ export class Party {
     this.broadcastEvent(
       event,
       next.crawlers.filter((c) => !before.has(c)),
+      moved,
     );
-    if (moved.length) this.resnap(moved);
     this.markMirror(now);
   }
 
@@ -1079,7 +1085,7 @@ export class Party {
   assign(state, op) {
     const i = state.crawlers.findIndex((c) => c.rec.id === op.cid);
     const c = state.crawlers[i];
-    if (op.base !== undefined && op.base !== c.ver) throw new Error('stale');
+    if (op.base !== c.ver) throw new Error('stale');
     const version = state.version + 1;
     const crawlers = state.crawlers.slice();
     crawlers[i] = { rec: c.rec, ver: version, owner: op.email };

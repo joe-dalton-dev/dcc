@@ -27,8 +27,10 @@ const GM = { role: ROLE.gm, seat: 'gm@example.test', label: 'GM' };
 const P1 = { role: ROLE.player, seat: 'p1@example.test', label: 'Dana (sample)' };
 const P9 = { role: ROLE.player, seat: 'p9@example.test', label: 'player' };
 const CODE = 'DCC5.AAAA';
+// integrator, wave 2: makeOp() adds cid and base only for CRAWLER_OPS, which does not list `assign`, so they are
+// passed as fields here (the op is still { opId, type, cid, base, email }, as U1 reads it).
 const assignOp = (fields = {}) => ({
-  ...makeOp('assign', { email: 'p9@example.test' }, { cid: 'c2', base: 3 }),
+  ...makeOp('assign', { cid: 'c2', base: 3, email: 'p9@example.test' }),
   ...fields,
 });
 

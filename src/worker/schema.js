@@ -76,9 +76,10 @@ const OP = z.discriminatedUnion('type', [
   partyOp('release', { cid: id }),
   partyOp('claim', { cid: id }),
   partyOp('rename', { name: z.string().min(1).max(40) }),
-  // Table only (spec H2-AC6): give a crawler to a member's email, or '' to unassign. `base` is optional (the board's
-  // party store adds the crawler's ver; when given, a stale one is refused). Membership is the object's check.
-  partyOp('assign', { cid: id, base: z.number().int().min(0).optional(), email: z.union([z.literal(''), email]) }),
+  // Table only (spec H2-AC6): give a crawler to a member's email, or '' to unassign. `{ cid, base, email }` as the
+  // spec writes it: `base` is required (the board's party store adds the crawler's ver) and a stale one is refused.
+  // Membership is the object's check.
+  partyOp('assign', { cid: id, base: z.number().int().min(0), email: z.union([z.literal(''), email]) }),
 ]);
 
 const FRAME = z.discriminatedUnion('type', [

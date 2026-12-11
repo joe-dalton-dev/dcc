@@ -21,8 +21,6 @@ import {
   memberChangesSince,
   memberCount,
   membersOf,
-  ownedCount,
-  MAX_OWNED_PARTIES,
   partiesOf,
   removeMember,
   roleIn,
@@ -70,6 +68,8 @@ function json(status, body) {
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 }
 const error = (status, code) => json(status, { error: code });
+// A body schema's refusal: 413 `too_big` or 400 with its code (H7-AC3).
+const refused = (parsed) => error(parsed.code === 'too_big' ? 413 : 400, parsed.code);
 const notFoundPage = () =>
   new Response('Not found', { status: 404, headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
 
@@ -129,8 +129,8 @@ async function api(request, env, pathname, who, readBody) {
     // H1-AC5: only an email on GM_EMAILS may create a party.
     if (!isGm(email, env)) return error(403, 'forbidden');
     const parsed = parseCreateBody(body === '' ? '{}' : body);
-    if (!parsed.ok) return error(parsed.code === 'too_big' ? 413 : 400, parsed.code);
-    if ((await ownedCount(env.DB, email)) >= MAX_OWNED_PARTIES) return error(409, 'limit');
+    if (!parsed.ok) return refused(parsed);
+    // The owned-party limit (409 `limit`) is createParty's check, made before any row is written.
     return create(env, email, parsed.value.name || DEFAULT_NAME, now);
   }
   const route = PARTY_ROUTES.find(
@@ -142,13 +142,13 @@ async function api(request, env, pathname, who, readBody) {
   let input = null;
   if (route.action === 'session') {
     const parsed = parseSessionBody(body);
-    if (!parsed.ok) return error(parsed.code === 'too_big' ? 413 : 400, parsed.code);
+    if (!parsed.ok) return refused(parsed);
     if (parsed.value.kind !== 'join') return error(400, 'invalid'); // no GM link on the table
     input = parsed.value;
   } else if (route.action === 'memberAdd' || route.action === 'memberRemove') {
     const parsed = parseMemberBody(body);
     const id = parsed.ok ? checkIdentity(parsed.value.email) : { ok: false };
-    if (!parsed.ok) return error(parsed.code === 'too_big' ? 413 : 400, parsed.code);
+    if (!parsed.ok) return refused(parsed);
     if (!id.ok) return error(400, 'invalid');
     input = id.email;
   }

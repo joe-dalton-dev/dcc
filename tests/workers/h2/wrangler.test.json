@@ -15,7 +15,7 @@
     "ORIGIN": "https://table.dcc.joedalton.us",
     "ACCESS_TEAM_DOMAIN": "little-flower-b346.cloudflareaccess.com",
     "ACCESS_AUD": "e5561b155be14e542934c6de159821740365bd762f4ca140c6fca54c7a3808df",
-    "GM_EMAILS": "gm@example.test, gm-limit@example.test, gm-rate@example.test, gm-fail@example.test, gm-sec@example.test, gm-other@example.test, gm-play@example.test, gm-mirror@example.test, gm-exp@example.test, gm-invite@example.test, gm-members@example.test"
+    "GM_EMAILS": "gm@example.test, gm-limit@example.test, gm-rate@example.test, gm-fail@example.test, gm-sec@example.test, gm-other@example.test, gm-play@example.test, gm-mirror@example.test, gm-exp@example.test, gm-invite@example.test, gm-members@example.test, gm-int@example.test"
   },
   "durable_objects": {
     "bindings": [{ "name": "PARTY", "class_name": "Party" }]
