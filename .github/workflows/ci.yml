@@ -243,9 +243,102 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  board:
+    name: 5 Browser (board)
+    needs: [build, integration]
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            vendor/package-lock.json
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - run: npm ci --no-audit --no-fund --ignore-scripts
+      - run: npm ci --no-audit --no-fund --ignore-scripts
+        working-directory: vendor
+      - run: node build.mjs
+      - run: pip install -r requirements-dev.txt
+      - name: Drop the Microsoft apt source
+        run: sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list
+      - run: python -m playwright install --with-deps chromium
+      # Spec H4-AC2..AC8: the DM board against wrangler dev with the demo config (local only).
+      - name: Board checks
+        run: python tests/e2e/board/test_board.py
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: board-report
+          path: |
+            reports/test_board.json
+            reports/board-wrangler.log
+            reports/board-shots/
+          if-no-files-found: ignore
+          retention-days: 14
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: v8cov-board
+          path: reports/v8cov/
+          if-no-files-found: error
+          retention-days: 7
+
+  table:
+    name: 5 Browser (table)
+    needs: [build, integration]
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            vendor/package-lock.json
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - run: npm ci --no-audit --no-fund --ignore-scripts
+      - run: npm ci --no-audit --no-fund --ignore-scripts
+        working-directory: vendor
+      - run: node build.mjs
+      - run: pip install -r requirements-dev.txt
+      - name: Drop the Microsoft apt source
+        run: sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list
+      - run: python -m playwright install --with-deps chromium
+      # Spec H1-AC6: the table home page, dist/site served by tests/support/serve.py, /api/me from fixtures.
+      - name: Table home checks
+        run: python tests/e2e/table/test_table_home.py dist/site
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: table-report
+          path: |
+            reports/test_table_home.json
+            reports/table-shots/
+          if-no-files-found: ignore
+          retention-days: 14
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: v8cov-table
+          path: reports/v8cov/
+          if-no-files-found: error
+          retention-days: 7
+
   pagecov:
     name: 5 Page-script coverage
-    needs: [build, browser, party]
+    needs: [build, browser, party, board, table]
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     steps:
@@ -264,7 +357,8 @@ jobs:
           pattern: v8cov-*
           path: reports/v8cov/
           merge-multiple: true
-      # Review-F4 decision 7: 80% of lines per src/tracker/*.js and src/builder/builder.js file.
+      # Review-F4 decision 7 and SPEC H coverage: 80% of lines per gated page file (tracker, builder, library,
+      # board and panels, the table home script).
       - run: python tests/support/page_coverage.py
 
   codeql:
@@ -394,7 +488,7 @@ jobs:
   ci-passed:
     name: CI passed
     if: always()
-    needs: [lint, unit, build, integration, browser, party, pagecov, codeql, audit, headers]
+    needs: [lint, unit, build, integration, browser, party, board, table, pagecov, codeql, audit, headers]
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     steps:
