@@ -38,6 +38,7 @@ SERVED = {
     '/js/dom.js': 'src/shared/dom.js',
     '/library/page.js': 'src/library/page.js',
     '/library/stores.js': 'src/library/stores.js',
+    '/kit/panel.js': 'src/kit/panel.js',
 }
 COMBAT_SOURCES = ['src/combat/board.js', 'src/combat/strip.js']  # spec M3-AC8 (wherever the build serves them)
 

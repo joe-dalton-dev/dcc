@@ -3,7 +3,7 @@
 #   1. node build.mjs
 #   2. node --test on tests/unit/*.test.mjs
 #   3. every tests/e2e/<page>/test_*.py against dist/<page>.html (file mode; site: dist/site)
-#   4. the builder, tracker and library suites again in served mode (spec F1-AC7): dist/site served by
+#   4. the builder, tracker and library suites (every tests/e2e/<page>/test_*.py) again in served mode (spec F1-AC7): dist/site served by
 #      tests/support/serve.py with the demo E1 headers, each suite given --base-url http://localhost:<port>/<page>/
 #   5. the live party suite (spec F4): tests/e2e/party/test_party.py starts and stops `wrangler dev` with the demo
 #      config itself (a free port, a temporary state folder and session key outside the repository)
@@ -15,6 +15,7 @@ cd "$ROOT"
 mkdir -p reports
 
 declare -a NAMES=() RESULTS=()
+declare -A seen=()
 fails=0
 record() { NAMES+=("$1"); RESULTS+=("$2"); [ "$2" = PASS ] || fails=$((fails + 1)); }
 
@@ -75,15 +76,18 @@ else
     record "e2e served mode (server did not start)" FAIL
   else
     for page in "${SERVED_PAGES[@]}"; do
-      t="tests/e2e/$page/test_$page.py"
+      main="tests/e2e/$page/test_$page.py"
       url="http://localhost:$port/$page/"
-      echo "-- $t  ($url)"
-      if [ ! -f "$t" ]; then echo "missing $t"; record "$t (served)" FAIL; continue; fi
-      if python3 "$t" --base-url "$url"; then record "$t (served)" PASS; else record "$t (served)" FAIL; fi
+      if [ ! -f "$main" ]; then echo "missing $main"; record "$main (served)" FAIL; continue; fi
+      # every suite of the page, the page's own first (the tracker also has test_tracker_p.py, spec P, and
+      # test_kit.py, spec K2)
+      for t in "$main" tests/e2e/"$page"/test_*.py; do
+        [ -n "${seen[$t]:-}" ] && continue
+        seen[$t]=1
+        echo "-- $t  ($url)"
+        if python3 "$t" --base-url "$url"; then record "$t (served)" PASS; else record "$t (served)" FAIL; fi
+      done
     done
-    # Spec P: the tracker's workstream P suite in served mode too (file mode runs it in the e2e loop above)
-    t=tests/e2e/tracker/test_tracker_p.py; url="http://localhost:$port/tracker/"; echo "-- $t  ($url)"
-    if python3 "$t" --base-url "$url"; then record "$t (served)" PASS; else record "$t (served)" FAIL; fi
     # Spec M3: the combat suite in served mode (this-device), on the tracker page
     t=tests/e2e/combat/test_combat.py; url="http://localhost:$port/tracker/"; echo "-- $t  ($url)"
     if python3 "$t" --base-url "$url"; then record "$t (served)" PASS; else record "$t (served)" FAIL; fi
