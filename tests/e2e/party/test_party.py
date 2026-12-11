@@ -40,6 +40,9 @@ P10 Latency (AC4): from the click on device A (in-page timestamp just before el.
 P11 Wrangler rewrites the Origin header to the route's host (dcc.joedalton.us) unless `--local-upstream` names the
     local host, so the suite passes `--local-upstream localhost:<port>` (found 11 Dec 2026: without it every
     state-changing request is refused 403 `origin`).
+
+H5 (joining, BL-1): sections t_h5_join and t_h5_state, on a party of their own, with the helpers, pinned testids
+(join-screen, join-claim, join-import, join-import-go, join-msg) and readings J1-J7 in tests/support/h5_join.py.
 """
 import sys, os, re, json, time, signal, socket, shutil, base64, secrets, tempfile, subprocess, traceback, copy, atexit
 import urllib.request, urllib.error
@@ -48,6 +51,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.a
 sys.path.insert(0, ROOT + '/tests/support')
 from common import CSP_INIT  # noqa: E402
 import v8cov  # noqa: E402
+import h5_join as H5  # noqa: E402
 from playwright.sync_api import sync_playwright  # noqa: E402
 
 REPORTS = ROOT + '/reports'
@@ -1167,6 +1171,192 @@ def t_delete():
     N.close()
 
 
+# ------------------------------------------------------------------ H5 joining (BL-1), demo
+def demo_rows(p):
+    """name -> crawler id, from the party list (party-row data-id, party-row-name without 'Crawler ')."""
+    return p.evaluate("""() => Object.fromEntries([...document.querySelectorAll('[data-testid="party-row"]')].map((r) => {
+        const n = r.querySelector('[data-testid="party-row-name"]');
+        return [((n ? n.textContent : r.textContent) || '').trim().replace(/^Crawler\\s+/, ''), r.getAttribute('data-id')]; }))""")
+
+
+def claimed_on(p, cid):
+    r = p.locator(f'[data-testid="party-row"][data-id="{cid}"]')
+    return r.count() > 0 and r.first.locator('[data-testid="party-row-claimed"]').count() > 0
+
+
+def t_h5_join():
+    """SPEC H5 on the demo: the join screen for a player with no crawler, claim, the import box, refusals, and the
+    fragment and secret rules (tests/support/h5_join.py readings J1-J7). Its own party, so it changes nothing the F4
+    sections use."""
+    base = need('base', 'the server')
+    codes = H5.make_codes()
+    S['h5_secrets'] = []
+    G = new_ctx('H5-gm')
+    g = G.new_page()
+    g.goto(base + '/tracker/')
+    T(g, 'party-start').first.wait_for(timeout=15000)
+    T(g, 'party-start').first.click()
+    g.wait_for_url(re.compile(r'/p/' + ID_RE), timeout=15000)
+    T(g, 'party-links').first.wait_for(timeout=15000)
+    inv = wait_for(lambda: link_of(g, 'link-invite', 'join'), 10, page=g)
+    gml = link_of(g, 'link-gm', 'gm')
+    if not check('H5 setup: a fresh demo party with an invite link', inv is not None, inv):
+        raise RuntimeError('no invite link')
+    pid = inv['id']
+    S['h5_secrets'] += [inv['secret']] + ([gml['secret']] if gml else [])
+    tab(g, 'party')
+    g.locator('[data-testid="party-row"]').first.wait_for(timeout=15000)
+    ids = demo_rows(g)
+    check('H5-AC1 the GM is never shown the join screen', not H5.on_join_screen(g) and H5.join_claims(g).count() == 0)
+
+    def player(tag, vp=(390, 800), scheme='light'):
+        ctx = new_ctx(tag, vp=vp, scheme=scheme)
+        log = H5.trace(ctx)
+        p = ctx.new_page()
+        p.goto(inv['url'])
+        wait_for(lambda: H5.on_join_screen(p), 15, page=p)
+        return ctx, log, p
+
+    seen = []  # (tag, context, trace, pages) for the J7 checks, which run whatever happened before them
+    wrong, gone = 'B' * 22, 'C' * 22
+
+    def claim_flow():
+        # P1: the join screen, then claim
+        P1, l1, p1 = player('H5-P1')
+        seen.append(('player 1', P1, l1, [p1]))
+        check('H5-AC1 a player who traded the invite and owns no crawler sees the join screen (join-screen)', H5.on_join_screen(p1))
+        ok, d = H5.fragment_removed(l1, p1, inv['secret'])
+        check('H5-AC3 J6 good link: the fragment is removed with history.replaceState (no pushState, no new history entry)', ok, d)
+        check('H5-AC1 J1 join-claim on each unclaimed crawler (3, data-id = the crawler ids)',
+              wait_for(lambda: H5.claim_ids(p1) == sorted(ids.values()), 5, page=p1), (H5.claim_ids(p1), ids))
+        check('H5-AC1 the join screen has the import box (join-import) and its button (join-import-go)',
+              shown(p1.locator('[data-testid="join-screen"] [data-testid="join-import"]'))
+              and shown(p1.locator('[data-testid="join-screen"] [data-testid="join-import-go"]')))
+        if not H5.on_join_screen(p1):
+            raise RuntimeError('no join screen')
+        if AXE:
+            v = axe(p1)
+            check('H5-AC1 F1-AC10 axe: the join screen has no violations (390 light)', not v, '; '.join(v)[:700])
+        small = p1.evaluate("""() => [...document.querySelectorAll('[data-testid="join-screen"] :is(button, input, textarea, select, a)')]
+            .filter((e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && (r.width < 44 || r.height < 44); })
+            .map((e) => `${e.getAttribute('data-testid') || e.tagName} ${Math.round(e.getBoundingClientRect().width)}x${Math.round(e.getBoundingClientRect().height)}`)""")
+        check('H5-AC1 the join screen\'s controls are at least 44 x 44 px', not small, small)
+        p1.screenshot(path=f'{SHOTS}/h5-join-390-light.png', full_page=True)
+        p1.locator(f'[data-testid="join-screen"] [data-id="{ids["Marcus"]}"]').first.click(timeout=5000)
+        check('H5-AC1 claiming from the join screen makes Marcus the player\'s: the join screen goes away',
+              wait_for(lambda: not H5.on_join_screen(p1), 10, page=p1))
+        check('H5-AC1 J4 ... party-role names Marcus and his row is the current one',
+              wait_for(lambda: 'Marcus' in txt(T(p1, 'party-role')) and H5.own_row_current(p1, ids['Marcus']), 10, page=p1),
+              txt(T(p1, 'party-role')))
+        check('H5-AC1 ... and the GM sees Marcus claimed', wait_for(lambda: claimed_on(g, ids['Marcus']), 10, page=g))
+
+
+    def import_dcc5():
+        # P2: a second player sees only the unclaimed ones; bad codes change nothing; one DCC5. code becomes its own
+        P2, l2, p2 = player('H5-P2', scheme='dark')
+        seen.append(('player 2', P2, l2, [p2]))
+        check('H5-AC1 a second player is offered claim only on the unclaimed crawlers (Dana, Sam)',
+              wait_for(lambda: H5.claim_ids(p2) == sorted([ids['Dana'], ids['Sam']]), 5, page=p2), H5.claim_ids(p2))
+        if not H5.on_join_screen(p2):
+            raise RuntimeError('no join screen')
+        if AXE:
+            v = axe(p2)
+            check('H5-AC1 F1-AC10 axe: the join screen has no violations (390 dark)', not v, '; '.join(v)[:700])
+        synced(g, p2)
+        v0, n0 = version(g), len(demo_rows(g))
+        for label, bad in (('not a code', 'hello there'), ('a broken DCC5. code', 'DCC5.%%%%not-base64'),
+                           ('a broken DCT1. code', 'DCT1.' + 'A' * 40), ('two codes in one box (J2)', codes['Juno'] + '\n' + codes['Tove'])):
+            H5.submit_import(p2, bad)
+            kind = wait_for(lambda: H5.join_msg(p2)[0] == 'error' and H5.join_msg(p2)[0], 8, page=p2)
+            p2.wait_for_timeout(500)
+            check(f'H5-AC2 {label}: join-msg shows an error (data-kind="error")', kind == 'error', H5.join_msg(p2))
+            check(f'H5-AC2 {label}: nothing changes (party version, crawler count, still on the join screen)',
+                  version(g) == v0 and len(demo_rows(g)) == n0 and H5.on_join_screen(p2) and len(H5.claim_ids(p2)) == 2,
+                  (v0, version(g), n0, len(demo_rows(g)), H5.on_join_screen(p2)))
+        H5.submit_import(p2, codes['Juno'])
+        check('H5-AC2 importing one DCC5. code from the join screen: the join screen goes away',
+              wait_for(lambda: not H5.on_join_screen(p2), 10, page=p2), H5.join_msg(p2))
+        juno = wait_for(lambda: demo_rows(g).get('Juno'), 10, page=g)
+        check('H5-AC2 ... the GM sees the new crawler Juno, claimed', juno and wait_for(lambda: claimed_on(g, juno), 10, page=g), demo_rows(g))
+        check('H5-AC2 J4 ... it is the player\'s own (party-role names Juno, its row is current)',
+              wait_for(lambda: 'Juno' in txt(T(p2, 'party-role')) and juno and H5.own_row_current(p2, juno), 10, page=p2),
+              txt(T(p2, 'party-role')))
+        select(p2, 'Juno')
+        check('H5-AC2 ... and the player can act on it (open-damage enabled)', wait_for(lambda: enabled(T(p2, 'open-damage')), 5, page=p2))
+        check('H5-AC2 ... the other crawlers were not claimed by the import', not claimed_on(g, ids['Dana']) and not claimed_on(g, ids['Sam']))
+        synced(g, p2)
+        v1, n1 = version(g), len(demo_rows(g))
+        r = H5.raw_op(p2, pid, {'opId': 'h5second' + secrets.token_hex(4), 'type': 'import', 'codes': [codes['Tove']]})
+        check('H5-AC2 J5 a second import while owning one is refused forbidden', (r.get('result') or {}).get('code') == 'forbidden', r)
+        p2.wait_for_timeout(500)
+        check('H5-AC2 J5 ... and changes nothing (version, crawler count)', version(g) == v1 and len(demo_rows(g)) == n1, (v1, version(g), n1))
+
+
+    def import_dct1():
+        # P3: a DCT1. code
+        P3, l3, p3 = player('H5-P3', vp=(1200, 900))
+        seen.append(('player 3', P3, l3, [p3]))
+        if not check('H5-AC1 a third player who owns no crawler sees the join screen', H5.on_join_screen(p3)):
+            raise RuntimeError('no join screen')
+        H5.submit_import(p3, codes['Tove'])
+        check('H5-AC1 H5-AC2 importing one DCT1. code from the join screen makes it the player\'s own',
+              wait_for(lambda: not H5.on_join_screen(p3) and 'Tove' in txt(T(p3, 'party-role')), 10, page=p3),
+              (H5.join_msg(p3), txt(T(p3, 'party-role'))))
+        tove = wait_for(lambda: demo_rows(g).get('Tove'), 10, page=g)
+        check('H5-AC2 ... the GM sees Tove, claimed', tove and wait_for(lambda: claimed_on(g, tove), 10, page=g), demo_rows(g))
+
+
+    def other_outcomes():
+        # J6: the other outcomes, a wrong secret and a party that does not exist
+        W = new_ctx('H5-wrong')
+        lw = H5.trace(W)
+        seen.append(('wrong-link device', W, lw, []))
+        pw_ = W.new_page()
+        seen[-1][3].append(pw_)
+        pw_.goto(f'{base}/p/{pid}#join={wrong}')
+        wait_for(lambda: shown(T(pw_, 'signed-out')), 15, page=pw_)
+        ok, d = H5.fragment_removed(lw, pw_, wrong)
+        check('H5-AC3 J6 wrong secret: signed-out, and the fragment is removed with history.replaceState', ok and shown(T(pw_, 'signed-out')), d)
+        check('H5-AC3 ... no join screen for a failed exchange', not H5.on_join_screen(pw_))
+        pm = W.new_page()
+        seen[-1][3].append(pm)
+        pm.goto(f'{base}/p/{"ab" * 32}#join={gone}')
+        wait_for(lambda: shown(T(pm, 'party-missing')) or shown(T(pm, 'signed-out')), 15, page=pm)
+        ok, d = H5.fragment_removed(lw, pm, gone)
+        check('H5-AC3 J6 a party that does not exist: the fragment is removed with history.replaceState', ok, d)
+
+
+    section('H5-AC1 claim (demo)', claim_flow)
+    section('H5-AC2 import DCC5. (demo)', import_dcc5)
+    section('H5-AC2 import DCT1. (demo)', import_dct1)
+    section('H5-AC3 other outcomes (demo)', other_outcomes)
+
+    # J7: the secrets go nowhere but the exchange's body (and the demo invite key)
+    for tag, ctx, log, pages in seen:
+        for sec, what in ((inv['secret'], 'invite secret'), (wrong, 'wrong secret'), (gone, 'secret for a missing party')):
+            lk = H5.leaks(log, sec, pages)
+            check(f'H5-AC3 J7 {tag}: the {what} is in no request path or query, Referer, console message or history URL', not lk, lk[:5])
+        sl = [k for p in pages for sec in (inv['secret'], wrong, gone)
+              for k in H5.storage_leaks(p, sec, allowed_key=f'local:dccParty.v1.invite.{pid}')]
+        check(f'H5-AC3 J7 {tag}: no storage key holds a link secret (except the demo invite key, F4-AC2)', not sl, sl)
+        check(f'H5-AC3 {tag}: one exchange at most per link opened', len(log['sessions']) <= len(pages), log['sessions'])
+    check('H5-AC3 J7 every device of the section was checked (3 players, the wrong-link device)', len(seen) == 4, [x[0] for x in seen])
+    for _, ctx, _, _ in seen:
+        ctx.close()
+    G.close()
+
+
+def t_h5_state(server):
+    """H5-AC3 J7: no link secret in the run's local state (Durable Object storage) or the Wrangler log."""
+    secs = S.get('h5_secrets') or []
+    if not check('H5-AC3 J7 the H5 section recorded its secrets', secs):
+        return
+    hits = H5.scan_files(server.state, secs)
+    check('H5-AC3 J7 no file in the local state folder (object storage, WAL included) holds a link secret', not hits, hits[:5])
+    server.log.flush()
+    check('H5-AC3 J7 the Wrangler log holds no link secret', not H5.file_has(REPORTS + '/party-wrangler.log', secs))
+
+
 # ------------------------------------------------------------------ main
 def main():
     print('# test_party.py (SPEC F4) against wrangler dev, demo config', flush=True)
@@ -1191,6 +1381,8 @@ def main():
             if 'gm' in S:
                 section('F4-AC3 (review-F4) M4', t_m4_gm_opens_invite)
             section('F4-AC2 (review-F4) M5', t_m5_no_secret_in_url)
+            section('H5 joining (demo)', t_h5_join)
+            section('H5-AC3 state and log', t_h5_state, server)
             if 'gm' in S:
                 section('F4-AC3', t_join)
                 section('F4-AC4', t_latency)

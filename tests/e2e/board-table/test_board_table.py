@@ -37,6 +37,9 @@ BT7 A removed member's open tracker page shows `signed-out` (close 4001, TRACKER
 BT8 An assigned member opening /p/<id> lands on its crawler (H5-AC4): that party-row has aria-current="true" and
     party-role says Player.
 BT9 "44 px targets", axe-core, CSP and console rules as in tests/e2e/board/test_board.py (B10, B11).
+
+H5 (joining, BL-1): sections t_h5_join and t_h5_state, on a party of their own, with the helpers, pinned testids
+(join-screen, join-claim, join-import, join-import-go, join-msg) and readings J1-J7 in tests/support/h5_join.py.
 """
 import sys, os, re, json, time, signal, socket, shutil, tempfile, subprocess, traceback
 import urllib.request, urllib.error
@@ -45,6 +48,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.a
 sys.path.insert(0, ROOT + '/tests/support')
 from common import CSP_INIT  # noqa: E402
 import v8cov  # noqa: E402
+import h5_join as H5  # noqa: E402
 from playwright.sync_api import sync_playwright  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -60,7 +64,10 @@ ANN = 'ann@example.test'     # joins by the invite link; assigned Dana
 BO = 'bo@example.test'       # added by email; assigned Marcus, then removed
 CY = 'cy@example.test'       # added, used for the add/remove round trip
 STRANGER = 'stranger@example.test'
-EMAILS = [GM, ANN, BO, CY, STRANGER]
+DEE = 'dee@example.test'     # H5: added by email, no crawler: the join screen, claims Sam
+EVE = 'eve@example.test'     # H5: joins by the invite link, imports a DCT1. code
+FAY = 'fay@example.test'     # H5: added by email and assigned Marcus before she ever opens the party
+EMAILS = [GM, ANN, BO, CY, STRANGER, DEE, EVE, FAY]
 
 passed, failed, ERRORS, CSP_VIOLATIONS, OUTSIDE = [], [], [], [], []
 METRICS = {}
@@ -739,6 +746,160 @@ def t_headers():
               r.returncode == 0, (r.stdout + r.stderr)[-500:])
 
 
+# ------------------------------------------------------------------ H5 joining (BL-1) on the table
+def t_h5_join():
+    """SPEC H5 on the table (tests/support/h5_join.py readings J1-J7), on a party of its own: an assigned member lands
+    on its crawler with no code and no link (AC4); a member added by email with no crawler gets the join screen and
+    claims (AC1); a player joining by the invite link imports a DCT1. code (AC1, AC2); bad codes and a second import
+    are refused (AC2); the fragment and secret rules (AC3)."""
+    base, G = need('base', 'the server'), need('G', 'the GM context')
+    codes = H5.make_codes()
+    h = G.new_page()
+    h.goto(base + '/')
+    made = api_status(h, 'POST', '/api/parties', json.dumps({'name': 'Join test'}))
+    if not check('H5 setup: the GM makes a second table party (201, partyId and inviteSecret)',
+                 made[0] == 201 and (made[1] or {}).get('partyId') and (made[1] or {}).get('inviteSecret'), made):
+        raise RuntimeError('no party')
+    pid, secret = made[1]['partyId'], made[1]['inviteSecret']
+    S['h5_secrets'] = [secret]
+    url = f'{base}/p/{pid}#join={secret}'
+    for email in (DEE, FAY):
+        r = api_status(h, 'POST', f'/api/parties/{pid}/members', json.dumps({'email': email}))
+        check(f'H5 setup: the GM adds {email} by email', r[0] in (200, 201), r)
+    h.close()
+    b = open_board(G, pid)
+    ids = crawler_ids(b)
+    n = len(b.frames_out)
+    choose(b, ids['Marcus'], FAY)
+    wait_for(lambda: ops_sent(b, n, 'assign'), 5, page=b)
+    check('H5 setup: Marcus is assigned to Fay (roster-player)',
+          wait_for(lambda: FAY in txt(card(b, 'Marcus').locator('[data-testid="roster-player"]')), 8, page=b))
+
+    def member(email, goto):
+        ctx = new_ctx(email, vp=(390, 800))
+        log = H5.trace(ctx)
+        p = watch_ws(ctx.new_page())
+        p.goto(goto)
+        p.locator('[data-testid="party-row"], [data-testid="join-screen"]').first.wait_for(timeout=15000)
+        wait_for(lambda: party_status(p) == 'open', 10, page=p)
+        return ctx, log, p
+
+    seen = []  # (tag, trace, pages, context) for the J7 checks, which run whatever happened before them
+    wrong = 'D' * 22
+
+    def fay_lands():
+        # AC4: Fay lands on Marcus, no code, no link
+        F, lf, f = member(FAY, f'{base}/p/{pid}')
+        seen.append(('Fay', lf, [f], F))
+        check('H5-AC4 an assigned member opening /p/<id> lands on its crawler (Marcus row current, party-role names Marcus)',
+              wait_for(lambda: H5.own_row_current(f, ids['Marcus']) and 'Marcus' in txt(T(f, 'party-role')), 10, page=f),
+              txt(T(f, 'party-role')))
+        f.wait_for_timeout(500)
+        check('H5-AC4 ... with no join screen, no claim and no import box', not H5.on_join_screen(f) and H5.join_claims(f).count() == 0
+              and T(f, 'join-import').count() == 0)
+        check('H5-AC4 ... and with no link: no exchange was made (no POST .../session)', not lf['sessions'], lf['sessions'])
+        me = api_status(f, 'GET', f'/api/parties/{pid}/me')
+        check('H5-AC4 /me gives Fay her crawler', me[0] == 200 and (me[1] or {}).get('crawlerId') == ids['Marcus'], me)
+
+    def dee_claims():
+        # AC1: Dee, added by email, owns nothing: the join screen; she claims Sam
+        D, ld, d = member(DEE, f'{base}/p/{pid}')
+        seen.append(('Dee', ld, [d], D))
+        check('H5-AC1 a member added by email who owns no crawler sees the join screen', wait_for(lambda: H5.on_join_screen(d), 10, page=d))
+        check('H5-AC1 J1 join-claim on each unassigned crawler only (Dana, Sam; not Fay\'s Marcus)',
+              wait_for(lambda: H5.claim_ids(d) == sorted([ids['Dana'], ids['Sam']]), 5, page=d), H5.claim_ids(d))
+        check('H5-AC1 the join screen has join-import and join-import-go',
+              shown(d.locator('[data-testid="join-screen"] [data-testid="join-import"]'))
+              and shown(d.locator('[data-testid="join-screen"] [data-testid="join-import-go"]')))
+        if not H5.on_join_screen(d):
+            raise RuntimeError('no join screen')
+        if AXE:
+            v = axe(d)
+            check('H5-AC1 axe: the table join screen (390 light)', not v, '; '.join(v)[:700])
+        d.screenshot(path=f'{SHOTS}/h5-join-table-390.png', full_page=True)
+        d.locator(f'[data-testid="join-screen"] [data-id="{ids["Sam"]}"]').first.click(timeout=5000)
+        check('H5-AC1 claiming Sam: the join screen goes away and party-role names Sam',
+              wait_for(lambda: not H5.on_join_screen(d) and 'Sam' in txt(T(d, 'party-role')), 10, page=d), txt(T(d, 'party-role')))
+        check('H5-AC1 ... the GM board shows Dee as Sam\'s player',
+              wait_for(lambda: DEE in txt(card(b, 'Sam').locator('[data-testid="roster-player"]')), 8, page=b))
+
+    def eve_imports():
+        # AC1, AC2, AC3: Eve trades the invite link, bad codes change nothing, a DCT1. code becomes hers
+        E, le, e = member(EVE, url)
+        seen.append(('Eve', le, [e], E))
+        ok, det = H5.fragment_removed(le, e, secret)
+        check('H5-AC3 J6 table invite link: the fragment is removed with history.replaceState', ok, det)
+        check('H2-AC4 the link made Eve a player', (api_status(e, 'GET', f'/api/parties/{pid}/me')[1] or {}).get('role') == 'player')
+        check('H5-AC1 after trading the link Eve sees the join screen with claim on Dana only',
+              wait_for(lambda: H5.on_join_screen(e) and H5.claim_ids(e) == [ids['Dana']], 10, page=e), H5.claim_ids(e))
+        v0, n0 = party_version(e), len(crawler_ids(b))
+        for label, bad in (('not a code', 'nope'), ('a broken DCT1. code', 'DCT1.' + 'Z' * 30),
+                           ('two codes in one box (J2)', codes['Wren'] + ' ' + codes['Juno'])):
+            H5.submit_import(e, bad)
+            kind = wait_for(lambda: H5.join_msg(e)[0] == 'error' and 'error', 8, page=e)
+            e.wait_for_timeout(500)
+            check(f'H5-AC2 table, {label}: join-msg shows an error', kind == 'error', H5.join_msg(e))
+            check(f'H5-AC2 table, {label}: nothing changes (version, crawlers, still on the join screen)',
+                  party_version(e) == v0 and len(crawler_ids(b)) == n0 and H5.on_join_screen(e), (v0, party_version(e), n0))
+        H5.submit_import(e, codes['Wren'])
+        check('H5-AC2 importing one DCT1. code: the join screen goes away and party-role names Wren',
+              wait_for(lambda: not H5.on_join_screen(e) and 'Wren' in txt(T(e, 'party-role')), 10, page=e), (H5.join_msg(e), txt(T(e, 'party-role'))))
+        wait_for(lambda: 'Wren' in crawler_ids(b), 8, page=b)
+        wren = crawler_ids(b).get('Wren')
+        check('H5-AC2 ... the GM board shows Wren with Eve as its player',
+              wren and wait_for(lambda: EVE in txt(card(b, 'Wren').locator('[data-testid="roster-player"]')), 8, page=b))
+        me = api_status(e, 'GET', f'/api/parties/{pid}/me')
+        check('H5-AC2 ... /me gives Eve the imported crawler', me[0] == 200 and wren and (me[1] or {}).get('crawlerId') == wren, me)
+        check('H5-AC2 ... Dana is still unassigned', '@' not in txt(card(b, 'Dana').locator('[data-testid="roster-player"]')))
+        v1, n1 = party_version(e), len(crawler_ids(b))
+        r = H5.raw_op(e, pid, {'opId': 'h5tablesecond', 'type': 'import', 'codes': [codes['Juno']]})
+        check('H5-AC2 J5 table: a second import while owning one is refused forbidden', (r.get('result') or {}).get('code') == 'forbidden', r)
+        e.wait_for_timeout(500)
+        check('H5-AC2 J5 ... and changes nothing', party_version(e) == v1 and len(crawler_ids(b)) == n1, (v1, party_version(e)))
+
+    def wrong_secret():
+        # AC3: a wrong secret on the table
+        X = new_ctx(STRANGER)
+        lx = H5.trace(X)
+        x = X.new_page()
+        seen.append(('stranger', lx, [x], X))
+        x.goto(f'{base}/p/{pid}#join={wrong}')
+        wait_for(lambda: shown(T(x, 'signed-out')), 15, page=x)
+        ok, det = H5.fragment_removed(lx, x, wrong)
+        check('H5-AC3 J6 table, wrong secret: signed-out and the fragment removed with history.replaceState',
+              ok and shown(T(x, 'signed-out')) and not H5.on_join_screen(x), det)
+        check('H5-AC3 ... the stranger did not become a member', api_status(x, 'GET', f'/api/parties/{pid}/me')[0] == 404)
+
+    section('H5-AC4 assigned member (table)', fay_lands)
+    section('H5-AC1 claim (table)', dee_claims)
+    section('H5-AC2 import DCT1. (table)', eve_imports)
+    section('H5-AC3 wrong secret (table)', wrong_secret)
+
+    # AC3 J7: no secret in paths, queries, Referers, console, history URLs or storage (the table keeps none)
+    for tag, log, pages, _ in seen:
+        for sec, what in ((secret, 'invite secret'), (wrong, 'wrong secret')):
+            lk = H5.leaks(log, sec, pages)
+            check(f'H5-AC3 J7 table, {tag}: the {what} is in no request path or query, Referer, console message or history URL', not lk, lk[:5])
+        sl = [k for p in pages for sec in (secret, wrong) for k in H5.storage_leaks(p, sec)]
+        check(f'H5-AC3 J7 table, {tag}: no storage key holds a link secret', not sl, sl)
+    check('H5-AC3 J7 table: every device of the section was checked (Fay, Dee, Eve, the stranger)', len(seen) == 4, [x[0] for x in seen])
+    S['h5_secrets'].append(wrong)
+    for _, _, _, ctx in seen:
+        ctx.close()
+    b.close()
+
+
+def t_h5_state():
+    """H5-AC3 J7 on the table: no link secret in any D1 row or object storage file of the run, nor in the Wrangler log."""
+    srv, secs = need('srv', 'the server'), S.get('h5_secrets') or []
+    if not check('H5-AC3 J7 the table H5 section recorded its secrets', secs):
+        return
+    hits = H5.scan_files(srv.state, secs)
+    check('H5-AC3 J7 table: no file in the local state (D1 and object SQLite, WAL included) holds a link secret', not hits, hits[:5])
+    srv.log.flush()
+    check('H5-AC3 J7 table: the Wrangler log holds no link secret', not H5.file_has(REPORTS + '/board-table-wrangler.log', secs))
+
+
 # ------------------------------------------------------------------ main
 def main():
     print(f'# test_board_table.py config {CONFIG}', flush=True)
@@ -761,6 +922,8 @@ def main():
             section('H2-AC7 player views', t_player_views)
             section('H2-AC5 remove', t_remove)
             section('H2-AC4 reset again', t_reset_again)
+            section('H5 joining (table)', t_h5_join)
+            section('H5-AC3 state and log (table)', t_h5_state)
             section('H2-AC10 live state', t_live_state)
             section('H2-AC10 restart', t_restart)
             section('H4-AC8 quality', t_quality)
