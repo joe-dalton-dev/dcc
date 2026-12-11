@@ -57,6 +57,8 @@ var DCCActions = (function () {
     'advance',
     'lootRoll',
     'levelUp',
+    // The party Floor (SPEC H8): the GM sets every crawler's Floor in one step
+    'floorSet',
     // Fight ops (spec M, M1): GM only, applied by DCCCombat
     'fightStart',
     'fightStep',
@@ -1302,6 +1304,45 @@ var DCCActions = (function () {
     x.s.name = n;
   }
 
+  // The party Floor (SPEC H8-AC1, GM only, checked here as well as by authorize): every crawler's state.floor in one
+  // op, one log entry per crawler (kind 'edit', field 'floor', was and value) and one undo step on each crawler that
+  // moved (per crawler, not one party-wide undo). A crawler already on that Floor gets no log entry and no undo step
+  // and keeps its record and ver.
+  function floorSet(x, op) {
+    gmOnly(x);
+    var v = op.floor;
+    check(isInt(v, 1, 99));
+    x.result.floor = v;
+    x.s.crawlers.slice().forEach(function (c) {
+      // A crawler already on that floor gets no log entry and no undo step (lead decision, H8)
+      if (c.rec.state.floor === v) return;
+      var y = openOther(x, c.rec.id),
+        was = y.r.state.floor;
+      y.r.state.floor = v;
+      y.label = 'Floor ' + was + ' → ' + v;
+      addEntry(y, {
+        who: y.r.identity.name,
+        what: 'Floor',
+        kind: 'edit',
+        field: 'floor',
+        was: was,
+        value: v,
+        mode: '',
+        dice: [],
+        kept: null,
+        first: null,
+        firstKept: null,
+        terms: 'Floor ' + was + ' → ' + v,
+        total: v,
+        degree: '',
+        typed: false,
+        reroll: false,
+        mod: 0,
+      });
+      closeCrawler(y);
+    });
+  }
+
   var CRAWLER = {
     roll: roll,
     degree: degree,
@@ -1373,7 +1414,15 @@ var DCCActions = (function () {
   ].forEach(function (t) {
     CRAWLER[t] = kit;
   });
-  var PARTY = { import: importOp, remove: remove, release: release, claim: claim, rename: rename, levelUp: kit };
+  var PARTY = {
+    import: importOp,
+    remove: remove,
+    release: release,
+    claim: claim,
+    rename: rename,
+    levelUp: kit,
+    floorSet: floorSet,
+  };
 
   // ---------------------------------------------------------------- the fight (spec M, M1): DCCCombat and its effects
   var FIGHT_OPS = OPS.slice(OPS.indexOf('fightStart'));

@@ -6,9 +6,15 @@
 // The demo app also has the party API under /api/ (spec F3, "HTTP routes") and the party page at /p/<id>, with
 // env.PARTY (the Party Durable Objects), env.ORIGIN (the exact Origin every state-changing request must carry) and
 // env.SESSION_KEY (a secret: the HMAC key of the session cookies).
+// env.APP 'table' (spec H1, table and staging only): the table app (src/worker/table.js), signed in by the Access
+// token's email (src/worker/accounts.js), with env.DB (D1), env.ORIGIN and the secret env.GM_EMAILS. On the demo site
+// APP 'table' is a misconfiguration and fails closed (500).
 import { securityHeaders } from './headers.js';
 import { createKeyStore, verifyAccessJwt } from './access.js';
 import { adminDelete } from './admin.js';
+import { identity } from './accounts.js';
+import { tableApp } from './table.js';
+import { isLibraryPath } from './library-routes.js';
 import { MAX_BODY_BYTES, parseSessionBody } from './schema.js';
 import { clearCookie, cookieName, importSessionKey, setCookie, signSession, verifySession } from './tokens.js';
 import { clientKey, createMeter } from './usage.js';
@@ -28,6 +34,8 @@ const MAINTENANCE_FILES = /^\/(?:site\.css|favicon\.svg|fonts\/[^/]+|js\/notice\
 // The id must be 64 lowercase hex characters, so a path with any other id matches no route (404) and never reaches
 // idFromString (F3-AC2).
 const API_METHODS = new Set(['GET', 'POST', 'DELETE']);
+// The library routes (spec H3) also take PUT; they exist on the table app only.
+const LIBRARY_METHODS = new Set(['GET', 'POST', 'PUT', 'DELETE']);
 const API = [
   { re: /^\/api\/parties$/, method: 'POST', action: 'create' },
   { re: /^\/api\/parties\/([0-9a-f]{64})\/session$/, method: 'POST', action: 'session' },
@@ -36,7 +44,11 @@ const API = [
   { re: /^\/api\/parties\/([0-9a-f]{64})$/, method: 'DELETE', action: 'delete', session: true, gm: true },
   { re: /^\/api\/parties\/([0-9a-f]{64})\/ws$/, method: 'GET', action: 'ws', session: true, upgrade: true },
 ];
-const PARTY_PAGE = /^\/p\/[0-9a-f]{64}$/;
+// /p/<id> is the tracker in party mode; /b/<id> the DM board (spec H4-AC2). Each serves its page's index file.
+const PARTY_PAGE = /^\/([pb])\/[0-9a-f]{64}$/;
+const PARTY_PAGES = { p: '/tracker/', b: '/board/' };
+// Files only the table serves (spec H "Interfaces"): the demo answers 404 for them.
+const TABLE_ONLY = /^\/(?:table\/|(?:library|tracker)\/table(?:\.html)?$)/;
 const DCC_HEADER = /^x-dcc-/i;
 // Lead decision, review-F3 3: no /api/ response is ever stored by a cache, on any site (no-transform stays, E1-AC5).
 const API_CACHE = 'no-store, no-transform';
@@ -153,7 +165,10 @@ export function createHandler(deps = {}) {
   async function route(request, env, ctx) {
     const site = env.SITE;
     if (!SITES.has(site)) return text(site, 'Server error', 500); // E2-AC4: fails closed
+    const isTable = env.APP === 'table';
+    if (isTable && site === 'demo') return text(site, 'Server error', 500); // the table app needs Access
 
+    let who = null;
     if (site !== 'demo') {
       // E3: Access first, on every request, static files included.
       const teamDomain = env.ACCESS_TEAM_DOMAIN;
@@ -166,13 +181,23 @@ export function createHandler(deps = {}) {
         now,
       });
       if (!result.ok) return text(site, 'Forbidden', 403);
+      if (isTable) {
+        // H1-AC3: the table app needs the token's email (trimmed, lower-cased, at most 254 characters) on every
+        // route, pages included.
+        who = identity(result.email);
+        if (!who.ok) return text(site, 'Forbidden', 403);
+        who.exp = result.exp; // H2-AC8: the token's exp (seconds), for the table's sockets
+      }
     }
 
     const { pathname } = new URL(request.url);
-    const api = env.APP === 'demo' && pathname.startsWith('/api/');
-    if (!(api ? API_METHODS : METHODS).has(request.method)) {
+    const api = (env.APP === 'demo' || isTable) && pathname.startsWith('/api/');
+    // H3-AC1: the library routes are the table's only; the demo answers 404 for /api/library, whatever the method.
+    if (env.APP === 'demo' && isLibraryPath(pathname)) return json(site, 404, { error: 'not_found' });
+    const methods = isTable && isLibraryPath(pathname) ? LIBRARY_METHODS : API_METHODS;
+    if (!(api ? methods : METHODS).has(request.method)) {
       return api
-        ? json(site, 405, { error: 'method' }, { Allow: 'GET, POST, DELETE' })
+        ? json(site, 405, { error: 'method' }, { Allow: [...methods].join(', ') })
         : text(site, 'Method not allowed', 405, { Allow: 'GET, HEAD' });
     }
 
@@ -185,6 +210,9 @@ export function createHandler(deps = {}) {
         'Retry-After': hold.retry,
       });
     }
+
+    if (isTable)
+      return finish(site, await tableApp(request, env, { email: who.email, exp: who.exp, now: now(), readBody }));
 
     if (env.APP !== 'demo') {
       // F1-AC8: the holding app. The holding page moved from /index.html to /holding.html and is served at /.
@@ -200,11 +228,13 @@ export function createHandler(deps = {}) {
     }
 
     if (api) return party(request, env, site, pathname, ctx);
-    if (PARTY_PAGE.test(pathname)) {
-      // GET /p/<id>: the tracker page, with no party lookup (the page opens the party itself).
+    if (TABLE_ONLY.test(pathname)) return text(site, 'Not found', 404);
+    const page = PARTY_PAGE.exec(pathname);
+    if (page) {
+      // GET /p/<id> or /b/<id>: the tracker or the board page, with no party lookup (the page opens the party).
       return finish(
         site,
-        await env.ASSETS.fetch(new Request(new URL('/tracker/', request.url), { method: request.method })),
+        await env.ASSETS.fetch(new Request(new URL(PARTY_PAGES[page[1]], request.url), { method: request.method })),
       );
     }
     return finish(site, await env.ASSETS.fetch(request));

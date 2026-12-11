@@ -6,6 +6,8 @@
 // Readings (tests/support/f3-readings.mjs): roles 'gm' / 'player' (R3); `view` is the party state (R4). A player's
 // claim of a taken crawler is refused `taken` (or `forbidden`); a crawler op naming no crawler is refused
 // `forbidden` or `not_found` for a player and left to the reducer (`not_found`) for the GM.
+// H2-AC6 (amended op table): a player who owns no crawler may `import` exactly one code; `assign` is in
+// tests/unit/h2-authz-schema.test.mjs (it is not one of F's 25 op types).
 // Every test name starts with its AC id. Run: node --test tests/unit/f3-authz.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -83,6 +85,8 @@ for (const type of CRAWLER_OPS) {
 for (const type of ['import', 'remove', 'release', 'rename']) {
   test(`F3-AC10 player may not ${type} (GM only)`, () => {
     for (const cid of ['c1', 'c2', 'c3']) deny(P1, opFor(type, cid), 'forbidden', VIEW, `player ${type} ${cid}`);
+    // H2-AC6 amends `import`: a player who owns no crawler may import one code (tests/unit/h2-authz-schema.test.mjs).
+    if (type === 'import') return;
     for (const cid of ['c1', 'c3']) deny(P9, opFor(type, cid), 'forbidden', VIEW, `player (no crawler) ${type} ${cid}`);
   });
 }
@@ -186,7 +190,9 @@ test('F3-AC10 table: every role x every op type gives the op table answer', () =
     const gmOnly = PARTY_OPS.includes(type) && type !== 'claim';
     want.push(`${type}/gm:${type === 'claim' ? 'forbidden' : 'ok'}`);
     want.push(`${type}/owner:${crawler ? 'ok' : 'forbidden'}`);
-    want.push(`${type}/player-none:${type === 'claim' ? 'ok' : crawler || gmOnly ? 'forbidden' : '?'}`);
+    // H2-AC6: a player with no crawler may import (exactly one code; makeOp's import carries one).
+    const playerNone = type === 'claim' || type === 'import' ? 'ok' : crawler || gmOnly ? 'forbidden' : '?';
+    want.push(`${type}/player-none:${playerNone}`);
   }
   assert.deepEqual(rows, want);
 });

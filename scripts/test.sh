@@ -3,10 +3,15 @@
 #   1. node build.mjs
 #   2. node --test on tests/unit/*.test.mjs
 #   3. every tests/e2e/<page>/test_*.py against dist/<page>.html (file mode; site: dist/site)
-#   4. the builder, tracker and library suites (every tests/e2e/<page>/test_*.py) again in served mode (spec F1-AC7): dist/site served by
+#   4. the builder, tracker and library suites again in served mode (spec F1-AC7): dist/site served by
 #      tests/support/serve.py with the demo E1 headers, each suite given --base-url http://localhost:<port>/<page>/
 #   5. the live party suite (spec F4): tests/e2e/party/test_party.py starts and stops `wrangler dev` with the demo
-#      config itself (a free port, a temporary state folder and session key outside the repository)
+#      config itself (a free port, a temporary state folder and session key outside the repository); the DM board
+#      suite (spec H4, tests/e2e/board/test_board.py) does the same, right after it; then the table parties and the
+#      board's members panel on the table (spec H2, H4-AC7, tests/e2e/board-table/test_board_table.py) against
+#      `wrangler dev` with the table config and a test Access setup
+#   (the table library suite, tests/e2e/library/test_library_table.py, runs in step 3 with the library suites; it
+#    starts the table app itself and ignores the dist/library.html argument)
 #   The combat suite (spec M3, tests/e2e/combat/test_combat.py) runs against the tracker page in all three: file mode,
 #   served mode (--base-url .../tracker/) and party mode (--party, its own wrangler dev)
 set -u
@@ -42,9 +47,12 @@ fi
 for t in "${e2e[@]}"; do
   page="$(basename "$(dirname "$t")")"
   [ "$page" = party ] && continue # runs against wrangler dev, below
+  [ "$page" = board ] && continue # runs against wrangler dev, below
+  [ "$page" = board-table ] && continue # runs against wrangler dev (table), below
   [ "$page" = combat ] && continue # runs against dist/tracker.html, below
   target="$ROOT/dist/$page.html"
   [ "$page" = site ] && target="$ROOT/dist/site"
+  [ "$page" = table ] && target="$ROOT/dist/site" # serves dist/site itself (spec H1-AC6)
   echo "-- $t  ($target)"
   if [ ! -e "$target" ]; then echo "missing $target"; record "$t" FAIL; continue; fi
   if python3 "$t" "$target"; then record "$t" PASS; else record "$t" FAIL; fi
@@ -56,7 +64,7 @@ if python3 "$t" "$ROOT/dist/tracker.html"; then record "$t" PASS; else record "$
 
 echo "== e2e tests, served mode"
 SERVE=tests/support/serve.py
-SERVED_PAGES=(builder tracker library)
+SERVED_PAGES=(builder tracker library) # as CI step 5 (served mode); library: spec L2
 if [ ! -f "$SERVE" ]; then
   echo "served mode SKIPPED: $SERVE not found (it serves dist/site with the demo headers; spec F1-AC7)"
   NAMES+=("e2e served mode ($SERVE missing)"); RESULTS+=(SKIP)
@@ -107,7 +115,21 @@ elif python3 "$PARTY"; then record "$PARTY" PASS; else record "$PARTY" FAIL; fi
 t=tests/e2e/combat/test_combat.py; echo "-- $t  (--party)"
 if python3 "$t" --party; then record "$t (party)" PASS; else record "$t (party)" FAIL; fi
 
-echo "== page-script coverage (review-F4 decision 7: 80% of lines per tracker and builder file)"
+echo "== e2e tests, DM board (wrangler dev)"
+BOARD=tests/e2e/board/test_board.py
+if [ ! -f "$BOARD" ]; then
+  echo "missing $BOARD"
+  record "$BOARD" FAIL
+elif python3 "$BOARD"; then record "$BOARD" PASS; else record "$BOARD" FAIL; fi
+
+echo "== e2e tests, table parties and the board on the table (wrangler dev, table config)"
+BOARD_TABLE=tests/e2e/board-table/test_board_table.py
+if [ ! -f "$BOARD_TABLE" ]; then
+  echo "missing $BOARD_TABLE"
+  record "$BOARD_TABLE" FAIL
+elif python3 "$BOARD_TABLE"; then record "$BOARD_TABLE" PASS; else record "$BOARD_TABLE" FAIL; fi
+
+echo "== page-script coverage (review-F4 decision 7, SPEC H coverage: 80% of lines per gated page file)"
 if python3 tests/support/page_coverage.py; then record "page-script coverage" PASS; else record "page-script coverage" FAIL; fi
 
 echo

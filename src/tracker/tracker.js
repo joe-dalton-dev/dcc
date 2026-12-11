@@ -36,6 +36,10 @@ let rng = Math.random;
 // Party mode (spec F4): the page at /p/<partyId> runs on the party server's state; anything else is this-device mode.
 // "Start a live party" switches this page to party mode in place (review-F4 decision 6), so `pm` can be set later.
 const PARTY_PATH = /^\/p\/([0-9a-f]{64})$/.exec(location.pathname);
+function wantedCrawler() {
+  const v = new URLSearchParams(location.search).get('crawler');
+  return v && /^[A-Za-z0-9_-]{1,64}$/.test(v) ? v : null;
+}
 const newPm = (id) => ({
   id,
   store: null,
@@ -49,6 +53,12 @@ const newPm = (id) => ({
   busyLinks: false,
   final: null, // signed-out | missing | busy | error, once a full-page notice shows
   why: '',
+  table: false, // a 404 was answered on the table (GET /api/me answers): the notice says signed-out
+  want: wantedCrawler(), // ?crawler=<cid>: the crawler to open on first (spec H4-AC6)
+  joinText: '', // the join screen's import box (spec H5): page memory only, never stored
+  joinMsg: null, // { kind: 'error', html } under the join box
+  mine: null, // the player's own crawler id at the last sync (to follow a GM's assign on the table, H5-AC4)
+  landed: false, // the first snapshot has been shown
 });
 let pm = PARTY_PATH ? newPm(PARTY_PATH[1]) : null;
 const INVITE_KEY = 'dccParty.v1.invite.';
@@ -733,12 +743,11 @@ function partyHtml(c) {
   let h = '';
   if (prompt) h += promptHtml();
   const gm = !pm || isGm(),
-    canClaim = pm && !gm && !myCrawler();
+    canClaim = pm && pm.landed && !gm && !myCrawler();
   h += `<div class="cols"><div class="col"><div class="h4"><h2>Party</h2><span class="sm mut">${recs.length} ${pm ? 'in this party' : 'on this device'}</span></div>`;
   if (!recs.length)
-    h += `<p class="msg gm" ${tid('party-empty')}>${pm ? (gm ? 'No crawlers in this party yet. Paste a code from the Crawler Intake builder.' : 'No crawlers in this party yet. The GM adds them.') : 'No crawlers on this device yet. Paste a code from the Crawler Intake builder below.'}</p>`;
-  if (canClaim && recs.length)
-    h += `<p class="msg gm">Find your crawler and tap <b>This is me</b>. Then you change only that one; the others are read-only.</p>`;
+    h += `<p class="msg gm" ${tid('party-empty')}>${pm ? (gm ? 'No crawlers in this party yet. Paste a code from the Crawler Intake builder.' : canClaim ? 'No crawlers in this party yet. Bring yours with its code below, or wait for the GM to add them.' : 'No crawlers in this party yet. The GM adds them.') : 'No crawlers on this device yet. Paste a code from the Crawler Intake builder below.'}</p>`;
+  if (canClaim) h += joinHtml();
   h += `<div class="ls" ${tid('party-list')}>${recs
     .map((r) => {
       const d = P.derive(r),
@@ -827,6 +836,38 @@ const oversizeMsg = () => ({
   kind: 'error',
   html: `<b>Not added.</b> That paste is too long to be crawler codes (over ${MAX_PASTE.toLocaleString('en')} characters). The box was cleared. Nothing else changed.`,
 });
+// One code, decoded for the preview (the record itself comes from the import op): { rec, n, warn, code } or { why }
+function readCode(code, i) {
+  try {
+    let rec;
+    if (code.indexOf('DCC5.') !== 0 && code.indexOf('DCT1.') !== 0)
+      throw new Error(/^DC[CT]\d+\./.test(code) ? 'old' : 'unknown');
+    if (code.indexOf('DCT1.') === 0) {
+      rec = P.importExport(code);
+      rec.id = P.newId();
+    } else rec = P.fromCode(code, { id: P.newId() });
+    let warn = null;
+    // An unfinished crawler still imports, with the builder's own problem list as a warning (review R-B14)
+    if (code.indexOf('DCC5.') === 0) {
+      try {
+        const pr = R.problems(R.decode(code));
+        if (pr.length) warn = rec.identity.name + ': ' + pr.join(' ');
+      } catch (x) {}
+    }
+    return { rec, n: i + 1, warn, code };
+  } catch (e) {
+    const m = /^([A-Z]{2,4}\d+)\./.exec(code);
+    const why =
+      e.message === 'old'
+        ? `is an old ${m ? esc(m[1]) : ''} code. Ask its owner to open the builder and copy a fresh code (it starts DCC5.)`
+        : e.message === 'schema'
+          ? "comes from a newer tracker and can't be read here"
+          : e.message === 'unknown'
+            ? 'is not a crawler code (they start DCC5. or DCT1.)'
+            : 'is damaged (part of it is missing, changed or out of range). Copy it again';
+    return { why };
+  }
+}
 function doImport() {
   // Size limits first, before any decoding (lead fix round 1: a 2 MB paste froze the page)
   if (ui.importText.length > MAX_PASTE || (ui.oversize && !ui.importText)) {
@@ -850,35 +891,9 @@ function doImport() {
   const ok = [],
     bad = [];
   codes.forEach((code, i) => {
-    try {
-      let rec;
-      if (code.indexOf('DCC5.') !== 0 && code.indexOf('DCT1.') !== 0)
-        throw new Error(/^DC[CT]\d+\./.test(code) ? 'old' : 'unknown');
-      if (code.indexOf('DCT1.') === 0) {
-        rec = P.importExport(code);
-        rec.id = P.newId();
-      } else rec = P.fromCode(code, { id: P.newId() });
-      let warn = null;
-      // An unfinished crawler still imports, with the builder's own problem list as a warning (review R-B14)
-      if (code.indexOf('DCC5.') === 0) {
-        try {
-          const pr = R.problems(R.decode(code));
-          if (pr.length) warn = rec.identity.name + ': ' + pr.join(' ');
-        } catch (x) {}
-      }
-      ok.push({ rec, n: i + 1, warn, code });
-    } catch (e) {
-      const m = /^([A-Z]{2,4}\d+)\./.exec(code);
-      const why =
-        e.message === 'old'
-          ? `is an old ${m ? esc(m[1]) : ''} code. Ask its owner to open the builder and copy a fresh code (it starts DCC5.)`
-          : e.message === 'schema'
-            ? "comes from a newer tracker and can't be read here"
-            : e.message === 'unknown'
-              ? 'is not a crawler code (they start DCC5. or DCT1.)'
-              : 'is damaged (part of it is missing, changed or out of range). Copy it again';
-      bad.push(`Code ${i + 1} ${why}.`);
-    }
+    const r = readCode(code, i);
+    if (r.why) bad.push(`Code ${i + 1} ${r.why}.`);
+    else ok.push(r);
   });
   if (bad.length) {
     importMsg = { kind: 'error', html: `<b>Not added.</b> ${bad.join(' ')} Nothing else changed.` };
@@ -925,9 +940,20 @@ function next() {
         ui.cur = id;
         res = null;
         if (q.warn) ui.done.warn = (ui.done.warn || []).concat(q.warn);
+        // The join screen's import (H5-AC2): the crawler is now this player's own; like a join-screen claim, the
+        // Party view stays open with its row current (reading J4)
+        if (q.join) {
+          pm.joinText = '';
+          pm.joinMsg = null;
+          ui.tab = 'party';
+          toast(`You are ${sname(recs.find((r) => r.id === id) || q.rec)}`);
+        }
         go();
       },
-      go,
+      (e) => {
+        if (q.join) pm.joinMsg = { kind: 'error', html: joinRefused(e && e.message) };
+        go();
+      },
     );
     if (pm && sent) {
       waiting = true;
@@ -936,6 +962,7 @@ function next() {
     }
   }
   prompt = null;
+  if (ui.done.join) return; // the join screen says its own result (join-msg) and opens the crawler
   const d = ui.done,
     parts = [];
   if (d.added) parts.push(`Added ${d.added} crawler${d.added === 1 ? '' : 's'}`);
@@ -3110,6 +3137,20 @@ document.addEventListener('input', (e) => {
     }
     ui.importText = el.value;
     ui.oversize = false;
+  } else if (a === 'joinText') {
+    if (!pm) return;
+    // As the GM's box: an oversized paste is refused at once and the box emptied
+    if (el.value.length > MAX_PASTE) {
+      el.value = '';
+      pm.joinText = '';
+      pm.joinMsg = {
+        kind: 'error',
+        html: '<b>Not added.</b> That paste is too long to be a crawler code. The box was cleared. Nothing changed.',
+      };
+      render();
+      return;
+    }
+    pm.joinText = el.value;
   } else if (a === 'rs') rs[b] = el.value;
   else if (a === 'sheet' && sheet) sheet[b] = el.value;
   else if (a === 'rem') {
@@ -3206,6 +3247,28 @@ function syncParty() {
     res = null;
     sheet = null;
   }
+  // /p/<id>?crawler=<cid> (the DM board's roster-open, spec H4-AC6): open on that crawler's Status, once
+  const wanted = !!pm.want && recs.some((r) => r.id === pm.want);
+  if (wanted) {
+    ui.cur = pm.want;
+    ui.tab = 'status';
+    res = null;
+    sheet = null;
+    pm.want = null;
+  }
+  // On the table a member the GM assigned a crawler to lands on it (spec H5-AC4): it is selected (its party-row is
+  // current) on opening the party, and when the assign arrives while the join screen shows.
+  const mine = st ? myCrawler() : null;
+  const moved = !pm.landed || mine !== pm.mine;
+  if (st && pm.table && !isGm() && mine && moved && !wanted && recs.some((r) => r.id === mine)) {
+    ui.cur = mine;
+    res = null;
+    sheet = null;
+  }
+  if (st) {
+    pm.landed = true;
+    pm.mine = mine;
+  }
   if (!ui.cur && recs.length) ui.cur = myCrawler() || recs[0].id;
 }
 const PARTY_REFUSED = {
@@ -3283,8 +3346,12 @@ async function partyBoot() {
   if (r.status !== 200 || !r.json) {
     const s = r.status;
     if (s === 401 || s === 403) partyFinal('signed-out');
-    else if (s === 404) partyFinal('missing');
-    else if (s === 503) partyFinal('busy');
+    else if (s === 404) {
+      // On the table (GET /api/me answers only there) a 404 means "not a member": the party is not revealed, so the
+      // page says signed-out, as the board does (spec H2-AC3, H4 table rule). On the demo it is a missing party.
+      pm.table = await onTable();
+      partyFinal(pm.table ? 'signed-out' : 'missing');
+    } else if (s === 503) partyFinal('busy');
     else
       partyFinal(
         'error',
@@ -3300,6 +3367,8 @@ async function partyBoot() {
     return;
   }
   pm.role = r.json.role;
+  // A player on the table lands on the crawler the GM assigned (H5-AC4); GET /api/me answers only on the table
+  if (pm.role === 'player') pm.table = await onTable();
   if (m && m[1] === 'gm') pm.gmLink = location.origin + location.pathname + '#gm=' + m[2];
   pm.store = PartyStore.create({ partyId: pm.id });
   pm.store.subscribe(partyChanged);
@@ -3391,6 +3460,66 @@ async function copyLink(which) {
   }
   render();
 }
+// ---------------------------------------------------------------- join screen (spec H5, docs/TRACKER-UI.md "Join screen")
+// A player who owns no crawler claims an unclaimed one or brings exactly one code of its own (H2-AC6): the code is
+// checked here first (size, prefix, damage), so a bad one sends nothing and changes nothing.
+const JOIN_REFUSED = {
+  forbidden: 'You already have a crawler in this party, so this one was not added. Nothing changed.',
+  invalid: 'The party server could not read that code. Copy it again. Nothing changed.',
+  cap: 'This party is full. Ask the GM. Nothing changed.',
+  rate: 'Too many changes at once. Wait a moment and try again.',
+};
+function joinRefused(code) {
+  return esc(own(JOIN_REFUSED, code) || "Your crawler couldn't be added right now. Try again. Nothing changed.");
+}
+function joinImport() {
+  pm.joinMsg = null;
+  const fail = (html) => {
+    pm.joinMsg = { kind: 'error', html };
+  };
+  const text = pm.joinText || '';
+  if (text.length > MAX_PASTE) {
+    pm.joinText = '';
+    return fail(`<b>Not added.</b> That paste is too long to be a crawler code. The box was cleared. Nothing changed.`);
+  }
+  const codes = splitCodes(text);
+  if (!codes.length) return fail("Paste your crawler's code first (it starts DCC5. or DCT1.). Nothing changed.");
+  if (codes.length > 1)
+    return fail(
+      `<b>Not added.</b> Paste one code only: your own crawler (that box held ${codes.length}). Nothing changed.`,
+    );
+  const code = codes[0];
+  if (code.length > maxFor(code))
+    return fail(
+      `<b>Not added.</b> That code is too long to be a crawler code (over ${maxFor(code).toLocaleString('en')} characters). Nothing changed.`,
+    );
+  const r = readCode(code, 0);
+  if (r.why) return fail(`<b>Not added.</b> That code ${r.why}. Nothing changed.`);
+  // A player can't replace another crawler, so the duplicate prompt is skipped: a copy joins as the player's own
+  r.dupDone = true;
+  r.join = true;
+  queue = [r];
+  ui.done = { added: 0, replaced: 0, kept: 0, join: true };
+  next();
+}
+function joinHtml() {
+  const free = recs.filter((r) => {
+    const e = pEntry(r.id);
+    return !(e && e.claimed);
+  });
+  const jm = pm.joinMsg;
+  const busy = !!prompt;
+  return `<section class="card gold join" aria-labelledby="join-h" ${tid('join-screen')}><div class="h4"><h2 id="join-h">Join the party</h2></div>
+  <p class="sm">Pick the crawler that is yours, or bring your own with its code. Then you change only that one; the others are read-only.</p>
+  ${
+    free.length
+      ? `<div class="join-picks">${free.map((r) => `<button class="btn gold" data-act="claim" data-join="1" data-id="${esc(r.id)}" ${tid('join-claim')}>This is me: ${esc(sname(r))}</button>`).join('')}</div>`
+      : `<p class="sm">${recs.length ? 'Every crawler here has a player already.' : 'No crawlers here yet.'} Bring yours with its code.</p>`
+  }
+  <div class="fld"><label for="jimp">Your crawler's code (DCC5 from the builder, or DCT1 from a tracker)</label><textarea class="inp${jm ? ' err' : ''}" id="jimp" data-live="joinText" ${tid('join-import')} placeholder="DCC5.…" spellcheck="false" autocomplete="off"${jm ? ' aria-describedby="jmsg"' : ''}>${esc(pm.joinText)}</textarea><small class="sm">One code: the crawler you made. It joins this party as yours.</small></div>
+  ${jm ? `<div class="msg" id="jmsg" data-kind="${jm.kind}" role="alert" ${tid('join-msg')}>${jm.html}</div>` : ''}
+  <button class="btn pri" data-act="join-import" ${tid('join-import-go')} ${busy ? 'disabled' : ''}>Bring my crawler</button></section>`;
+}
 function partyAct(a, ds) {
   switch (a) {
     case 'party-start':
@@ -3398,10 +3527,13 @@ function partyAct(a, ds) {
       return true;
     case 'claim': {
       const id = ds.id;
+      // From the join screen (H5, reading J4) the Party view stays open with the player's own row current; the F4
+      // claim button opens the crawler's Status
+      const join = ds.join === '1';
       doOp({ type: 'claim', cid: id }, () => {
         const r = recs.find((x) => x.id === id);
         ui.cur = id;
-        ui.tab = 'status';
+        ui.tab = join ? 'party' : 'status';
         res = null;
         if (r) toast(`You are ${sname(r)}`);
       });
@@ -3409,6 +3541,9 @@ function partyAct(a, ds) {
     }
     case 'party-release':
       doOp({ type: 'release', cid: ds.id });
+      break;
+    case 'join-import':
+      joinImport();
       break;
     case 'link-copy':
       copyLink(ds.v);
@@ -3469,8 +3604,16 @@ const NOTICES = {
   ],
   error: ['party-error', 'Something went wrong', ''],
 };
+async function onTable() {
+  const r = await PartyApi.call('GET', '/api/me');
+  return r.status === 200 && !!r.json && typeof r.json.email === 'string';
+}
 function noticeHtml() {
-  const [id, title, text] = NOTICES[pm.final];
+  const [id, title, notice] = NOTICES[pm.final];
+  const text =
+    pm.final === 'signed-out' && pm.table
+      ? "You aren't a member of this party, or it no longer exists. Ask the GM to add you."
+      : notice;
   return `<div class="view"><div class="card warn notice" role="alert" ${tid(id)}><h2>${title}</h2><p>${esc(text || pm.why || 'Try again later.')}</p><a class="btn pri" href="${esc(location.origin)}/tracker/" ${tid('party-home')}>Open the tracker on this device</a></div></div>`;
 }
 function partyBannerHtml() {
@@ -3538,7 +3681,15 @@ const FREE_ACTS = new Set([
   'kit-cancel',
   'kit-ov',
 ]);
-const PARTY_VIEW_OPS = new Set(['claim', 'imp-add', 'party-release', 'dup-replace', 'dup-keep', 'cw-confirm']);
+const PARTY_VIEW_OPS = new Set([
+  'claim',
+  'join-import',
+  'imp-add',
+  'party-release',
+  'dup-replace',
+  'dup-keep',
+  'cw-confirm',
+]);
 function lockControls() {
   if (!pm || pm.final) return;
   const live = partyLive();

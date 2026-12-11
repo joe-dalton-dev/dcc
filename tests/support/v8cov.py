@@ -39,7 +39,12 @@ SERVED = {
     '/library/page.js': 'src/library/page.js',
     '/library/stores.js': 'src/library/stores.js',
     '/kit/panel.js': 'src/kit/panel.js',
+    '/table/table.js': 'src/site/table/table.js',  # SPEC H coverage: the table home script (test_table_home, H1)
 }
+# SPEC H4: the DM board's scripts, served under /board/ as copies of src/board/ (the board suite's reading H5)
+for _dir, _sub in (('src/board', ''), ('src/board/panels', 'panels/')):
+    for _f in sorted(glob.glob(os.path.join(ROOT, _dir, '*.js'))):
+        SERVED[f'/board/{_sub}{os.path.basename(_f)}'] = f'{_dir}/{os.path.basename(_f)}'
 COMBAT_SOURCES = ['src/combat/board.js', 'src/combat/strip.js']  # spec M3-AC8 (wherever the build serves them)
 
 

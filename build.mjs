@@ -3,8 +3,12 @@
 //   dist/site/                 the Workers' static assets (spec E5, F1)
 //     index.html, holding.html, maintenance.html, busy.html, site.css, favicon.svg, fonts/   copied from src/site/
 //     builder/  index.html builder.js builder.css pdf.css                          copied from src/builder/
-//     tracker/  index.html local.js party.js panels.js tracker.js tracker.css         copied from src/tracker/
+//     tracker/  index.html local.js party.js panels.js tracker.js tracker.css         copied from src/tracker/;
+//               table.html, the table's tracker (index.html plus <meta name="dcc-library" content="api">)
 //     library/  index.html stores.js page.js library.css                              copied from src/library/ (spec L2)
+//     board/    index.html board.js page.js board.css, panels/<id>.js                from src/board/ (spec H4): the
+//               panels listed in src/board/panels.json, in that order, get their <script> tags in index.html at the
+//               <!-- dcc:panels --> marker (the only file the build changes)
 //     combat/   board.js strip.js board.css   the combat board and the mob strip (spec M3), copied from src/combat/;
 //               the tracker page loads them (and /library/stores.js) and its single-file page inlines them
 //     kit/      panel.js   the GM loot panel DCCKitPanel (spec K2), loaded by the tracker pages
@@ -64,7 +68,10 @@ const PAGES = {
   builder: ['index.html', 'builder.js', 'builder.css', 'pdf.css'],
   tracker: ['index.html', 'local.js', 'party.js', 'panels.js', 'tracker.js', 'tracker.css'],
   library: ['index.html', 'stores.js', 'page.js', 'library.css'],
+  board: ['index.html', 'board.js', 'page.js', 'board.css'],
 };
+// Pages with no single-file test copy (they need the party server)
+const SERVED_ONLY = new Set(['board']);
 
 // Panels that pages load from their own folder (no page of their own): served path folder -> files (spec M3)
 const PANELS = { combat: ['board.js', 'strip.js', 'board.css'] };
@@ -161,6 +168,56 @@ for (const [page, files] of Object.entries(PAGES)) {
     copyFileSync(src, join(SITE, page, f));
     count++;
   }
+}
+
+// library/table.html: the table's library page (spec H "Interfaces", H1-AC6), the same page with
+// <meta name="dcc-library" content="api">, so it saves through the L-Routes. Only the table serves it (/library/).
+{
+  const VIEWPORT = '    <meta name="viewport" content="width=device-width, initial-scale=1" />\n';
+  const parts = readFileSync(join(SITE, 'library/index.html'), 'utf8').split(VIEWPORT);
+  if (parts.length !== 2) fail('src/library/index.html must hold the viewport meta line exactly once');
+  writeFileSync(
+    join(SITE, 'library/table.html'),
+    parts.join(VIEWPORT + '    <meta name="dcc-library" content="api" />\n'),
+  );
+  count++;
+}
+
+// tracker/table.html: the table's tracker page (Phase 4c request, integrator): the same page with
+// <meta name="dcc-library" content="api">, so the loot panel reads the GM's D1 loot tables through the L-Routes.
+// Only the table serves it (/tracker/ and /p/<id>); the demo's tracker/index.html is unchanged.
+{
+  const VIEWPORT = '<meta name="viewport" content="width=device-width, initial-scale=1">\n';
+  const parts = readFileSync(join(SITE, 'tracker/index.html'), 'utf8').split(VIEWPORT);
+  if (parts.length !== 2) fail('src/tracker/index.html must hold the viewport meta line exactly once');
+  writeFileSync(join(SITE, 'tracker/table.html'), parts.join(VIEWPORT + '<meta name="dcc-library" content="api">\n'));
+  count++;
+}
+
+// board/panels/: the DM board's panels (spec H4, "Interfaces"), in src/board/panels.json's order
+{
+  const PANEL_ID = /^[a-z][a-z0-9-]{1,30}$/;
+  const MARKER = '    <!-- dcc:panels -->\n';
+  let ids;
+  try {
+    ids = JSON.parse(read(join(ROOT, 'src/board/panels.json')));
+  } catch (e) {
+    fail('src/board/panels.json is not JSON');
+  }
+  if (!Array.isArray(ids) || ids.some((id) => typeof id !== 'string' || !PANEL_ID.test(id)))
+    fail('src/board/panels.json must be a list of panel ids (^[a-z][a-z0-9-]{1,30}$)');
+  if (new Set(ids).size !== ids.length) fail('src/board/panels.json lists a panel twice');
+  mkdirSync(join(SITE, 'board/panels'), { recursive: true });
+  for (const id of ids) {
+    const src = join(ROOT, 'src/board/panels', id + '.js');
+    checkInlineable(rel(src), read(src), 'script');
+    copyFileSync(src, join(SITE, 'board/panels', id + '.js'));
+    count++;
+  }
+  const page = join(SITE, 'board/index.html');
+  const parts = readFileSync(page, 'utf8').split(MARKER);
+  if (parts.length !== 2) fail('src/board/index.html must hold the <!-- dcc:panels --> marker line exactly once');
+  writeFileSync(page, parts.join(ids.map((id) => `    <script src="/board/panels/${id}.js"></script>\n`).join('')));
 }
 
 // the panels
@@ -267,7 +324,7 @@ function inline(html, find, text) {
   return parts.join(text);
 }
 
-for (const page of Object.keys(PAGES)) {
+for (const page of Object.keys(PAGES).filter((p) => !SERVED_ONLY.has(p))) {
   let html = readFileSync(join(SITE, page, 'index.html'), 'utf8');
   // The icon and stylesheet links as written by hand (`>`) or by Prettier (` />`, indented)
   const icon = html.match(/[ \t]*<link rel="icon" href="\/favicon\.svg" type="image\/svg\+xml"(?: \/)?>\n/g) || [];

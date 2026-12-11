@@ -15,34 +15,45 @@
 // - library: the L1 library store (SPEC "Workstream L", L1-AC10, AC11): no Worker under test, a local D1 binding DB
 //            with migrations/ applied by tests/workers/library/setup.mjs (tests/workers/library/**). The migrations
 //            are read here, in Node, with readD1Migrations and handed to the runtime as the TEST_MIGRATIONS binding.
+// - h1:      SITE=table, APP=table (SPEC H1), behind Access, PARTY (class Party) and a local D1 `DB` with the
+//            repository's migrations applied by tests/workers/h1/apply-migrations.mjs; GM_EMAILS set in the test
+//            config only (tests/workers/h1/**).
+// - h2:      SITE=table, APP=table (SPEC H2, table parties; the H2 parts of H4-AC7 and H7), like h1 with its own
+//            GM_EMAILS list and D1; helpers and readings in tests/workers/h2/h2.mjs (tests/workers/h2/**).
+// - idle:    SITE=demo, APP=demo, IDLE_MS one hour (H6: demo idle deletion, the shared alarm) (tests/workers/idle/**).
+// - idle-table, idle-staging: APP=table on each site with IDLE_MS set and a local D1 binding DB (H6-AC2: table
+//            objects never schedule the idle job) (tests/workers/idle-table/**, tests/workers/idle-staging/**). The
+//            migrations are read here, in Node, with readD1Migrations and applied by tests/workers/idle-table/setup.mjs.
+// - h3-table, h3-staging: APP=table on each site with PARTY, a local D1 binding DB (the repository's migrations,
+//            applied by tests/workers/h1/apply-migrations.mjs) and GM_EMAILS in the test config only: the L-Routes
+//            (SPEC H3), one shared suite (tests/workers/h3/routes.mjs) (tests/workers/h3/table/**, h3/staging/**).
 // The Access key set is served by a stub of the runtime's fetch inside the tests (tests/workers/access.mjs).
-import { defineConfig } from 'vitest/config';
 import { existsSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { defineConfig } from 'vitest/config';
 import { cloudflareTest, readD1Migrations } from '@cloudflare/vitest-plugin';
+
+const MIGRATIONS = fileURLToPath(new URL('./migrations', import.meta.url));
+// Missing migrations/ gives an empty list here; each D1 project's setup file or tests then fail on their own.
+const migrations = async () => (existsSync(MIGRATIONS) ? readD1Migrations(MIGRATIONS) : []);
 
 const project = (name, configPath, include) => ({
   plugins: [cloudflareTest({ wrangler: { configPath } })],
   test: { name, include, testTimeout: 30000, hookTimeout: 30000 },
 });
 
-// Until migrations/ exists the library project still starts, with no migrations, and its tests fail on their own.
-const libraryProject = {
+// A project with a local D1 binding DB: the repository's migrations are read here, in Node, with readD1Migrations and
+// handed to the runtime as the TEST_MIGRATIONS binding, which the project's setup file applies. Until migrations/
+// exists the project still starts, with no migrations, and its tests fail on their own.
+const d1Project = (name, configPath, include, setupFile) => ({
   plugins: [
     cloudflareTest(async () => ({
-      wrangler: { configPath: './tests/workers/library/wrangler.test.json' },
-      miniflare: {
-        bindings: { TEST_MIGRATIONS: existsSync('./migrations') ? await readD1Migrations('./migrations') : [] },
-      },
+      wrangler: { configPath },
+      miniflare: { bindings: { TEST_MIGRATIONS: await migrations() } },
     })),
   ],
-  test: {
-    name: 'library',
-    include: ['tests/workers/library/**/*.test.mjs'],
-    setupFiles: ['./tests/workers/library/setup.mjs'],
-    testTimeout: 30000,
-    hookTimeout: 30000,
-  },
-};
+  test: { name, include, setupFiles: [setupFile], testTimeout: 30000, hookTimeout: 30000 },
+});
 
 export default defineConfig({
   test: {
@@ -53,7 +64,49 @@ export default defineConfig({
       project('usage', './tests/workers/usage/wrangler.test.json', ['tests/workers/usage/**/*.test.mjs']),
       project('budgets', './tests/workers/budgets/wrangler.test.json', ['tests/workers/budgets/**/*.test.mjs']),
       project('meter', './tests/workers/meter/wrangler.test.json', ['tests/workers/meter/**/*.test.mjs']),
-      libraryProject,
+      d1Project(
+        'library',
+        './tests/workers/library/wrangler.test.json',
+        ['tests/workers/library/**/*.test.mjs'],
+        './tests/workers/library/setup.mjs',
+      ),
+      d1Project(
+        'h1',
+        './tests/workers/h1/wrangler.test.json',
+        ['tests/workers/h1/**/*.test.mjs'],
+        './tests/workers/h1/apply-migrations.mjs',
+      ),
+      d1Project(
+        'h2',
+        './tests/workers/h2/wrangler.test.json',
+        ['tests/workers/h2/**/*.test.mjs'],
+        './tests/workers/h1/apply-migrations.mjs',
+      ),
+      project('idle', './tests/workers/idle/wrangler.test.json', ['tests/workers/idle/**/*.test.mjs']),
+      d1Project(
+        'h3-table',
+        './tests/workers/h3/table/wrangler.test.json',
+        ['tests/workers/h3/table/**/*.test.mjs'],
+        './tests/workers/h1/apply-migrations.mjs',
+      ),
+      d1Project(
+        'h3-staging',
+        './tests/workers/h3/staging/wrangler.test.json',
+        ['tests/workers/h3/staging/**/*.test.mjs'],
+        './tests/workers/h1/apply-migrations.mjs',
+      ),
+      d1Project(
+        'idle-table',
+        './tests/workers/idle-table/wrangler.test.json',
+        ['tests/workers/idle-table/**/*.test.mjs'],
+        './tests/workers/idle-table/setup.mjs',
+      ),
+      d1Project(
+        'idle-staging',
+        './tests/workers/idle-staging/wrangler.test.json',
+        ['tests/workers/idle-staging/**/*.test.mjs'],
+        './tests/workers/idle-table/setup.mjs',
+      ),
     ],
     coverage: {
       provider: 'istanbul',
@@ -68,6 +121,9 @@ export default defineConfig({
         'src/worker/usage.js': { lines: 90, branches: 90, functions: 90, statements: 90 },
         // SPEC "L coverage and tests" (L1-AC12): the library store 90%, tested by tests/workers/library/**.
         'src/library/store.js': { lines: 90, branches: 90, functions: 90, statements: 90 },
+        // SPEC "H coverage and tests": accounts.js (Vitest with a local D1) and table.js 95%.
+        'src/worker/accounts.js': { lines: 95, branches: 95, functions: 95, statements: 95 },
+        'src/worker/table.js': { lines: 95, branches: 95, functions: 95, statements: 95 },
       },
     },
   },

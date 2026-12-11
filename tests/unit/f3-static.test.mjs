@@ -4,7 +4,7 @@
 //   F3-AC11: no deployed code path accepts a seed: src/worker/ has no Math.random, no seed, no setRng.
 //   F3-AC16: scripts/admin-delete-party.sh <env> <partyId> checks the id shape before doing anything; the runbook
 //     documents it.
-//   SPEC F "Interfaces" (Wrangler): staging binds PARTY and USAGE with the v1 SQLite migration.
+//   SPEC F "Interfaces" (Wrangler), as amended by H1-AC1: staging and table bind PARTY (class Party).
 //     demo.json is not checked here: its F4 bindings (E4-AC3 as amended for F4) are checked in
 //     tests/unit/worker-config.test.mjs.
 // Every test name starts with its AC id. Run: node --test tests/unit/f3-static.test.mjs
@@ -305,21 +305,13 @@ test('F3-AC16 the runbook documents the admin delete command and how it reaches 
 });
 
 // ================================================================ Wrangler (SPEC F "Interfaces")
-test('F3 staging binds PARTY and USAGE (no script_name) with migration v1 new_sqlite_classes [Party, Usage]', () => {
-  const cfg = JSON.parse(readFileSync(path.join(ROOT, 'wrangler/staging.json'), 'utf8'));
-  assert.deepEqual(cfg.durable_objects && cfg.durable_objects.bindings, [
-    { name: 'PARTY', class_name: 'Party' },
-    { name: 'USAGE', class_name: 'Usage' },
-  ]);
-  assert.deepEqual(cfg.migrations, [{ tag: 'v1', new_sqlite_classes: ['Party', 'Usage'] }]);
-  assert.equal(cfg.vars.APP, 'demo');
-  assert.equal(cfg.vars.ORIGIN, 'https://staging.dcc.joedalton.us');
-  assert.equal(cfg.vars.SESSION_KEY, undefined, 'SESSION_KEY is a secret, never a var');
-});
-
-test('F3 the table keeps APP=holding and no Durable Object binding in Phase 2', () => {
-  const cfg = JSON.parse(readFileSync(path.join(ROOT, 'wrangler/table.json'), 'utf8'));
-  assert.equal(cfg.vars.APP, 'holding');
-  assert.equal(cfg.durable_objects, undefined);
-  assert.equal(cfg.migrations, undefined);
-});
+// H1-AC1 (Phase 3) supersedes the Phase 2 bindings checked here (staging: PARTY and USAGE on the demo app; table:
+// holding, no Durable Objects). The H1 configs are checked in tests/unit/h1-config.test.mjs; what F3 needs of them
+// stays: PARTY is class Party on the site's own script, and SESSION_KEY is never a var.
+for (const site of ['staging', 'table']) {
+  test(`F3 H1-AC1 ${site} binds PARTY (class Party, no script_name) and has no SESSION_KEY var`, () => {
+    const cfg = JSON.parse(readFileSync(path.join(ROOT, `wrangler/${site}.json`), 'utf8'));
+    assert.deepEqual(cfg.durable_objects && cfg.durable_objects.bindings, [{ name: 'PARTY', class_name: 'Party' }]);
+    assert.equal(cfg.vars.SESSION_KEY, undefined, 'SESSION_KEY is never a var');
+  });
+}

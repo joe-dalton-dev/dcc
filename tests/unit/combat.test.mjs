@@ -196,9 +196,12 @@ test('M1-AC1 M1-AC7 DCCActions.OPS keeps every crawler and party op and gains th
   for (const o of K_OPS) assert.ok(ops.includes(o), `OPS still lists the K op ${o}`);
   // M4 adds three fight ops: mobEffectAdd, mobEffectRemove and bossDone (SPEC M4)
   for (const o of M4_FIGHT_OPS) assert.ok(ops.includes(o), `OPS lists the M4 op ${o}`);
+  // Workstream H8 (the party Floor, merged alongside M; integrator, final wave) adds one party op: floorSet
+  const H8_OPS = ['floorSet'];
+  for (const o of H8_OPS) assert.ok(ops.includes(o), `OPS lists the H8 op ${o}`);
   assert.equal(
     ops.length,
-    OLD_OPS.length + P_OPS.length + K_OPS.length + FIGHT_OPS.length + M4_FIGHT_OPS.length,
+    OLD_OPS.length + P_OPS.length + K_OPS.length + FIGHT_OPS.length + M4_FIGHT_OPS.length + H8_OPS.length,
     'no other op types',
   );
 });

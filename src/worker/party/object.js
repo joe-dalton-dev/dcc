@@ -9,11 +9,21 @@
 // handled synchronously (ctx.storage.sql, no await), so ops apply one at a time in arrival order.
 // Dice come only from crypto.getRandomValues. No per-connection state is kept in memory: a socket's role, seat,
 // epoch and rate counters live in its attachment, so a socket keeps working after the object hibernates.
+// The object's one alarm is shared by its jobs through a small scheduler (spec H "One alarm per object"): the usage
+// meter's flush, on the demo only idle deletion after 90 days (H6), and on the table the D1 mirror and socket expiry
+// (H2-AC8, AC9).
+//
+// Table mode (spec H "Decisions", H2; env.APP === 'table'): the Worker has looked up the caller's role in D1 and
+// passes X-DCC-Role, X-DCC-Seat (the signed-in Access email) and X-DCC-Exp (the Access token's exp, in seconds). There
+// are no cookies, no GM link and no link epochs: a crawler's owner is the member's email. The object keeps a copy of
+// the member list in the meta row `members` ({ email: role }), replaced by the Worker after every change; it is used
+// for `assign` and to close a removed member's sockets at once.
 /* global WebSocketPair, WebSocketRequestResponsePair */
 import { FIGHT_OPS, authorize } from './authz.js';
 import { MAX_MESSAGE_BYTES, parseClientMessage } from '../schema.js';
 import { hashSecret, newSecret, safeEqual } from '../tokens.js';
 import { createPartyMeter, secondsToMidnight } from '../usage.js';
+import { sqlTime } from '../accounts.js';
 
 export const CAPS = Object.freeze({
   crawlers: 12,
@@ -40,6 +50,9 @@ const MAX_FIGHT_BYTES = 1536 * 1024;
 const DEFAULT_NAME = 'New party';
 const HOUR = 3600 * 1000;
 const MINUTE = 60 * 1000;
+const DAY = 24 * HOUR;
+// H6: a demo party idle this long is deleted. IDLE_MS overrides it only in test configs (never in wrangler/*.json).
+const IDLE_DEFAULT_MS = 90 * DAY;
 const OP_ID = /^[A-Za-z0-9_-]{8,40}$/;
 // Failed link exchanges are kept for an hour, at most this many rows per party (oldest dropped first): 20 per client
 // for 100 clients. The count is per client (review-F3 decision 1), so a full table only loosens old clients' counts.
@@ -70,6 +83,19 @@ function opsToday(meta, now) {
 // One row per failed link exchange: key = SHA-256 of the client's address and the party id. IF NOT EXISTS, so a party
 // created before this table existed gets it on its next exchange or link reset.
 const FAILS_TABLE = 'CREATE TABLE IF NOT EXISTS fails (key TEXT NOT NULL, t INTEGER NOT NULL)';
+// Table only (H2-AC9): new log entries waiting for the D1 mirror, in the order they were made.
+const MIRROR_TABLE = 'CREATE TABLE IF NOT EXISTS mirror (seq INTEGER PRIMARY KEY AUTOINCREMENT, entry TEXT NOT NULL)';
+// The D1 mirror (H2-AC9): a change is mirrored at once by the alarm, rows go to D1 in batches of MIRROR_BATCH, at most
+// MIRROR_QUEUE entries wait (oldest dropped), D1 keeps ROLL_LOG_MAX entries per party. A failed write is retried after
+// MIRROR_BACKOFF_MS × 2^(tries - 1) (at most MIRROR_BACKOFF_MAX_MS), MIRROR_TRIES times; then the next change retries.
+export const MIRROR = Object.freeze({
+  batch: 200,
+  queue: 5000,
+  rollLog: 5000,
+  backoffMs: 1000,
+  backoffMaxMs: 5 * 60 * 1000,
+  tries: 8,
+});
 
 const TABLES = [
   'CREATE TABLE meta (k TEXT PRIMARY KEY, v)',
@@ -113,9 +139,25 @@ function opIdOf(message) {
 }
 
 const roleEpoch = (meta, role) => (role === 'gm' ? meta.gmEpoch : meta.inviteEpoch);
+/** The idle window in ms: a positive whole number from IDLE_MS (test configs only), otherwise 90 days. */
+function idleWindow(value) {
+  const ms = Number(value);
+  return Number.isSafeInteger(ms) && ms > 0 ? ms : IDLE_DEFAULT_MS;
+}
 const isOpen = (ws) => ws.readyState === WebSocket.OPEN;
 const seatTag = (seat) => `seat:${seat}`;
+const ROLES = new Set(['gm', 'player']);
 const view = (c) => ({ rec: c.rec, ver: c.ver, claimed: c.owner !== '' });
+// The GM's view on the table (H2-AC7): also the crawler's player, the member's email or ''.
+const gmView = (c) => ({ rec: c.rec, ver: c.ver, claimed: c.owner !== '', player: c.owner });
+/** The attachment of a socket, or null. */
+function attachment(ws) {
+  try {
+    return ws.deserializeAttachment() || null;
+  } catch {
+    return null;
+  }
+}
 const byteLength = (text) => new TextEncoder().encode(text).length;
 /**
  * The fight as a role may see it (spec M decisions): the GM the whole fight except its undo stack, with `undoDepth`
@@ -191,17 +233,29 @@ export class Party {
       onBusy: () => this.closeAll(CLOSE.busy, 'busy'),
       carrier: { save: (u) => this.saveUsage(u), load: () => this.loadUsage() },
       busyStore: { save: (b) => this.saveBusy(b), load: () => this.loadBusy() },
+      wake: (at) => this.wake(at),
     });
+    // H6: only demo parties are deleted when idle; table and staging parties are kept (spec H Decisions).
+    this.idleMs = env.SITE === 'demo' && env.APP === 'demo' ? idleWindow(env.IDLE_MS) : null;
+    this.table = env.APP === 'table';
+    this.waking = Promise.resolve();
     // 'ping' is answered without waking the object (spec F "Message protocol").
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'));
   }
 
   // ---------------------------------------------------------------- storage helpers
   /**
-   * The meta rows as an object, or null when the party does not exist (never created, or deleted). The fight row is
-   * left out: it can be large, and only fight ops and snapshots read it (fight(), review-M2 L2).
+   * The meta rows as an object, or null when the party does not exist (never created, or deleted) or belongs to the
+   * other app (spec H1-AC7): a party's meta row `app` is 'table' for a table party and missing for a demo party, so a
+   * demo party (a Phase 2 staging party included) is never opened by the table app, nor a table party by the demo.
+   * The fight row is left out: it can be large, and only fight ops and snapshots read it (fight(), review-M2 L2).
    */
   meta() {
+    const meta = this.storedMeta();
+    return meta && (meta.app || 'demo') === (this.env.APP === 'table' ? 'table' : 'demo') ? meta : null;
+  }
+  /** The meta rows whatever the party's app (the admin delete only), or null. */
+  storedMeta() {
     const table = this.sql.exec("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'meta'").toArray();
     if (table.length === 0) return null;
     const out = {};
@@ -220,22 +274,53 @@ export class Party {
     return this.sql.exec('SELECT seat, role, epoch FROM seats WHERE seat = ?', seat).toArray()[0] || null;
   }
   crawlers() {
-    return this.sql
-      .exec('SELECT id, ver, owner, rec FROM crawlers ORDER BY ord')
-      .toArray()
-      .map((r) => ({ rec: JSON.parse(r.rec), ver: r.ver, owner: r.owner }));
+    let rows;
+    try {
+      rows = this.sql.exec('SELECT id, ver, owner, rec FROM crawlers ORDER BY ord').toArray();
+    } catch {
+      return []; // a party with a meta row but no crawlers table (never fully created): no crawlers
+    }
+    return rows.map((r) => ({ rec: JSON.parse(r.rec), ver: r.ver, owner: r.owner }));
   }
 
   /** The checked identity from the Worker, still current: { role, seat, epoch, meta } or a Response. */
   session(request) {
     const meta = this.meta();
     if (!meta) return error(404, 'not_found');
+    if (this.table) return this.tableSession(request, meta);
     const role = request.headers.get('X-DCC-Role');
     const seat = request.headers.get('X-DCC-Seat');
     const epoch = Number(request.headers.get('X-DCC-Epoch'));
     const row = this.seat(seat);
     const current = row && row.role === role && row.epoch === epoch && roleEpoch(meta, role) === epoch;
     return current ? { role, seat, epoch, meta } : error(401, 'signed_out');
+  }
+
+  /**
+   * Table mode: the role and email the Worker looked up in D1 for this request (H2-AC3). The object never reads an
+   * identity from a message. A member the copy doesn't hold yet (added in D1 by another path) is added to it here.
+   */
+  tableSession(request, meta) {
+    const role = request.headers.get('X-DCC-Role');
+    const seat = request.headers.get('X-DCC-Seat');
+    if (!ROLES.has(role) || !seat) return error(401, 'signed_out');
+    const members = this.members(meta);
+    if (!members.has(seat)) {
+      members.set(seat, role);
+      this.setMeta('members', JSON.stringify(Object.fromEntries(members)));
+    }
+    const exp = Number(request.headers.get('X-DCC-Exp'));
+    return { role, seat, epoch: 0, meta, exp: Number.isFinite(exp) ? exp * 1000 : NaN };
+  }
+
+  /** The object's copy of the member list (table): Map email → role. */
+  members(meta) {
+    try {
+      const m = JSON.parse(meta.members || '{}');
+      return new Map(Object.entries(m).filter(([, role]) => ROLES.has(role)));
+    } catch {
+      return new Map();
+    }
   }
 
   // ---------------------------------------------------------------- HTTP (from the Worker only)
@@ -247,9 +332,164 @@ export class Party {
     }
   }
 
-  // The usage meter's alarm: counts itself and sends what is still counted (F4-AC9). Touches no party storage.
+  // ---------------------------------------------------------------- the alarm scheduler (spec H "One alarm per object")
+  // A Durable Object has one alarm. Each job below knows its own due time, read from storage where it has one: the
+  // idle check's is the meta row `lastActive` plus the idle window. The usage meter's flush needs no storage: the
+  // meter keeps its counts in socket attachments, and it runs on every alarm, since the runtime bills every alarm
+  // (F4-AC9, review-F4 M2). The alarm is kept no later than the earliest due job; alarm() runs every job that is due,
+  // then sets the alarm to the earliest one left. A job's time only moves later as the party is used, so the alarm
+  // may fire early: the job is then simply not due, and the alarm is moved on. Later jobs add an entry to jobs().
+
+  /** The scheduled jobs: { due() → ms or null, run(now) → Promise }. The usage flush is not here: it runs on every alarm. */
+  jobs() {
+    return [
+      { due: () => this.idleDue(), run: () => this.idleCheck() },
+      { due: () => this.mirrorDue(), run: (now) => this.mirror(now) },
+      { due: () => this.expiryDue(), run: (now) => this.expire(now) },
+    ];
+  }
+
+  /**
+   * Make sure the alarm fires no later than `at`. Calls are chained, so two jobs asking at once can't overwrite each
+   * other's time (a get and a set from each would otherwise interleave).
+   */
+  wake(at) {
+    const run = this.waking.then(async () => {
+      const alarm = await this.ctx.storage.getAlarm();
+      if (alarm === null || alarm > at) await this.ctx.storage.setAlarm(at);
+    });
+    this.waking = run.catch(() => {}); // one failed call must not stop the ones after it
+    return run;
+  }
+
   async alarm() {
+    // The usage meter's job: counts this alarm and sends what is still counted (F4-AC9). Touches no party storage.
     await this.usage.alarm();
+    const now = Date.now();
+    for (const job of this.jobs()) {
+      const due = job.due();
+      if (due !== null && due <= now) await job.run(now);
+    }
+    // The alarm that fired is cleared, so the earliest job left (if any) sets the next one.
+    const next = Math.min(...this.jobs().map((job) => job.due() ?? Infinity));
+    if (next !== Infinity) await this.wake(next);
+  }
+
+  // H6: the demo's idle deletion. Due at lastActive + the idle window; null on table and staging, and for a party
+  // that does not exist (never created, or deleted).
+  idleDue() {
+    if (this.idleMs === null) return null;
+    const meta = this.meta();
+    return meta ? Number(meta.lastActive) + this.idleMs : null;
+  }
+
+  /** The idle job, run only when due: unused for the whole window, the party is deleted as F3-AC15 (4004, all storage). */
+  async idleCheck() {
+    await this.destroy();
+  }
+
+  // H2-AC9 (table): the D1 mirror. Due at the meta row `mirrorDue`, set by every change (at once) or by a failed write
+  // (later, with backoff). It writes the party's snapshot to `party_state` and the queued log entries to `roll_log`
+  // in one D1 batch, then drops what it wrote from the queue. Play never waits for it: ops are applied and answered
+  // first, and anything changed while the write is in flight is mirrored by the next run.
+  mirrorDue() {
+    if (!this.table) return null;
+    const meta = this.meta();
+    return meta && meta.mirrorDue !== undefined ? Number(meta.mirrorDue) : null;
+  }
+
+  /** A change to mirror: due now unless a run is already due (or backing off). Call outside a transaction. */
+  markMirror(now) {
+    if (!this.table) return;
+    this.sql.exec("INSERT INTO meta (k, v) VALUES ('mirrorDue', ?) ON CONFLICT(k) DO NOTHING", now);
+    this.ctx.waitUntil(this.wake(Number(this.meta().mirrorDue)));
+  }
+
+  async mirror(now) {
+    const meta = this.meta();
+    const db = this.env.DB;
+    if (!meta) return;
+    this.sql.exec("DELETE FROM meta WHERE k = 'mirrorDue'");
+    if (!db) return;
+    this.sql.exec(MIRROR_TABLE);
+    const rows = this.sql.exec('SELECT seq, entry FROM mirror ORDER BY seq LIMIT ?', MIRROR.batch).toArray();
+    const partyId = meta.partyId;
+    const state = JSON.stringify({ version: meta.version, name: meta.name, crawlers: this.crawlers().map(gmView) });
+    const at = sqlTime(now);
+    const statements = [
+      db
+        .prepare(
+          'INSERT INTO party_state (party_id, version, state, updated_at) VALUES (?, ?, ?, ?) ' +
+            'ON CONFLICT(party_id) DO UPDATE SET version = excluded.version, state = excluded.state, ' +
+            'updated_at = excluded.updated_at',
+        )
+        .bind(partyId, Number(meta.version), state, at),
+      ...rows.map((r) => {
+        let t = now;
+        try {
+          t = Number(JSON.parse(r.entry).t) || now;
+        } catch {}
+        return db
+          .prepare('INSERT INTO roll_log (party_id, crawler_id, at, entry) VALUES (?, NULL, ?, ?)')
+          .bind(partyId, sqlTime(t), r.entry);
+      }),
+      db
+        .prepare(
+          'DELETE FROM roll_log WHERE party_id = ? AND id NOT IN ' +
+            '(SELECT id FROM roll_log WHERE party_id = ? ORDER BY id DESC LIMIT ?)',
+        )
+        .bind(partyId, partyId, MIRROR.rollLog),
+      db.prepare('UPDATE parties SET updated_at = ? WHERE id = ?').bind(at, partyId),
+    ];
+    let ok = true;
+    try {
+      await db.batch(statements);
+    } catch {
+      ok = false;
+    }
+    if (!this.meta()) return; // deleted while the write was in flight
+    if (ok) {
+      if (rows.length) this.sql.exec('DELETE FROM mirror WHERE seq <= ?', rows[rows.length - 1].seq);
+      this.sql.exec("DELETE FROM meta WHERE k = 'mirrorTries'");
+      if (rows.length === MIRROR.batch) this.markMirror(now); // more entries waiting
+      return;
+    }
+    const tries = (Number(this.meta().mirrorTries) || 0) + 1;
+    if (tries >= MIRROR.tries) {
+      // Given up for now: the next change mirrors everything still queued.
+      this.sql.exec("DELETE FROM meta WHERE k = 'mirrorTries'");
+      return;
+    }
+    this.setMeta('mirrorTries', tries);
+    this.setMeta('mirrorDue', now + Math.min(MIRROR.backoffMaxMs, MIRROR.backoffMs * 2 ** (tries - 1)));
+  }
+
+  // H2-AC8 (table): a socket closes 4001 when its Access token runs out. Due at the earliest exp of an open socket.
+  expiryDue() {
+    if (!this.table) return null;
+    let at = Infinity;
+    for (const ws of this.ctx.getWebSockets()) {
+      const exp = isOpen(ws) ? Number(attachment(ws)?.exp) : NaN;
+      if (exp < at) at = exp;
+    }
+    return at === Infinity ? null : at;
+  }
+
+  expire(now) {
+    for (const ws of this.ctx.getWebSockets()) {
+      if (Number(attachment(ws)?.exp) <= now) this.close(ws, CLOSE.signedOut, 'signed out');
+    }
+  }
+
+  /** The party was used at `now` (an applied op, a link exchange or reset): move the idle job. */
+  active(now) {
+    this.setMeta('lastActive', now);
+    this.scheduleIdle(now);
+  }
+
+  /** Make sure the alarm fires by `lastActive` + the idle window (demo only). Writes no party storage. */
+  scheduleIdle(lastActive) {
+    if (this.idleMs !== null) this.ctx.waitUntil(this.wake(lastActive + this.idleMs));
   }
 
   async route(request) {
@@ -257,13 +497,16 @@ export class Party {
     const R = await loadRules();
     switch (action) {
       case 'create':
-        return this.create(R);
+        return this.table ? this.createTable(request, R) : this.create(R);
       case 'session':
-        return this.exchange(request);
+        return this.table ? this.join(request) : this.exchange(request);
+      case 'members':
+        return this.table ? this.syncMembers(request) : error(404, 'not_found');
       case 'me':
         return this.me(request);
       case 'links/gm':
       case 'links/invite':
+        if (this.table) return action === 'links/invite' ? this.resetInvite(request) : error(404, 'not_found');
         return this.resetLink(request, action.slice(6));
       case 'delete':
         return this.remove(request);
@@ -272,8 +515,11 @@ export class Party {
         // route produces this action.
         this.closeAll(CLOSE.busy, 'busy');
         return json(204, null);
+      case 'exists':
+        // The table app's probe (H1-AC7): 204 for a party of this app, 404 otherwise. Reads only.
+        return this.meta() ? json(204, null) : error(404, 'not_found');
       case 'admin-delete':
-        return this.meta() ? this.destroy() : error(404, 'not_found');
+        return this.storedMeta() ? this.destroy() : error(404, 'not_found');
       case 'ws':
         return this.connect(request);
       default:
@@ -320,7 +566,178 @@ export class Party {
       );
       this.sql.exec("INSERT INTO seats (seat, role, epoch, crawler, created) VALUES (?, 'gm', 1, '', ?)", seat, now);
     });
+    this.scheduleIdle(now);
     return json(201, { partyId, gmSecret, inviteSecret }, { 'X-DCC-Session': `gm.${seat}.1` });
+  }
+
+  // ---------------------------------------------------------------- table mode (spec H2)
+  // POST /api/parties on the table (H2-AC1): the samples, an invite secret returned once (only its hash kept), the
+  // owner as the GM member. The Worker sends this only to a new object (newUniqueId), after writing the D1 rows.
+  async createTable(request, R) {
+    let body;
+    try {
+      body = await request.json();
+    } catch {
+      return error(400, 'invalid');
+    }
+    const owner = typeof body?.owner === 'string' ? body.owner : '';
+    const name = typeof body?.name === 'string' && body.name ? body.name : DEFAULT_NAME;
+    if (!owner) return error(400, 'invalid');
+    if (this.storedMeta()) return error(409, 'exists');
+    const inviteSecret = newSecret();
+    const inviteHash = await hashSecret(inviteSecret);
+    const now = Date.now();
+    const partyId = this.ctx.id.toString();
+    const records = R.DCCSamples.codes().map((code, i) =>
+      R.DCCPlay.fromCode(code, { now, id: `c${now.toString(36)}s${i}` }),
+    );
+    this.ctx.storage.transactionSync(() => {
+      for (const t of [...TABLES, MIRROR_TABLE]) this.sql.exec(t);
+      const meta = {
+        schema: SCHEMA_VERSION,
+        partyId,
+        app: 'table',
+        name,
+        version: 0,
+        created: now,
+        lastActive: now,
+        inviteHash,
+        owner,
+        members: JSON.stringify({ [owner]: 'gm' }),
+      };
+      for (const [k, v] of Object.entries(meta)) this.setMeta(k, v);
+      records.forEach((rec, i) =>
+        this.sql.exec(
+          'INSERT INTO crawlers (id, ord, ver, owner, rec) VALUES (?, ?, 0, ?, ?)',
+          rec.id,
+          i,
+          '',
+          JSON.stringify(rec),
+        ),
+      );
+    });
+    this.markMirror(now);
+    return json(201, { partyId, inviteSecret });
+  }
+
+  // POST /api/parties/<id>/session on the table (H2-AC4): the invite secret, compared by hash. Misses are counted per
+  // email and party (the email the Worker passes, hashed with the party id); 20 in an hour → 429 `rate`, even with a
+  // right secret. A hit answers 200 and the Worker adds the email to party_members; no cookie, no seat.
+  async join(request) {
+    let body;
+    try {
+      body = await request.json();
+    } catch {
+      return error(400, 'invalid');
+    }
+    const email = request.headers.get('X-DCC-Seat') || '';
+    const hash = await hashSecret(String(body?.secret));
+    const client = await hashSecret(`${email}|${this.ctx.id.toString()}`);
+    const meta = this.meta();
+    if (!meta) return error(404, 'not_found');
+    if (!email || body?.kind !== 'join') return error(400, 'invalid');
+    const now = Date.now();
+    this.sql.exec(FAILS_TABLE);
+    const misses = this.sql.exec('SELECT COUNT(*) AS n FROM fails WHERE key = ? AND t > ?', client, now - HOUR).one().n;
+    if (misses >= CAPS.failedExchangesPerHour) return error(429, 'rate');
+    if (!safeEqual(hash, meta.inviteHash)) {
+      this.sql.exec('DELETE FROM fails WHERE t <= ?', now - HOUR);
+      this.sql.exec('INSERT INTO fails (key, t) VALUES (?, ?)', client, now);
+      this.sql.exec('DELETE FROM fails WHERE rowid <= (SELECT MAX(rowid) FROM fails) - ?', FAIL_ROWS);
+      return error(403, 'forbidden');
+    }
+    this.active(now);
+    return json(200, { ok: true });
+  }
+
+  // POST /api/parties/<id>/links/invite on the table (H2-AC4): a new secret returned once; the old one stops working.
+  // Members stay members and no socket is closed.
+  async resetInvite(request) {
+    const secret = newSecret();
+    const hash = await hashSecret(secret);
+    const s = this.session(request);
+    if (s instanceof Response) return s;
+    if (s.role !== 'gm') return error(403, 'forbidden');
+    this.setMeta('inviteHash', hash);
+    this.active(Date.now());
+    return json(200, { secret });
+  }
+
+  // GET /members: { owners: { email: [crawler id] } }. POST /members { members: [{ email, role }] } (from the Worker
+  // after every change to party_members, H2-AC5): replaces the copy; every crawler whose owner is no longer a member is
+  // released (one version step) and that member's sockets close 4001 at once.
+  async syncMembers(request) {
+    let list = null;
+    if (request.method === 'POST') {
+      try {
+        list = (await request.json()).members;
+      } catch {}
+      if (!Array.isArray(list)) return error(400, 'invalid');
+    }
+    const meta = this.meta();
+    if (!meta) return error(404, 'not_found');
+    let released = [];
+    let gone = [];
+    if (list) {
+      const next = new Map();
+      for (const m of list) if (m && typeof m.email === 'string' && ROLES.has(m.role)) next.set(m.email, m.role);
+      gone = [...this.members(meta).keys()].filter((e) => !next.has(e));
+      this.ctx.storage.transactionSync(() => {
+        this.setMeta('members', JSON.stringify(Object.fromEntries(next)));
+        const out = this.crawlers().filter((c) => c.owner !== '' && !next.has(c.owner));
+        gone = [...new Set([...gone, ...out.map((c) => c.owner)])];
+        if (!out.length) return;
+        const version = Number(meta.version) + 1;
+        this.setMeta('version', version);
+        for (const c of out) this.sql.exec("UPDATE crawlers SET owner = '', ver = ? WHERE id = ?", version, c.rec.id);
+        released = out.map((c) => ({ rec: c.rec, ver: version, owner: '' }));
+      });
+      for (const email of gone) {
+        for (const ws of this.ctx.getWebSockets(seatTag(email))) this.close(ws, CLOSE.signedOut, 'signed out');
+      }
+      if (released.length) {
+        this.broadcastEvent({ type: 'event', version: released[0].ver, by: 'GM', removed: [], log: [] }, released);
+        this.markMirror(Date.now());
+      }
+    }
+    const owners = {};
+    for (const c of this.crawlers()) if (c.owner) (owners[c.owner] = owners[c.owner] || []).push(c.rec.id);
+    return json(200, { owners });
+  }
+
+  /** An event naming changed crawlers (raw { rec, ver, owner }): on the table the GM's sockets also get each player. */
+  /**
+   * An event to every open socket: the GM's views on the table carry `player`. Sockets of the seats in `moved` (their
+   * own crawler changed hands: an assign, or a player's own import) get the same event with their new `you`, so no
+   * frame arrives outside the protocol's order (snapshots stay on connect and in reply to resync only).
+   */
+  broadcastEvent(frame, raw, moved = [], fight = undefined) {
+    const seats = new Set(moved.filter(Boolean));
+    const own = seats.size ? this.crawlers() : [];
+    const texts = {};
+    // The fight changed (spec M decisions): each role gets its own view of it
+    const extra = (role) => (fight === undefined ? {} : { fight: fightFor(role, fight) });
+    const textFor = (role, gm) => {
+      const key = `${role}|${gm}`;
+      if (!(key in texts))
+        texts[key] = JSON.stringify({ ...frame, crawlers: raw.map(gm ? gmView : view), ...extra(role) });
+      return texts[key];
+    };
+    for (const ws of this.ctx.getWebSockets()) {
+      const att = attachment(ws);
+      const role = att?.role === 'gm' ? 'gm' : 'player';
+      const gm = this.table && role === 'gm';
+      let text = textFor(role, gm);
+      if (att && seats.has(att.seat)) {
+        const mine = att.role === 'player' ? own.find((c) => c.owner === att.seat) : null;
+        const crawlers = raw.map(gm ? gmView : view);
+        const you = { role: att.role, crawlerId: mine ? mine.rec.id : null };
+        text = JSON.stringify({ ...frame, crawlers, you, ...extra(role) });
+      }
+      try {
+        ws.send(text);
+      } catch {}
+    }
   }
 
   // POST /api/parties/<id>/session (F3-AC2, review-F3 decisions 1 and 2): compare hashes. Misses are counted per
@@ -349,7 +766,7 @@ export class Party {
     const epoch = roleEpoch(meta, role);
     const seat = this.reusableSeat(request, role) || this.newSeat(role, epoch, now);
     if (!seat) return error(409, 'full');
-    this.setMeta('lastActive', now);
+    this.active(now);
     return json(200, { role }, { 'X-DCC-Session': `${role}.${seat}.${epoch}` });
   }
 
@@ -416,7 +833,7 @@ export class Party {
     this.ctx.storage.transactionSync(() => {
       this.setMeta(role === 'gm' ? 'gmHash' : 'inviteHash', hash);
       this.setMeta(role === 'gm' ? 'gmEpoch' : 'inviteEpoch', epoch);
-      this.setMeta('lastActive', Date.now());
+      this.active(Date.now());
       if (role === 'gm') {
         // Other GM devices are signed out; the caller keeps its seat on the new epoch.
         this.sql.exec("DELETE FROM seats WHERE role = 'gm' AND seat != ?", s.seat);
@@ -487,8 +904,14 @@ export class Party {
     }
     const open = this.ctx.getWebSockets().filter(isOpen).length;
     if (open >= CAPS.connections) return error(429, 'full');
+    // Table (H2-AC8): the Access token's exp from the Worker; a socket is never opened past it, and closes 4001 then.
+    if (this.table && !(s.exp > Date.now())) return error(401, 'signed_out');
+    // Opening a party is not use (it does not move lastActive), but it makes sure the idle job is scheduled, also for
+    // a party made before H6 that has had no op since.
+    this.scheduleIdle(Number(s.meta.lastActive));
     const [client, server] = Object.values(new WebSocketPair());
-    this.ctx.acceptWebSocket(server, [s.role, `${s.role}:${s.epoch}`, seatTag(s.seat)]);
+    const tags = this.table ? [s.role, seatTag(s.seat)] : [s.role, `${s.role}:${s.epoch}`, seatTag(s.seat)];
+    this.ctx.acceptWebSocket(server, tags);
     const att = {
       role: s.role,
       seat: s.seat,
@@ -499,7 +922,9 @@ export class Party {
       rated: [],
       big: [],
     };
+    if (this.table) att.exp = s.exp;
     server.serializeAttachment(att);
+    if (this.table) this.ctx.waitUntil(this.wake(s.exp));
     server.send(JSON.stringify(this.snapshot(s.meta, s.seat, s.role)));
     return new Response(null, { status: 101, webSocket: client });
   }
@@ -516,7 +941,7 @@ export class Party {
       type: 'snapshot',
       version: meta.version,
       party: { id: meta.partyId, name: meta.name },
-      crawlers: crawlers.map(view),
+      crawlers: crawlers.map(this.table && role === 'gm' ? gmView : view),
       logs,
       you: { role, crawlerId: role === 'player' && own ? own.rec.id : null },
       caps: CAPS,
@@ -615,11 +1040,16 @@ export class Party {
     const meta = this.meta();
     if (!meta) return this.close(ws, CLOSE.deleted, 'party deleted');
     const att = ws.deserializeAttachment();
-    const row = this.seat(att.seat);
-    if (!row || row.role !== att.role || roleEpoch(meta, att.role) !== att.epoch) {
-      return this.close(ws, CLOSE.signedOut, 'signed out');
-    }
     const now = Date.now();
+    if (this.table) {
+      // A removed member, or a token past its exp, is signed out (H2-AC5, AC8).
+      if (!this.members(meta).has(att.seat) || !(att.exp > now)) return this.close(ws, CLOSE.signedOut, 'signed out');
+    } else {
+      const row = this.seat(att.seat);
+      if (!row || row.role !== att.role || roleEpoch(meta, att.role) !== att.epoch) {
+        return this.close(ws, CLOSE.signedOut, 'signed out');
+      }
+    }
 
     // 5 messages a second per connection with a burst of 20 (token bucket, review-F4 decision 2); three refusals
     // within 60 s close 1008.
@@ -669,15 +1099,31 @@ export class Party {
     const own = crawlers.find((c) => c.owner === att.seat);
     const label = att.role === 'gm' ? 'GM' : own ? own.rec.identity.name : 'Player';
     const actor = { role: att.role, seat: att.seat, label };
-    const allowed = authorize(actor, op, { crawlers });
+    if (op.type === 'assign') op.email = op.email.trim().toLowerCase();
+    const members = this.table ? this.members(meta) : null;
+    const allowed = authorize(actor, op, {
+      crawlers,
+      app: this.table ? 'table' : 'demo',
+      members: members ? new Set(members.keys()) : undefined,
+    });
     if (!allowed.ok) return reject(allowed.code);
     const state = this.loadState(meta, op, crawlers);
     let out;
     try {
-      out = R.DCCActions.applyOp(state, op, { rng, now: () => now, actor });
+      out =
+        op.type === 'assign' ? this.assign(state, op) : R.DCCActions.applyOp(state, op, { rng, now: () => now, actor });
     } catch (e) {
       return reject(REJECTED.has(Object(e).message) ? e.message : 'invalid');
     }
+    // H2-AC6: a player's import (one code, owning none) becomes that player's own crawler.
+    const mine = op.type === 'import' && att.role === 'player' ? new Set(out.result.ids || []) : null;
+    if (mine) {
+      out.state.crawlers = out.state.crawlers.map((c) => (mine.has(c.rec.id) ? { ...c, owner: att.seat } : c));
+    }
+    // The seats whose own crawler changed hands get their new `you` in the event (broadcastEvent).
+    const moved = [];
+    if (mine) moved.push(att.seat);
+    if (op.type === 'assign') moved.push(state.crawlers.find((c) => c.rec.id === op.cid).owner, op.email);
 
     const next = out.state;
     const fightChanged = next.fight !== state.fight;
@@ -708,22 +1154,29 @@ export class Party {
       type: 'event',
       version: next.version,
       by: label,
-      crawlers: next.crawlers.filter((c) => !before.has(c)).map(view),
       removed: state.crawlers.filter((c) => !ids.has(c.rec.id)).map((c) => c.rec.id),
       log: out.log,
     };
     if (out.result.dropped) event.dropped = out.result.dropped;
     if (next.name !== state.name) event.party = { id: meta.partyId, name: next.name };
-    if (!fightChanged) return this.broadcast(event);
-    // The fight changed: each role gets its own view of it (sockets are tagged with their role on connect).
-    for (const role of ['gm', 'player']) {
-      const text = JSON.stringify({ ...event, fight: fightFor(role, next.fight) });
-      for (const s of this.ctx.getWebSockets(role)) {
-        try {
-          s.send(text);
-        } catch {}
-      }
-    }
+    this.broadcastEvent(
+      event,
+      next.crawlers.filter((c) => !before.has(c)),
+      moved,
+      fightChanged ? next.fight : undefined,
+    );
+    this.markMirror(now);
+  }
+
+  /** Op `assign` (H2-AC6, table only; authorize() has checked the GM, the member and the crawler): one version step. */
+  assign(state, op) {
+    const i = state.crawlers.findIndex((c) => c.rec.id === op.cid);
+    const c = state.crawlers[i];
+    if (op.base !== c.ver) throw new Error('stale');
+    const version = state.version + 1;
+    const crawlers = state.crawlers.slice();
+    crawlers[i] = { rec: c.rec, ver: version, owner: op.email };
+    return { state: { ...state, version, crawlers }, changed: [c.rec.id], log: [], result: {} };
   }
 
   /**
@@ -742,7 +1195,9 @@ export class Party {
     this.seqs = new Map();
     this.partial = new Set();
     const fightOp = FIGHT_OPS.has(op.type);
-    const cids = [op.cid, op.replace, op.to].concat(Array.isArray(op.cids) ? op.cids : []);
+    // floorSet (spec H8) changes every crawler, so it loads every crawler's log and undo
+    const every = op.type === 'floorSet' ? crawlers.map((c) => c.rec.id) : [];
+    const cids = [op.cid, op.replace, op.to].concat(Array.isArray(op.cids) ? op.cids : [], every);
     for (let k = 0; k < cids.length; k++) {
       const cid = cids[k];
       if (cid in logs || !crawlers.some((c) => c.rec.id === cid)) continue;
@@ -807,6 +1262,8 @@ export class Party {
       if (old && old.owner !== c.owner) {
         this.sql.exec("UPDATE seats SET crawler = '' WHERE seat = ?", old.owner);
         this.sql.exec('UPDATE seats SET crawler = ? WHERE seat = ?', c.rec.id, c.owner);
+      } else if (!old && c.owner) {
+        this.sql.exec('UPDATE seats SET crawler = ? WHERE seat = ?', c.rec.id, c.owner);
       }
     }
     // The reducer keeps logs and undo only for crawlers it keeps (remove deletes both keys).
@@ -814,7 +1271,7 @@ export class Party {
     for (const cid of Object.keys(next.undo)) this.persistUndo(cid, state.undo[cid] || [], next.undo[cid]);
     this.setMeta('version', next.version);
     if (next.name !== state.name) this.setMeta('name', next.name);
-    this.setMeta('lastActive', now);
+    this.active(now);
   }
 
   persistLog(cid, before, after) {
@@ -822,7 +1279,19 @@ export class Party {
     const kept = new Set(after.map((e) => e.id));
     for (const e of before) if (!kept.has(e.id)) this.sql.exec('DELETE FROM logs WHERE cid = ? AND id = ?', cid, e.id);
     const same = new Set(before);
-    for (const e of after) if (!same.has(e)) this.insertLog(cid, e);
+    const had = new Set(before.map((e) => e.id));
+    for (const e of after) {
+      if (same.has(e)) continue;
+      if (this.table && !had.has(e.id)) this.queueMirror(e);
+      this.insertLog(cid, e);
+    }
+  }
+
+  /** A new log entry for the D1 mirror's roll_log (table); at most MIRROR.queue wait, the oldest dropped. */
+  queueMirror(entry) {
+    this.sql.exec(MIRROR_TABLE);
+    this.sql.exec('INSERT INTO mirror (entry) VALUES (?)', JSON.stringify(entry));
+    this.sql.exec('DELETE FROM mirror WHERE seq <= (SELECT MAX(seq) FROM mirror) - ?', MIRROR.queue);
   }
 
   persistUndo(cid, before, after) {
@@ -842,7 +1311,10 @@ export class Party {
   appendOnly(table, cid, after) {
     if (after.length === 0) return;
     if (table === 'logs') {
-      for (const e of after) this.insertLog(cid, e);
+      for (const e of after) {
+        if (this.table) this.queueMirror(e);
+        this.insertLog(cid, e);
+      }
       this.sql.exec(
         'DELETE FROM logs WHERE cid = ? AND rowid NOT IN (SELECT rowid FROM logs WHERE cid = ? ORDER BY rowid DESC LIMIT ?)',
         cid,

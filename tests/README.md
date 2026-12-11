@@ -74,6 +74,28 @@ node build.mjs && npx vitest run --project budgets --project meter
 python3 tests/support/page_coverage.py     # after the served builder, tracker and party suites; writes reports/page-coverage.json, exit 1 under 80%
 ```
 
+DM board (SPEC H4). Unit checks (registry, panels.json and panel files, the "DM board" section of
+docs/TRACKER-UI.md, ESLint sinks on src/board, the built page, `/b/<id>` on the demo) and the browser suite against
+`wrangler dev` with the demo config (it starts and stops the server itself, like the party suite). The suite appends
+test panels to the served `board.js` (Playwright route) to check the panel contract and error boxes; readings B1..B12
+are in its docstring, H1..H5 at the top of the unit file:
+
+```sh
+node --test tests/unit/h4-board.test.mjs
+node build.mjs && python3 tests/e2e/board/test_board.py      # writes reports/test_board.json and reports/board-shots/
+```
+
+Demo idle deletion (H6). Three Workers projects: `idle` (the demo with `IDLE_MS` one hour: deletion, activity
+moving the job, the usage meter on the shared alarm), `idle-table` and `idle-staging` (APP=table with `IDLE_MS` set and
+a local D1: the idle job is never scheduled), plus the 90-day default in the demo project and the config guard. Readings
+I1..I6 are in the headers of `tests/workers/idle/idle.test.mjs` and `tests/workers/idle-table/table-idle.mjs`:
+
+```sh
+node --test tests/unit/h6-config.test.mjs
+node build.mjs && npx vitest run --project idle --project idle-table --project idle-staging
+node build.mjs && npx vitest run --project demo tests/workers/h6-idle-default.test.mjs
+```
+
 Party Tracker (workstream B) only:
 
 ```sh
@@ -88,6 +110,17 @@ The tracker's axe-core check (N2, 390 px, light and dark) loads `vendor/node_mod
 Node 22 note: `node --test tests/unit/` (a bare directory) is treated as a module path and fails; use the glob above
 (or plain `node --test`, which finds `**/*.test.mjs`).
 
+Private table, H1 (table app, accounts and config). Needs the D1 migrations in `migrations/` (workstream L's
+`0001_baseline.sql` and H's `0003_table.sql`): the Node tests run them in `node:sqlite` (`support/d1-sqlite.mjs`),
+the Workers project `h1` applies them to a local D1 (`workers/h1/apply-migrations.mjs`, wired in `vitest.config.mjs`).
+Readings where the spec is open are at the top of each file (R1..R4, A1..A5, T1..T6, W1..W3, and the browser R1..R6).
+
+```sh
+node --test tests/unit/h1-*.test.mjs tests/unit/worker-config.test.mjs tests/unit/f3-static.test.mjs
+node build.mjs && npx vitest run --project h1
+node build.mjs && python3 tests/e2e/table/test_table_home.py     # writes reports/test_table_home.json
+```
+
 Credit, fan-project notice and rules gate (workstream N):
 
 ```sh
@@ -101,8 +134,8 @@ scripts run (N3-AC4) through `tests/support/rules_gate.py`. Over http, `install(
 init script. In file mode (lead decision 11 Dec, Workstream N) no init script touches file:// storage, since Chromium
 sometimes drops it on reload then: `install()` sets the key with `page.evaluate` on a throwaway file:// page when the
 context is made, and a `goto()` or `reload()` that finds it missing (a suite cleared storage) sets it and reloads once.
-`pass_gate(page)` ticks and continues where storage is unavailable. The board and table home pages are skipped
-(reported under `skipped`) until Phase 3 builds them.
+`pass_gate(page)` ticks and continues where storage is unavailable. The board and the table home are checked too
+(Phase 3); the table home's GET /api/me is answered from a fixture (reading R12), since the static server has no API.
 
 ## What is here
 
@@ -134,6 +167,8 @@ context is made, and a `goto()` or `reload()` that finds it missing (a suite cle
 | `unit/f4-check-headers.test.mjs` | F4-AC11: `check-headers.mjs` passes on an `/api` error response (Cache-Control no-store, no-transform) and still checks pages as before; also on the Worker's own `/api` 401 headers |
 | `workers/usage/*.test.mjs` | F4-AC9, AC10 in the Workers runtime with low limits: flush every 50 requests or 30 s, Party message and row counting, one Usage row per metric per UTC day, the busy flag cache, busy at BUSY_SHARE x a limit and on a daily-limit error, 503 `busy.html` with Retry-After to 00:00 UTC and its own files served, `busy` on creation and upgrades, sockets closed 4029, 10 creations per address per hour (hashed) |
 | `e2e/party/test_party.py` | F4-AC2..AC8 (and AC1's hook, AC11 on the live server): two or more browser contexts against `wrangler dev -c wrangler/demo.json --local`: start, links, fragment, join, claim, read-only, latency (p95/max), stale, reconnect and resend, browser and server restart, GM link, link resets, delete, markup names, CSP, console, axe at 390/1200 light and dark |
+| `unit/h4-board.test.mjs` | H4 without a browser: `DCCBoard.register`/`panels()` (id pattern, duplicates, roles/apps and their defaults, mount) in a `vm` context; `panels.json` vs `src/board/panels/*.js`, one panel per file, `roster` and `members` GM panels on both apps; AC1 the "DM board" section (testids, `window.__dccBoard`, `dccBoard.v1.layout`); AC8 ESLint sink rules on src/board, no eval; the temp build writes `board/index.html` and its scripts (byte copies, F1-AC2 rules); `/b/<id>` on the demo serves the page under E1 with no party lookup |
+| `e2e/board/test_board.py` | H4-AC2..AC8 against `wrangler dev -c wrangler/demo.json --local`: mounting by roles/apps/order in sections with heading and collapse, the ctx contract (keys, frozen, deep-frozen state, subscribe per snapshot/event, unsubscribe, send resolves/rejects, opId), panel-error for a panel failing in mount or a callback, roster cards and quick actions (ops sent), two-device latency (<= 1 s), `roster-open`, demo members (invite link and reset), player `board-gm-only`, stranger `signed-out`, layout at 390/900/1200 and `dccBoard.v1.layout`, markup names, axe light/dark, 44 px, CSP, unmount on leaving |
 | `support/f4-readings.mjs` | F4: readings for the usage tests and check-headers (U1..U10) |
 | `support/f3-readings.mjs` | F3: the readings where the spec leaves a shape open, the op table, one example per op type |
 | `support/serve.py` | F1-AC7: the served-mode static server (stdlib), with the demo E1 headers from `src/worker/headers.js` |
@@ -144,6 +179,12 @@ context is made, and a `goto()` or `reload()` that finds it missing (a suite cle
 | `unit/g1-static.test.mjs` | G1-AC1..AC4, AC7, AC8 without a browser: the temp build writes `tour/index.html`, `tour.css` and the images; no `<script>`, F1-AC2 rules; page structure (lang, one h1, stylesheets, favicon, "about 5 minutes", 6 to 8 `tour-step`s each with h2, text, img and a `tour-try` link to `/builder/` or `/tracker/`, a link to `/`); images (alt, width/height = PNG/WebP header size, under `/tour/img/`, lazy after the first step, 1600 px, 250 KB / 2 MB decimal, no orphans in `src/site/tour/img/`); the home page `home-tour` link; check-content on `dist/`, README.md, docs/SHOWCASE.md and no table/staging host; README/SHOWCASE headings, links, a tour image, every relative link resolving. Readings R1..R6 at the top of the file |
 | `unit/g1-routing.test.mjs` | G1-AC6 through `createHandler` with its own fake ASSETS (SITE_FILES plus the tour): APP=demo serves `/tour/`, `tour.css`, an image (demo, staging) with E1; 405, maintenance, Access on `/tour/`; APP=holding 404 for the tour |
 | `e2e/site/test_tour.py` | G1-AC5 (and AC1, AC4 in the browser): `/tour/` served by `support/serve.py` with the demo headers, offline, at 1200 and 390 px light and dark: 200, every image loads, same-origin links 200, axe, no sideways scroll, console, CSP events, other origins, `a.go` and `tour-try` links at least 44 px; the home page tour link opens `/tour/`. Writes `reports/test_tour.json` |
+| `unit/h1-config.test.mjs` | H1-AC1, AC2: `wrangler/table.json` and `staging.json` (APP table, own ORIGIN, PARTY only, table v1 [Party], staging v1 kept plus Usage deleted, D1 with `migrations_dir`, no USAGE/USAGE_LIMITS/BUSY_SHARE/SESSION_KEY/IDLE_MS/GM_EMAILS); the demo config unchanged; no demo origin in table/staging; no cross ids |
+| `unit/h1-accounts.test.mjs` | H1-AC3..AC5 on `src/worker/accounts.js`: `identity`, `isGm`, `touchUser`, `roleIn`, `partiesOf`, `audit` against `support/d1-sqlite.mjs` |
+| `unit/h1-table.test.mjs` | H1-AC3..AC7 through `createHandler` with APP=table: unusable emails 403 everywhere, users row on first request, nothing written within the hour (injected clock), `/api/me`, GM_EMAILS (case, spaces, missing, never leaked), pages and 404s, a party with no D1 rows 404 with no object call; the demo never touches `DB` |
+| `support/d1-sqlite.mjs` | A D1 stand-in on `node:sqlite` with the repository's migrations, foreign keys on, a statement log (`writes()`), and `seedParty` |
+| `workers/h1/*.test.mjs` | H1-AC3..AC7 in the Workers runtime (project `h1`): real local D1, faked `Date` for the hourly rule, pages equal to their `dist/site` files and every referenced file served, the table home script (`/api/me`, `DCCDom.html`, no HTML sinks), a Phase 2 party written into a Party object answering 404 with its storage unchanged |
+| `e2e/table/test_table_home.py` | H1-AC6 page half: `/table/` served by `support/serve.py`, `/api/me` from fixtures: parties listed with links to `/p/<id>` or `/b/<id>`, "New party" for a GM only, a markup name as text, builder and library links, CSP, console, other origins, axe at 390/1200 light and dark |
 | `content/fixtures/` | Fixture denylists and file trees for the content check. Invented terms only (Zorbulon, Quaxle Tonic, Glimmerwick, and the spec's generic "rat"); the real denylist excludes this folder |
 | `e2e/tracker/test_tracker.py` | The built tracker in headless Chromium at 1200×900 and 390×800, through the `data-testid`s in docs/TRACKER-UI.md and `window.__dccTracker` (`setRng` makes dice deterministic): B1–B20 and C1 by AC id, N1 (light/dark screenshots in `reports/tracker-shots/`), N2 (44 px targets, labels, focus), N4 hostile input, N5/B11 reload and blocked storage, N6 (< 200 ms), N8 console errors; F2-AC6 (a spy on `DCCActions.applyOp`, set by an init script, sees each UI change as its op type), F2-AC5 (`by` on log entries), F2-AC8 (the fixed sequence gives the same result in the page as in Node) |
 | `e2e/builder/test_builder.py` | The built page in headless Chromium at 1200×900 and 390×800: the 5 golden crawlers end to end (preview, text sheet, party code, PDF), dead-end and back-edit scenarios, animal combat, roll button, party and rules tabs, PDF without a downloads API, hostile names, a seeded random sweep, console errors |
@@ -170,3 +211,19 @@ context is made, and a `goto()` or `reload()` that finds it missing (a suite cle
 - PDF values are read from the page's own HTML at the moment `html2canvas` draws it (the PDF itself is an image). Page counts and sizes come from the PDF file (pypdf).
 - "Cut off" (A6-AC2) means a text cell whose content is wider or taller than its box, or any element outside the page box.
 - The tracker half of A8-AC2 is a TODO until workstream B exists.
+
+Table parties, H2 (with the table half of H4-AC7 and the H7 checks on the H2 routes). Unit checks for `assign` and the
+amended player `import` in `authorize`, and the `assign` op and table bodies in `schema.js`
+(`tests/unit/h2-authz-schema.test.mjs`; `tests/unit/f3-authz.test.mjs` amended for H2-AC6); the Workers project `h2`
+(APP=table, local D1, its own GM_EMAILS; readings R1..R12 in `tests/workers/h2/h2.mjs`) plus the demo half of H2-AC6
+in the `demo` project (`tests/workers/h2-demo.test.mjs`); and the table browser suite against `wrangler dev` with a
+test-only Access setup (`tests/e2e/board-table/`: `wrangler.test.json`, `access-entry.mjs` and `access-fetch.mjs` serve
+a key set made for the run by `access-keys.mjs`; readings BT1..BT9 in the suite's docstring). It starts and stops the
+server itself and writes V8 coverage for `page_coverage.py` (suite `test_board_table`):
+
+```sh
+node --test tests/unit/h2-authz-schema.test.mjs tests/unit/f3-authz.test.mjs
+node build.mjs && npx vitest run --project h2
+node build.mjs && npx vitest run --project demo tests/workers/h2-demo.test.mjs
+node build.mjs && python3 tests/e2e/board-table/test_board_table.py   # writes reports/test_board_table.json
+```

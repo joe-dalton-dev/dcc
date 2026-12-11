@@ -15,9 +15,9 @@ The contexts here do NOT pre-set localStorage["dccRules.v1.owned"] unless a chec
 is tested. Other suites pre-set it (tests/support/rules_gate.py, N3-AC4).
 
 Pages (N2-AC1): home /, builder /builder/, tracker /tracker/, library /library/, tour /tour/, holding /holding.html,
-maintenance /maintenance.html, busy /busy.html. The board and the table home are not built yet (Phase 3); they are
-listed with the test writer's guess at their files (board/index.html, table/index.html) and SKIPPED, with a SKIP line
-and an entry under "skipped" in the report, while those files are missing.
+maintenance /maintenance.html, busy /busy.html, and Phase 3's board (board/index.html, served at /board/ here) and
+table home (table/index.html, at /table/ here). Those two are still SKIPPED, with a SKIP line and an entry under
+"skipped" in the report, if their files are missing from the tree under test.
 
 Test writer's readings where the spec leaves a detail open (the lead can overrule them):
   R1 (N1) "Directly under the product name": the last visible text before the credit, in document order, ends with
@@ -51,6 +51,9 @@ Test writer's readings where the spec leaves a detail open (the lead can overrul
   R11 (N3-AC2) Storage unavailable: two variants, localStorage access throws (SecurityError) and setItem throws
      (QuotaExceededError). In both the gate opens, Continue enables after the tick, and Continue closes it, with no
      uncaught page error.
+  R12 (lead, Phase 3 integration) The table home asks GET /api/me on load (H1-AC6). Off the table there is no API, so
+     this suite answers that one request from a fixture (a signed-in player with no parties), as
+     tests/e2e/table/test_table_home.py does; every other request still goes to the static server.
 """
 import sys, os, re, json, traceback
 
@@ -86,13 +89,14 @@ PAGES = {
     'holding': ('/holding.html', 'holding.html'),
     'maintenance': ('/maintenance.html', 'maintenance.html'),
     'busy': ('/busy.html', 'busy.html'),
-    'board': ('/board/', 'board/index.html'),  # Phase 3: skipped while missing
-    'table home': ('/table/', 'table/index.html'),  # Phase 3: skipped while missing (file name is a guess)
+    'board': ('/board/', 'board/index.html'),  # Phase 3 (served at /b/<id> on the table); skipped if missing
+    'table home': ('/table/', 'table/index.html'),  # Phase 3 (served at / on the table); skipped if missing
 }
 OPTIONAL = {'board', 'table home'}
 TOOLS = ['builder', 'tracker', 'library', 'board']  # N3-AC1: the gate's pages
 CREDIT_PAGES = ['home', 'tour', 'table home']  # N1-AC1
 
+ME_FIXTURE = json.dumps({'email': 'player@example.test', 'gm': False, 'parties': []})  # R12
 GATE = '[data-testid="rules-gate"]'
 T = lambda p, tid: p.locator(f'[data-testid="{tid}"]')  # noqa: E731
 
@@ -156,7 +160,10 @@ class Ctx:
 
         def route(r):
             u = r.request.url
-            if u.startswith(base + '/') or u == base or u.startswith(('data:', 'blob:', 'about:')):
+            if u == base + '/api/me' and r.request.method == 'GET':  # R12: the table home's one API call
+                r.fulfill(status=200, content_type='application/json', body=ME_FIXTURE,
+                          headers={'cache-control': 'no-store, no-transform'})
+            elif u.startswith(base + '/') or u == base or u.startswith(('data:', 'blob:', 'about:')):
                 r.continue_()
             else:
                 self.outside.append(u)

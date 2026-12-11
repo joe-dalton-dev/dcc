@@ -362,9 +362,11 @@ export function createMeter(opts) {
  * A Party object's meter: messages, alarm invocations and SQLite rows, flushed at most every FLUSH_MS (an alarm sends
  * what is left). `track(cursor)` records a cursor of the object's own SQL; `settle()` adds the rows those cursors read
  * and wrote. `hooks.busyStore` keeps the busy flag in the object's storage, so it outlives hibernation (review-F4 L5).
+ * `hooks.wake(at)` asks the object's alarm scheduler to fire no later than `at` (the object has one alarm, shared by
+ * several jobs: spec H "One alarm per object").
  */
 export function createPartyMeter(ctx, env, hooks) {
-  const { onBusy, carrier, busyStore } = hooks;
+  const { onBusy, carrier, busyStore, wake } = hooks;
   // Counts not yet sent survive hibernation in `carrier` (the object's socket attachments: no storage is written)
   const kept = carrier.load();
   const pending = { messages: 0, alarms: 0, rowsRead: 0, rowsWritten: 0 };
@@ -430,7 +432,7 @@ export function createPartyMeter(ctx, env, hooks) {
       if (!s || (pending.messages < FREE_MESSAGES_PER_REQUEST && !pending.rowsRead && !pending.rowsWritten)) return;
       const t = Date.now();
       if (t - last >= FLUSH_MS) ctx.waitUntil(meter.flush());
-      else ctx.waitUntil(ctx.storage.getAlarm().then((a) => a || ctx.storage.setAlarm(last + FLUSH_MS)));
+      else ctx.waitUntil(wake(last + FLUSH_MS));
     },
     /** The object's alarm fired: Cloudflare bills it as one Durable Object request (review-F4 M2); then flush. */
     alarm() {

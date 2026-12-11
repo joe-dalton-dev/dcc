@@ -374,6 +374,24 @@ Party view (`view-party`) additions:
 `party-row` keeps its meaning (tap selects the crawler). In party mode each row sits in a `party-item` wrapper with
 the row button and, for a player with no crawler, its `claim` button beside it (a button never contains another).
 
+### Join screen (H5, spec H5 and H2-AC6; demo and table)
+
+Written before the join UI. A player who owns no crawler (after trading an invite link, or on the table after opening
+a party it was added to) sees the join screen at the top of `view-party`, on both apps. It goes away as soon as the
+player owns a crawler (claimed, imported, or assigned by the GM on the table). The GM never sees it.
+
+| testid | What |
+|---|---|
+| `join-screen` | the join card (a `section`, heading `Join the party`). Shown only to a player who owns no crawler, while the party view is open |
+| `join-claim` (many) | one per unclaimed crawler, `data-id` = crawler id, text `This is me: <name>`. Sends `claim`, as `claim` does. None when every crawler is claimed (the card then says so) |
+| `join-import` | textarea for **one** `DCC5.` (builder) or `DCT1.` (tracker export) code: the player's own crawler |
+| `join-import-go` | `Bring my crawler`: checks the code on the page (size, prefix, damage, exactly one code), then sends `import` with that one code. The crawler joins the party as the player's own; the Party view stays open with its `party-row` current (`aria-current="true"`), as after a `join-claim` (H5 reading J4; the F4 `claim` button still opens Status). A builder code whose weapon needs damage shows the `cw-prompt` first, as the GM's import does. `disabled` while an import runs and while not Live |
+| `join-msg` | the result line under the box, `data-kind="error"` (role=alert): an empty box, more than one code, a code that is too long, old, damaged or not a crawler code (nothing is sent), or the server's refusal (`forbidden`: `You already have a crawler in this party`; nothing changed) |
+
+Nothing typed in `join-import` is stored on the device. On the table, a member the GM assigned a crawler to opens
+`/p/<id>` with that crawler selected (its `party-row` has `aria-current="true"`; no link, no code), and a player on
+the join screen whom the GM assigns a crawler has it selected the same way.
+
 ### Test hook (party mode)
 
 `window.__dccParty` (present in party mode only; `window.__dccTracker` keeps working in both modes, `setRng` has no
@@ -406,6 +424,148 @@ Opening a link: the page reads `#gm=<secret>` or `#join=<secret>`, removes the f
 link, it is not traded: the page opens as GM and shows `gm-note` (review-F4 decision 5). 403 → `signed-out`; 404 → `party-missing`; 429 → `party-error` with `Too many
 tries` text; 503 → `party-busy`. With no fragment the page asks `/me`: 200 opens the socket, 401 → `signed-out`,
 404 → `party-missing`.
+
+## DM board (H4, spec H4-AC1)
+
+Written before the board UI (H4-AC1). The DM board is the GM's view of one party, at `/b/<partyId>` on both apps
+(demo and table). It is a shell that opens the party store (`src/tracker/party.js`, the same live state as the
+tracker's party page) and mounts **panels** from a registry (`src/board/board.js`, global `DCCBoard`). Phase 4 adds
+panels; the shell does not change. Same style as the tracker (`/tracker/tracker.css` plus `/board/board.css`): black,
+gold and red, Bungee and Barlow, light and dark from the system setting, 44 px tap targets.
+
+### Page frame
+
+| testid | What |
+|---|---|
+| `board` | the page's main element. Always present |
+| `board-grid` | the grid of panel sections; present once the board has started (GM, or a player when a panel is meant for players) |
+| `board-panel` (many) | one `section` per mounted panel, `data-panel=<id>`, in display order. It holds an `h2` heading (the panel's `title`), a collapse button and the panel's own container |
+| `panel-collapse` (many) | inside each `board-panel`: hides or shows the panel's container (`aria-expanded`, `aria-controls`). The panel stays mounted while collapsed |
+| `panel-up` `panel-down` (many) | inside each `board-panel`: move it one place earlier or later. The first panel's `panel-up` and the last one's `panel-down` are `disabled` |
+| `panel-error` (many) | replaces a panel's container when its `mount` or one of its `subscribe` callbacks threw: `This panel stopped working` … `reload the page`. The panel is unmounted; the other panels keep working |
+| `board-gm-only` | shown to a player instead of the GM panels: `The DM board is for the GM`, with a link (`board-player-link`) to `/p/<partyId>` |
+| `party-name` | in the header: the party's name (plain text; markup shows as text) |
+| `conn-state` | in the header: `data-state` = `connecting` \| `open` \| `reconnecting` \| `closed`; text `Connecting…`, `Live`, `Reconnecting…`, `Offline` (as the tracker) |
+| `board-tracker` | in the header: link to the tracker for this party, `/p/<partyId>` |
+| `signed-out` `party-missing` `party-busy` `party-error` | full-page notices, as the tracker's (replace the board). Each links to `/tracker/` (`party-home`). A signed-out device, and on the table a non-member (the API answers 404 so a party's existence is not revealed), see `signed-out` |
+
+Layout: one column below 900 px, two columns from 900 px, three from 1400 px; never a sideways scroll. Collapsed
+panels and the order are kept in `localStorage` key `dccBoard.v1.layout`, JSON
+`{ "order": [<panel id>, …], "collapsed": [<panel id>, …] }` (UI only, no game data; an unreadable value is ignored).
+A panel not named in `order` goes after the named ones, by its `order` field.
+
+Opening `/b/<partyId>`: any fragment is removed with `history.replaceState` at once (the board takes no link). The
+page asks `GET /api/parties/<id>/me`: 200 opens the board with that role; 401 or 403 → `signed-out`; 404 →
+`signed-out` on the table, `party-missing` on the demo; 503 → `party-busy`; anything else → `party-error`. The app
+(`demo` or `table`) is read from `GET /api/me`: a 200 with an `email` is the table; anything else is the demo.
+
+### Panel contract (`DCCBoard`, `src/board/board.js`)
+
+- `DCCBoard.register(panel)`: `panel` is `{ id, title, roles, apps, order, mount }`. `id` matches
+  `^[a-z][a-z0-9-]{1,30}$` and is unique (a duplicate throws); `title` a non-empty string (≤ 60); `roles` ⊆
+  `['gm','player']`, non-empty (default `['gm']`); `apps` ⊆ `['demo','table']`, non-empty (default both); `order` a
+  finite number (default 100; lower comes first, ties by registration). Anything else throws. A panel registered after
+  the board started is mounted at once if it matches.
+- `DCCBoard.panels()`: the registered panels (frozen definitions), in registration order.
+- `DCCBoard.start(root, store, opts)`: `opts` `{ role, app, partyId }`; `store` is a party store (`state()`,
+  `subscribe(fn)`, `apply(op)`). Mounts each matching panel in order. Returns `{ stop() }`. `DCCBoard.stop()` unmounts
+  everything (the page calls it on `pagehide`).
+- `DCCBoard.context()`: `{ app, role, partyId }` of the running board (frozen), or `null`; for panels that call the
+  HTTP API (members).
+- `mount(container, ctx)` returns `unmount()`. `ctx` is frozen and has exactly `role`, `getState`, `subscribe`, `send`,
+  `dom`: `getState()` is the store's current snapshot `{ version, party, crawlers, logs, you }`, deep-frozen (a copy:
+  changing it can't reach the store), or `null` before the first snapshot; `subscribe(cb)` calls `cb(state)` once
+  after every snapshot and every event and returns `unsubscribe()`; `send(op)` is the store's `apply` (adds `opId`
+  when missing, and `base` on crawler ops), resolving with the `ack` result or rejecting `Error(code)`; `dom` is
+  `DCCDom`. A panel writes markup only through `ctx.dom.html` with escaped values.
+
+### Test hook
+
+`window.__dccBoard` (always present on the board page):
+
+| Member | Does |
+|---|---|
+| `panels()` | the registered panels (frozen definitions: `id`, `title`, `roles`, `apps`, `order`, `mount`), registration order |
+| `mounted()` | ids of the panels mounted now, display order (a failed panel is not mounted) |
+| `subscribers()` | number of live `ctx.subscribe` callbacks across all panels (0 after `DCCBoard.stop()` or `pagehide`) |
+
+### Panel `roster` (GM, both apps)
+
+| testid | What |
+|---|---|
+| `roster` | the panel's container |
+| `roster-empty` | no crawlers in the party yet |
+| `roster-card` (many) | one per crawler, `data-id` = crawler id, party order. Shows the name (`roster-name`), a ten-slot health bar (`roster-health`, `data-band` green/yellow/red/dead) and the band (`roster-band`: `60%`, plus `· Dying N` or `· Dead`), mana (`roster-mana`, `3/5 mana`), `Dying` (`roster-dying`, only while dying), AI Favor (`roster-favor`, digits), Popularity (`roster-pop`, only from Floor 2) and the player (`roster-player`: the member's email on the table, else `Claimed` or `Unclaimed`) |
+| `roster-amount` (many) | number box: damage amount in health points; blank means one slot's worth |
+| `roster-damage` (many) | sends `damage` (`mode` normal) with that amount |
+| `roster-heal` (many) | sends `heal` 1 slot |
+| `roster-favor-up` `roster-favor-down` (many) | send `adjust` `aiFavor` +1 / −1 (`down` is `disabled` at 0) |
+| `roster-open` (many) | link to `/p/<partyId>?crawler=<cid>`: the tracker opens on that crawler's Status, where the GM can run it and change any value (`edit`) |
+| `roster-msg` (many) | a refused quick action's reason (`data-kind="error"`) |
+
+### Panel `members` (GM, both apps)
+
+| testid | What |
+|---|---|
+| `members` | the panel's container |
+| `invite-link` | the invite link `https://<host>/p/<id>#join=<secret>`. On the demo, the link this device kept (F4-AC2) or the one just made; on the table only the one just made. When none is known, `invite-hidden` says to make a new one |
+| `invite-copy` | copies it |
+| `invite-reset` | makes a new invite link (`POST /api/parties/<id>/links/invite`); the old one stops working. On the demo every player is signed out (F4); on the table members stay members. The new secret is shown from the response only and is never stored (on the demo the old kept link is removed from this device) |
+| `invite-msg` | result line (`data-kind="ok"` or `"error"`) |
+| `member-list` | table only: the members (`GET /api/parties/<id>/members`) |
+| `member-row` (many) | `data-email`; email, role and crawlers |
+| `member-remove` (many) | `data-email`; removes that member (not shown for the owner) |
+| `member-email` | email box for a new member |
+| `member-add` | adds it as a player (`POST …/members`) |
+| `member-msg` | result line for add and remove |
+| `assign` (many) | table only: one `select` per crawler, `data-id` = crawler id, options the members' emails and `Nobody`; changing it sends op `assign` `{ cid, email }` (`''` unassigns) |
+
+### Panel `floor` (GM, both apps; spec H8)
+
+Sets the Floor for the whole party in one step (op `floorSet { floor }`, GM only, 1–99). The per-crawler Floor
+stepper in the tracker's Edit tab stays as it is (H8-AC3).
+
+| testid | What |
+|---|---|
+| `floor` | the panel's container |
+| `floor-now` | the party's current Floor: `Floor N` when every crawler is on N; when they differ, the Floor most crawlers are on (ties: the lower) with `mixed, N–M` (the range); `No crawlers yet` for an empty party |
+| `floor-minus` | lowers `floor-value` by 1 (`disabled` at 1) |
+| `floor-value` | number box (1–99): the Floor to set. Starts at the current Floor and follows it while untouched; a value typed or stepped is kept until Set or until it matches the party again |
+| `floor-plus` | raises `floor-value` by 1 (`disabled` at 99) |
+| `floor-set` | sends `floorSet` with `floor-value`. `disabled` while sending, when the party has no crawlers, when the value is not 1–99, or when every crawler is already on that Floor |
+| `floor-msg` | result line: `Party moved to Floor N` (`data-kind="ok"`) or the refusal's reason (`data-kind="error"`) |
+
+The op sets `state.floor` on every crawler, writes one log entry per crawler (`kind` `edit`, `field` `floor`, `was`,
+`value`; shown in the log and feed as `Floor 1 → 3`) and is one undo step on each crawler (each crawler's own undo,
+not one party-wide undo). A crawler already on that Floor gets no log entry and no undo step (lead decision). Difficulty, the `pop` panel
+(from Floor 2) and the roster cards follow live on every device, from the same event.
+
+### Board panels `combat` and `kit` (GM, both apps; Phase 4b and 4c on the board, integrator)
+
+Thin adapters (`src/board/panels/combat.js`, `src/board/panels/kit.js`) around the combat board
+`DCCCombatBoard` (`src/combat/board.js`, spec M3) and the GM loot panel `DCCKitPanel` (`src/kit/panel.js`, spec K2),
+which the board page loads (with `/library/stores.js` and `/combat/board.css`) before the panel files. Each passes the
+board's `ctx` on with `library` added: `DCCBoard.library()`, the API store on `/api/library` (the GM's D1 library) on
+the table and this device's store on the demo, one per running board. The combat adapter gives no `openEvade` (the
+board then sends the Evade itself) and `preselect: null`. The board's `getState()` carries the party store's `fight`
+(the role's view, or null). Titles: `Combat` (order 25) and `Give loot` (order 50; the loot panel's own region is
+`Loot`). The tracker's own Combat button and loot panel stay as they are. The table serves `/combat/` and `/kit/`.
+
+### Board panels `feed` and `pop` (GM, both apps; Phase 4a on the board, integrator)
+
+Thin adapters (`src/board/panels/feed.js`, `src/board/panels/pop.js`) around 4a's panels `DCCPanels.feed` and
+`DCCPanels.popularity` (`src/tracker/panels.js`, loaded by the board page before the panel files). The board's `ctx`
+is passed through unchanged: its `getState()` already has the shape those panels read (`crawlers: [{ rec, ver,
+claimed, player? }]`, `logs: { cid: [entry] }`). Inside each board panel the testids are those of "Feed panel" and
+"Popularity panel" below.
+
+| Board panel | Title | What |
+|---|---|---|
+| `feed` | `Party rolls` | `DCCPanels.feed`: the roll feed over every crawler, filterable (`feed-panel`, `feed-filter`, `feed-row`, `feed-empty`) |
+| `pop` | `Popularity ranks` | `DCCPanels.popularity` while any crawler is on Floor 2 or deeper (`pop-panel` …); before that `board-pop-off`: `Popularity starts on Floor 2…`. Going back to Floor 1 unmounts the inner panel |
+
+The ids are `feed` and `pop` (not `popularity`): panel ids go into the UI-only layout key, which holds no game field
+name. The board titles differ from the panels' own region labels, so no two landmarks share a name.
 
 ## Workstream P: debuffs, roll feed and Popularity (spec P)
 

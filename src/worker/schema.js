@@ -28,6 +28,7 @@ const amount = int(0, 9999);
 const dr = int(0, 99);
 const d20 = z.strictObject({ d20: z.array(int(1, 20)).min(1).max(2) });
 const dice = z.array(int(0, 999)).max(20);
+const email = z.string().min(3).max(254);
 const code = z.string().refine((c) => {
   const t = c.trim();
   return (t.startsWith('DCC5.') && c.length <= MAX_DCC5) || (t.startsWith('DCT1.') && c.length <= MAX_DCT1);
@@ -154,11 +155,17 @@ const OP = z.discriminatedUnion('type', [
     adjust: int(-15, 15).optional(),
     d2: bool.optional(),
   }),
+  // The party Floor (spec H8-AC1): the GM sets every crawler's Floor, the per-crawler edit's range
+  partyOp('floorSet', { floor: int(1, 99) }),
   partyOp('import', { codes: z.array(code).min(1).max(4), replace: id.optional() }),
   partyOp('remove', { cid: id }),
   partyOp('release', { cid: id }),
   partyOp('claim', { cid: id }),
   partyOp('rename', { name: z.string().min(1).max(40) }),
+  // Table only (spec H2-AC6): give a crawler to a member's email, or '' to unassign. `{ cid, base, email }` as the
+  // spec writes it: `base` is required (the board's party store adds the crawler's ver) and a stale one is refused.
+  // Membership is the object's check.
+  partyOp('assign', { cid: id, base: z.number().int().min(0), email: z.union([z.literal(''), email]) }),
   // Fight ops (spec M): GM only, party ops; mobDamage's cid names the crawler whose damage entry is applied.
   partyOp('fightStart', {
     name: z.string().min(1).max(60),
@@ -232,6 +239,12 @@ const FRAME = z.discriminatedUnion('type', [
 ]);
 
 const SESSION = z.strictObject({ kind: z.enum(['gm', 'join']), secret: z.string().min(1).max(128) });
+// Table bodies (spec H "Interfaces"): a member's email (checked again by accounts.identity) and a new party's name.
+const MEMBER = z.strictObject({ email });
+const CREATE = z.strictObject({ name: z.string().trim().min(1).max(40).optional() });
+// The library's PUT envelope (spec H3, H7-AC3: strict); `value` itself is checked by the store's DCCLibrary validator.
+export const MAX_LIBRARY_BODY_BYTES = 16 * 1024;
+const LIBRARY_PUT = z.strictObject({ version: z.number().int().min(1), value: z.unknown() });
 
 // ---------------------------------------------------------------- parsing
 // JSON.parse keeps a "__proto__" key as an own property; any such key, at any depth, refuses the whole text.
@@ -270,6 +283,21 @@ export function parseClientMessage(text) {
 /** The session exchange body as text: { kind: 'gm' | 'join', secret }. */
 export function parseSessionBody(body) {
   return parseText(body, MAX_BODY_BYTES, SESSION);
+}
+
+/** A table members body as text: { email }. */
+export function parseMemberBody(body) {
+  return parseText(body, MAX_BODY_BYTES, MEMBER);
+}
+
+/** A table party-creation body as text: { name? } (1 to 40 characters once trimmed). */
+export function parseCreateBody(body) {
+  return parseText(body, MAX_BODY_BYTES, CREATE);
+}
+
+/** A library PUT body as text (at most 16 KiB): { version, value }. */
+export function parseLibraryPutBody(body) {
+  return parseText(body, MAX_LIBRARY_BODY_BYTES, LIBRARY_PUT);
 }
 
 /** An op already parsed from JSON. */
