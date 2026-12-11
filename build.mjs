@@ -5,6 +5,7 @@
 //     builder/  index.html builder.js builder.css pdf.css                          copied from src/builder/
 //     tracker/  index.html local.js party.js panels.js tracker.js tracker.css         copied from src/tracker/
 //     library/  index.html stores.js page.js library.css                              copied from src/library/ (spec L2)
+//     kit/      panel.js   the GM loot panel DCCKitPanel (spec K2), loaded by the tracker pages
 //     js/dcc-rules.js   the shared rules modules joined, unchanged and in order (RULES_MODULES): DCCRules, DCCPlay,
 //                       DCCEffects (spec P), DCCSamples, DCCActions, the GM library DCCLibrary (src/library/library.js, spec L1-AC1)
 //                       and gear, advancement and loot DCCKit (src/rules/kit.js, spec K1-AC1)
@@ -47,6 +48,9 @@ const PAGES = {
   tracker: ['index.html', 'local.js', 'party.js', 'panels.js', 'tracker.js', 'tracker.css'],
   library: ['index.html', 'stores.js', 'page.js', 'library.css'],
 };
+
+// Scripts served on their own (no page of their own): served path -> source (spec K2: the loot panel)
+const EXTRA = { 'kit/panel.js': 'src/kit/panel.js' };
 
 // Self-hosted PDF libraries: served path -> file in vendor/node_modules (byte-identical copies)
 const VENDOR = {
@@ -138,6 +142,14 @@ for (const [page, files] of Object.entries(PAGES)) {
     copyFileSync(src, join(SITE, page, f));
     count++;
   }
+}
+
+for (const [to, from] of Object.entries(EXTRA)) {
+  const text = read(join(ROOT, from));
+  checkInlineable(from, text, 'script');
+  mkdirSync(dirname(join(SITE, to)), { recursive: true });
+  copyFileSync(join(ROOT, from), join(SITE, to));
+  count++;
 }
 
 // js/: the rules modules joined unchanged, and the DOM module

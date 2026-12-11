@@ -20,7 +20,9 @@
   const sg = (n) => (n < 0 ? M + -n : '+' + n);
   const tid = (id) => `data-testid="${id}"`;
   const sname = (rec) => String(rec.identity.name).replace(/ \(sample\)$/, '');
-  const KINDS = ['d20', 'damage', 'effect', 'pop'];
+  // Gear, advancement, loot and level entries (spec K, src/rules/kit.js) carry no total and no degree
+  const KIT_KINDS = ['use', 'give', 'advance', 'loot', 'level'];
+  const KINDS = ['d20', 'damage', 'effect', 'pop'].concat(KIT_KINDS);
 
   // ---------------------------------------------------------------- one log row (Log view and feed panel)
   function tm(t) {
@@ -37,7 +39,20 @@
         : 0;
     return '[' + arr.map((v, i) => (i === ki ? esc(v) : `<s>${esc(v)}</s>`)).join(', ') + ']';
   }
+  // A kit entry's detail: an advance's checks (skill, rank change, die) and what was learned, else its notes (what a
+  // use did), else a level-up's dice, else its terms
+  function kitText(e) {
+    if (e.kind === 'advance' && Array.isArray(e.rolls))
+      return e.rolls
+        .map((o) => `${o.n} ${o.up ? o.rk + ' → ' + (o.rk + 1) : 'stays ' + o.rk} (${o.roll})`)
+        .concat(e.learned ? ['Learned ' + e.learned] : [])
+        .join(' · ');
+    if (Array.isArray(e.notes) && e.notes.length) return e.notes.join(' · ');
+    if (e.kind === 'level' && Array.isArray(e.dice) && e.dice.length) return '[' + e.dice.join(', ') + ']';
+    return e.terms || '';
+  }
   function diceHtml(e) {
+    if (KIT_KINDS.indexOf(e.kind) >= 0) return esc(kitText(e));
     if (e.kind !== 'd20') return esc(e.terms);
     const pre = e.mode === 'adv' ? 'Adv ' : e.mode === 'dis' ? 'Dis ' : '';
     const first = Array.isArray(e.first)
