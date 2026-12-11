@@ -298,8 +298,9 @@ describe('H1-AC6 pages', () => {
   const PAGES = [
     ['/', '/table/'],
     ['/builder/', '/builder/'],
-    ['/tracker/', '/tracker/'],
-    [`/p/${HEX('c')}`, '/tracker/'],
+    // integrator, Phase 3 + 4: the table's tracker is tracker/table.html (meta dcc-library = api, 4c's request)
+    ['/tracker/', '/tracker/table'],
+    [`/p/${HEX('c')}`, '/tracker/table'],
     [`/b/${HEX('c')}`, '/board/'],
     ['/library/', '/library/table'],
   ];
@@ -320,6 +321,16 @@ describe('H1-AC6 pages', () => {
     expect(r.status).toBe(200);
     expect(r.text).toMatch(/<meta\s+name="dcc-library"\s+content="api"\s*\/?>/);
   });
+
+  // integrator, Phase 3 + 4: 4c asked that the table's tracker read the GM's D1 loot tables, as /library/ does
+  for (const path of ['/tracker/', `/p/${HEX('c')}`]) {
+    test(`INT-3 ${path.replace(HEX('c'), '<id>')} on the table is the tracker with meta dcc-library = api, once`, async () => {
+      const r = await call('GET', path, { email: fresh('trk') });
+      expect(r.status).toBe(200);
+      expect(r.text.match(/<meta\s+name="dcc-library"\s+content="api"\s*\/?>/g)).toHaveLength(1);
+      expect(r.text).toContain('/tracker/tracker.js');
+    });
+  }
 
   test('H1-AC6 every same-origin file the served pages reference is served (200, table E1 headers)', async () => {
     const email = fresh('files');

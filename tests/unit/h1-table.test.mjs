@@ -13,7 +13,8 @@
 //      echo the email).
 //   T4 /api/me answers exactly { email, gm, parties }, each party exactly { id, name, role, updated }.
 //   T5 AC6 pages map to files: / -> /table/index.html, /builder/ -> /builder/index.html, /tracker/ and /p/<id> ->
-//      /tracker/index.html, /b/<id> -> /board/index.html, /library/ -> /library/table.html; "everything else" includes
+//      /tracker/table.html (integrator, Phase 3 + 4: the table's tracker carries <meta name="dcc-library"
+//      content="api"> at 4c's request; it was /tracker/index.html before), /b/<id> -> /board/index.html, /library/ -> /library/table.html; "everything else" includes
 //      the demo home (/index.html), the holding page and the tour. The table home's own script and style file names
 //      are not in the spec; the Workers suite checks every file the served pages reference.
 //   T6 AC7 here: an id with no D1 rows answers 404 on every party route, and no member route calls the object.
@@ -56,7 +57,13 @@ let n = 0;
 const fresh = (tag = 'p') => `${tag}${++n}-${process.pid}@example.test`;
 
 // ---------------------------------------------------------------- fakes
-const TABLE_FILES = ['/table/index.html', '/board/index.html', '/library/table.html', '/library/index.html'];
+const TABLE_FILES = [
+  '/table/index.html',
+  '/board/index.html',
+  '/library/table.html',
+  '/library/index.html',
+  '/tracker/table.html',
+];
 function tableAssets() {
   const calls = [];
   const files = new Set([...SITE_FILES, ...TABLE_FILES, '/tour/index.html']);
@@ -427,8 +434,8 @@ test('H1-AC5 the GM_EMAILS value never appears in a response or a log', async (t
 const PAGES = {
   '/': '/table/index.html',
   '/builder/': '/builder/index.html',
-  '/tracker/': '/tracker/index.html',
-  [`/p/${ID}`]: '/tracker/index.html',
+  '/tracker/': '/tracker/table.html',
+  [`/p/${ID}`]: '/tracker/table.html',
   [`/b/${ID}`]: '/board/index.html',
   '/library/': '/library/table.html',
   '/builder/builder.js': '/builder/builder.js',
@@ -481,6 +488,9 @@ const NOT_FOUND = [
   '/admin',
   '/wrangler/table.json',
   '/migrations/0001_baseline.sql',
+  // integrator, Phase 3 + 4: the table tracker is reached only at /tracker/ and /p/<id>
+  '/tracker/table',
+  '/tracker/table.html',
 ];
 for (const path of NOT_FOUND) {
   test(`H1-AC6 everything else is 404: GET ${path}`, async () => {

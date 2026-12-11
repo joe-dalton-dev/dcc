@@ -426,6 +426,11 @@ def t_gm_board():
     p = need('pg', 'the GM board')
     mounted = hook(p, 'mounted') or []
     check('H4-AC2 the table GM board mounts roster and members', 'roster' in mounted and 'members' in mounted, mounted)
+    # integrator, Phase 3 + 4: 4a's panels are GM board panels on the table too
+    check('INT-2 the table GM board mounts the Phase 4 panels feed and pop', 'feed' in mounted and 'pop' in mounted, mounted)
+    check('INT-2 table: the feed board panel holds the 4a feed panel',
+          box(p, 'feed').locator('[data-testid="feed-panel"]').count() == 1)
+    check('INT-2 table: no panel-error on the table board', p.locator('[data-testid="panel-error"]').count() == 0)
     check('H4-AC2 conn-state is Live on the table board', wait_for(lambda: T(p, 'conn-state').first.get_attribute('data-state') == 'open', 10, page=p))
     m = box(p, 'members')
     check('H4-AC7 table: the members panel shows member-list', shown(T(p, 'member-list')))
@@ -547,6 +552,9 @@ def t_player_views():
           wait_for(lambda: dana.count() and dana.first.get_attribute('aria-current') == 'true', 10, page=a),
           dana.first.get_attribute('aria-current') if dana.count() else None)
     check('H2-AC7 BT8 party-role says Player', re.search(r'player', txt(T(a, 'party-role')), re.I), txt(T(a, 'party-role')))
+    # integrator, Phase 3 + 4 (4c's request): the table's tracker reads the GM's D1 library
+    metas = a.evaluate('''() => [...document.querySelectorAll('meta[name="dcc-library"]')].map((m) => m.content)''')
+    check('INT-3 the table tracker page carries <meta name="dcc-library" content="api"> once', metas == ['api'], metas)
     check('H5-AC4 no claim buttons for a player who has a crawler', T(a, 'claim').count() == 0)
     page_text = a.content() + json.dumps(a.frames_in)
     check('H2-AC7 the player\'s page and frames carry no other member\'s email', all(e not in page_text for e in (GM, BO, CY)),

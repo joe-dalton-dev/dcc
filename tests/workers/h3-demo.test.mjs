@@ -36,6 +36,15 @@ describe('H3-AC1 the demo has no library routes', () => {
     expect((await api('GET', '/api/library/')).status).toBe(404);
   });
 
+  // integrator, Phase 3 + 4: the table's tracker variant is the table's only; the demo tracker is unchanged
+  test("INT-3 the demo never serves the table's tracker page, and its own tracker has no dcc-library meta", async () => {
+    expect((await api('GET', '/tracker/table.html')).status).toBe(404);
+    expect((await api('GET', '/tracker/table')).status).toBe(404);
+    const page = await api('GET', '/tracker/');
+    expect(page.status).toBe(200);
+    expect(page.text).not.toMatch(/dcc-library/);
+  });
+
   test("H3-AC1 the demo serves the this-device library page, never the table's API-store page", async () => {
     expect((await api('GET', '/library/table.html')).status).toBe(404);
     const page = await api('GET', '/library/');

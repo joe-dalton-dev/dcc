@@ -710,6 +710,87 @@ def t_roster():
         wait_for(lambda: p.locator('[data-testid="roster-card"]').count() >= 3, 15, page=p)
 
 
+# ------------------------------------------------------------------ Phase 4 panels on the board (integrator)
+# Integrator, Phase 3 + 4 (second test writer): 4a's panels DCCPanels.feed and DCCPanels.popularity mounted on the
+# DM board through thin adapters (src/board/panels/feed.js and pop.js). Readings: the board panel ids are `feed` and
+# `pop`; `pop` shows `board-pop-off` until a crawler is on Floor 2, then the 4a panel (pop-panel); a GM award from the
+# board panel is sent as popAward with that crawler's cid and base.
+def p4_ops(p, n, typ):
+    return [f['op'] for f in p.frames_out[n:] if isinstance(f, dict) and f.get('type') == 'op' and f['op'].get('type') == typ]
+
+
+def t_p4():
+    p = need('pb', 'the GM board')
+    m = hook(p, 'mounted') or []
+    check('INT-2 the GM board mounts the Phase 4 panels feed and pop', 'feed' in m and 'pop' in m, m)
+    check('INT-2 the board loads 4a\'s panels script (window.DCCPanels.feed and .popularity)',
+          p.evaluate('() => !!(window.DCCPanels && DCCPanels.feed && DCCPanels.popularity)'))
+    fb = box(p, 'feed')
+    check('INT-2 feed: the board panel holds the 4a feed panel (feed-panel)', fb.locator('[data-testid="feed-panel"]').count() == 1)
+    # a new log entry reaches the board's feed live
+    d = crawler(p, 'Dana')
+    before = fb.locator('[data-testid="feed-row"]').count()
+    r = send(p, {'type': 'roll', 'cid': d['rec']['id'], 'base': d['ver'], 'kind': 'evade', 'name': 'Evade', 'mod': 0,
+                 'target': None})
+    ok = wait_for(lambda: fb.locator('[data-testid="feed-row"]').count() > before
+                  or (before >= 50 and fb.locator('[data-testid="feed-row"]').count() == 50), 5, page=p)
+    check('INT-2 feed: a roll sent from the board appears as a feed-row', bool(ok) and bool(r.get('resolved')), (before, r))
+    first = txt(fb.locator('[data-testid="feed-row"]'))
+    check('INT-2 feed: the newest row is first and names the crawler', 'Dana' in first, first[:200])
+    # filter to one crawler
+    m2 = crawler(p, 'Marcus')
+    fb.locator('[data-testid="feed-filter"]').first.select_option(m2['rec']['id'])
+    p.wait_for_timeout(300)
+    whos = [w.inner_text() for w in fb.locator('[data-testid="feed-row"] [data-testid="log-who"]').all()]
+    check('INT-2 feed: the filter shows only that crawler\'s rows (or feed-empty)',
+          all('Marcus' in w for w in whos) and (whos or shown(fb.locator('[data-testid="feed-empty"]'))), whos[:5])
+    fb.locator('[data-testid="feed-filter"]').first.select_option('')
+    # Popularity: off on Floor 1
+    pb = box(p, 'pop')
+    check('INT-2 pop: on Floor 1 the board shows board-pop-off and no pop-panel',
+          shown(pb.locator('[data-testid="board-pop-off"]')) and pb.locator('[data-testid="pop-panel"]').count() == 0,
+          txt(pb))
+    d = crawler(p, 'Dana')
+    r = send(p, {'type': 'edit', 'cid': d['rec']['id'], 'base': d['ver'], 'field': 'floor', 'value': 2})
+    ok = wait_for(lambda: pb.locator('[data-testid="pop-panel"]').count() == 1, 5, page=p)
+    check('INT-2 pop: once a crawler is on Floor 2 the 4a Popularity panel is shown', ok, (r, txt(pb)[:200]))
+    check('INT-2 pop: the note is gone', pb.locator('[data-testid="board-pop-off"]').count() == 0)
+    ranks = pb.locator('[data-testid="pop-rank"]')
+    check('INT-2 pop: one pop-rank per crawler', ranks.count() == len(state_of(p)['crawlers']), ranks.count())
+    d = crawler(p, 'Dana')
+    pop0 = d['rec']['state']['popularity']
+    n = len(p.frames_out)
+    pb.locator(f'[data-testid="pop-rank"][data-id="{d["rec"]["id"]}"] [data-testid="pop-award"][data-reason="event"]').first.click()
+    ok = wait_for(lambda: (crawler(p, 'Dana') or {}).get('rec', {}).get('state', {}).get('popularity') == pop0 + 1, 5, page=p)
+    ops = p4_ops(p, n, 'popAward')
+    check('INT-2 pop: a GM award sends popAward with the crawler\'s cid and base',
+          any(o.get('cid') == d['rec']['id'] and o.get('base') == d['ver'] and o.get('reason') == 'event' for o in ops), ops)
+    check('INT-2 pop: the award is applied (Popularity +1) and the rank row shows it', ok and
+          wait_for(lambda: txt(pb.locator(f'[data-testid="pop-rank"][data-id="{d["rec"]["id"]}"] [data-testid="pop-rank-value"]')) == str(pop0 + 1), 5, page=p),
+          txt(pb)[:200])
+    check('INT-2 no panel-error in the feed or pop panel',
+          fb.locator('[data-testid="panel-error"]').count() == 0 and pb.locator('[data-testid="panel-error"]').count() == 0)
+    # axe on the board as users get it (no test panels), with both Phase 4 panels shown
+    if AXE:
+        G = new_ctx('p4-axe', state=need('A', 'the GM context').storage_state(), probe=False)
+        g = G.new_page()
+        g.goto(f'{S["base"]}/b/{S["pid"]}')
+        wait_for(lambda: g.locator('[data-testid="pop-panel"]').count() == 1 and g.locator('[data-testid="feed-row"]').count() > 0, 15, page=g)
+        v = axe(g)
+        check('INT-2 axe: the GM board with the feed and Popularity panels has no violations', not v, '; '.join(v)[:700])
+        small = small_targets(g)
+        check('INT-2 B10 44 px targets in the Phase 4 panels', not small, small[:10])
+        g.screenshot(path=f'{SHOTS}/p4-panels.png', full_page=True)
+        G.close()
+    # back to Floor 1: the panel is unmounted and the note returns
+    d = crawler(p, 'Dana')
+    subs = hook(p, 'subscribers')
+    send(p, {'type': 'edit', 'cid': d['rec']['id'], 'base': d['ver'], 'field': 'floor', 'value': 1})
+    ok = wait_for(lambda: shown(pb.locator('[data-testid="board-pop-off"]')) and pb.locator('[data-testid="pop-panel"]').count() == 0, 5, page=p)
+    check('INT-2 pop: back on Floor 1 the panel is unmounted and board-pop-off returns', ok, txt(pb)[:200])
+    check('INT-2 pop: unmounting the inner panel drops its subscription', hook(p, 'subscribers') == subs - 1, (subs, hook(p, 'subscribers')))
+
+
 # ------------------------------------------------------------------ AC7 members (demo)
 def t_members():
     p, pid = need('pb', 'the GM board'), need('pid', 'a party')
@@ -934,6 +1015,7 @@ def main():
                     section('H4-AC5 errors', t_errors)
                     section('H4-AC6 roster', t_roster)
                     section('H4-AC7 members', t_members)
+                    section('INT-2 Phase 4 panels', t_p4)
                     section('H4-AC8 markup', t_markup)
                 section('H4-AC2 player', t_player)
                 section('H4-AC3 layout', t_layout)

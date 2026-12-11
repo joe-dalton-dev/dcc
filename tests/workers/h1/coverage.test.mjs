@@ -177,6 +177,8 @@ describe('H1 table.js routes in the runtime', () => {
       '/table/',
       '/table/index.html',
       '/library/table',
+      '/tracker/table', // integrator, Phase 3 + 4
+      '/tracker/table.html',
       '/x.js',
     ]) {
       if (path === '/library/') continue; // the API-store page (checked in h1.test.mjs)
