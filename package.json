@@ -19,6 +19,7 @@
     "test:unit:worker": "node scripts/coverage.mjs --file src/worker/access.js --lines 100 --branches 100 && node scripts/coverage.mjs --file src/worker/headers.js --lines 95 --branches 95 && node scripts/coverage.mjs --file src/worker/index.js --lines 95 --branches 95",
     "test:unit:f3": "node scripts/coverage.mjs --file src/worker/tokens.js --lines 100 --branches 100 && node scripts/coverage.mjs --file src/worker/party/authz.js --lines 100 --branches 100 && node scripts/coverage.mjs --file src/worker/schema.js --lines 95 --branches 95",
     "test:unit:library": "node scripts/coverage.mjs --file src/library/library.js --lines 95 --branches 95",
+    "test:unit:combat": "node scripts/coverage.mjs --file src/combat/combat.js --lines 95 --branches 95",
     "test:unit:kit": "node scripts/coverage.mjs --file src/rules/kit.js --lines 95 --branches 95",
     "build": "node build.mjs",
     "test": "bash scripts/test.sh",
@@ -85,6 +86,11 @@
     },
     {
       "file": "src/library/library.js",
+      "lines": 95,
+      "branches": 95
+    },
+    {
+      "file": "src/combat/combat.js",
       "lines": 95,
       "branches": 95
     },

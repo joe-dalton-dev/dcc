@@ -1237,6 +1237,138 @@ Ops (added to the op table; all crawler ops carry `cid` and `base`):
 - Browser (tracker, this-device mode): add, tick and remove a debuff; Clean Up with a seeded rng; forced Disadvantage; show check with each pick; awards and losses; feed rows marked app and typed; axe-core at 390 px and 1200 px light and dark on the new screens; hostile text.
 - Content: `check-content` passes; the catalogue text is our own words.
 
+## Workstream M: Combat and encounters (plan Phase 4b)
+
+Source: the plan, Phase 4b ("mobs and rounds … encounters started on the combat board with each mob lettered and tracked"); doc 07 section 5 (Combat, Encounters); doc 03 (the five-step round, mob actions, attacks, degrees); doc 04 (mobs die at 0%, debuffs on mobs); doc 12 (content exclusion; mockups approved as drawn); the approved mockups "DM board in combat" and "Encounter builder and bestiary". Built as a parallel workstream (Joseph, 11 Dec 2026, Ultra plan). Three slices: **M1** (the fight rules module and the reducer hook), **M2** (the Party object: schema, authz, persistence and the player view), **M3** (the combat board panel, the start-fight picker and the player's mob strip).
+
+### Decisions (lead of M, under the GM's standing authority; the GM may overrule)
+
+- **No initiative.** The book has none (doc 03 §2): the board runs the five-step round (1 Mob declaration, 2 Crawler reactions, 3 Mobs resolve, 4 Crawler actions, 5 Clean Up). Crawlers act in any order within their steps.
+- **One fight per party**, held in the party state as `fight` (`null` when there is none). Only the GM changes it. Starting a fight turns combat on for every crawler; ending it turns combat off.
+- **Monsters travel inside the op.** The Party object has no D1 (lead contract, 11 Dec). The board reads the GM's monsters and encounters from the library store (this-device store on the demo, the L-Routes on table and staging) and sends the validated monster records in `fightStart` and `mobAdd`; the reducer validates them again with `DCCLibrary.validateMonster`. Every +F number is fixed at the fight's Floor when the mob is made (`DCCLibrary.atFloor`).
+- **Mobs never roll to hit.** Crawlers Evade against a mob attack's hit number (doc 03 §2). The GM rolls only mob damage: `mobRoll` rolls the declared attack's damage dice on the server (or takes typed dice). The damage reaches a crawler through the existing crawler ops (`evadeResult` / `damage`) with that amount, so the crawler sheet, DR, Evade degrees and undo work exactly as today.
+- **Crawler hits on mobs** come from a crawler's damage log entry (`mobDamage` with `cid` and `logId`) or a typed amount; each damage entry is applied to a mob at most once. Damage is worked as for crawlers (DR, then resist / vulnerable / immune by damage type, then whole slots) through `DCCLibrary.damageMob`; the GM may force a mode ("Resist / Immune…").
+- **Mobs die at 0%** (doc 04). A mob whose slots are all lost is `down` with the round it fell; rival crawlers (kind `rival`) are shown as "down" too, and the GM decides what happens next (doc 03 §7).
+- **Mob actions.** An ordinary mob (kinds `mob`, `npc`, `rival`) has 1 action a round besides its Move; an Elite or Boss has one per crawler in the fight (`partySize`), which does not drop when crawlers go down (doc 03 §2). Declaring an action spends one; Clean Up resets them.
+- **Clean Up is one op.** Moving from step 4 to step 5 runs Clean Up for every crawler in combat (through the crawler `cleanUp` op of workstream 4a when it exists; until then `round newRound` plus `dyingTick` for a Dying crawler) and for every mob (debuff ticks through `DCCEffects.tick` when it exists), and resets mob actions. Nothing happens until the GM presses "Go to Clean Up" (mockup).
+- **Fight undo.** The fight keeps its own undo stack (20 steps): `fightUndo` puts the fight back as it was before the last fight op. Crawler changes made by a fight op (combat on/off, Clean Up) keep their own per-crawler undo steps, as every crawler change does.
+- **Players see less.** A player's snapshot and events carry `DCCCombat.playerView(fight)`: round, step, and per mob its letter, name, size name, a health band (`full`, `high` > 50%, `low` 1–50%, `down`) and the declared actions (attack name, Evade number, damage type, shape, targets). Never the mob's slots, DR, Evade, stats, resist lists, notes or damage dice. The GM sees everything.
+- **Surprise** (doc 03 §1): `fightStart` takes `surprise`: `none` (round 1, step 1), `mobs` (the same; mobs act first anyway) or `crawlers` (round 0, step 4: each crawler gets one free action, then the GM moves on to round 1, step 1).
+- **Boss down.** When a mob of kind `boss` goes down the result says so (`bossDown: [letter]`); the board offers the level-up op of workstream 4c once it exists. Loot for defeated mobs is 4c's: `fightEnd`'s result lists the defeated mobs.
+- **Nothing from the books.** The bestiary ships empty; tests invent their monsters ("Test Mob", "Brass Drone"). The content check passes.
+
+### Interfaces
+
+- `src/combat/combat.js` (`DCCCombat`): plain script like `src/rules/*.js` (global plus `module.exports`), the sixth file of `dist/site/js/dcc-rules.js` (after `DCCLibrary`), exported from `dist/lib/dcc-rules.mjs`. Uses `DCCLibrary` and `DCCPlay` only. Pure: dice only from an injected `rng`, time only from a passed `now`, never mutates its input, never throws except `Error(code)` from `apply` (codes `invalid`, `not_found`).
+  - `STEPS`: `[{ n: 1, id: 'declare', name: 'Mob declaration' }, { n: 2, id: 'react', name: 'Reactions' }, { n: 3, id: 'resolve', name: 'Mobs resolve' }, { n: 4, id: 'act', name: 'Crawler actions' }, { n: 5, id: 'cleanup', name: 'Clean Up' }]`.
+  - `LIMITS`: `{ mobs: 40, entries: 12, perEntry: 20, targets: 12, undo: 20, log: 100, applied: 200 }`.
+  - `OPS`: `['fightStart', 'fightStep', 'fightEnd', 'fightUndo', 'mobAdd', 'mobDamage', 'mobHeal', 'mobEdit', 'mobDeclare', 'mobRoll']`.
+  - `actionsFor(kind, partySize)` → 1 for `mob`, `npc`, `rival`; `partySize` (at least 1) for `elite`, `boss`.
+  - `band(mob)` → `full` (no slots lost), `high` (more than half left), `low` (1 slot or more left, at most half), `down` (none left).
+  - `apply(fight, op, ctx)` → `{ fight, crawlers: [{ cid, action }], result, log: [entry] }`. `fight` is the current fight or `null`; `ctx` is `{ rng, now, partySize, crawlerIds: [cid], damageEntry(cid, logId) → entry | null }`. `crawlers` lists the crawler effects the reducer must apply (`combatOn`, `combatOff`, `cleanUp`), in crawler order. Throws `Error('invalid')` for a malformed op, an op that needs a fight when there is none (or `fightStart` while one runs), or a rule block (below); `Error('not_found')` for an unknown mob letter or damage entry.
+  - `playerView(fight)` → the redacted view above, or `null`.
+  - `newMob(monster, floor, index, partySize)` → a mob (shape below) from a validated monster record.
+- `src/rules/actions.js` (`DCCActions`) changes, additive only: `OPS` gains the ten fight ops; `newState` adds `fight: null`; `applyOp` sends a fight op to `DCCCombat.apply` (state `fight` absent counts as `null`) and then applies the returned crawler effects, each to the crawler as a normal crawler change (version stamp, `ver`, undo step, `changed`): `combatOn` / `combatOff` as the `round` op does; `cleanUp` as the 4a crawler `cleanUp` op when `CRAWLER.cleanUp` exists, else `round newRound` and, when Dying, `dyingTick`. Effects skip crawlers that are not in combat for `cleanUp`. A fight op carries no `base` (party op, checked on meaning). Fight ops are GM-only: `applyOp` refuses them `forbidden` when `ctx.actor.role` is not `gm`.
+- `src/worker/schema.js`: one strict zod object per fight op (below); monster records inside ops are checked as objects of at most 16 KiB of JSON each and validated by the reducer.
+- `src/worker/party/authz.js`: the ten fight ops are GM-only (`forbidden` for players).
+- `src/worker/party/object.js`: the fight is the meta row `fight` (JSON text, absent = `null`), read only by `loadState` (fight ops) and the snapshot, never by `meta()`. An op is authorised on the crawler rows alone, before logs, undo steps or the fight are read. `loadState` adds `fight` for fight ops; for a fight op it loads only the log of the crawler the op names (`mobDamage` reads that crawler's damage entry; other ops load logs and undo steps as workstream K says); the undo steps of every crawler, and the log of every other crawler a fight op changes (combat on/off, Clean Up), start from none and `persist` only adds their new rows, then trims the table to the newest 50 log entries and 20 undo steps per crawler. `persist` writes the row when the fight changed (deletes it when `null`); a fight over 1.5 MiB drops its oldest undo steps until it fits, and only a fight still over 1.5 MiB with no undo step is refused `cap`. The snapshot carries `fight` (the GM's sockets the fight without `undo`, plus `undoDepth`, the number of undo steps; players' `DCCCombat.playerView`); an event carries `fight` (by role, as above) whenever the op changed it.
+- `src/combat/board.js`, `src/combat/board.css` (M3): the combat board panel, `DCCCombatBoard.mount(container, ctx)` → `unmount()`, with `ctx = { role, getState(), subscribe(cb) → unsubscribe, send(op) → Promise<result>, dom: DCCDom, library: store | null }` (the lead's panel contract). `src/combat/strip.js` (M3): the player's mob strip, same mount contract.
+
+### Fight state (v 1)
+
+```
+fight = {
+  v: 1, id: 'f' + base36(now) , name (1–60), floor 1–99, partySize 1–12, encounterId ('' or 1–64 chars),
+  round 0–999, step 1–5, surprise 'none'|'mobs'|'crawlers', started (epoch ms),
+  mobs: [mob] (≤ 40), next: index of the next letter,
+  applied: [logId] (≤ 200, oldest dropped), log: [entry] (≤ 100, oldest dropped), undo: [step] (≤ 20; a step keeps round, step, next, applied, log and per mob only letter, slotsLost, actionsLeft, down, downRound, declared, debuffs, note, evade, dr: mobs are only ever added, so `fightUndo` drops later mobs and puts these fields back, deep-equal to the fight before)
+}
+mob = {
+  letter ('A'…'Z', 'AA'…), name, kind, level, size, sizeName, type,
+  slots, slotValue, slotsLost, evade, dr, surprise, move: { ft, step, note },
+  stats, mods, resist, vuln, immune, attacks: [{ name, hit, damage, type, shape, range, splash, debuff }],
+  special: [{ name, text }], loot, debuffs: [], note (≤ 200),
+  actions, actionsLeft, down: bool, downRound: null | n,
+  declared: [{ attack (index or -1 for "other"), name, hit, damage, type, shape, targets: [cid], note, rolled: null | { dice: [ints], bonus, total, typed } }]
+}
+log entry = { id: 'k' + base36(now) + '-' + n, t, round, step, text, kind: 'start'|'step'|'damage'|'heal'|'declare'|'roll'|'edit'|'down'|'add'|'end'|'undo' }
+```
+
+Every number in a mob comes from `DCCLibrary.atFloor(monster, floor)` (attack `damage` already has the Floor where `dmgF` is set). Letters run in entry order across the fight and are never reused (`next`).
+
+### Fight ops (GM only; party ops: no `cid`/`base` unless stated)
+
+| Op | Fields | Does | Refused `invalid` when |
+|---|---|---|---|
+| `fightStart` | `name` (1–60), `floor` 1–99, `surprise?` (default `none`), `encounterId?`, `entries: [{ monster, count 1–20 }]` (1–12 entries, total ≤ 40) | New fight; mobs lettered in order; `actions = actionsLeft = actionsFor(kind, partySize)` with `partySize` = the number of crawlers (at least 1); round/step from `surprise`; effect `combatOn` for every crawler | a fight runs; a monster fails `validateMonster`; caps |
+| `fightStep` | `to`: `next` | 1→2→3→4; 4→5 runs Clean Up (effects `cleanUp` for every crawler in combat; mob debuffs tick; every mob's `actionsLeft = actions`, `declared = []`); 5→1 adds 1 to `round`. Round 0 (surprise) step 4 → round 1 step 1 with no Clean Up | no fight |
+| `fightEnd` | – | `fight = null`; effect `combatOff` for every crawler; result `{ defeated: [{ letter, name, kind, level, loot }], rounds }` | no fight |
+| `fightUndo` | – | The fight as before the last fight op (not `fightStart`/`fightEnd`) | no fight; empty stack |
+| `mobAdd` | `monster`, `count` 1–20 | Reinforcements: new mobs with the next letters | no fight; total over 40 |
+| `mobDamage` | `letter`; either `amount` 0–9999 or `cid` + `logId` (a `kind: 'damage'` entry in that crawler's log, not applied before); `damageType?` (≤ 40, default `''`; not `type`, which names the op); `mode?` (`normal`, `resist`, `vuln`, `immune`: forces the mode) | `DCCLibrary.damageMob` (or `DCCPlay.applyDamage` with the forced mode); slots capped; a mob reaching 0 is `down` with `downRound`; result `{ working, slots, down, bossDown? }`; the log id joins `applied` | mob already down; both or neither of `amount` and `logId`; the entry already applied |
+| `mobHeal` | `letter`, `slots` 1–40 | Slots back, `down` cleared if any are left | – |
+| `mobEdit` | `letter`, `field` (`slotsLost` 0–slots, `evade` 0–99, `dr` 0–99, `actionsLeft` 0–99, `note` text ≤ 200, `down` bool) , `value` | Sets the field (the GM's override); `slotsLost = slots` also sets `down` | – |
+| `mobDeclare` | `letter`, `attack` (index into the mob's attacks, or −1 for another action), `targets?` (0–12 crawler ids in the party, default none), `note?` (≤ 120, default `''`) | Adds a declaration (copying the attack's name, hit, damage, type, shape) and spends 1 action | mob down; no actions left; unknown attack index; a target not in the party |
+| `mobRoll` | `letter`, `index` (declaration), `typed?: [ints]` (one per die, each 1..die) | Rolls the declaration's damage (`DCCLibrary.parseDice`; dice from `rng`; typed dice instead when given); stores `rolled`; result `{ dice, bonus, total, typed }` (total never below 0) | declaration has no damage (−1) or its text does not parse; typed count or range wrong |
+
+Every applied fight op adds a fight log entry (plain text in our own words, e.g. "C: 11 − 1 DR = 10 → 3 slots (Dana's hit)") and pushes the fight as it was onto `undo` (except `fightStart`, `fightEnd`, `fightUndo`).
+
+### M1. Fight rules and the reducer hook (slice 1)
+
+- AC1. `DCCCombat` loads as a classic script after `DCCLibrary` and under Node `require`; the bundle defines it and `dist/lib/dcc-rules.mjs` exports it with the five existing globals unchanged.
+- AC2. `fightStart` builds the mobs from invented monsters at Floor 1 and Floor 2 (+F numbers and `dmgF` damage applied), letters A, B, C… across entries, actions 1 for ordinary mobs and one per crawler for Elites and Bosses, round/step per `surprise`, and turns combat on for every crawler (each gets 2 actions, an undo step "Combat on", a new `ver`).
+- AC3. `fightStep` walks 1→5 and round by round; 4→5 runs Clean Up exactly once per crawler in combat (Dying countdown −1 for a Dying crawler, actions back to 2) and resets every mob's actions and declarations; round 0 skips Clean Up.
+- AC4. `mobDamage` from a crawler's damage entry and from a typed amount gives the same working and slots as `DCCLibrary.damageMob` for normal, resist, vulnerable and immune types and for a forced mode; refuses a second use of the same entry, an entry that is not damage, an unknown entry (`not_found`) and a mob already down; marks `down` and `downRound` at 0 and lists `bossDown` for a Boss.
+- AC5. `mobDeclare` spends actions (an Elite with 4 crawlers declares 4 times, the fifth is refused), refuses unknown targets and attacks, and Clean Up clears the declarations; `mobRoll` rolls only from `ctx.rng` (same seed, same dice), adds the bonus, takes typed dice in range and refuses others.
+- AC6. `fightUndo` restores the fight exactly (deep equal) through 20 steps and refuses a 21st; `fightEnd` clears the fight, turns combat off for every crawler and lists the defeated mobs.
+- AC7. Every fight op from a player is refused `forbidden`; a refused op leaves the whole state unchanged; `version` rises by 1 per applied op; crawler ops are unchanged (all existing actions tests pass).
+- AC8. `playerView` never includes slots, slotsLost, slotValue, DR, Evade, stats, mods, resist, vuln, immune, damage dice text, `note`, `loot`, `special`, `rolled`, `undo`, `applied` or `log` (checked by walking the output for those keys), and gives the right band at full, more than half, half, one slot and zero.
+- AC9. Hostile input: mob names and notes with markup are kept as text; `__proto__` keys and 1 MB strings in a monster are refused without throwing anything but `Error('invalid')` and without polluting `Object.prototype`.
+- AC10. Property test: over random seeded sequences of fight and crawler ops, `slotsLost` stays 0..slots, `actionsLeft` 0..actions, `applied` and `log` and `undo` stay within their caps, `version` only rises, and the same seed gives the same state.
+- AC11. Coverage: `src/combat/combat.js` 95% lines and branches; `src/rules/actions.js` keeps 95%.
+
+### M2. The fight on the party server (slice 2)
+
+- AC1. `schema.js` accepts each fight op with its fields and refuses unknown keys, wrong types and out-of-range values (`invalid`); a frame over 128 KiB is still `too_big`.
+- AC2. `authorize` allows the fight ops for the GM only (`forbidden` for a player, whatever crawler it owns).
+- AC3. Integration (Workers runtime): a GM starts a fight, steps through a round with Clean Up, damages a mob from a crawler's damage entry and ends the fight; every socket gets the events; the meta row `fight` holds the fight and is deleted at the end; state survives an object restart.
+- AC4. A player's snapshot and events carry only `playerView` (no mob slots, DR, Evade or dice anywhere in the frame text); the GM's carry the whole fight except its undo stack: `undo` is left out and `undoDepth` (the number of undo steps) is sent in its place (lead decision, review-M2 L3).
+- AC5. Clean Up writes each changed crawler's record and a new undo step, and the undo table still keeps at most 20 steps per crawler.
+- AC6. A party with no fight row loads with `fight: null` (existing parties unchanged); every existing Workers and unit test passes.
+- AC7. Coverage gates unchanged or higher (`schema.js` 95%, `authz.js` 100%).
+
+### M3. The combat board and the player's mob strip (slice 3)
+
+- AC1. In the tracker's party mode for the GM, and in this-device mode, a "Combat" panel mounts `DCCCombatBoard`. With no fight it shows "Start a fight": the saved encounters and monsters from the library store (the this-device store `dcc.lib.` on the demo and in this-device mode; the API store on table/staging when `<meta name="dcc-library" content="api">` is set), a Floor input (default the party's Floor), surprise (none / mobs / crawlers), and "Start fight"; with an empty library it says "Create your first monster in the Library" and links `/library/`.
+- AC2. In a fight the board follows the "DM board in combat" mockup: round number; the five steps with the current one marked and "Go to Clean Up →" / "Next step →"; the mob table (mob letter and name, Health `n/m slots · p%`, Evade, DR, "This round" declarations with targets); the selected mob's card (size, type, level, Health, Surprise, Evade, Move, DR, stat mods, attacks with "Evade vs N · damage type · range", special rules, "Floor N already added"); "+ Reinforcements"; "End combat"; "Undo".
+- AC3. Applying a hit: the board lists the crawlers' damage entries not yet applied ("Dana's hit · 11"), the GM picks a mob, sees the working before applying (`11 − 1 DR = 10 → 3 slots`), may force Resist / Vulnerable / Immune, and applies; a typed amount works too. A downed mob shows "Defeated round N".
+- AC4. Declaring and resolving: per mob, pick an attack (or "Other") and targets; "Roll damage" shows the dice and total; "Apply to <crawler>" opens the crawler's Evade or damage with that amount (sends `evadeResult` or `damage`).
+- AC5. Players (party mode, player role) see the mob strip: each mob's letter, name, size and health band as text and colour, "down" mobs struck through, and the actions declared against their crawler ("B: Breath · Evade vs 14 · Acid · cone"). No slots, DR or Evade of a mob appear anywhere in a player's page.
+- AC6. Under the E1 headers with zero CSP violations; markup only through `DCCDom.html` with typed values escaped, or `textContent`; names with markup show as text (hostile-input browser test); N1, N2, N3 and N8 hold (390 px and 1200 px, light and dark, axe-core clean, 44 px targets).
+- AC7. A full round in the browser: start a fight from an invented encounter of 2 mobs, declare, roll damage, apply it to a crawler, have the crawler attack, apply the hit to a mob, go to Clean Up (actions reset), defeat a mob, end the fight; in this-device mode and in party mode with a GM and a player device.
+- AC8. Page-script coverage of `board.js` and `strip.js` at least 80% from the browser suite.
+
+### M3 screen contract (ids for the browser tests; markup and styling are the builder's)
+
+- Tracker: a "Combat" button `[data-testid="combat-open"]` (GM in party mode, and this-device mode) shows the panel `[data-testid="combat-board"]`; `[data-testid="combat-close"]` hides it. The board mounts with the M lead contract (`mount(container, ctx)` → `unmount()`).
+- No fight: `combat-start` (form); `combat-encounter` (select: saved encounters, value = encounter id) or `combat-monster` (select: one monster, value = monster id) with `combat-count` (1–20); `combat-floor` (number); `combat-surprise` (select `none`/`mobs`/`crawlers`); `combat-start-btn`. Empty library: `combat-empty` with a link `a[href="/library/"]`.
+- In a fight: `combat-round` (text "Round N"); `combat-step` × 5, each with `data-step="1".."5"` and `aria-current="step"` on the current one; `combat-next` ("Next step →", or "Go to Clean Up →" on step 4); `combat-undo`; `combat-end`; `combat-reinforce` (opens the same monster select and count, then `combat-reinforce-btn`).
+- Mob table: rows `[data-testid="mob-row"][data-letter="A"]`, each with `mob-name`, `mob-health` (text "n/m slots · p%", or "Defeated round N"), `mob-evade`, `mob-dr`, `mob-declared`, and a `mob-select` button. The selected mob's card: `mob-card`.
+- Hit panel (selected mob): `hit-source` (select: "" = typed amount, or a crawler damage entry not yet applied, value = `<cid>|<logId>`, label "Name · what · total"), `hit-amount` (number, used when `hit-source` is ""), `hit-type` (text), `hit-mode` (select `auto`/`normal`/`resist`/`vuln`/`immune`), `hit-working` (the working text before applying), `hit-apply`.
+- Declare (selected mob): `declare-attack` (select: attack index or `-1`), `declare-target` checkboxes with `value` = crawler id, `declare-btn`; each declaration `decl-row` with `decl-roll`, `decl-total` (text after rolling), `decl-target` (select of its targets), `decl-evade` (opens the Evade roll for that crawler with the attack's hit as target) and `decl-hit` (applies the rolled total as `damage` to the chosen target, mode `normal`).
+- Errors from `send` show in `combat-error` (role `alert`), never silently.
+- Player strip `[data-testid="mob-strip"]` (shown to a player in party mode whenever a fight runs): `strip-mob` with `data-letter`, `data-band`, the name and size as text, and `strip-declared` lines for actions against the player's crawler.
+
+### M coverage and tests
+
+| Code | Runner | Minimum |
+|---|---|---|
+| `src/combat/combat.js` | `scripts/coverage.mjs` (`npm run test:unit:combat`) | 95% lines and branches |
+| `src/rules/actions.js` | `npm run test:unit:actions` | 95% (unchanged) |
+| `src/worker/schema.js`, `party/authz.js` | `npm run test:unit:f3` | unchanged |
+| `src/worker/party/object.js` | Vitest (Workers runtime) | unchanged |
+| `src/combat/board.js`, `strip.js` | Chromium V8 coverage from `tests/e2e/combat/` | 80% |
+
 ## Workstream K: Gear, advancement and loot in play (plan Phase 4c)
 
 Source: the plan, Phase 4 ("session-end advancement; inventory, own items and loot"); doc 07 section 5 ("give to a crawler's Inventory, Hotlist or equipped slot, with the sheet changes shown first"; "session-end advancement and +1 level, untrained Rank 1 gains"); doc 02 section 8 (how crawlers grow); doc 05 sections 5 and 6 (Inventory, Hotlist, gear slots, wealth, scrolls); doc 06 section 8 and doc 02 (levels from bosses); doc 12; workstream L (the item and loot-table records). Built as a parallel workstream (Joseph, 11 Dec 2026). Two slices: **K1** (rules module, ops, Worker validation and authorisation) and **K2** (tracker screens and the GM loot panel).

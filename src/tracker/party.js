@@ -47,7 +47,25 @@ const PartyApi = (() => {
 })();
 
 const PartyStore = (() => {
-  const PARTY_OPS = ['import', 'remove', 'release', 'claim', 'rename'];
+  // Party ops carry no `base`, even with a cid: the fight ops (spec M) are party ops, and mobDamage's cid only names
+  // the crawler whose damage entry it applies (the server's schema refuses a base on them)
+  const PARTY_OPS = [
+    'import',
+    'remove',
+    'release',
+    'claim',
+    'rename',
+    'fightStart',
+    'fightStep',
+    'fightEnd',
+    'fightUndo',
+    'mobAdd',
+    'mobDamage',
+    'mobHeal',
+    'mobEdit',
+    'mobDeclare',
+    'mobRoll',
+  ];
   const DELAYS = [250, 500, 1000, 2000, 4000, 8000, 10000];
   const PING_MS = 25000;
   const PONG_MS = 10000;
@@ -61,7 +79,7 @@ const PartyStore = (() => {
 
   function create(opts) {
     const id = opts.partyId;
-    let state = null; // { version, party: { id, name }, crawlers: [{ rec, ver, claimed }], logs: { cid: [entry] }, you }
+    let state = null; // { version, party: { id, name }, crawlers: [{ rec, ver, claimed }], logs: { cid: [entry] }, you, fight }
     let ws = null;
     let status = 'connecting';
     let opened = false; // the current socket got its snapshot
@@ -100,6 +118,8 @@ const PartyStore = (() => {
         logMap: logs,
         logs: Object.fromEntries(logs),
         you: m.you || { role: 'player', crawlerId: null },
+        // The fight (spec M): the whole fight for the GM, DCCCombat.playerView for a player; null when none
+        fight: has(m, 'fight') ? m.fight || null : null,
       };
     }
     function applyEvent(m) {
@@ -146,6 +166,8 @@ const PartyStore = (() => {
         logMap: logs,
         logs: Object.fromEntries(logs),
         you,
+        // An event carries `fight` only when the op changed it (spec M Interfaces, object.js)
+        fight: has(m, 'fight') ? m.fight || null : state.fight || null,
       };
       if (gap) send({ type: 'resync' });
     }

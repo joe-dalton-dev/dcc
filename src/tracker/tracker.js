@@ -1,5 +1,5 @@
 'use strict';
-/* global LocalStore, PartyStore, PartyApi, DCCActions, DCCEffects, DCCFeedView, DCCPanels, DCCKit, DCCLibrary, DCCKitPanel */
+/* global LocalStore, PartyStore, PartyApi, DCCActions, DCCEffects, DCCFeedView, DCCPanels, DCCKit, DCCLibrary, DCCKitPanel, DCCCombatBoard, DCCMobStrip */
 // ---------------------------------------------------------------- basics
 const R = DCCRules,
   P = DCCPlay,
@@ -155,6 +155,23 @@ function saveRec(r) {
 }
 function saveLog(id) {
   return write(KEY + 'log.' + id, JSON.stringify(logs[id] || []));
+}
+// The fight on this device (spec M3): one key, removed when the fight ends
+function saveFight(f) {
+  if (f) return write(KEY + 'fight', JSON.stringify(f));
+  lsDel(KEY + 'fight');
+  failed.delete(KEY + 'fight');
+  settle();
+  return true;
+}
+function readFight() {
+  try {
+    const f = JSON.parse(lsGet(KEY + 'fight') || 'null');
+    const ok = f && f.v === 1 && Array.isArray(f.mobs) && Array.isArray(f.log) && Array.isArray(f.undo);
+    return ok && Array.isArray(f.applied) && Number.isInteger(f.round) && Number.isInteger(f.step) ? f : null;
+  } catch (e) {
+    return null;
+  }
 }
 function saveUi() {
   if (pm) return true; // party mode keeps nothing on the device
@@ -382,6 +399,7 @@ function load() {
     stored[r.id] = (readLog(r.id) || []).slice().reverse();
   });
   store.load(found, stored);
+  store.setFight(readFight());
   sync();
   ui.cur = recs.some((r) => r.id === u.cur) ? u.cur : recs[0] ? recs[0].id : null;
   ui.tab =
@@ -445,21 +463,27 @@ function fxNotes(op, out, joined) {
   toast((prev ? prev + ' · ' : '') + add.join(' · '));
 }
 function localOp(op, quiet) {
-  const id = op.cid !== undefined ? op.cid : op.replace;
-  if (id !== undefined && stale(id)) {
-    const r = recs.find((x) => x.id === id);
-    conflict = { id, name: r ? r.identity.name : '' };
-    return null;
-  }
-  if (id !== undefined && LOG_OPS.indexOf(op.type) >= 0) freshLog(id);
-  let out;
   try {
-    out = store.applyNow(op);
+    return localApply(op);
   } catch (e) {
+    if (e.message === 'conflict') return null;
     lastRefusal = (e && e.message) || 'invalid';
     if (!quiet) toast(own(REFUSED, e && e.message) || "That can't be done right now.");
     return null;
   }
+}
+// Applies and saves one op; throws Error(code), or Error('conflict') when another tab changed the crawler first
+function localApply(op) {
+  const id = op.cid !== undefined ? op.cid : op.replace;
+  if (id !== undefined && stale(id)) {
+    const r = recs.find((x) => x.id === id);
+    conflict = { id, name: r ? r.identity.name : '' };
+    throw new Error('conflict');
+  }
+  if (id !== undefined && LOG_OPS.indexOf(op.type) >= 0) freshLog(id);
+  const fightWas = store.state().fight;
+  const out = store.applyNow(op);
+  if (out.state.fight !== fightWas) saveFight(out.state.fight);
   sync();
   out.changed.forEach((cid) => {
     const r = recs.find((x) => x.id === cid);
@@ -495,6 +519,11 @@ function freshLog(cid) {
 // Two tabs (review R-B3): another tab's change refreshes this one
 window.addEventListener('storage', (e) => {
   if (pm || !e.key || e.key.indexOf(KEY) !== 0) return;
+  if (e.key === KEY + 'fight') {
+    store.setFight(readFight());
+    combatNotify();
+    return;
+  }
   if (e.key.indexOf(KEY + 'crawler.') === 0) {
     const id = e.key.slice((KEY + 'crawler.').length),
       i = recs.findIndex((r) => r.id === id);
@@ -615,6 +644,7 @@ function attackText(c, sk) {
 function render() {
   const fk = focusKey();
   if (pm && pm.final) {
+    combatSync();
     html($('hdr'), headerHtml(null));
     html($('banner'), '');
     html($('tabs'), '');
@@ -634,6 +664,7 @@ function render() {
   html($('sheet'), sheet && c ? sheetHtml(c) : kui.preview && c && ui.tab === 'kit' ? kitPreviewHtml(c) : '');
   hostPanels();
   lockControls();
+  combatSync();
   restoreFocus(fk);
 }
 // Which of several controls with one testid had focus: a panel control's own key, else its row's name
@@ -663,7 +694,7 @@ function restoreFocus(k) {
 function headerHtml(c) {
   const bad = pm ? !partyLive() : saveFailed || conflict;
   const chip = pm ? (partyLive() ? 'Live ✓' : 'Offline') : saveFailed || conflict ? 'Not saved!' : 'Saved ✓';
-  return `<div class="in"><div class="r1"><h1 ${tid('app-title')}>${c ? esc(dname(c)) : 'Party'}</h1><span class="sv${bad ? ' bad' : ''}" ${tid('save-state')}>${chip}</span></div>
+  return `<div class="in"><div class="r1"><h1 ${tid('app-title')}>${c ? esc(dname(c)) : 'Party'}</h1><span class="hb"><span class="sv${bad ? ' bad' : ''}" ${tid('save-state')}>${chip}</span>${combatButtonHtml()}</span></div>
   ${c ? `<div class="r1" ${tid('app-sub')}><small>#${esc(c.identity.no || '—')} · ${esc(c.identity.species || '—')} · ${esc(c.identity.size || '')}</small><small><b><span ${tid('status-level')}>Level ${c.state.level}</span> · <span ${tid('status-floor')}>Floor ${c.state.floor}</span></b></small></div>` : `<small>${recs.length} crawler${recs.length === 1 ? '' : 's'} ${pm ? 'in this party' : 'on this device'}</small>`}${pm && !pm.final ? partyBarHtml() : ''}</div>`;
 }
 function bannerHtml(c) {
@@ -1754,8 +1785,16 @@ function openDamage(evade, logId, logDegree) {
     evade: evade || 'none',
     area: false,
   };
+  // A mob's rolled damage sent here from the combat board (spec M3-AC4) fills the amount once
+  const mh = ui.mobHit;
+  if (mh && mh.cid === c.id) {
+    ui.mobHit = null;
+    if (mh.amount !== null) sheet.amount = String(mh.amount);
+    if (DMG_TYPES.indexOf(mh.type) > 0) sheet.dtype = mh.type;
+  }
 }
 // The Evade chip for a degree: a natural 20 has the same outcome as an Amazing Success
+const DMG_TYPES = ['—', 'Bludgeoning', 'Piercing', 'Slashing', 'Fire', 'Ice', 'Electric', 'Necrotic', 'Other'];
 const evadeChip = (g) => (g === 'crit' ? 'amazing' : g);
 function dmgCalc(c) {
   const d = P.derive(c),
@@ -1863,7 +1902,7 @@ function sheetHtml(c) {
       ['major', 'Major Fail', '+Floor'],
       ['critfail', 'Natural 1', '×2'],
     ];
-    const types = ['—', 'Bludgeoning', 'Piercing', 'Slashing', 'Fire', 'Ice', 'Electric', 'Necrotic', 'Other'];
+    const types = DMG_TYPES;
     return `<div class="ov" data-act="ov"><div class="sh" role="dialog" aria-modal="true" aria-labelledby="shh" ${tid('sheet-damage')}><div class="ah"><h2 id="shh">Take damage</h2><span class="sv">${esc(sname(c))} · ${d.slotsNow}/10</span><button class="btn" data-act="sheet-close" ${tid('sheet-close')} aria-label="Close">✕</button></div><div class="pc">
     <div class="g2"><div class="fld"><label for="da">Amount</label><div class="stp"><button aria-label="Amount minus 1" data-act="dmg-step" data-d="-1" ${tid('dmg-minus')}>−</button><input id="da" inputmode="numeric" data-live="sheet.amount" ${tid('dmg-amount')} value="${esc(s.amount)}"><button aria-label="Amount plus 1" data-act="dmg-step" data-d="1" ${tid('dmg-plus')}>+</button></div></div>
     <div class="fld"><label for="dt">Type</label><select class="inp" id="dt" data-live="sheet.dtype" ${tid('dmg-type')}>${types.map((t) => `<option${s.dtype === t ? ' selected' : ''}>${t}</option>`).join('')}</select></div></div>
@@ -2615,7 +2654,7 @@ function kitInput(el) {
 function act(a, el) {
   const c = cur(),
     ds = el.dataset;
-  if (partyAct(a, ds)) return;
+  if (partyAct(a, ds) || combatAct(a)) return;
   if (a === 'kit-ov') {
     if (el !== evTarget) return;
     kui.preview = null;
@@ -3206,6 +3245,7 @@ function partyChanged() {
   const st = pm.store.status();
   if (PARTY_FINAL.indexOf(st) >= 0) partyFinal(st);
   sync();
+  combatNotify();
   const a = document.activeElement;
   if (
     a &&
@@ -3518,6 +3558,133 @@ function lockControls() {
     });
 }
 
+// ---------------------------------------------------------------- combat (spec M3): the GM's board and the player's strip
+// The board and the strip (src/combat/) mount with the panel contract: { role, getState, subscribe, send, dom, library }.
+// This-device mode: the LocalStore state (DCCActions, fight included), ops applied and saved as every other change.
+// Party mode: the party store's state (the server sends `fight` in snapshots and events), ops sent over the socket.
+const combat = { open: false, board: null, strip: null, subs: [], library: undefined };
+function combatNotify() {
+  combat.subs.slice().forEach((fn) => fn());
+}
+store.subscribe(() => combatNotify());
+const combatGm = () => !pm || isGm();
+function combatState() {
+  const st = pm ? pm.store && pm.store.state() : store.state();
+  const you = pm ? (st && st.you) || null : { role: 'gm', crawlerId: null };
+  return st
+    ? { fight: st.fight || null, crawlers: st.crawlers, logs: st.logs, you }
+    : { fight: null, crawlers: [], logs: {}, you };
+}
+// The GM library: the API store on the table (<meta name="dcc-library" content="api">), else this device's store
+function combatLibrary() {
+  if (combat.library !== undefined) return combat.library;
+  const S = window.DCCLibraryStores;
+  const meta = document.querySelector('meta[name="dcc-library"]');
+  let storage = null;
+  try {
+    storage = window.localStorage;
+  } catch (e) {}
+  combat.library = !S
+    ? null
+    : meta && meta.getAttribute('content') === 'api'
+      ? S.apiStore(window.fetch.bind(window), '/api/library')
+      : S.localStore(storage);
+  return combat.library;
+}
+function combatSend(op) {
+  if (pm) {
+    if (!partyLive()) return Promise.reject(new Error('offline'));
+    return pm.store.send(op).then((out) => {
+      sync();
+      render();
+      return out.result;
+    });
+  }
+  try {
+    const out = localApply(op);
+    render();
+    return Promise.resolve(out.result);
+  } catch (e) {
+    render();
+    return Promise.reject(e);
+  }
+}
+function combatCtx(role) {
+  return {
+    role,
+    getState: combatState,
+    subscribe: (fn) => {
+      combat.subs.push(fn);
+      return () => {
+        combat.subs = combat.subs.filter((x) => x !== fn);
+      };
+    },
+    send: combatSend,
+    dom: DCCDom,
+    library: role === 'gm' ? combatLibrary() : null,
+    openEvade: openEvadeFor,
+  };
+}
+// "Evade" on a declared attack (M3-AC4): the crawler's Evade roll with the attack's hit as the target; the rolled
+// damage then fills the damage sheet that "Enter the damage…" opens
+function openEvadeFor(cid, info) {
+  if (!recs.some((r) => r.id === cid)) return;
+  ui.cur = cid;
+  ui.tab = 'roll';
+  ui.mobHit = { cid, amount: info.amount, type: info.type || '' };
+  Object.assign(rs, { kind: 'evade', name: 'Evade', untr: '', target: String(info.hit), err: '', note: '' });
+  res = null;
+  sheet = null;
+  saveUi();
+  render();
+  const v = $('main');
+  if (v && v.scrollIntoView) v.scrollIntoView({ block: 'start' });
+}
+function combatButtonHtml() {
+  if ((pm && pm.final) || !combatGm()) return '';
+  const st = combatState();
+  return `<button class="btn gold cbo" data-act="combat-open" aria-expanded="${combat.open}" aria-controls="combat" ${tid('combat-open')}>Combat${st.fight ? ` · Round ${esc(st.fight.round)}` : ''}</button>`;
+}
+function combatAct(a) {
+  if (a !== 'combat-open' && a !== 'combat-close') return false;
+  combat.open = a === 'combat-open';
+  render();
+  if (combat.open) {
+    const el = $('combat');
+    if (el && el.scrollIntoView) el.scrollIntoView({ block: 'start' });
+  }
+  return true;
+}
+// Mounts or unmounts the panel and the strip to match the page: the board for the GM (and this-device mode) while
+// open; the strip for a player in party mode (it shows itself whenever a fight runs)
+function combatSync() {
+  const gone = pm && (pm.final || !pm.store);
+  const wantBoard = combat.open && !gone && combatGm();
+  const wantStrip = !!pm && !gone && !combatGm();
+  if (!wantBoard && combat.board) {
+    combat.board();
+    combat.board = null;
+    html($('combat'), '');
+  }
+  if (!wantBoard) combat.open = false;
+  if (wantBoard && !combat.board) {
+    html(
+      $('combat'),
+      `<section class="cpanel" aria-labelledby="cph" ${tid('combat-board')}><div class="cph"><h2 id="cph">Combat</h2><button class="btn" data-act="combat-close" ${tid('combat-close')}>Close</button></div><div id="cbm"></div></section>`,
+    );
+    combat.board = DCCCombatBoard.mount($('cbm'), combatCtx('gm'));
+  }
+  if (!wantStrip && combat.strip) {
+    combat.strip();
+    combat.strip = null;
+  }
+  if (wantStrip && !combat.strip) combat.strip = DCCMobStrip.mount($('mobstrip'), combatCtx('player'));
+}
+
+// ---------------------------------------------------------------- panels (spec P3-AC3, P5-AC3)
+// Until the DM board lands the tracker mounts the Popularity panel itself, in the Party view from Floor 2, with a ctx
+// over its own store: this-device mode is the GM (stage 1); in a party the viewer's role. The panel keeps its own node,
+// which each render puts back into the Party view, so its open form and ticks survive a redraw.
 // ---------------------------------------------------------------- panels (spec P3-AC3, P5-AC3, K2-AC3)
 // Until the DM board lands the tracker hosts the panels itself, each `{ mount(container, ctx) → unmount }`, with a ctx
 // over its own store: this-device mode is the GM (stage 1); in a party the viewer's role. The Popularity panel sits in
