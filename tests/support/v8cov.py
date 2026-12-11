@@ -38,6 +38,7 @@ SERVED = {
     '/js/dom.js': 'src/shared/dom.js',
     '/library/page.js': 'src/library/page.js',
     '/library/stores.js': 'src/library/stores.js',
+    '/kit/panel.js': 'src/kit/panel.js',
 }
 SUITE = os.path.splitext(os.path.basename(sys.argv[0] or 'suite'))[0]
 

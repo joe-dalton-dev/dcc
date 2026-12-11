@@ -280,7 +280,7 @@ Every edit applies on `change` (blur/enter) and on the −/+ buttons, goes throu
   updated: { at: ISO time, by: 'this device' } }
 ```
 
-Log entry: `{ t, cid, who, what, kind /* d20|damage */, mode, dice, kept, first /* dice before an AI Favor reroll, or null */, terms, total, degree, typed, reroll }`.
+Log entry: `{ t, cid, who, what, kind /* d20|damage, and use|give|advance|loot|level (spec K) */, mode, dice, kept, first /* dice before an AI Favor reroll, or null */, terms, total, degree, typed, reroll }`.
 
 ## Lead decisions applied (fix round 1, 2026-12-09)
 
