@@ -14,6 +14,7 @@ import { createKeyStore, verifyAccessJwt } from './access.js';
 import { adminDelete } from './admin.js';
 import { identity } from './accounts.js';
 import { tableApp } from './table.js';
+import { isLibraryPath } from './library-routes.js';
 import { MAX_BODY_BYTES, parseSessionBody } from './schema.js';
 import { clearCookie, cookieName, importSessionKey, setCookie, signSession, verifySession } from './tokens.js';
 import { clientKey, createMeter } from './usage.js';
@@ -32,6 +33,8 @@ const MAINTENANCE_FILES = /^\/(?:site\.css|favicon\.svg|fonts\/[^/]+)$/;
 // The id must be 64 lowercase hex characters, so a path with any other id matches no route (404) and never reaches
 // idFromString (F3-AC2).
 const API_METHODS = new Set(['GET', 'POST', 'DELETE']);
+// The library routes (spec H3) also take PUT; they exist on the table app only.
+const LIBRARY_METHODS = new Set(['GET', 'POST', 'PUT', 'DELETE']);
 const API = [
   { re: /^\/api\/parties$/, method: 'POST', action: 'create' },
   { re: /^\/api\/parties\/([0-9a-f]{64})\/session$/, method: 'POST', action: 'session' },
@@ -188,9 +191,12 @@ export function createHandler(deps = {}) {
 
     const { pathname } = new URL(request.url);
     const api = (env.APP === 'demo' || isTable) && pathname.startsWith('/api/');
-    if (!(api ? API_METHODS : METHODS).has(request.method)) {
+    // H3-AC1: the library routes are the table's only; the demo answers 404 for /api/library, whatever the method.
+    if (env.APP === 'demo' && isLibraryPath(pathname)) return json(site, 404, { error: 'not_found' });
+    const methods = isTable && isLibraryPath(pathname) ? LIBRARY_METHODS : API_METHODS;
+    if (!(api ? methods : METHODS).has(request.method)) {
       return api
-        ? json(site, 405, { error: 'method' }, { Allow: 'GET, POST, DELETE' })
+        ? json(site, 405, { error: 'method' }, { Allow: [...methods].join(', ') })
         : text(site, 'Method not allowed', 405, { Allow: 'GET, HEAD' });
     }
 

@@ -7,7 +7,7 @@
 // membership in D1 checked first on every party route and upgrade (a non-member gets 404 and no Party object is
 // called), the invite exchange that adds the caller as a player, members and the WebSocket. The Party object gets the
 // role and email from here only (X-DCC-Role, X-DCC-Seat) and the Access token's exp (X-DCC-Exp). Nothing here logs.
-// The library routes (H3) answer 404.
+// The library routes (H3) are in library-routes.js.
 import {
   addMember,
   audit,
@@ -30,6 +30,7 @@ import {
   touchUser,
 } from './accounts.js';
 import { MAX_BODY_BYTES, parseCreateBody, parseMemberBody, parseSessionBody } from './schema.js';
+import { isLibraryPath, libraryApi } from './library-routes.js';
 
 const HOUR = 3600 * 1000;
 const DEFAULT_NAME = 'New party';
@@ -108,6 +109,8 @@ async function api(request, env, pathname, who, readBody) {
   // H7-AC1: every non-GET and every upgrade needs Origin exactly ORIGIN, before any D1 or object call.
   const changes = request.method !== 'GET' || isUpgrade(request);
   if (changes && !(env.ORIGIN && request.headers.get('Origin') === env.ORIGIN)) return error(403, 'origin');
+  // H3: the library routes (src/worker/library-routes.js) read their own bodies, up to 16 KiB.
+  if (isLibraryPath(pathname)) return libraryApi(request, env, { pathname, email, now, readBody });
   let body = '';
   if (request.method !== 'GET') {
     const hasBody = request.body !== null && request.headers.get('Content-Length') !== '0';
