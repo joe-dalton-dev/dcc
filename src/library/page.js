@@ -759,6 +759,9 @@
     renderError();
     const main = document.getElementById('main');
     main.replaceChildren(VIEWS[S.tab]());
+    // While a save or delete is on its way the form is locked, so nothing typed meanwhile is lost to the re-render
+    // that follows the answer (a fieldset's disabled reaches every control inside it).
+    if (S.ed[S.tab] && S.ed[S.tab].busy) main.querySelectorAll('fieldset.sec').forEach((f) => (f.disabled = true));
     const target = then ? { tid: then, host: null, sel: null } : null;
     if (!(target && restoreFocus(target))) restoreFocus(k);
   }
