@@ -1305,14 +1305,17 @@ var DCCActions = (function () {
   }
 
   // The party Floor (SPEC H8-AC1, GM only, checked here as well as by authorize): every crawler's state.floor in one
-  // op, one log entry per crawler (kind 'edit', field 'floor', was and new) and one undo step on each crawler that
-  // moved. A crawler already on that Floor keeps its record, ver and undo stack; it still gets its entry.
+  // op, one log entry per crawler (kind 'edit', field 'floor', was and value) and one undo step on each crawler that
+  // moved (per crawler, not one party-wide undo). A crawler already on that Floor gets no log entry and no undo step
+  // and keeps its record and ver.
   function floorSet(x, op) {
     gmOnly(x);
     var v = op.floor;
     check(isInt(v, 1, 99));
     x.result.floor = v;
     x.s.crawlers.slice().forEach(function (c) {
+      // A crawler already on that floor gets no log entry and no undo step (lead decision, H8)
+      if (c.rec.state.floor === v) return;
       var y = openOther(x, c.rec.id),
         was = y.r.state.floor;
       y.r.state.floor = v;
@@ -1323,7 +1326,7 @@ var DCCActions = (function () {
         kind: 'edit',
         field: 'floor',
         was: was,
-        new: v,
+        value: v,
         mode: '',
         dice: [],
         kept: null,

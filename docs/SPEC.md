@@ -968,7 +968,7 @@ Objective: the GM's view of a party, on both apps, that Phase 4 extends with pan
 
 The GM asked for a way to set the Floor for the whole party; today it is set per crawler in the tracker's Edit tab.
 
-- AC1. A new GM-only party op `floorSet { floor }` (integer 1–99, the same range as the per-crawler edit; zod) sets `state.floor` on every crawler in the party in one step, records one roll-log entry per crawler (`kind: 'edit'`, field `floor`, `was` and new value), and is one undo step. On the demo the GM sends it too; players get `forbidden`.
+- AC1. A new GM-only party op `floorSet { floor }` (integer 1–99, the same range as the per-crawler edit; zod) sets `state.floor` on every crawler in the party in one step, records one roll-log entry per crawler (`kind: 'edit'`, field `floor`, `was` and new value `value`), and is one undo step on each crawler (per-crawler undo, not one party-wide undo; lead reading). A crawler already on that Floor gets no log entry and no undo step (lead decision). On the demo the GM sends it too; players get `forbidden`.
 - AC2. The DM board gets a built-in GM panel `floor` (registered like `roster`): it shows the party's current Floor (the floor most crawlers are on, or "mixed" with the range), a stepper (`floor-minus`, `floor-value`, `floor-plus`) and `floor-set` to apply it. Difficulty, the Popularity panel (from Floor 2) and roster cards update live on every device.
 - AC3. The per-crawler Floor stepper in the tracker's Edit tab stays as it is.
 - AC4. Accessibility and style as H4-AC8; 44 px targets; axe clean light and dark at 390 and 1200 px.

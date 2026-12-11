@@ -536,7 +536,8 @@ stepper in the tracker's Edit tab stays as it is (H8-AC3).
 | `floor-msg` | result line: `Party moved to Floor N` (`data-kind="ok"`) or the refusal's reason (`data-kind="error"`) |
 
 The op sets `state.floor` on every crawler, writes one log entry per crawler (`kind` `edit`, `field` `floor`, `was`,
-`new`; shown in the log and feed as `Floor 1 → 3`) and is one undo step on each crawler. Difficulty, the `pop` panel
+`value`; shown in the log and feed as `Floor 1 → 3`) and is one undo step on each crawler (each crawler's own undo,
+not one party-wide undo). A crawler already on that Floor gets no log entry and no undo step (lead decision). Difficulty, the `pop` panel
 (from Floor 2) and the roster cards follow live on every device, from the same event.
 
 ### Board panels `feed` and `pop` (GM, both apps; Phase 4a on the board, integrator)
