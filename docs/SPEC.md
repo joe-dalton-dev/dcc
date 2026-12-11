@@ -1075,6 +1075,17 @@ Every applied fight op adds a fight log entry (plain text in our own words, e.g.
 - AC7. A full round in the browser: start a fight from an invented encounter of 2 mobs, declare, roll damage, apply it to a crawler, have the crawler attack, apply the hit to a mob, go to Clean Up (actions reset), defeat a mob, end the fight; in this-device mode and in party mode with a GM and a player device.
 - AC8. Page-script coverage of `board.js` and `strip.js` at least 80% from the browser suite.
 
+### M3 screen contract (ids for the browser tests; markup and styling are the builder's)
+
+- Tracker: a "Combat" button `[data-testid="combat-open"]` (GM in party mode, and this-device mode) shows the panel `[data-testid="combat-board"]`; `[data-testid="combat-close"]` hides it. The board mounts with the M lead contract (`mount(container, ctx)` → `unmount()`).
+- No fight: `combat-start` (form); `combat-encounter` (select: saved encounters, value = encounter id) or `combat-monster` (select: one monster, value = monster id) with `combat-count` (1–20); `combat-floor` (number); `combat-surprise` (select `none`/`mobs`/`crawlers`); `combat-start-btn`. Empty library: `combat-empty` with a link `a[href="/library/"]`.
+- In a fight: `combat-round` (text "Round N"); `combat-step` × 5, each with `data-step="1".."5"` and `aria-current="step"` on the current one; `combat-next` ("Next step →", or "Go to Clean Up →" on step 4); `combat-undo`; `combat-end`; `combat-reinforce` (opens the same monster select and count, then `combat-reinforce-btn`).
+- Mob table: rows `[data-testid="mob-row"][data-letter="A"]`, each with `mob-name`, `mob-health` (text "n/m slots · p%", or "Defeated round N"), `mob-evade`, `mob-dr`, `mob-declared`, and a `mob-select` button. The selected mob's card: `mob-card`.
+- Hit panel (selected mob): `hit-source` (select: "" = typed amount, or a crawler damage entry not yet applied, value = `<cid>|<logId>`, label "Name · what · total"), `hit-amount` (number, used when `hit-source` is ""), `hit-type` (text), `hit-mode` (select `auto`/`normal`/`resist`/`vuln`/`immune`), `hit-working` (the working text before applying), `hit-apply`.
+- Declare (selected mob): `declare-attack` (select: attack index or `-1`), `declare-target` checkboxes with `value` = crawler id, `declare-btn`; each declaration `decl-row` with `decl-roll`, `decl-total` (text after rolling), `decl-target` (select of its targets), `decl-evade` (opens the Evade roll for that crawler with the attack's hit as target) and `decl-hit` (applies the rolled total as `damage` to the chosen target, mode `normal`).
+- Errors from `send` show in `combat-error` (role `alert`), never silently.
+- Player strip `[data-testid="mob-strip"]` (shown to a player in party mode whenever a fight runs): `strip-mob` with `data-letter`, `data-band`, the name and size as text, and `strip-declared` lines for actions against the player's crawler.
+
 ### M coverage and tests
 
 | Code | Runner | Minimum |
