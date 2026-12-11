@@ -49,7 +49,8 @@
     {
       "binding": "DB",
       "database_name": "dcc-staging",
-      "database_id": "aa1f001e-b495-43ad-9dd1-5e881e1c1b42"
+      "database_id": "aa1f001e-b495-43ad-9dd1-5e881e1c1b42",
+      "migrations_dir": "../migrations"
     }
   ],
   "observability": {
