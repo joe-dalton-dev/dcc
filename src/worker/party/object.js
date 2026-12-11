@@ -635,16 +635,20 @@ export class Party {
   }
 
   /**
-   * The party state in DCCActions' shape. Logs and undo steps are loaded only for the crawler the op changes (the
-   * reducer touches no other); seq/id bookkeeping is kept beside the entries so persist() writes only what changed.
+   * The party state in DCCActions' shape. Logs and undo steps are loaded only for the crawlers the op can change (the
+   * reducer touches no other): the one it names, an import's replaced crawler, itemGive's receiver, levelUp's
+   * crawlers, and for an undo of a gift the other crawler of that step (spec K1-AC5). seq/id bookkeeping is kept
+   * beside the entries so persist() writes only what changed.
    */
   loadState(meta, op) {
     const crawlers = this.crawlers();
     const logs = Object.create(null);
     const undo = Object.create(null);
     this.seqs = new Map();
-    for (const cid of [op.cid, op.replace]) {
-      if (!crawlers.some((c) => c.rec.id === cid)) continue;
+    const cids = [op.cid, op.replace, op.to].concat(Array.isArray(op.cids) ? op.cids : []);
+    for (let k = 0; k < cids.length; k++) {
+      const cid = cids[k];
+      if (cid in logs || !crawlers.some((c) => c.rec.id === cid)) continue;
       logs[cid] = this.sql
         .exec('SELECT entry FROM logs WHERE cid = ? ORDER BY rowid', cid)
         .toArray()
@@ -653,10 +657,16 @@ export class Party {
         .exec('SELECT seq, label, "by", rec FROM undo WHERE cid = ? ORDER BY seq', cid)
         .toArray()
         .map((r) => {
-          const step = { rec: JSON.parse(r.rec), label: r.label, by: r.by };
+          // A two-crawler step (itemGive) is stored as { rec, pair } in the rec column
+          const saved = JSON.parse(r.rec);
+          const step = saved.pair
+            ? { rec: saved.rec, label: r.label, by: r.by, pair: saved.pair }
+            : { rec: saved, label: r.label, by: r.by };
           this.seqs.set(step, r.seq);
           return step;
         });
+      const top = undo[cid][undo[cid].length - 1];
+      if (op.type === 'undo' && top && top.pair) cids.push(top.pair.cid);
     }
     return { version: meta.version, name: meta.name, crawlers, logs, undo };
   }
@@ -726,7 +736,7 @@ export class Party {
         cid,
         step.label,
         step.by,
-        JSON.stringify(step.rec),
+        JSON.stringify(step.pair ? { rec: step.rec, pair: step.pair } : step.rec),
       );
     }
   }

@@ -1,4 +1,4 @@
-/* global DCCRules, DCCPlay */
+/* global DCCRules, DCCPlay, DCCKit */
 /* DCC Crawler Tools: shared play actions (DCCActions), spec workstream F2.
    Plain script, no imports, like rules.js and play.js: defines the global DCCActions and also works under Node (require).
    One reducer for both tracker modes: the party server applies client ops with it, and this-device mode runs the same
@@ -38,6 +38,19 @@ var DCCActions = (function () {
     'release',
     'claim',
     'rename',
+    // Gear, advancement and loot (SPEC K "Op types"), applied by DCCKit.apply
+    'itemAdd',
+    'itemEdit',
+    'itemRemove',
+    'itemGive',
+    'equip',
+    'stow',
+    'hotSpell',
+    'itemUse',
+    'wealth',
+    'advance',
+    'lootRoll',
+    'levelUp',
   ];
   // Caps (SPEC F "Caps"): crawlers per party, codes per import, log entries and undo steps per crawler
   var CAPS = { crawlers: 12, codes: 4, log: 50, undo: 20 };
@@ -184,7 +197,7 @@ var DCCActions = (function () {
       },
       actor: ctx.actor,
       by: String(ctx.actor.label || '').slice(0, 40),
-      n: 0,
+      seq: { n: 0 },
       prev: [],
       changed: [],
       log: [],
@@ -207,6 +220,8 @@ var DCCActions = (function () {
     var step = { rec: rec, label: label, by: x.actor.seat };
     // Log entries this step changed or dropped (a reroll, an Evade roll used): undo puts them back too
     if (x.prev && x.prev.length) step.log = x.prev;
+    // A step that changed two crawlers at once (itemGive) names the other one: undo reverts both (SPEC K1-AC5)
+    if (x.pair) step.pair = x.pair;
     put(x.s.undo, rec.id, P.own(x.s.undo, rec.id).concat([step]).slice(-CAPS.undo));
   }
   // The record changed: stamp it, keep the old one for undo (F2-AC5), set ver (F2-AC3)
@@ -227,7 +242,7 @@ var DCCActions = (function () {
   // ---------------------------------------------------------------- roll log (stage 1 entry shape plus by, F2-AC5)
   function addEntry(x, e) {
     e = Object.assign(
-      { id: 'l' + x.now.toString(36) + '-' + x.s.version.toString(36) + '-' + x.n++, t: x.now, cid: x.cid },
+      { id: 'l' + x.now.toString(36) + '-' + x.s.version.toString(36) + '-' + x.seq.n++, t: x.now, cid: x.cid },
       e,
     );
     e.by = x.by;
@@ -799,6 +814,12 @@ var DCCActions = (function () {
       return s !== sk;
     });
     delete x.r.attacks[sk.n];
+    // A Spell skill on the Hotlist leaves it with the skill (SPEC K: a Hotlist spell is a Spell skill on the sheet)
+    if (x.r.kit) {
+      x.r.kit.spells = x.r.kit.spells.filter(function (n) {
+        return n !== sk.n;
+      });
+    }
     x.label = 'Remove ' + sk.n;
   }
   // Reminders (B18, B14-AC2): notes once per text, injuries with their penalty (DCCPlay.addReminder)
@@ -857,6 +878,21 @@ var DCCActions = (function () {
     x.undoing = true;
     x.result.undone = top.label;
     if (top.log) restoreLog(x, top.log);
+    if (top.pair) undoPair(x, top.pair);
+  }
+  // The other half of a two-crawler step (itemGive): its last step must be the same op's, else the other crawler has
+  // changed since and the undo is refused `stale`. A removed crawler leaves only this one to revert.
+  function undoPair(x, pair) {
+    if (findIndex(x.s, pair.cid) < 0) return;
+    var y = openOther(x, pair.cid),
+      stack = P.own(x.s.undo, pair.cid);
+    var mine = stack.slice(-1).map(function (st) {
+      return JSON.stringify(st.pair);
+    })[0];
+    if (mine !== JSON.stringify({ cid: x.cid, v: pair.v })) fail('stale');
+    y.r = clone(stack[stack.length - 1].rec);
+    y.undoing = true;
+    closeCrawler(y);
   }
   // Put back the log entries an undone step changed: checks first (their damage as it is now goes), then the damage
   // entries they had. Entries since trimmed from the 50-entry log stay gone.
@@ -1001,7 +1037,41 @@ var DCCActions = (function () {
     customWeapon: customWeapon,
     undo: undo,
   };
-  var PARTY = { import: importOp, remove: remove, release: release, claim: claim, rename: rename };
+  // ---------------------------------------------------------------- gear, advancement and loot (SPEC K)
+  // Another crawler changed by the same op (itemGive's receiver, levelUp's crawlers): no base check, its own undo
+  // step, ver and log through closeCrawler, like the crawler an op names.
+  function openOther(x, cid) {
+    var i = findIndex(x.s, cid);
+    if (i < 0) fail('not_found');
+    var y = Object.assign({}, x, { prev: [], logged: false, undoing: false, pair: undefined });
+    y.i = i;
+    y.c = x.s.crawlers[i];
+    y.cid = cid;
+    y.r = clone(y.c.rec);
+    y.L = P.own(x.s.logs, cid).slice();
+    y.label = '';
+    return y;
+  }
+  var KIT_HELPERS = { addEntry: addEntry, open: openOther, close: closeCrawler };
+  function kit(x, op) {
+    (typeof DCCKit !== 'undefined' ? DCCKit : require('./kit.js')).apply(x, op, KIT_HELPERS);
+  }
+  [
+    'itemAdd',
+    'itemEdit',
+    'itemRemove',
+    'itemGive',
+    'equip',
+    'stow',
+    'hotSpell',
+    'itemUse',
+    'wealth',
+    'advance',
+    'lootRoll',
+  ].forEach(function (t) {
+    CRAWLER[t] = kit;
+  });
+  var PARTY = { import: importOp, remove: remove, release: release, claim: claim, rename: rename, levelUp: kit };
 
   /** Apply one op. Returns { state, changed: [cid], log: [entry], result } or throws Error(code) with no change. */
   function applyOp(state, op, ctx) {
