@@ -112,3 +112,64 @@ describe('K1-AC7 kit over the party WebSocket', () => {
     closeAll(g.c, pl.c);
   });
 });
+
+// Review-K1 lead decision 5 (gifts; replaces the K1-build paired undo): only the giver gets an undo step, stored as
+// { rec, pair } and read back after a reconnect. The giving player's undo restores the giver and takes the item back
+// out of the receiver's kit; the receiving player's own undo stays theirs after a gift.
+// Reading: when the receiving player undoes their own change made before a gift, what happens to the gifted item is
+// not pinned (that undo step is a snapshot from before the gift); only the undone change (gold) is checked.
+describe('K1 review decision 5: gift undo over the party WebSocket', () => {
+  test('K1-RK5 a gift is undone by the giver after a reconnect; the receiver can still undo their own change', async () => {
+    needExports();
+    const p = await createParty();
+    const giver = await join(p);
+    const getter = await join(p);
+    let g = await connect(p.partyId, p.gm);
+    let a1 = await connect(p.partyId, giver);
+    let b1 = await connect(p.partyId, getter);
+    const dana = crawlerByName(g.snap, 'Dana').rec.id;
+    const marcus = crawlerByName(g.snap, 'Marcus').rec.id;
+    expect((await a1.c.op(pop('claim', { cid: dana }))).type).toBe('ack');
+    expect((await b1.c.op(pop('claim', { cid: marcus }))).type).toBe('ack');
+
+    let snap = await b1.c.resync();
+    const gold0 = recOf(snap, marcus).rec.kit.gold;
+    let a = await b1.c.op(kop(snap, 'wealth', marcus, { field: 'gold', delta: 5 }));
+    expect(a.type, JSON.stringify(a)).toBe('ack');
+
+    snap = await a1.c.resync();
+    a = await a1.c.op(kop(snap, 'itemAdd', dana, { item: LADLE, qty: 3 }));
+    expect(a.type, JSON.stringify(a)).toBe('ack');
+    const ladleId = a.result.itemId;
+    snap = await a1.c.resync();
+    a = await a1.c.op(kop(snap, 'itemGive', dana, { itemId: ladleId, to: marcus, qty: 2 }));
+    expect(a.type, JSON.stringify(a)).toBe('ack');
+
+    closeAll(g.c, a1.c, b1.c);
+    await sleep(20);
+    g = await connect(p.partyId, p.gm);
+    a1 = await connect(p.partyId, giver);
+    b1 = await connect(p.partyId, getter);
+    expect(kitItem(a1.snap, marcus, 'Brass Ladle').qty).toBe(2);
+    expect(kitItem(a1.snap, dana, 'Brass Ladle').qty).toBe(1);
+
+    // The giving player undoes the gift: Dana has all 3 back, Marcus no longer has the ladles, his gold stays
+    a = await a1.c.op(kop(a1.snap, 'undo', dana));
+    expect(a.type, JSON.stringify(a)).toBe('ack');
+    snap = await a1.c.resync();
+    expect(kitItem(snap, dana, 'Brass Ladle').qty).toBe(3);
+    expect(kitItem(snap, marcus, 'Brass Ladle')).toBeUndefined();
+    expect(recOf(snap, marcus).rec.kit.gold).toBe(gold0 + 5);
+
+    // A second gift; the receiving player's own earlier change (+5 gold) is still theirs to undo
+    a = await a1.c.op(kop(snap, 'itemGive', dana, { itemId: ladleId, to: marcus, qty: 1 }));
+    expect(a.type, JSON.stringify(a)).toBe('ack');
+    snap = await b1.c.resync();
+    expect(kitItem(snap, marcus, 'Brass Ladle').qty).toBe(1);
+    a = await b1.c.op(kop(snap, 'undo', marcus));
+    expect(a.type, JSON.stringify(a)).toBe('ack');
+    snap = await b1.c.resync();
+    expect(recOf(snap, marcus).rec.kit.gold).toBe(gold0);
+    closeAll(g.c, a1.c, b1.c);
+  });
+});

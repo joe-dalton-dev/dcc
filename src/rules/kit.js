@@ -62,6 +62,9 @@ var DCCKit = (function () {
     'lootRoll',
     'levelUp',
   ];
+  // A crawler record's JSON stays at most this long, so its DCT1 code stays under DCCPlay.MAX_DCT1 (lead decision,
+  // review-K1 (1))
+  var MAX_RECORD = 42000;
   var ID = /^k[a-z0-9-]{1,30}$/;
   var BAD_KEYS = ['__proto__', 'constructor', 'prototype'];
   var HAS = Object.prototype.hasOwnProperty;
@@ -69,6 +72,8 @@ var DCCKit = (function () {
   var UPGRADE_AT = [5, 10, 15];
   // A learned skill that isn't a book skill: stat to be set, like an own skill added in the tracker
   var NOT_BOOK = ['?', 'Utility', 'GM decides'];
+  // A learned spell keeps its Spell kind, like skillAdd's (lead decision, review-K1 (7))
+  var SPELL = ['INT', 'Spell', 'Evade'];
 
   // ---------------------------------------------------------------- helpers
   function fail(code) {
@@ -94,6 +99,11 @@ var DCCKit = (function () {
   }
   function low(s) {
     return String(s).toLowerCase();
+  }
+  function byName(list, n) {
+    return list.filter(function (k) {
+      return low(k) === low(n);
+    })[0];
   }
   /** An optional integer field: absent gives the default, anything else must be in range. */
   function opt(v, lo, hi, dflt) {
@@ -164,6 +174,13 @@ var DCCKit = (function () {
   }
   function room(r) {
     if (kitOf(r).items.length >= LIMITS.items) fail('cap');
+  }
+  function size(r) {
+    return JSON.stringify(r).length;
+  }
+  // A record past MAX_RECORD is refused `cap` (lead decision, review-K1 (1))
+  function roomBytes(r) {
+    if (size(r) > MAX_RECORD) fail('cap');
   }
   function newEntry(x, r, item, qty, note) {
     room(r);
@@ -293,7 +310,8 @@ var DCCKit = (function () {
       if (acc.length >= LIMITS.accessories || (slot === 'waist' && waist)) fail('cap');
     }
     unequip(r, e);
-    if (e.qty > 1) {
+    var split = e.qty > 1;
+    if (split) {
       // One of a stack is equipped; the rest stay where the stack was
       var rest = newEntry(x, r, clone(e.item), e.qty - 1, e.note);
       rest.at = e.at;
@@ -308,6 +326,7 @@ var DCCKit = (function () {
     }
     e.at = slot;
     e.applied = putOn(r, e.item);
+    if (split) roomBytes(r);
   }
 
   // ---------------------------------------------------------------- the record field (spec K1-AC2)
@@ -325,7 +344,7 @@ var DCCKit = (function () {
     };
     rec.kit = kit;
     list.forEach(function (raw) {
-      var e = cleanEntry(raw, kit, c);
+      var e = cleanEntry(raw, rec, c);
       if (e) kit.items.push(e);
     });
     // One item per single slot, at most 10 accessories and one waist item: extra ones go back to the pack
@@ -356,10 +375,16 @@ var DCCKit = (function () {
       if (kit.spells.length) kit.spells.pop();
       else hot[hot.length - 1].at = 'pack';
     }
+    // Past MAX_RECORD: strict refuses, trusted drops the newest items (lead decision, review-K1 (1))
+    while (size(rec) > MAX_RECORD && kit.items.length) {
+      c.fail('the record is too big (dropped the newest gear)');
+      dropEntry(rec, kit.items[kit.items.length - 1]);
+    }
     return kit;
   }
-  function cleanEntry(raw, kit, c) {
-    var o = c.obj(raw, 'gear entry'),
+  function cleanEntry(raw, rec, c) {
+    var kit = rec.kit,
+      o = c.obj(raw, 'gear entry'),
       id = o.id,
       item = itemRecord(o.item);
     var ok =
@@ -388,24 +413,68 @@ var DCCKit = (function () {
         note: c.str(o.note, LIMITS.note, n + ' note'),
       };
     if (counted(item)) e.left = c.int(o.left, 1, item.uses, item.uses, n + ' uses left');
-    if (isSlot(e.at)) e.applied = cleanApplied(o.applied, c, n + ' gear changes');
+    if (isSlot(e.at)) {
+      // An equipped item's applied must be what equipping it could produce (lead decision, review-K1 (2)): strict
+      // refuses anything else, trusted moves the item to the pack with applied dropped
+      var ap = cleanApplied(o.applied, item, rec, c, n + ' gear changes');
+      if (ap) e.applied = ap;
+      else e.at = c.fail(n + ': gear changes do not match the item (moved to the pack)', 'pack');
+    }
     return e;
   }
-  function cleanApplied(a, c, what) {
+  // The most equipping item can change: each stat's and the DR's summed bonus (putOn's sums, before clamping)
+  function bounds(item) {
+    var b = { stats: {}, dr: item.dr };
+    mods().R.STATS.forEach(function (k) {
+      b.stats[k] = 0;
+    });
+    item.benefits.filter(counts).forEach(function (x) {
+      if (x.kind === 'dr') b.dr += Number.isInteger(x.x) && x.x !== 0 ? x.x : 1;
+      else b.stats[statKey(x.stat)] += x.x;
+    });
+    return b;
+  }
+  // v has the sign of bound and is no larger than it (only 0 when the bound is 0)
+  function within(v, bound) {
+    return bound < 0 ? v >= bound && v <= 0 : v >= 0 && v <= bound;
+  }
+  // name is the Attack skill on the sheet that the item's own weapon names, and not a reserved key
+  function ownWeaponSkill(rec, item, name) {
+    var w = item.weapon;
+    return (
+      !!w &&
+      typeof name === 'string' &&
+      BAD_KEYS.indexOf(name) < 0 &&
+      low(name) === low(w.skill) &&
+      rec.skills.some(function (s) {
+        return s.kind === 'Attack' && s.n === name;
+      })
+    );
+  }
+  /** A clean `applied` for item on rec, or null when it isn't what equipping the item could produce. */
+  function cleanApplied(a, item, rec, c, what) {
     var R = mods().R,
       P = mods().P,
+      lim = bounds(item),
       o = c.obj(a, what),
       st = c.obj(o.stats, what),
+      ok = true,
       out = { stats: {}, dr: c.int(o.dr, -999, 999, 0, what), attack: null };
     Object.keys(st).forEach(function (k) {
       var n = c.int(st[k], -999, 999, 0, what);
-      if (c.one(k, R.STATS, '', what) && n) out.stats[k] = n;
+      if (R.STATS.indexOf(k) < 0) ok = false;
+      else if (n) {
+        ok = ok && within(n, lim.stats[k]);
+        out.stats[k] = n;
+      }
     });
     out.mana = c.int(o.mana, -999, 0, 0, what);
+    ok = ok && within(out.dr, lim.dr) && out.mana >= -Math.abs(lim.stats.INT);
     if (o.attack) {
       var t = c.obj(o.attack, what),
         p = t.prev ? c.obj(t.prev, what) : null;
-      out.attack = { skill: c.str(t.skill, 60, what), prev: null };
+      ok = ok && ownWeaponSkill(rec, item, t.skill);
+      out.attack = { skill: t.skill, prev: null };
       if (p) {
         out.attack.prev = {
           die: c.one(p.die, [''].concat(P.DICE_CHOICES), '', what),
@@ -414,7 +483,7 @@ var DCCKit = (function () {
         if (p.range === 'Ranged') out.attack.prev.range = 'Ranged';
       }
     }
-    return out;
+    return ok ? out : null;
   }
 
   // ---------------------------------------------------------------- views (spec K "Interfaces")
@@ -535,6 +604,7 @@ var DCCKit = (function () {
     } else item = itemRecord(op.item);
     check(item);
     var e = newEntry(x, x.r, item, opt(op.qty, 1, LIMITS.qty, 1), optNote(op.note, ''));
+    roomBytes(x.r);
     x.label = 'Add ' + qtyName(e.qty, item);
     x.result.itemId = e.id;
   }
@@ -543,6 +613,7 @@ var DCCKit = (function () {
     check(op.qty !== undefined || op.note !== undefined);
     e.qty = opt(op.qty, 1, LIMITS.qty, e.qty);
     e.note = optNote(op.note, e.note);
+    roomBytes(x.r);
     x.label = 'Edit ' + e.item.name;
   }
   function itemRemove(x, op) {
@@ -553,8 +624,9 @@ var DCCKit = (function () {
     else e.qty -= n;
     x.label = 'Drop ' + qtyName(n, e.item);
   }
-  // Give (spec K op table, K1-AC5): both crawlers change, each gets an undo step marked with the other, so undoing
-  // either reverts both (DCCActions' undo)
+  // Give (spec K op table, lead decision review-K1 (5)): both crawlers change and get ver and a log line; only the
+  // giver gets an undo step, carrying { cid, itemId, qty }, so undoing it takes the gift back out of the receiver's kit
+  // (DCCActions' undo) and the receiver's own undo is untouched
   function itemGive(x, op, h) {
     var e = find(x.r, op.itemId),
       n = opt(op.qty, 1, LIMITS.qty, e.qty);
@@ -572,16 +644,27 @@ var DCCKit = (function () {
       })
     )
       got.id = e.id;
-    var what = qtyName(n, e.item),
-      pair = { v: x.s.version };
+    roomBytes(to);
+    var what = qtyName(n, e.item);
     x.label = 'Give ' + what + ' to ' + to.identity.name;
     y.label = 'Get ' + what + ' from ' + x.r.identity.name;
-    x.pair = Object.assign({ cid: y.cid }, pair);
-    y.pair = Object.assign({ cid: x.cid }, pair);
+    x.pair = { cid: y.cid, itemId: got.id, qty: n };
+    y.noUndo = true;
     h.addEntry(x, entry(x.r.identity.name, 'Gave ' + what + ' to ' + to.identity.name, 'give'));
     h.addEntry(y, entry(to.identity.name, 'Got ' + what + ' from ' + x.r.identity.name, 'give'));
     h.close(y);
     x.result.itemId = got.id;
+  }
+  /** Undo of a gift (lead decision, review-K1 (5)): take qty of itemId back out of the receiver's record r (unequipped
+      first when it all goes); false, changing nothing, when r no longer holds that many. */
+  function takeBack(r, itemId, qty) {
+    var e = kitView(r).items.filter(function (i) {
+      return i.id === itemId;
+    })[0];
+    if (!e || e.qty < qty) return false;
+    if (e.qty === qty) dropEntry(r, e);
+    else e.qty -= qty;
+    return true;
   }
   function equip(x, op) {
     var e = find(x.r, op.itemId);
@@ -661,8 +744,9 @@ var DCCKit = (function () {
     var ticked = r.skills.filter(function (s) {
       return s.tick && s.kind !== 'Passive' && (!session || s.rk <= 4);
     });
+    // A skill at its own maximum rank (15, Heal 1) loses its tick without a roll (lead decision, review-K1 (7))
     var rolled = ticked.filter(function (s) {
-      return s.rk < 15;
+      return s.rk < h.maxRank(s.n);
     });
     Object.keys(typed).forEach(function (n) {
       check(
@@ -698,7 +782,12 @@ var DCCKit = (function () {
       })[0];
       check(session && floor <= 2 && name && !r.skills.some((s) => low(s.n) === low(name)));
       if (r.skills.length >= P.LIMITS.skills) fail('cap');
-      var b = own(R.SKILLS, name) || NOT_BOOK;
+      // A book skill or spell by its book name, whatever the case, with its book stat and kind (review-K1 (7))
+      var bookN = byName(R.SKILL_NAMES, name),
+        spellN = byName(R.SPELL_NAMES, name),
+        b = bookN ? own(R.SKILLS, bookN) : spellN ? SPELL : NOT_BOOK;
+      name = bookN || spellN || name;
+      check(BAD_KEYS.indexOf(name) < 0);
       r.skills.push({
         n: name,
         rk: 1,
@@ -707,7 +796,7 @@ var DCCKit = (function () {
         ck: b[2],
         tick: false,
         src: 'Learned in play',
-        bk: +(b !== NOT_BOOK),
+        bk: +!!(bookN || spellN),
       });
       r.state.untried = [];
       learned = name;
@@ -724,6 +813,7 @@ var DCCKit = (function () {
       entry(r.identity.name, what, 'advance', { rolls: rolls, learned: learned, typed: rolls.some((o) => o.typed) }),
     );
     x.label = what;
+    x.dice = true;
     x.result.rolls = rolls;
     x.result.learned = learned;
   }
@@ -749,8 +839,10 @@ var DCCKit = (function () {
       ? linked.item
       : itemRecord({ name: pick.text.slice(0, 60), kind: 'gear', tier: t.tier || 'bronze' });
     var e = newEntry(x, x.r, item, 1, '');
+    roomBytes(x.r);
     h.addEntry(x, entry(x.r.identity.name, 'Loot: ' + pick.text, 'loot'));
     x.label = 'Loot: ' + item.name;
+    x.dice = true;
     x.result.pick = pick.itemId === undefined ? { text: pick.text } : { text: pick.text, itemId: pick.itemId };
     x.result.itemId = e.id;
   }
@@ -799,6 +891,7 @@ var DCCKit = (function () {
       var what =
         'Level ' + from + ' → ' + st.level + ' (' + REASON_TEXT[why] + (why === 'boss' ? ' tier ' + op.n : '') + ')';
       y.label = what;
+      y.dice = true;
       h.addEntry(y, entry(y.r.identity.name, what, 'level', { dice: dice, reason: why }));
       h.close(y);
     });
@@ -841,6 +934,8 @@ var DCCKit = (function () {
     notes: notes,
     hotlist: hotlist,
     apply: apply,
+    takeBack: takeBack,
+    MAX_RECORD: MAX_RECORD,
   };
 })();
 if (typeof module === 'object' && module.exports) module.exports = DCCKit;

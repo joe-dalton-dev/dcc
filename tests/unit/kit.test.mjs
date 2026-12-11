@@ -36,7 +36,11 @@
 //     naming the skill and the word "upgrade" (where it lives is not pinned).
 //   Reading: levelUp dice are rolled one per crawler (the multiset of levels is checked, not their order);
 //     levels is the number added before the 99 cap (only the final level is checked at the cap).
-//   Reading: itemGive undo: each of the two crawlers has its own undo step; undoing both returns both records exactly.
+//   Reading: itemGive undo follows lead decision 5 of review-K1 (11 Dec 2026), which replaces the K1-build paired undo:
+//     only the giver gets an undo step; undoing it restores the giver and takes the item back out of the receiver.
+//     Changed for that spec change (not a weakening): the itemGive "both crawlers change" test now expects no undo step
+//     on the receiver, and the "itemGive undo" test undoes once, from the giver, and expects both sides back.
+//     More decision 5 tests are in tests/unit/kit-review.test.mjs.
 //   Reading: hotlist() order is not pinned (compared as a set); kit.spells holds spell names.
 //   Reading: itemUse of a non-consumable is allowed whether or not it is equipped (tested from the pack only).
 // Run: node --test tests/unit/kit.test.mjs
@@ -751,7 +755,8 @@ test('K1-AC3 K1-AC4 itemRemove of an equipped item unequips it first: the number
 });
 
 // ================================================================ itemGive
-test('K1-AC3 itemGive moves some of a stack to the receiver pack: both crawlers change, get ver, undo and a log line', () => {
+// Changed for review-K1 lead decision 5: the receiver gets ver and a log line but no undo step (was: an undo step each).
+test('K1-AC3 itemGive moves some of a stack to the receiver pack: both crawlers change and get ver and a log line; only the giver gets an undo step', () => {
   const e = ent(LADLE, { qty: 3, note: 'dented' });
   const st = partyWith([e]);
   const out = step(st, 'itemGive', DANA, { itemId: e.id, to: MARCUS, qty: 1 });
@@ -765,7 +770,7 @@ test('K1-AC3 itemGive moves some of a stack to the receiver pack: both crawlers 
   assert.equal(find(out.state, DANA).ver, out.state.version);
   assert.equal(find(out.state, MARCUS).ver, out.state.version);
   assert.equal(undos(out.state, DANA).length, 1);
-  assert.equal(undos(out.state, MARCUS).length, 1);
+  assert.equal(undos(out.state, MARCUS).length, 0, 'the receiver gets no undo step (review-K1 decision 5)');
   assert.equal(logs(out.state, DANA).length, 1, 'the giver gets a log line');
   assert.equal(logs(out.state, MARCUS).length, 1, 'the receiver gets a log line');
   assert.equal(find(out.state, SAM).ver, find(st, SAM).ver, 'a third crawler is untouched');
@@ -807,7 +812,9 @@ test('K1-AC3 itemGive refusals: unknown receiver not_found, a full receiver cap,
   refuse(st, cop(st, 'itemGive', DANA, { itemId: e.id, to: SAM, qty: 2 }), 'invalid');
 });
 
-test('K1-AC5 itemGive undo: each crawler undoes its side; after both, both records are exactly as before', () => {
+// Changed for review-K1 lead decision 5: one undo, from the giver, reverts both sides (was: each crawler undoes its
+// own side). The receiver's `updated` stamp is not compared, since the receiver is not restored from a snapshot.
+test('K1-AC5 itemGive undo: one undo on the giver restores the giver exactly and takes the item back from the receiver', () => {
   const e = ent(VISOR);
   let st = partyWith([e]);
   st = equip(st, DANA, e.id, 'head').state;
@@ -816,8 +823,12 @@ test('K1-AC5 itemGive undo: each crawler undoes its side; after both, both recor
   st = step(st, 'itemGive', DANA, { itemId: e.id, to: MARCUS }).state;
   st = undoOp(st, DANA).state;
   assert.deepEqual(rec(st, DANA), dana0, 'undo on the giver restores the giver');
-  if (!isDeepStrictEqual(rec(st, MARCUS), marcus0)) st = undoOp(st, MARCUS).state;
-  assert.deepEqual(rec(st, MARCUS), marcus0, 'the receiver is restored too');
+  const bare = (r) => {
+    const c = clone(r);
+    delete c.updated;
+    return c;
+  };
+  assert.deepEqual(bare(rec(st, MARCUS)), bare(marcus0), 'the receiver is restored too, in the same undo');
 });
 
 // ================================================================ equip

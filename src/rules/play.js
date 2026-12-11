@@ -375,7 +375,10 @@ var DCCPlay = (function () {
       return o;
     });
     r.state.reminders = r.state.reminders.map(function (x) { return x.on ? { t: x.t, on: true } : { t: x.t }; });
-    return 'DCT1.' + b64enc(JSON.stringify(r));
+    // Never a code no import takes (lead decision, review-K1 (1))
+    var code = 'DCT1.' + b64enc(JSON.stringify(r));
+    if (code.length > MAX_DCT1) throw new Error('too_big');
+    return code;
   }
 
   function obj(v) { return v && typeof v === 'object' && !Array.isArray(v) ? v : null; }
