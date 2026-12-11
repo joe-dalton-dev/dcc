@@ -442,6 +442,8 @@ def t_join():
     B = new_ctx('B', vp=(390, 800))
     S['B'] = B
     pB = B.new_page()
+    # history.length as the document starts, before any page script (and so before the exchange) runs
+    pB.add_init_script("window.__dccHist0 = history.length;")
     pB.goto(inv['url'])
     pB.locator('[data-testid="party-row"]').first.wait_for(timeout=15000)
     wait_for(lambda: pB.evaluate('location.hash') == '', 5, page=pB)
@@ -450,8 +452,15 @@ def t_join():
     check('F4-AC3 the invite link is traded once (one POST .../session)', len(B.sessions) == 1, B.sessions)
     check('F4-AC3 the fragment is removed (location.hash empty, no secret in the URL)',
           pB.evaluate('location.hash') == '' and inv['secret'] not in pB.url and pB.url.rstrip('/').endswith(f'/p/{pid}'), pB.url)
+    # Lead reading: Chromium reports history.length 2 after one goto, so compare before and after the exchange.
+    hist = pB.evaluate('[window.__dccHist0, history.length, location.hash]')
+    base_page = B.new_page()
+    base_page.goto(f'{base}/')
+    plain = base_page.evaluate('history.length')
+    base_page.close()
     check('F4-AC3 the fragment is removed with history.replaceState (no extra history entry)',
-          pB.evaluate('history.length') == 1, pB.evaluate('history.length'))
+          isinstance(hist[0], int) and hist[1] == hist[0] and hist[1] <= plain and hist[2] == '',
+          {'at document start': hist[0], 'after the exchange': hist[1], 'plain page, one goto': plain, 'hash': hist[2]})
     claims = T(pB, 'claim')
     wait_for(lambda: claims.count() == 3, 5, page=pB)
     check('F4-AC3 the player sees claim on each unclaimed crawler (3)', claims.count() == 3, claims.count())
@@ -813,21 +822,66 @@ def t_resets():
 
 def t_delete():
     pid, pA = need('pid', 'a party'), need('pA', 'the GM page')
+    base = S['base']
     pE = S.get('pE')
+    # the cookie a device held before the delete (lead reading: party-missing and /me 404 are for such a cookie)
+    held = [c for c in S['A'].cookies() if c['name'] == f'__Host-dcc-{pid}']
+    check('F4-AC8 the GM device holds a cookie before the delete', len(held) == 1, held)
     T(pA, 'party-delete').first.click()
     T(pA, 'party-delete-confirm').first.wait_for(timeout=5000)
     T(pA, 'party-delete-confirm').first.click()
     check('F4-AC8 a deleted party shows party-missing on the GM device', wait_for(lambda: shown(T(pA, 'party-missing')), 10, page=pA))
     if pE:
         check('F4-AC8 ... and on a player device', wait_for(lambda: shown(T(pE, 'party-missing')), 10, page=pE))
-    H = new_ctx('H-after-delete')
-    pH = H.new_page()
-    pH.goto(f'{S["base"]}/p/{pid}')
-    check('F4-AC8 opening the deleted party later shows party-missing', wait_for(lambda: shown(T(pH, 'party-missing')), 10, page=pH))
-    check('F3-AC15 F4-AC8 /me answers 404 for the deleted party', me_status(pH, pid) == 404, me_status(pH, pid))
     check('F3-AC15 F4-AC8 the GM cookie is cleared', not [c for c in S['A'].cookies() if c['name'] == f'__Host-dcc-{pid}'])
     pA.screenshot(path=f'{SHOTS}/party-missing.png', full_page=True)
+
+    # /me with the cookie held before the delete: 404 (checked from the home page, which does not call /me itself)
+    held_state = {'cookies': held, 'origins': []}
+    M = new_ctx('M-held-cookie-me', state=held_state)
+    pM = M.new_page()
+    pM.goto(f'{base}/')
+    check('F3-AC15 F4-AC8 /me answers 404 for the deleted party (cookie held before the delete)', me_status(pM, pid) == 404,
+          me_status(pM, pid))
+    M.close()
+
+    # a device that held a valid cookie opens the deleted party later: party-missing
+    H = new_ctx('H-held-cookie', state=held_state)
+    pH = H.new_page()
+    pH.goto(f'{base}/p/{pid}')
+    check('F4-AC8 opening the deleted party later on a device that held a cookie shows party-missing',
+          wait_for(lambda: shown(T(pH, 'party-missing')), 10, page=pH))
     H.close()
+
+    # a brand-new visitor (no cookie, no fragment) can't tell a deleted party from an existing one
+    X = new_ctx('X-other-party')
+    pX = X.new_page()
+    pX.goto(f'{base}/tracker/')
+    T(pX, 'party-start').first.wait_for(timeout=15000)
+    T(pX, 'party-start').first.click()
+    wait_for(lambda: re.search(r'/p/' + ID_RE, pX.url) is not None, 15, page=pX)
+    m = re.search(r'/p/(' + ID_RE + r')', pX.url)
+    other = m.group(1) if m else None
+    X.close()
+    if not check('F4-AC8 a second party exists to compare with', other and other != pid, pX.url):
+        return
+    N = new_ctx('N-new-visitor')
+    seen = {}
+    for label, id_ in (('existing', other), ('deleted', pid)):
+        pN = N.new_page()
+        resp = pN.goto(f'{base}/p/{id_}')
+        out = wait_for(lambda: shown(T(pN, 'signed-out')) or shown(T(pN, 'party-missing')), 10, page=pN)
+        pN.wait_for_timeout(500)
+        seen[label] = {'status': resp.status if resp else None, 'signed-out': shown(T(pN, 'signed-out')),
+                       'party-missing': shown(T(pN, 'party-missing')), 'me': me_status(pN, id_), 'shown': bool(out)}
+        pN.close()
+    check('F4-AC8 a new visitor with no cookie opening the deleted party sees signed-out, not party-missing',
+          seen['deleted']['signed-out'] and not seen['deleted']['party-missing'], seen)
+    check('F4-AC8 a new visitor gets the same page status and UI for an existing and a deleted party',
+          seen['existing'] == seen['deleted'], seen)
+    check('F3-AC15 F4-AC8 /me with no cookie answers 401 for the deleted party, as for an existing one',
+          seen['deleted']['me'] == 401 and seen['existing']['me'] == 401, seen)
+    N.close()
 
 
 # ------------------------------------------------------------------ main
