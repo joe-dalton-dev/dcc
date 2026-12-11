@@ -177,7 +177,8 @@ for (const s of [DB.table.id, DB.staging.id, 'dcc-table', 'dcc-staging', 'table.
 
 for (const site of ['table', 'staging']) {
   test(`H1-AC2 wrangler/${site}.json carries no demo origin (R3)`, () => {
-    assert.ok(!text(site).includes('https://dcc.joedalton.us'), 'no https://dcc.joedalton.us');
+    // A regex, not includes(): this checks a config file's text, it is not URL sanitising (CodeQL js/incomplete-url-substring-sanitization).
+    assert.ok(!/https:\/\/dcc\.joedalton\.us/.test(text(site)), 'no https://dcc.joedalton.us');
     const hosts = [...walk(conf(site))].filter(([, v]) => v === 'dcc.joedalton.us').map(([p]) => p.join('.'));
     assert.deepEqual(hosts, [], 'no value that is the bare demo host');
     assert.ok(!text(site).includes('dcc-demo'), 'no demo Worker name');
