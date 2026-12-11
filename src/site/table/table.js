@@ -1,7 +1,7 @@
 /* The table home (spec H1-AC6): the signed-in email's parties from GET /api/me, and "New party" for a GM only.
    A classic script loaded after /js/dom.js. Markup reaches the page only through DCCDom.html, and every value from
    the server is escaped first, so a party name holding markup shows as text. Nothing is kept in storage. */
-/* global DCCDom, document, fetch, location */
+/* global DCCDom, DCCLogout, document, fetch, location */
 (function () {
   'use strict';
 
@@ -62,6 +62,8 @@
       })
       .then(function (me) {
         $('who').textContent = 'Signed in as ' + String(me.email || '');
+        DCCLogout.known(true);
+        DCCLogout.place(document.querySelector('header.top'));
         renderParties(me.parties);
         // "New party" exists only for an email on the GM list (the server checks again on POST).
         if (me.gm === true) {
