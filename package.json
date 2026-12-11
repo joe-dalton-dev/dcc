@@ -10,9 +10,10 @@
     "lint:js": "eslint .",
     "lint:format": "prettier --check .",
     "lint:py": "ruff check .",
-    "test:unit": "npm run test:unit:rules && npm run test:unit:play && npm run test:unit:samples && npm run test:unit:actions && npm run test:unit:worker && npm run test:unit:f3 && npm run test:unit:library && npm run test:unit:kit",
+    "test:unit": "npm run test:unit:rules && npm run test:unit:play && npm run test:unit:effects && npm run test:unit:samples && npm run test:unit:actions && npm run test:unit:worker && npm run test:unit:f3 && npm run test:unit:library && npm run test:unit:kit",
     "test:unit:rules": "node scripts/coverage.mjs --file src/rules/rules.js --lines 95 --branches 95",
     "test:unit:play": "node scripts/coverage.mjs --file src/rules/play.js --lines 95 --branches 95",
+    "test:unit:effects": "node scripts/coverage.mjs --file src/rules/effects.js --lines 95 --branches 95",
     "test:unit:samples": "node scripts/coverage.mjs --file src/rules/samples.js --lines 95 --branches 95",
     "test:unit:actions": "node scripts/coverage.mjs --file src/rules/actions.js --lines 95 --branches 95",
     "test:unit:worker": "node scripts/coverage.mjs --file src/worker/access.js --lines 100 --branches 100 && node scripts/coverage.mjs --file src/worker/headers.js --lines 95 --branches 95 && node scripts/coverage.mjs --file src/worker/index.js --lines 95 --branches 95",
@@ -29,12 +30,12 @@
   "devDependencies": {
     "@cloudflare/vitest-plugin": "1.11.3",
     "@eslint/js": "10.0.1",
-    "@vitest/coverage-istanbul": "4.1.12",
+    "@vitest/coverage-istanbul": "5.1.2",
     "eslint": "10.16.0",
     "eslint-plugin-html": "8.2.1",
     "globals": "17.15.0",
     "prettier": "3.10.2",
-    "vitest": "4.1.12",
+    "vitest": "5.1.2",
     "wrangler": "4.173.1"
   },
   "dependencies": {

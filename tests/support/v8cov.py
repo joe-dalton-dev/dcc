@@ -33,6 +33,7 @@ SERVED = {
     '/tracker/tracker.js': 'src/tracker/tracker.js',
     '/tracker/local.js': 'src/tracker/local.js',
     '/tracker/party.js': 'src/tracker/party.js',
+    '/tracker/panels.js': 'src/tracker/panels.js',
     '/builder/builder.js': 'src/builder/builder.js',
     '/js/dom.js': 'src/shared/dom.js',
     '/library/page.js': 'src/library/page.js',

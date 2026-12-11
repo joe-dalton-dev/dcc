@@ -3,10 +3,10 @@
 //   dist/site/                 the Workers' static assets (spec E5, F1)
 //     index.html, holding.html, maintenance.html, busy.html, site.css, favicon.svg, fonts/   copied from src/site/
 //     builder/  index.html builder.js builder.css pdf.css                          copied from src/builder/
-//     tracker/  index.html local.js party.js tracker.js tracker.css                   copied from src/tracker/
+//     tracker/  index.html local.js party.js panels.js tracker.js tracker.css         copied from src/tracker/
 //     library/  index.html stores.js page.js library.css                              copied from src/library/ (spec L2)
 //     js/dcc-rules.js   the shared rules modules joined, unchanged and in order (RULES_MODULES): DCCRules, DCCPlay,
-//                       DCCSamples, DCCActions, the GM library DCCLibrary (src/library/library.js, spec L1-AC1)
+//                       DCCEffects (spec P), DCCSamples, DCCActions, the GM library DCCLibrary (src/library/library.js, spec L1-AC1)
 //                       and gear, advancement and loot DCCKit (src/rules/kit.js, spec K1-AC1)
 //     js/dom.js         src/shared/dom.js
 //     vendor/           the PDF libraries, byte for byte from vendor/node_modules (pinned by vendor/package-lock.json)
@@ -28,22 +28,23 @@ const DIST = join(ROOT, 'dist');
 const SITE = join(DIST, 'site');
 
 // The shared modules, in load order. Each is a plain script defining one global (and module.exports under Node).
-// The library (spec L1-AC1) is fifth: it reads the DCCRules and DCCPlay globals defined before it.
-// The kit (spec K1-AC1) is sixth; it and play.js find each other when first called, so the order is safe.
+// The library (spec L1-AC1) reads the DCCRules and DCCPlay globals defined before it.
+// The kit (spec K1-AC1) is last; it and play.js find each other when first called, so the order is safe.
 const RULES_MODULES = [
   'src/rules/rules.js',
   'src/rules/play.js',
+  'src/rules/effects.js',
   'src/rules/samples.js',
   'src/rules/actions.js',
   'src/library/library.js',
   'src/rules/kit.js',
 ];
-const RULES_GLOBALS = ['DCCRules', 'DCCPlay', 'DCCSamples', 'DCCActions', 'DCCLibrary', 'DCCKit'];
+const RULES_GLOBALS = ['DCCRules', 'DCCPlay', 'DCCEffects', 'DCCSamples', 'DCCActions', 'DCCLibrary', 'DCCKit'];
 
 // The served pages and their files (spec F1-AC1, Interfaces)
 const PAGES = {
   builder: ['index.html', 'builder.js', 'builder.css', 'pdf.css'],
-  tracker: ['index.html', 'local.js', 'party.js', 'tracker.js', 'tracker.css'],
+  tracker: ['index.html', 'local.js', 'party.js', 'panels.js', 'tracker.js', 'tracker.css'],
   library: ['index.html', 'stores.js', 'page.js', 'library.css'],
 };
 

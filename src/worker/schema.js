@@ -70,8 +70,9 @@ const OP = z.discriminatedUnion('type', [
     mod: int(-99, 99),
     target: int(0, 99).nullable(),
     typed: d20.optional(),
+    show: bool.optional(),
   }),
-  crawlerOp('degree', { logId: id, degree }),
+  crawlerOp('degree', { logId: id, degree, pick: z.enum(['self', 'party', 'two', 'one']).optional() }),
   crawlerOp('damageTyped', { logId: id, typed: z.strictObject({ base: dice, rank: dice }) }),
   crawlerOp('reroll', { logId: id, typed: d20.optional() }),
   crawlerOp('evadeResult', { logId: id.optional(), degree, amount, area: bool, mode, dr: dr.optional() }),
@@ -129,6 +130,25 @@ const OP = z.discriminatedUnion('type', [
   partyOp('release', { cid: id }),
   partyOp('claim', { cid: id }),
   partyOp('rename', { name: z.string().min(1).max(40) }),
+  // Workstream P: debuffs, Clean Up and Popularity (ids and once-only rules checked again by the reducer)
+  crawlerOp('effectAdd', {
+    effect: z.string().regex(/^[A-Za-z]{1,20}$/),
+    rounds: int(1, 99).optional(),
+    text: z.string().max(40).optional(),
+  }),
+  crawlerOp('effectRemove', { index: int(0, 29) }),
+  crawlerOp('cleanUp', {}),
+  crawlerOp('popAward', {
+    reason: z.enum(['weapon', 'charisma', 'entertaining', 'event']),
+    note: z.string().max(60).optional(),
+  }),
+  crawlerOp('popLoss', {
+    reasons: z
+      .array(z.enum(['plainWeapon', 'lowCharisma', 'boring', 'earlyStairs', 'grinding']))
+      .min(1)
+      .max(5)
+      .refine((r) => new Set(r).size === r.length),
+  }),
 ]);
 
 const FRAME = z.discriminatedUnion('type', [

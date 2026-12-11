@@ -71,8 +71,13 @@ const CONTRACT = {
 // the shape of roll's `typed: { d20 }` and of DCCPlay.damage's `typed`. The lead must amend the op table; change
 // this one line if the amendment picks another shape.
 const TYPED_DMG = (base, rank) => ({ typed: { base, rank } });
-// The op table, word for word (SPEC F "Message protocol")
+// The op table, word for word (SPEC F "Message protocol"), plus workstream P's five ops (SPEC P "Ops")
 const OP_TYPES = [
+  'effectAdd',
+  'effectRemove',
+  'cleanUp',
+  'popAward',
+  'popLoss',
   'roll',
   'degree',
   'damageTyped',
@@ -1528,6 +1533,7 @@ function staleFixture() {
     mk('dana', DANA, (x) => {
       x.state.aiFavor = 3;
       x.state.reminders = [{ t: 'Minor Injury', pen: -2, on: false }];
+      x.state.effects = [{ id: 'held', stacks: 1, rounds: null }]; // something for effectRemove (SPEC P)
     }),
     mk('gsam', GSAM),
     mk('rex', REX, (x) => {
@@ -1567,6 +1573,11 @@ function staleFixture() {
     reminderClear: [DANA, { index: 0 }],
     customWeapon: [GSAM, { name: 'Tuba Swing', die: '1d6', stat: 'STR', range: 'Melee' }],
     undo: [DANA, {}],
+    effectAdd: [DANA, { effect: 'poisoned' }],
+    effectRemove: [DANA, { index: 0 }],
+    cleanUp: [DANA, {}],
+    popAward: [DANA, { reason: 'event' }],
+    popLoss: [DANA, { reasons: ['boring'] }],
   };
   return { st, examples };
 }
