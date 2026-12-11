@@ -975,6 +975,7 @@ def t_local_store(page):
     create_item(page, LAMP)
     build_loot(page)
     save(page, 'loot')
+    # lead decision 11 Dec, Workstream N: ignore exactly the key dccRules.v1.owned.
     # the harness's own rules-gate key (N3-AC4, set before page scripts run) is not the library's
     keys = [k for k in page.evaluate('() => Object.keys(localStorage)') if k != rules_gate.KEY]
     check('L2-AC8 the local store writes under the dcc.lib. prefix only', keys and all(k.startswith('dcc.lib.') for k in keys), keys)

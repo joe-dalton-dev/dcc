@@ -83,6 +83,7 @@ def start_server():
 
 
 # ------------------------------------------------------------------ static checks (E5-AC2)
+# lead decision 11 Dec, Workstream N: accept exactly the two official links, on <a href> only.
 # N2-AC1: the fan-project notice and the rules gate link to the official rules (plain navigation, never loaded by the
 # page; N2-AC2 keeps the no-request checks). These two URLs, on <a href> only, are the one exception to "no URL to
 # another origin".
