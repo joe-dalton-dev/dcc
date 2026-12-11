@@ -1,0 +1,33 @@
+{
+  "name": "dcc-h6-test-idle-staging",
+  "main": "../entry.mjs",
+  "compatibility_date": "2026-08-22",
+  "workers_dev": false,
+  "preview_urls": false,
+  "assets": {
+    "directory": "../../../dist/site",
+    "binding": "ASSETS",
+    "run_worker_first": true
+  },
+  "vars": {
+    "SITE": "staging",
+    "APP": "table",
+    "ORIGIN": "https://staging.dcc.joedalton.us",
+    "ACCESS_TEAM_DOMAIN": "little-flower-b346.cloudflareaccess.com",
+    "ACCESS_AUD": "9e38f543c8e77683c37e3954e0f608fbf449ea4376e85e9dcf914f4a96ec7070",
+    "GM_EMAILS": "gm@example.test",
+    "IDLE_MS": "3600000"
+  },
+  "durable_objects": {
+    "bindings": [{ "name": "PARTY", "class_name": "Party" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Party"] }],
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "dcc-h6-idle-staging-test",
+      "database_id": "00000000-0000-4000-8000-000000000602",
+      "migrations_dir": "../../../migrations"
+    }
+  ]
+}

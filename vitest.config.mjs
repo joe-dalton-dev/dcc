@@ -18,6 +18,10 @@
 // - h1:      SITE=table, APP=table (SPEC H1), behind Access, PARTY (class Party) and a local D1 `DB` with the
 //            repository's migrations applied by tests/workers/h1/apply-migrations.mjs; GM_EMAILS set in the test
 //            config only (tests/workers/h1/**).
+// - idle:    SITE=demo, APP=demo, IDLE_MS one hour (H6: demo idle deletion, the shared alarm) (tests/workers/idle/**).
+// - idle-table, idle-staging: APP=table on each site with IDLE_MS set and a local D1 binding DB (H6-AC2: table
+//            objects never schedule the idle job) (tests/workers/idle-table/**, tests/workers/idle-staging/**). The
+//            migrations are read here, in Node, with readD1Migrations and applied by tests/workers/idle-table/setup.mjs.
 // The Access key set is served by a stub of the runtime's fetch inside the tests (tests/workers/access.mjs).
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -25,7 +29,7 @@ import { defineConfig } from 'vitest/config';
 import { cloudflareTest, readD1Migrations } from '@cloudflare/vitest-plugin';
 
 const MIGRATIONS = fileURLToPath(new URL('./migrations', import.meta.url));
-// Missing migrations/ gives an empty list here; the h1 setup file then fails every h1 test with a clear message.
+// Missing migrations/ gives an empty list here; each D1 project's setup file or tests then fail on their own.
 const migrations = async () => (existsSync(MIGRATIONS) ? readD1Migrations(MIGRATIONS) : []);
 
 const project = (name, configPath, include) => ({
@@ -33,24 +37,18 @@ const project = (name, configPath, include) => ({
   test: { name, include, testTimeout: 30000, hookTimeout: 30000 },
 });
 
-// Until migrations/ exists the library project still starts, with no migrations, and its tests fail on their own.
-const libraryProject = {
+// A project with a local D1 binding DB: the repository's migrations are read here, in Node, with readD1Migrations and
+// handed to the runtime as the TEST_MIGRATIONS binding, which the project's setup file applies. Until migrations/
+// exists the project still starts, with no migrations, and its tests fail on their own.
+const d1Project = (name, configPath, include, setupFile) => ({
   plugins: [
     cloudflareTest(async () => ({
-      wrangler: { configPath: './tests/workers/library/wrangler.test.json' },
-      miniflare: {
-        bindings: { TEST_MIGRATIONS: await migrations() },
-      },
+      wrangler: { configPath },
+      miniflare: { bindings: { TEST_MIGRATIONS: await migrations() } },
     })),
   ],
-  test: {
-    name: 'library',
-    include: ['tests/workers/library/**/*.test.mjs'],
-    setupFiles: ['./tests/workers/library/setup.mjs'],
-    testTimeout: 30000,
-    hookTimeout: 30000,
-  },
-};
+  test: { name, include, setupFiles: [setupFile], testTimeout: 30000, hookTimeout: 30000 },
+});
 
 export default defineConfig({
   test: {
@@ -61,22 +59,31 @@ export default defineConfig({
       project('usage', './tests/workers/usage/wrangler.test.json', ['tests/workers/usage/**/*.test.mjs']),
       project('budgets', './tests/workers/budgets/wrangler.test.json', ['tests/workers/budgets/**/*.test.mjs']),
       project('meter', './tests/workers/meter/wrangler.test.json', ['tests/workers/meter/**/*.test.mjs']),
-      libraryProject,
-      {
-        plugins: [
-          cloudflareTest(async () => ({
-            wrangler: { configPath: './tests/workers/h1/wrangler.test.json' },
-            miniflare: { bindings: { TEST_MIGRATIONS: await migrations() } },
-          })),
-        ],
-        test: {
-          name: 'h1',
-          include: ['tests/workers/h1/**/*.test.mjs'],
-          setupFiles: ['./tests/workers/h1/apply-migrations.mjs'],
-          testTimeout: 30000,
-          hookTimeout: 30000,
-        },
-      },
+      d1Project(
+        'library',
+        './tests/workers/library/wrangler.test.json',
+        ['tests/workers/library/**/*.test.mjs'],
+        './tests/workers/library/setup.mjs',
+      ),
+      d1Project(
+        'h1',
+        './tests/workers/h1/wrangler.test.json',
+        ['tests/workers/h1/**/*.test.mjs'],
+        './tests/workers/h1/apply-migrations.mjs',
+      ),
+      project('idle', './tests/workers/idle/wrangler.test.json', ['tests/workers/idle/**/*.test.mjs']),
+      d1Project(
+        'idle-table',
+        './tests/workers/idle-table/wrangler.test.json',
+        ['tests/workers/idle-table/**/*.test.mjs'],
+        './tests/workers/idle-table/setup.mjs',
+      ),
+      d1Project(
+        'idle-staging',
+        './tests/workers/idle-staging/wrangler.test.json',
+        ['tests/workers/idle-staging/**/*.test.mjs'],
+        './tests/workers/idle-table/setup.mjs',
+      ),
     ],
     coverage: {
       provider: 'istanbul',
