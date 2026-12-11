@@ -398,6 +398,9 @@ jobs:
       # Spec H1-AC6: the table home page, dist/site served by tests/support/serve.py, /api/me from fixtures.
       - name: Table home checks
         run: python tests/e2e/table/test_table_home.py dist/site
+      # Spec O: the log out link on the table pages, and none on the demo (its own wrangler dev servers)
+      - name: Log out checks
+        run: python tests/e2e/table/test_logout.py
       # Spec H3-AC1, AC2, AC4 and L2-AC8: the library page through the real L-Routes, the table app run locally
       # (tests/support/table-dev.mjs) with a test Access key set and a temporary local D1.
       - name: Library on the table checks
