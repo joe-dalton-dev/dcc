@@ -22,6 +22,9 @@
 // - idle-table, idle-staging: APP=table on each site with IDLE_MS set and a local D1 binding DB (H6-AC2: table
 //            objects never schedule the idle job) (tests/workers/idle-table/**, tests/workers/idle-staging/**). The
 //            migrations are read here, in Node, with readD1Migrations and applied by tests/workers/idle-table/setup.mjs.
+// - h3-table, h3-staging: APP=table on each site with PARTY, a local D1 binding DB (the repository's migrations,
+//            applied by tests/workers/h1/apply-migrations.mjs) and GM_EMAILS in the test config only: the L-Routes
+//            (SPEC H3), one shared suite (tests/workers/h3/routes.mjs) (tests/workers/h3/table/**, h3/staging/**).
 // The Access key set is served by a stub of the runtime's fetch inside the tests (tests/workers/access.mjs).
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -72,6 +75,18 @@ export default defineConfig({
         './tests/workers/h1/apply-migrations.mjs',
       ),
       project('idle', './tests/workers/idle/wrangler.test.json', ['tests/workers/idle/**/*.test.mjs']),
+      d1Project(
+        'h3-table',
+        './tests/workers/h3/table/wrangler.test.json',
+        ['tests/workers/h3/table/**/*.test.mjs'],
+        './tests/workers/h1/apply-migrations.mjs',
+      ),
+      d1Project(
+        'h3-staging',
+        './tests/workers/h3/staging/wrangler.test.json',
+        ['tests/workers/h3/staging/**/*.test.mjs'],
+        './tests/workers/h1/apply-migrations.mjs',
+      ),
       d1Project(
         'idle-table',
         './tests/workers/idle-table/wrangler.test.json',
