@@ -699,7 +699,7 @@ No op carries dice values, a total, a kept die, a natural or a degree for an app
 | Cap | Value | When exceeded |
 |---|---|---|
 | Crawlers | 12 | `import` rejected `cap` |
-| Seats | 40 | Exchange answers 409 `full` |
+| Seats | 40: at most 4 GM seats and 36 player seats | Exchange answers 409 `full` only when no idle player seat can be freed (see review-F3 decisions) |
 | Open connections | 20 | Upgrade answers 429 `full` |
 | Client message size | 128 KiB, checked before parsing | `rejected too_big`; a second within 60 s closes 1009 |
 | Messages per connection | 30 per 10 s (token bucket in the socket attachment) | `rejected rate`; three within 60 s closes 4008 |
@@ -738,6 +738,20 @@ Objective: the builder and tracker are served as files under the E1 policy with 
 - AC8. `dist/lib/dcc-rules.mjs` imports in Node as an ES module and in the Workers runtime, and `applyOp` gives the same result there as in the page for a fixed seed.
 
 ### F3. Party server
+
+- Lead readings for F3 (11 Dec 2026, from the test writer; pinned in tests/support/f3-readings.mjs): client frames `{type:'op', op:{opId,type,...}}` and `{type:'resync'}`, a `rejected` for an unreadable frame has `opId: null`; roles `'gm'`/`'player'` (cookie carries `g`/`p`); `parseSessionBody` takes text; body-less state-changing routes still require `Content-Type: application/json`; party ops never carry a client `cid` for import/rename; a well-shaped id the namespace never issued gives 404, never 500; the creator's seat counts toward the 40-seat cap; refused requests (bad Origin) don't count as secret misses; a GM link reset closes old-epoch sockets with 4001, an invite reset leaves GM sockets open; `src/worker/index.js` must import under Node (no top-level `cloudflare:workers` import) and export `Party` and `Usage`; the Workers test config uses compatibility date 2026-08-22 (the pool's workerd limit). Party ops that raise `aiFavor` are GM-only (F2 lead decisions). The demo gets its own PARTY/USAGE bindings only in F4 (E4-AC3 is amended then); F3 binds them on staging only, with `ORIGIN` = `https://staging.dcc.joedalton.us` and `SESSION_KEY` as a secret.
+
+- Lead decisions from the F3 build (11 Dec 2026): `dist/lib/dcc-rules.mjs` is the joined rules text plus `const require = undefined;` and the export line (so Wrangler's bundler doesn't try to resolve the Node fallbacks). Admin delete (AC16) uses a short-lived `ADMIN_DELETE_PARTY` secret read by a per-minute cron on the Worker, not a Workflow (a Workflow class needs a top-level `cloudflare:workers` import). The API under maintenance answers with the maintenance page (503), as E2-AC3 says. Only applied ops are kept for `opId` dedupe; a refused op is evaluated again if resent. Errors are JSON `{"error":"<code>"}`.
+
+- Lead decisions from review-F3 (11 Dec 2026):
+  1. Lockout (AC2) counts misses per client, not per party: the key is SHA-256 of `CF-Connecting-IP` and the party id; 20 misses in an hour gives that client 429 `rate`, even with a right secret; other clients are unaffected. A GM link reset clears every count.
+  2. Seats: an exchange from a request that already carries a valid cookie for this party, with the same role and the current epoch, reuses that seat (no new row, same seat id, claimed crawler kept). When the role's seats are full, the oldest player seat with no claimed crawler and no open socket is freed; if none, 409 `full`. GM seats (at most 4) never compete with player seats (at most 36).
+  3. Every `/api/` response carries `Cache-Control: no-store` on every site.
+  4. At most 4 open sockets per seat; a fifth closes that seat's oldest socket with 4002 `replaced`. The 20-connection party cap stays.
+  5. A crawler can't be named or renamed `GM` (any case, trimmed): `invalid`.
+  6. `SESSION_KEY` must decode to at least 32 bytes; otherwise every `/api/` route answers 500 `config` and no cookie is set or read.
+  7. `scripts/admin-delete-party.sh` removes the secret on any exit (trap), and refuses `demo` unless `CONFIRM_PRODUCTION=yes` is set (production stays the GM's call).
+  8. Accepted as is: a GM link reset also closes the caller's old-epoch sockets (L7), and maintenance doesn't close open sockets (L8). The `usage.js` 90% Vitest gate starts in F4, when Usage is specified (L9).
 
 - AC1. `POST /api/parties` creates a party with the three samples and returns a GM secret and an invite secret, once; only their SHA-256 hashes are stored; the creator receives the GM cookie.
 - AC2. Session exchange compares hashes with `safeEqual`; a match sets the `__Host-` cookie with exactly the attributes above; a miss gives 403 and sets nothing; after 20 misses in an hour, 429. The party id is checked against `^[0-9a-f]{64}$` before `idFromString`; a party with no `meta` row gives 404 and nothing is written.

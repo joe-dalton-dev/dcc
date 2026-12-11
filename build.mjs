@@ -7,7 +7,7 @@
 //     js/dcc-rules.js   the shared rules modules joined, unchanged and in order (RULES_MODULES)
 //     js/dom.js         src/shared/dom.js
 //     vendor/           the PDF libraries, byte for byte from vendor/node_modules (pinned by vendor/package-lock.json)
-//   dist/lib/dcc-rules.mjs     the same text as js/dcc-rules.js plus one export line, for the Worker
+//   dist/lib/dcc-rules.mjs     the same text as js/dcc-rules.js plus a `require` binding and one export line, for the Worker
 //   dist/builder.html, dist/tracker.html
 //                              single-file pages for the regression suites (file mode): the served page with its
 //                              stylesheets and scripts inlined; fonts and PDF libraries from site/ beside them
@@ -160,7 +160,15 @@ console.log(`built dist/site/ (${count} files)`);
 
 // ---------------------------------------------------------------- dist/lib/dcc-rules.mjs (for the Worker)
 mkdirSync(join(DIST, 'lib'), { recursive: true });
-writeFileSync(join(DIST, 'lib/dcc-rules.mjs'), rulesText + `export { ${RULES_GLOBALS.join(', ')} };\n`);
+// The modules fall back to require('./rules.js') under Node CommonJS only; here each finds the others' globals first.
+// A module-scope `require` binding keeps bundlers (Wrangler's esbuild) from resolving those never-run calls as imports.
+writeFileSync(
+  join(DIST, 'lib/dcc-rules.mjs'),
+  rulesText +
+    '// Bound here so bundlers never resolve the CommonJS fallbacks above (never reached: the globals are defined).\n' +
+    'const require = undefined;\n' +
+    `export { ${RULES_GLOBALS.join(', ')} };\n`,
+);
 console.log('built dist/lib/dcc-rules.mjs');
 
 // ---------------------------------------------------------------- single-file pages (test artifacts)

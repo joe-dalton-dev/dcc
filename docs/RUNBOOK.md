@@ -47,6 +47,51 @@ printf on | npx wrangler secret put MAINTENANCE --name dcc-demo    # on
 npx wrangler secret delete MAINTENANCE --name dcc-demo --force     # off
 ```
 
+## Delete a party (admin)
+
+There is no public HTTP route for this (spec F3-AC16). From a terminal with a Cloudflare login or the deploy token:
+
+```bash
+bash scripts/admin-delete-party.sh staging <partyId>
+CONFIRM_PRODUCTION=yes bash scripts/admin-delete-party.sh demo <partyId>    # production: only with the GM's approval
+```
+
+The script refuses anything but `staging` or `demo` and an id of exactly 64 lowercase hex characters, before it
+calls anything. `demo` is production: setting and deleting a secret there makes two production deployments, so the
+script refuses it (exit 3) unless `CONFIRM_PRODUCTION=yes` is set, and that is the GM's call. Until F4 gives the demo
+its party bindings and cron, there is nothing on the demo for it to delete. How it reaches the party's Durable Object:
+
+1. It sets the Worker secret `ADMIN_DELETE_PARTY` to the party id (`wrangler secret put`).
+2. The Worker's cron trigger (`triggers.crons`, every minute) reads that secret and asks the party's object to delete
+   itself, exactly as a GM delete does: every open socket is closed with 4004 and all of the party's storage is
+   deleted. The Worker logs one fixed line: `admin delete: party deleted` or `admin delete: no such party`.
+3. After 150 seconds (`ADMIN_DELETE_WAIT` to change it) the script deletes the secret again. It does so on any
+   exit, through a `trap`: a failure, Ctrl-C or `kill` during the wait still removes `ADMIN_DELETE_PARTY`, and the
+   script keeps its own exit status. If that delete fails, the script says so: delete it by hand with
+   `npx wrangler secret delete ADMIN_DELETE_PARTY -c wrangler/<env>.json --force`, or every later cron run calls
+   that object again.
+
+The cron runs every minute whether or not the secret is set, so it counts toward the daily Workers request quota
+(about 1,440 requests a day per site).
+
+Workers Free has no way to call a Durable Object from outside its Worker, and a Workflow would need a
+`cloudflare:workers` import in `src/worker/index.js`, which must also load under Node for the unit tests; the cron
+and a secret need neither. Setting or deleting a secret makes a new deployment of the same code.
+
+## Session key (party cookies)
+
+`SESSION_KEY` (32 random bytes, base64url) signs the party session cookies. It is a Worker secret, never in a config
+file. Set it before the first deploy that has the party server (staging from F3, the demo from F4):
+
+```bash
+node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))" | npx wrangler secret put SESSION_KEY -c wrangler/staging.json
+```
+
+Rotating it signs every device out of every party (their cookies no longer verify); each device opens its link again.
+
+The key must decode to at least 32 bytes. If it is missing, isn't base64url, or is shorter, every `/api/` route
+answers `500 {"error":"config"}` and no cookie is set or read (review-F3 decision 6); pages still load.
+
 ## Uptime
 
 `Uptime` (Actions) checks the demo every 15 minutes: HTTP 200 (or 503 during maintenance) and every security header. GitHub emails the owner when a run fails. GitHub turns scheduled workflows off after 60 days without repository activity; re-enable it from the Actions tab if that happens.
