@@ -14,7 +14,7 @@ export const TEAM = 'little-flower-b346.cloudflareaccess.com';
 export const CERTS_URL = `https://${TEAM}/cdn-cgi/access/certs`;
 export const EMAIL = 'gm@example.test';
 export const ORIGIN_OF = {
-  table: 'https://table.dcc.joedalton.us',
+  table: 'https://dm.dcc.joedalton.us',
   staging: 'https://staging.dcc.joedalton.us',
 };
 
