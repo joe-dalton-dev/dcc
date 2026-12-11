@@ -59,7 +59,7 @@ function base64urlBytes(part) {
 const decodeJson = (part) => JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(base64urlBytes(part)));
 
 // `now` is a clock: a function returning the current time in milliseconds (the same clock as the key store).
-// Resolves to { ok: true, email } or { ok: false, reason }. Never throws, never logs.
+// Resolves to { ok: true, email, exp } or { ok: false, reason }. Never throws, never logs.
 export async function verifyAccessJwt(token, { teamDomain, aud, keyStore, now }) {
   const refuse = (reason) => ({ ok: false, reason });
   try {
@@ -83,7 +83,7 @@ export async function verifyAccessJwt(token, { teamDomain, aud, keyStore, now })
         return refuse(claim);
       }
     }
-    return { ok: true, email: payload.email };
+    return { ok: true, email: payload.email, exp: payload.exp };
   } catch {
     return refuse('malformed');
   }

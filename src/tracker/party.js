@@ -89,6 +89,13 @@ const PartyStore = (() => {
     const isCrawlerOp = (op) => op.cid !== undefined && PARTY_OPS.indexOf(op.type) < 0;
 
     // ------------------------------------------------------------ state
+    // A crawler as the server sent it. On the table the GM's views also carry `player` (the member's email or '',
+    // spec H2-AC7), which the board's roster and members panels show; a player's views never do.
+    function crawlerView(c) {
+      const v = { rec: c.rec, ver: c.ver, claimed: !!c.claimed };
+      if (typeof c.player === 'string') v.player = c.player;
+      return v;
+    }
     function applySnapshot(m) {
       // Crawler ids come from the server: keep them as Map keys, never as property names being written.
       const logs = new Map();
@@ -96,7 +103,7 @@ const PartyStore = (() => {
       state = {
         version: m.version,
         party: m.party,
-        crawlers: m.crawlers.map((c) => ({ rec: c.rec, ver: c.ver, claimed: !!c.claimed })),
+        crawlers: m.crawlers.map(crawlerView),
         logMap: logs,
         logs: Object.fromEntries(logs),
         you: m.you || { role: 'player', crawlerId: null },
@@ -107,7 +114,7 @@ const PartyStore = (() => {
       const crawlers = state.crawlers.slice();
       const logs = new Map(state.logMap);
       (m.crawlers || []).forEach((c) => {
-        const v = { rec: c.rec, ver: c.ver, claimed: !!c.claimed };
+        const v = crawlerView(c);
         const i = crawlers.findIndex((x) => x.rec.id === c.rec.id);
         if (i >= 0) crawlers[i] = v;
         else {

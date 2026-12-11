@@ -157,10 +157,57 @@ export async function removeMember(db, partyId, email) {
   return out.meta && out.meta.changes > 0 ? { ok: true } : { ok: false, code: 'not_found' };
 }
 
-/** One `audit_log` row. `detail` is stored as JSON text (or NULL). */
-export async function audit(db, actor, action, partyId, detail) {
+/**
+ * One `audit_log` row. `detail` is stored as JSON text (or NULL). `now` (ms), when given, is the row's `at`; otherwise
+ * the column's default (the database's clock) is used.
+ */
+export async function audit(db, actor, action, partyId, detail, now) {
+  const text = detail === undefined ? null : JSON.stringify(detail);
+  if (now === undefined) {
+    await db
+      .prepare('INSERT INTO audit_log (party_id, actor_email, action, detail) VALUES (?, ?, ?, ?)')
+      .bind(partyId ?? null, actor ?? null, action, text)
+      .run();
+    return;
+  }
   await db
-    .prepare('INSERT INTO audit_log (party_id, actor_email, action, detail) VALUES (?, ?, ?, ?)')
-    .bind(partyId ?? null, actor ?? null, action, detail === undefined ? null : JSON.stringify(detail))
+    .prepare('INSERT INTO audit_log (at, party_id, actor_email, action, detail) VALUES (?, ?, ?, ?, ?)')
+    .bind(sqlTime(now), partyId ?? null, actor ?? null, action, text)
     .run();
+}
+
+// ---------------------------------------------------------------- members (spec H2-AC5)
+// A party holds at most this many members, the GM included; a GM makes at most MAX_MEMBER_CHANGES member changes
+// (adds and removes, over all its parties) in an hour, counted from its own `audit_log` rows.
+export const MAX_MEMBERS = 30;
+export const MAX_MEMBER_CHANGES = 60;
+export const MEMBER_ACTIONS = Object.freeze({ add: 'member_add', remove: 'member_remove' });
+
+/** The party's members, owner first, then in the order they were added: [{ email, role }]. */
+export async function membersOf(db, partyId) {
+  const { results } = await db
+    .prepare("SELECT email, role FROM party_members WHERE party_id = ? ORDER BY role = 'gm' DESC, added_at, email")
+    .bind(partyId)
+    .all();
+  return (results || []).map((r) => ({ email: r.email, role: r.role }));
+}
+
+/** How many members the party has. */
+export async function memberCount(db, partyId) {
+  const row = await db.prepare('SELECT COUNT(*) AS n FROM party_members WHERE party_id = ?').bind(partyId).first();
+  return row ? Number(row.n) : 0;
+}
+
+/** How many member changes the email made since `since` (ms), from its `audit_log` rows. */
+export async function memberChangesSince(db, email, since) {
+  const row = await db
+    .prepare('SELECT COUNT(*) AS n FROM audit_log WHERE actor_email = ? AND action IN (?, ?) AND at > ?')
+    .bind(email, MEMBER_ACTIONS.add, MEMBER_ACTIONS.remove, sqlTime(since))
+    .first();
+  return row ? Number(row.n) : 0;
+}
+
+/** Moves the party's `updated_at` (the party list's order) to `now`. */
+export async function touchParty(db, partyId, now) {
+  await db.prepare('UPDATE parties SET updated_at = ? WHERE id = ?').bind(sqlTime(now), partyId).run();
 }

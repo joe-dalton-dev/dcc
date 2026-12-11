@@ -26,6 +26,7 @@ const amount = int(0, 9999);
 const dr = int(0, 99);
 const d20 = z.strictObject({ d20: z.array(int(1, 20)).min(1).max(2) });
 const dice = z.array(int(0, 999)).max(20);
+const email = z.string().min(3).max(254);
 const code = z.string().refine((c) => {
   const t = c.trim();
   return (t.startsWith('DCC5.') && c.length <= MAX_DCC5) || (t.startsWith('DCT1.') && c.length <= MAX_DCT1);
@@ -75,6 +76,9 @@ const OP = z.discriminatedUnion('type', [
   partyOp('release', { cid: id }),
   partyOp('claim', { cid: id }),
   partyOp('rename', { name: z.string().min(1).max(40) }),
+  // Table only (spec H2-AC6): give a crawler to a member's email, or '' to unassign. `base` is optional (the board's
+  // party store adds the crawler's ver; when given, a stale one is refused). Membership is the object's check.
+  partyOp('assign', { cid: id, base: z.number().int().min(0).optional(), email: z.union([z.literal(''), email]) }),
 ]);
 
 const FRAME = z.discriminatedUnion('type', [
@@ -84,7 +88,7 @@ const FRAME = z.discriminatedUnion('type', [
 
 const SESSION = z.strictObject({ kind: z.enum(['gm', 'join']), secret: z.string().min(1).max(128) });
 // Table bodies (spec H "Interfaces"): a member's email (checked again by accounts.identity) and a new party's name.
-const MEMBER = z.strictObject({ email: z.string().min(3).max(254) });
+const MEMBER = z.strictObject({ email });
 const CREATE = z.strictObject({ name: z.string().trim().min(1).max(40).optional() });
 
 // ---------------------------------------------------------------- parsing

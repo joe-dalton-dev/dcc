@@ -182,6 +182,7 @@ export function createHandler(deps = {}) {
         // route, pages included.
         who = identity(result.email);
         if (!who.ok) return text(site, 'Forbidden', 403);
+        who.exp = result.exp; // H2-AC8: the token's exp (seconds), for the table's sockets
       }
     }
 
@@ -203,7 +204,8 @@ export function createHandler(deps = {}) {
       });
     }
 
-    if (isTable) return finish(site, await tableApp(request, env, { email: who.email, now: now(), readBody }));
+    if (isTable)
+      return finish(site, await tableApp(request, env, { email: who.email, exp: who.exp, now: now(), readBody }));
 
     if (env.APP !== 'demo') {
       // F1-AC8: the holding app. The holding page moved from /index.html to /holding.html and is served at /.

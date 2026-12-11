@@ -3,32 +3,49 @@
 // checked its email, so every request here has a signed-in email; no identity is ever read from the client.
 // tableApp() answers plain Responses; index.js adds E1's headers (table: no-store, noindex) and `no-store` on /api/.
 //
-// H1 serves the pages, GET /api/me and the GM check on POST /api/parties. The party routes look up membership in D1
-// first, so a non-member (and every id, since no table party exists yet) gets 404 and no Party object is ever called
-// (H1-AC7). Creating, joining and running table parties arrive with H2; until then a request that passes every check
-// gets 501 `not_ready`. The library routes (H3) answer 404.
+// H1 serves the pages, GET /api/me and the GM check on POST /api/parties. H2 runs table parties: creation by a GM,
+// membership in D1 checked first on every party route and upgrade (a non-member gets 404 and no Party object is
+// called), the invite exchange that adds the caller as a player, members and the WebSocket. The Party object gets the
+// role and email from here only (X-DCC-Role, X-DCC-Seat) and the Access token's exp (X-DCC-Exp). Nothing here logs.
+// The library routes (H3) answer 404.
 import {
+  addMember,
+  audit,
+  createParty,
+  deleteParty,
   identity as checkIdentity,
   isGm,
+  MAX_MEMBER_CHANGES,
+  MAX_MEMBERS,
+  MEMBER_ACTIONS,
+  memberChangesSince,
+  memberCount,
+  membersOf,
   ownedCount,
   MAX_OWNED_PARTIES,
   partiesOf,
+  removeMember,
   roleIn,
+  touchParty,
   touchUser,
 } from './accounts.js';
-import { MAX_BODY_BYTES, parseCreateBody } from './schema.js';
+import { MAX_BODY_BYTES, parseCreateBody, parseMemberBody, parseSessionBody } from './schema.js';
+
+const HOUR = 3600 * 1000;
+const DEFAULT_NAME = 'New party';
 
 const PARTY_ID = '([0-9a-f]{64})';
 // The table party routes (spec H "Table API"): path, method, and whether it is the WebSocket upgrade.
+// `open`: any signed-in email (the invite exchange); `gm`: the party's GM only; otherwise any member.
 const PARTY_ROUTES = [
-  { re: new RegExp(`^/api/parties/${PARTY_ID}/me$`), method: 'GET' },
-  { re: new RegExp(`^/api/parties/${PARTY_ID}/session$`), method: 'POST', open: true },
-  { re: new RegExp(`^/api/parties/${PARTY_ID}/links/invite$`), method: 'POST' },
-  { re: new RegExp(`^/api/parties/${PARTY_ID}/members$`), method: 'GET' },
-  { re: new RegExp(`^/api/parties/${PARTY_ID}/members$`), method: 'POST' },
-  { re: new RegExp(`^/api/parties/${PARTY_ID}/members$`), method: 'DELETE' },
-  { re: new RegExp(`^/api/parties/${PARTY_ID}$`), method: 'DELETE' },
-  { re: new RegExp(`^/api/parties/${PARTY_ID}/ws$`), method: 'GET', upgrade: true },
+  { re: new RegExp(`^/api/parties/${PARTY_ID}/me$`), method: 'GET', action: 'me' },
+  { re: new RegExp(`^/api/parties/${PARTY_ID}/session$`), method: 'POST', open: true, action: 'session' },
+  { re: new RegExp(`^/api/parties/${PARTY_ID}/links/invite$`), method: 'POST', gm: true, action: 'invite' },
+  { re: new RegExp(`^/api/parties/${PARTY_ID}/members$`), method: 'GET', gm: true, action: 'members' },
+  { re: new RegExp(`^/api/parties/${PARTY_ID}/members$`), method: 'POST', gm: true, action: 'memberAdd' },
+  { re: new RegExp(`^/api/parties/${PARTY_ID}/members$`), method: 'DELETE', gm: true, action: 'memberRemove' },
+  { re: new RegExp(`^/api/parties/${PARTY_ID}$`), method: 'DELETE', gm: true, action: 'delete' },
+  { re: new RegExp(`^/api/parties/${PARTY_ID}/ws$`), method: 'GET', upgrade: true, action: 'ws' },
 ];
 
 // Pages (H1-AC6), each read from its file with a bare request (method only), as the holding pages are.
@@ -59,10 +76,10 @@ const notFoundPage = () =>
  * One table request. `email` is the signed-in email (checked by accounts.identity), `now` the clock in ms, and `readBody(request,
  * max)` reads the body as text or null when it is over `max` bytes.
  */
-export async function tableApp(request, env, { email, now, readBody }) {
+export async function tableApp(request, env, { email, exp, now, readBody }) {
   const { pathname } = new URL(request.url);
   if (!checkIdentity(email).ok || !env.DB) return error(500, 'config');
-  if (pathname.startsWith('/api/')) return api(request, env, pathname, email, now, readBody);
+  if (pathname.startsWith('/api/')) return api(request, env, pathname, { email, exp, now }, readBody);
   return page(request, env, pathname, email, now);
 }
 
@@ -86,7 +103,8 @@ async function page(request, env, pathname, email, now) {
   return notFoundPage();
 }
 
-async function api(request, env, pathname, email, now, readBody) {
+async function api(request, env, pathname, who, readBody) {
+  const { email, now } = who;
   // H7-AC1: every non-GET and every upgrade needs Origin exactly ORIGIN, before any D1 or object call.
   const changes = request.method !== 'GET' || isUpgrade(request);
   if (changes && !(env.ORIGIN && request.headers.get('Origin') === env.ORIGIN)) return error(403, 'origin');
@@ -110,13 +128,27 @@ async function api(request, env, pathname, email, now, readBody) {
     const parsed = parseCreateBody(body === '' ? '{}' : body);
     if (!parsed.ok) return error(parsed.code === 'too_big' ? 413 : 400, parsed.code);
     if ((await ownedCount(env.DB, email)) >= MAX_OWNED_PARTIES) return error(409, 'limit');
-    return error(501, 'not_ready'); // H2-AC1
+    return create(env, email, parsed.value.name || DEFAULT_NAME, now);
   }
   const route = PARTY_ROUTES.find(
     (r) => r.method === request.method && r.re.test(pathname) && (!r.upgrade || isUpgrade(request)),
   );
   if (!route) return error(404, 'not_found');
   const [, partyId] = route.re.exec(pathname);
+  // Bodies are checked before any lookup: zod strict objects (H7-AC3).
+  let input = null;
+  if (route.action === 'session') {
+    const parsed = parseSessionBody(body);
+    if (!parsed.ok) return error(parsed.code === 'too_big' ? 413 : 400, parsed.code);
+    if (parsed.value.kind !== 'join') return error(400, 'invalid'); // no GM link on the table
+    input = parsed.value;
+  } else if (route.action === 'memberAdd' || route.action === 'memberRemove') {
+    const parsed = parseMemberBody(body);
+    const id = parsed.ok ? checkIdentity(parsed.value.email) : { ok: false };
+    if (!parsed.ok) return error(parsed.code === 'too_big' ? 413 : 400, parsed.code);
+    if (!id.ok) return error(400, 'invalid');
+    input = id.email;
+  }
   // H2-AC3 and H1-AC7: membership in D1 first. A non-member, a party D1 doesn't know (a Phase 2 staging party
   // included) and a well-shaped id never issued all get 404, and no Party object is called.
   const role = await roleIn(env.DB, partyId, email);
@@ -127,18 +159,148 @@ async function api(request, env, pathname, email, now, readBody) {
   }
   // H1-AC7: D1 alone never opens a party. The object must hold a table party (its meta row `app` is 'table'); a
   // Phase 2 staging party, or any object D1 names without one, answers 404 and is never opened as a table party.
-  if (!(await isTableParty(env, partyId))) return error(404, 'not_found');
-  return error(501, 'not_ready'); // H2: the table party routes
+  const stub = partyStub(env, partyId);
+  if (!stub || !(await isTableParty(stub))) return error(404, 'not_found');
+  // One GM per party, the owner (spec H "Settled"): GM-only routes refuse a player.
+  if (route.gm && role !== 'gm') return error(403, 'forbidden');
+  const ctx = { env, stub, partyId, email, role, now, exp: who.exp, request };
+  return ROUTE_ACTIONS[route.action](ctx, input);
 }
 
-/** Whether the Party object for this id holds a table party. Reads only: the probe writes nothing to the object. */
-async function isTableParty(env, partyId) {
-  let stub;
+const ROUTE_ACTIONS = {
+  me: (c) => call(c, 'me'),
+  ws: (c) => call(c, 'ws', { upgrade: true }),
+  invite: async (c) => {
+    const res = await call(c, 'links/invite', { method: 'POST' });
+    if (res.status === 200) await audit(c.env.DB, c.email, 'invite_reset', c.partyId, undefined, c.now);
+    return res;
+  },
+  session: join,
+  members: listMembers,
+  memberAdd: addOne,
+  memberRemove: removeOne,
+  delete: removeParty,
+};
+
+/** The Party object's stub for a well-shaped id, or null when this namespace never issued it. */
+function partyStub(env, partyId) {
   try {
-    stub = env.PARTY.get(env.PARTY.idFromString(partyId));
+    return env.PARTY.get(env.PARTY.idFromString(partyId));
   } catch {
-    return false; // an id this namespace never issued
+    return null;
   }
+}
+
+/** Whether the Party object holds a table party. Reads only: the probe writes nothing to the object. */
+async function isTableParty(stub) {
   const res = await stub.fetch('https://party/exists');
   return res.status === 204;
+}
+
+/**
+ * One call to the Party object with the checked identity (H2-AC3): the role and email from D1 and the token's exp,
+ * in headers this Worker sets on a new Headers object, so nothing from the client reaches the object.
+ */
+function call({ stub, role, email, exp }, action, { method = 'GET', body, upgrade = false } = {}) {
+  const headers = new Headers({ 'X-DCC-Seat': email, 'X-DCC-Exp': String(Number(exp) || 0) });
+  if (role) headers.set('X-DCC-Role', role);
+  if (upgrade) headers.set('Upgrade', 'websocket');
+  const init = { method, headers };
+  if (body !== undefined) {
+    headers.set('Content-Type', 'application/json');
+    init.body = JSON.stringify(body);
+  }
+  return stub.fetch(`https://party/${action}`, init);
+}
+
+/** Sends the party's member list from D1 to the object (H2-AC5): it releases and signs out anyone no longer there. */
+async function syncMembers(c) {
+  const members = await membersOf(c.env.DB, c.partyId);
+  return call(c, 'members', { method: 'POST', body: { members } });
+}
+
+// POST /api/parties (H2-AC1): D1 rows first (the party and its GM member), then the new object with the samples and
+// the invite hash. If the object call fails the D1 rows are removed. The secret is in this answer only.
+async function create(env, email, name, now) {
+  const id = env.PARTY.newUniqueId();
+  const partyId = id.toString();
+  const made = await createParty(env.DB, { id: partyId, name, owner: email }, now);
+  if (!made.ok) return error(409, made.code);
+  let res = null;
+  try {
+    res = await env.PARTY.get(id).fetch('https://party/create', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name, owner: email }),
+    });
+  } catch {}
+  if (!res || res.status !== 201) {
+    await deleteParty(env.DB, partyId);
+    return error(500, 'create_failed');
+  }
+  const { inviteSecret } = await res.json();
+  await audit(env.DB, email, 'party_create', partyId, undefined, now);
+  return json(201, { partyId, inviteSecret });
+}
+
+// POST /api/parties/<id>/session (H2-AC4): the object compares the secret (and counts misses per email); a right one
+// adds the caller as a player (an existing member keeps its role) and writes audit_log. A wrong one writes nothing.
+async function join(c, input) {
+  const res = await call(c, 'session', { method: 'POST', body: { kind: 'join', secret: input.secret } });
+  if (res.status !== 200) return res;
+  const role = await addMember(c.env.DB, c.partyId, c.email, c.now);
+  await audit(c.env.DB, c.email, 'join', c.partyId, undefined, c.now);
+  if (!c.role) await syncMembers({ ...c, role });
+  return json(200, { role });
+}
+
+// GET /api/parties/<id>/members (GM): [{ email, role, crawlers: [crawler id] }].
+async function listMembers(c) {
+  const members = await membersOf(c.env.DB, c.partyId);
+  const res = await call(c, 'members');
+  const owners = res.status === 200 ? (await res.json()).owners || {} : {};
+  const own = (email) => (Object.prototype.hasOwnProperty.call(owners, email) ? owners[email] : []);
+  return json(
+    200,
+    members.map((m) => ({ email: m.email, role: m.role, crawlers: own(m.email) })),
+  );
+}
+
+/** H2-AC5: a GM makes at most MAX_MEMBER_CHANGES member changes an hour. */
+async function overRate(c) {
+  return (await memberChangesSince(c.env.DB, c.email, c.now - HOUR)) >= MAX_MEMBER_CHANGES;
+}
+
+// POST /api/parties/<id>/members (GM) { email }: adds it as a player. 201 when added, 200 when already a member.
+async function addOne(c, email) {
+  const existing = await roleIn(c.env.DB, c.partyId, email);
+  if (existing) return json(200, { email, role: existing });
+  if (await overRate(c)) return error(429, 'rate');
+  if ((await memberCount(c.env.DB, c.partyId)) >= MAX_MEMBERS) return error(409, 'full');
+  const role = await addMember(c.env.DB, c.partyId, email, c.now);
+  await audit(c.env.DB, c.email, MEMBER_ACTIONS.add, c.partyId, { email }, c.now);
+  await touchParty(c.env.DB, c.partyId, c.now);
+  await syncMembers(c);
+  return json(201, { email, role });
+}
+
+// DELETE /api/parties/<id>/members (GM) { email }: removes a member who is not the owner. Its crawlers are released
+// and its sockets close 4001 at once (the object, from the new list).
+async function removeOne(c, email) {
+  if (await overRate(c)) return error(429, 'rate');
+  const out = await removeMember(c.env.DB, c.partyId, email);
+  if (!out.ok) return out.code === 'owner' ? error(403, 'forbidden') : error(404, 'not_found');
+  await audit(c.env.DB, c.email, MEMBER_ACTIONS.remove, c.partyId, { email }, c.now);
+  await touchParty(c.env.DB, c.partyId, c.now);
+  await syncMembers(c);
+  return new Response(null, { status: 204 });
+}
+
+// DELETE /api/parties/<id> (GM): the object's storage (its sockets close 4004), then the party's D1 rows.
+async function removeParty(c) {
+  const res = await call(c, 'delete', { method: 'POST' });
+  if (res.status !== 204 && res.status !== 404) return error(500, 'delete_failed');
+  await deleteParty(c.env.DB, c.partyId);
+  await audit(c.env.DB, c.email, 'party_delete', c.partyId, undefined, c.now);
+  return new Response(null, { status: 204 });
 }
