@@ -436,7 +436,7 @@ Written by the lead before the UI. Same conventions as above. Both modes (this-d
 | `show-pick` (many) | on the last roll's result, when it is a show check whose called degree needs a pick: `data-pick` = `self` (`+2 for me`), `party` (`+1 for the party`), `two` (`−2`), `one` (`−1, host annoyed`). Tapping sends `degree` with that degree and pick |
 | `show-result` | after Popularity was applied to the last roll: e.g. `Popularity +2 (host likes you)` |
 
-For a show roll, the existing degree chips (`degree-chip`) for Success, Near Miss and Fail apply Table 10 straight away; for Critical Hit, Amazing Success, Major Fail and Critical Fail the chip selects the degree and the `show-pick` buttons appear. A show roll rolled with a target already has its degree: the page shows the `show-pick` buttons when that degree needs a pick, and otherwise `show-apply` (`Apply Popularity`), which sends `degree` with the same degree.
+For a show roll, the existing degree chips (`degree-success`, `degree-near`, `degree-fail`) apply Table 10 straight away; for `degree-crit`, `degree-amazing`, `degree-major` and `degree-critfail` the chip selects the degree and the `show-pick` buttons appear. A show roll rolled with a target already has its degree: the page shows the `show-pick` buttons when that degree needs a pick, and otherwise `show-apply` (`Apply Popularity`), which sends `degree` with the same degree.
 
 ### Log additions (`view-log`)
 
