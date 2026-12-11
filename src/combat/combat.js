@@ -1,7 +1,8 @@
-/* global DCCLibrary, DCCPlay, module, require */
+/* global DCCLibrary, DCCPlay, DCCEffects, module, require */
 /* DCC Crawler Tools: fight rules (DCCCombat), spec workstream M, slice M1.
    Plain script, no imports, like the rules modules: defines the global DCCCombat and also works under Node (require).
-   Loaded after DCCLibrary (the sixth file of dist/site/js/dcc-rules.js). Uses DCCLibrary and DCCPlay only.
+   Loaded after DCCLibrary (the sixth file of dist/site/js/dcc-rules.js). Uses DCCLibrary, DCCPlay and, for mob
+   debuffs (M4), DCCEffects.
    apply(fight, op, ctx) -> { fight, crawlers: [{ cid, action }], result, log: [entry] } or throws Error(code) with
    code 'invalid' or 'not_found' and nothing else. Pure: it never changes its input; dice come only from ctx.rng and
    time only from ctx.now. No initiative: the board runs the five-step round (doc 03 §2). Mobs never roll to hit;
@@ -11,6 +12,7 @@ var DCCCombat = (function () {
   'use strict';
   var L = typeof DCCLibrary !== 'undefined' ? DCCLibrary : require('../library/library.js');
   var P = typeof DCCPlay !== 'undefined' ? DCCPlay : require('../rules/play.js');
+  var E = typeof DCCEffects !== 'undefined' ? DCCEffects : require('../rules/effects.js');
 
   // ---------------------------------------------------------------- constants (spec K "Interfaces")
   var STEPS = [
@@ -32,11 +34,14 @@ var DCCCombat = (function () {
     'mobEdit',
     'mobDeclare',
     'mobRoll',
+    'mobEffectAdd',
+    'mobEffectRemove',
+    'bossDone',
   ];
   var SURPRISE = ['none', 'mobs', 'crawlers'];
   var MODES = ['normal', 'resist', 'vuln', 'immune'];
   // Ops that are not undo steps of their own (spec K "Fight ops": every other applied op pushes the fight onto undo)
-  var NO_UNDO = ['fightStart', 'fightEnd', 'fightUndo'];
+  var NO_UNDO = ['fightStart', 'fightEnd', 'fightUndo', 'bossDone'];
   var MINUS = '−';
   var HAS = Object.prototype.hasOwnProperty;
 
@@ -144,6 +149,12 @@ var DCCCombat = (function () {
     };
   }
 
+  // A debuff's name: the catalogue name, or a custom debuff's own text
+  function debuffName(e) {
+    var c = E.find(e.id);
+    return c ? c.name : String(e.text);
+  }
+
   /** What a player may see: round, step and per mob its letter, name, size, health band and declared actions. */
   function playerView(fight) {
     if (!isObj(fight)) return null;
@@ -156,6 +167,8 @@ var DCCCombat = (function () {
           name: m.name,
           sizeName: m.sizeName,
           band: band(m),
+          // Debuff names only: never stacks or rounds (M4-AC3)
+          debuffs: (Array.isArray(m.debuffs) ? m.debuffs : []).map(debuffName),
           declared: (Array.isArray(m.declared) ? m.declared : []).map(function (d) {
             return { name: d.name, hit: d.hit, type: d.type, shape: d.shape, targets: d.targets.slice() };
           }),
@@ -256,6 +269,7 @@ var DCCCombat = (function () {
       applied: [],
       log: [],
       undo: [],
+      bossPending: [],
     };
     var letters = addMobs(x, list);
     addLog(
@@ -269,7 +283,8 @@ var DCCCombat = (function () {
   function fightStep(x, op) {
     check(op.to === 'next');
     var f = x.f,
-      cleanUp = false;
+      cleanUp = false,
+      ticks = [];
     if (f.round === 0) {
       // Surprise round (crawlers first): straight on to round 1, step 1, with no Clean Up
       f.round = 1;
@@ -291,6 +306,63 @@ var DCCCombat = (function () {
     }
     addLog(x, 'step', 'Round ' + f.round + ' · ' + stepName(f.step));
     x.result = { round: f.round, step: f.step, cleanUp: cleanUp };
+    if (!cleanUp) return;
+    // Mob debuffs (M4-AC1): every mob that is not down ticks once; ongoing damage ignores DR
+    var bossDown = [];
+    f.mobs.forEach(function (m) {
+      if (m.down || !m.debuffs.length) return;
+      ticks.push(tickMob(x, m, bossDown));
+    });
+    x.result.mobTicks = ticks;
+    if (bossDown.length) x.result.bossDown = bossDown;
+  }
+  // One mob's Clean Up: each hit applied by its damage type at DR 0 until the mob is down, then the timers
+  function tickMob(x, m, bossDown) {
+    var t = E.tick(m.debuffs, { floor: x.f.floor, rng: x.rng });
+    var lost = 0;
+    t.hits.forEach(function (h) {
+      if (m.down) return;
+      var r = L.damageMob(Object.assign({}, m, { dr: 0 }), h.total, h.type);
+      var prefix = h.total + ' ' + MINUS + ' 0 DR = ' + h.total;
+      m.slotsLost = Math.min(m.slots, m.slotsLost + r.slots);
+      lost += r.slots;
+      addLog(
+        x,
+        'damage',
+        m.letter +
+          ': ' +
+          h.name +
+          ' ' +
+          h.die +
+          ' [' +
+          h.rolls.join(', ') +
+          '] + ' +
+          h.floor * h.stacks +
+          ' Floor = ' +
+          h.total +
+          r.working.slice(prefix.length),
+      );
+      if (m.slotsLost >= m.slots && markDown(x, m)) bossDown.push(m.letter);
+    });
+    m.debuffs = t.list;
+    if (t.ended.length) addLog(x, 'edit', m.letter + ': ' + t.ended.join(', ') + ' ended');
+    return { letter: m.letter, hits: t.hits, ended: t.ended, slots: lost };
+  }
+  // A mob falls: down this round (with a log line unless the GM set it by hand); a Boss waits for the GM's level-up
+  // (M4-AC4). True for a Boss.
+  function markDown(x, m, quiet) {
+    m.down = true;
+    m.downRound = x.f.round;
+    if (!quiet) addLog(x, 'down', m.letter + ' (' + m.name + ') is down in round ' + x.f.round);
+    if (m.kind !== 'boss') return false;
+    if (x.f.bossPending.indexOf(m.letter) < 0) x.f.bossPending.push(m.letter);
+    return true;
+  }
+  // A mob back on its feet no longer waits for a level-up
+  function unpend(x, m) {
+    x.f.bossPending = x.f.bossPending.filter(function (l) {
+      return l !== m.letter;
+    });
   }
   function fightEnd(x) {
     var f = x.f;
@@ -361,11 +433,8 @@ var DCCCombat = (function () {
     addLog(x, 'damage', m.letter + ': ' + r.working + (who ? ' (' + who + "'s hit)" : ''));
     x.result = { working: r.working, slots: r.slots, down: false };
     if (m.slotsLost >= m.slots) {
-      m.down = true;
-      m.downRound = x.f.round;
       x.result.down = true;
-      if (m.kind === 'boss') x.result.bossDown = [m.letter];
-      addLog(x, 'down', m.letter + ' (' + m.name + ') is down in round ' + x.f.round);
+      if (markDown(x, m)) x.result.bossDown = [m.letter];
     }
   }
   function mobHeal(x, op) {
@@ -375,6 +444,7 @@ var DCCCombat = (function () {
     if (m.slotsLost < m.slots) {
       m.down = false;
       m.downRound = null;
+      unpend(x, m);
     }
     addLog(x, 'heal', m.letter + ': ' + plural(op.slots, 'slot') + ' back');
     x.result = { slotsLost: m.slotsLost, down: m.down };
@@ -407,10 +477,12 @@ var DCCCombat = (function () {
     m[op.field] = op.value;
     // The GM's override: all slots lost also sets down; a mob newly down fell this round
     if (op.field === 'slotsLost' && op.value === m.slots) m.down = true;
-    if (!m.down) m.downRound = null;
-    else if (!wasDown) m.downRound = x.f.round;
     addLog(x, 'edit', m.letter + ': ' + op.field + ' set by the GM');
     x.result = { field: op.field, value: op.value };
+    if (!m.down) {
+      m.downRound = null;
+      unpend(x, m);
+    } else if (!wasDown && markDown(x, m, true)) x.result.bossDown = [m.letter];
   }
   function mobDeclare(x, op) {
     var m = findMob(x, op.letter);
@@ -426,10 +498,14 @@ var DCCCombat = (function () {
     check(text(note, 120));
     check(!m.down && m.actionsLeft >= 1);
     var a = op.attack >= 0 ? m.attacks[op.attack] : null;
+    // Debuffs on the mob lower its Difficulty (M4-AC2): Disadvantage −5, a −X penalty −X, fixed when declared
+    var pen = E.mobPenalty(m.debuffs);
     var d = {
       attack: op.attack,
       name: a ? a.name : 'Other',
-      hit: a ? a.hit : null,
+      hitBase: a ? a.hit : null,
+      hit: a ? Math.max(0, a.hit - (pen.dis ? 5 : 0) - pen.minus) : null,
+      penalty: { dis: pen.dis, minus: pen.minus },
       damage: a ? a.damage : '',
       type: a ? a.type : '',
       shape: a ? a.shape : '',
@@ -477,10 +553,35 @@ var DCCCombat = (function () {
     x.result = clone(rolled);
   }
 
+  // ---------------------------------------------------------------- mob debuffs and Boss down (spec M4)
+  function mobEffectAdd(x, op) {
+    var m = findMob(x, op.letter);
+    check(!m.down);
+    m.debuffs = E.add(m.debuffs, op.effect, { rounds: op.rounds, text: op.text });
+    var c = E.find(op.effect);
+    addLog(x, 'edit', m.letter + ': ' + (c ? c.name : op.text.trim()) + ' added');
+    x.result = { debuffs: clone(m.debuffs) };
+  }
+  function mobEffectRemove(x, op) {
+    var m = findMob(x, op.letter);
+    var name = isInt(op.index, 0, m.debuffs.length - 1) ? debuffName(m.debuffs[op.index]) : '';
+    m.debuffs = E.remove(m.debuffs, op.index);
+    addLog(x, 'edit', m.letter + ': ' + name + ' removed');
+    x.result = { debuffs: clone(m.debuffs) };
+  }
+  // The GM sent or dismissed a Boss's level-up: no undo step of its own (M4-AC4)
+  function bossDone(x, op) {
+    var m = findMob(x, op.letter);
+    check(x.f.bossPending.indexOf(m.letter) >= 0);
+    unpend(x, m);
+    addLog(x, 'edit', m.letter + ': Boss level-up closed');
+    x.result = { bossPending: x.f.bossPending.slice() };
+  }
+
   // ---------------------------------------------------------------- undo steps (review-M2 M1)
   // An undo step keeps only what an op can change: the fight's round, step, next letter, applied ids and log, the mob
   // count (ops only ever add mobs) and each mob's mutable fields. Everything else in a mob is fixed when it is made.
-  var TOP = ['round', 'step', 'next', 'applied', 'log'];
+  var TOP = ['round', 'step', 'next', 'applied', 'log', 'bossPending'];
   var MOB = ['letter', 'slotsLost', 'actionsLeft', 'down', 'downRound', 'declared', 'debuffs', 'note', 'evade', 'dr'];
   function pick(o, keys) {
     var out = {};
@@ -518,6 +619,9 @@ var DCCCombat = (function () {
     mobEdit: mobEdit,
     mobDeclare: mobDeclare,
     mobRoll: mobRoll,
+    mobEffectAdd: mobEffectAdd,
+    mobEffectRemove: mobEffectRemove,
+    bossDone: bossDone,
   };
 
   function run(fight, op, ctx) {
@@ -526,6 +630,8 @@ var DCCCombat = (function () {
     var t = op.type;
     var f = fight === null || fight === undefined ? null : clone(fight);
     check(t === 'fightStart' || (isObj(f) && Array.isArray(f.mobs)));
+    // A fight saved before M4 has no bossPending: it starts empty
+    if (f && !Array.isArray(f.bossPending)) f.bossPending = [];
     var ids = Array.isArray(ctx.crawlerIds) ? ctx.crawlerIds.slice() : [];
     var x = {
       f: f,
