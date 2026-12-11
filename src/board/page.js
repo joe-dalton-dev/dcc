@@ -65,8 +65,8 @@
       if (r.status === 200 && r.json && /^[A-Za-z0-9_-]{1,128}$/.test(String(r.json.secret))) {
         madeHere = `${location.origin}/p/${partyId}#join=${r.json.secret}`;
         try {
-          // the kept link (demo) no longer works
-          localStorage.removeItem(INVITE_KEY);
+          // the demo keeps its own link under the tracker's key (replaced here); the table keeps nothing
+          if (app === 'demo') localStorage.setItem(INVITE_KEY, madeHere);
         } catch (e) {}
         invite = madeHere;
         inviteMsg = { kind: 'ok', t: 'New invite link made. Players must open it again.' };
@@ -80,7 +80,7 @@
     invite = readKept();
     header();
   });
-  $('hdr').addEventListener('click', (e) => {
+  document.addEventListener('click', (e) => {
     const b = e.target.closest && e.target.closest('[data-inv]');
     if (b) inviteAct(b.dataset.inv);
   });
@@ -168,6 +168,7 @@
       return;
     }
     html(root, `${h}<div id="board-invite-slot"></div><div id="board-root"></div>`);
+    header();
     store = PartyStore.create({ partyId });
     store.subscribe((ev) => {
       if (final) return;

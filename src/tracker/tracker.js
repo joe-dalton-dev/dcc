@@ -991,7 +991,7 @@ function healthHtml(c, d) {
 function crawlerCodeCard(c) {
   if (pm && !mayAct(c)) return '';
   const code = exportOf(c);
-  return `<div class="card" ${tid('crawler-code-card')}><div class="h4"><h3>Crawler code</h3></div><p class="sm mut">Paste this into a party's import box to bring this crawler.</p>${
+  return `<div class="card" ${tid('crawler-code-card')}><div class="h4"><b class="lbl">Crawler code</b></div><p class="sm mut">Paste this into a party's import box to bring this crawler.</p>${
     code
       ? `<label class="vh" for="cct">Crawler code</label><textarea class="inp" id="cct" readonly rows="3" ${tid('crawler-code-top')}>${esc(code)}</textarea><div class="row"><button class="btn pri" data-act="code-top-copy" ${tid('crawler-code-top-copy')}>Copy code</button>${ui.codeMsg ? `<span class="sm" role="status">${esc(ui.codeMsg)}</span>` : ''}</div>`
       : `<p class="sm" role="status">${esc(TOO_BIG)}</p>`
