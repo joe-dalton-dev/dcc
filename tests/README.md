@@ -88,6 +88,22 @@ The tracker's axe-core check (N2, 390 px, light and dark) loads `vendor/node_mod
 Node 22 note: `node --test tests/unit/` (a bare directory) is treated as a module path and fails; use the glob above
 (or plain `node --test`, which finds `**/*.test.mjs`).
 
+Credit, fan-project notice and rules gate (workstream N):
+
+```sh
+node --test tests/unit/n4-content-scoped.test.mjs              # N4-AC1 scoped allows (`in`) and the real denylist
+node build.mjs && python3 tests/e2e/site/test_notice.py        # N1..N3 in the browser, N4 title rule; reports/test_notice.json
+```
+
+`test_notice.py` serves `dist/site` with the demo's E1 headers and opens every page without the gate key; its readings
+(R1..R11) are in its docstring. Every other browser suite pre-sets `localStorage["dccRules.v1.owned"] = "1"` before page
+scripts run (N3-AC4) through `tests/support/rules_gate.py`. Over http, `install()` adds it as each context's first
+init script. In file mode (lead decision 11 Dec, Workstream N) no init script touches file:// storage, since Chromium
+sometimes drops it on reload then: `install()` sets the key with `page.evaluate` on a throwaway file:// page when the
+context is made, and a `goto()` or `reload()` that finds it missing (a suite cleared storage) sets it and reloads once.
+`pass_gate(page)` ticks and continues where storage is unavailable. The board and table home pages are skipped
+(reported under `skipped`) until Phase 3 builds them.
+
 ## What is here
 
 | Path | What it checks |

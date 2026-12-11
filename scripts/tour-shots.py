@@ -39,6 +39,17 @@ SEED_RNG = """(() => { let a = 20261211; window.__dccTracker.setRng(() => { a |=
   return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }); })()"""
 
 
+# Spec N3-AC4: the screenshots show the tools, not the rules gate. Every context starts with the gate's key set,
+# before any page script runs (the same thing a visitor's Continue stores).
+OWNED = "try { localStorage.setItem('dccRules.v1.owned', '1') } catch (e) {}"
+
+
+def context(browser, **kw):
+    ctx = browser.new_context(**kw)
+    ctx.add_init_script(OWNED)
+    return ctx
+
+
 def free_port():
     s = socket.socket()
     s.bind(('127.0.0.1', 0))
@@ -176,7 +187,7 @@ def tracker(ctx, base):
 
 
 def live(browser, base):
-    gm_ctx = browser.new_context(viewport=DESK, color_scheme='light')
+    gm_ctx = context(browser, viewport=DESK, color_scheme='light')
     g = gm_ctx.new_page()
     g.goto(base + '/tracker/')
     T(g, 'party-start').click()
@@ -190,8 +201,8 @@ def live(browser, base):
     g.evaluate('window.scrollTo(0, 0)')
     shot(g, 'party-links')
     # A player joins on a phone and claims a crawler
-    ph_ctx = browser.new_context(viewport=PHONE, color_scheme='light', is_mobile=True, has_touch=True,
-                                 device_scale_factor=1)
+    ph_ctx = context(browser, viewport=PHONE, color_scheme='light', is_mobile=True, has_touch=True,
+                     device_scale_factor=1)
     ph = ph_ctx.new_page()
     ph.goto(invite)
     ph.locator('[data-testid="party-row"]').first.wait_for()
@@ -230,7 +241,7 @@ def main():
         server.start()
         with sync_playwright() as pw:
             browser = pw.chromium.launch()
-            ctx = browser.new_context(viewport=DESK, color_scheme='light')
+            ctx = context(browser, viewport=DESK, color_scheme='light')
             builder(ctx, server.base)
             tracker(ctx, server.base)
             ctx.close()

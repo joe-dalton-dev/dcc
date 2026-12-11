@@ -1,6 +1,7 @@
 // SPEC G1 (workstream G, the guided tour and showcase): the checks that need no browser and no network.
 // - AC1: `node build.mjs` (in a temp copy, tests/support/build-temp.mjs) writes dist/site/tour/index.html, tour.css and
-//   every image the page uses; the page follows F1-AC2 and has no <script> element at all.
+//   every image the page uses; the page follows F1-AC2 and loads exactly one script, /js/notice.js, and no inline
+//   script (lead decision 11 Dec, Workstream N).
 // - AC2: page structure. AC3: images (pixel size from the PNG/WebP header, limits, lazy loading, no orphans).
 // - AC4: the home page links to the tour. AC7: content check and no private host names.
 // - AC8: README.md and docs/SHOWCASE.md headings, links and images.
@@ -156,10 +157,20 @@ test('G1-AC1 every image the tour page uses is in dist/site/tour/img/', () => {
   }
 });
 
-test('G1-AC1 the tour page has no <script> element at all', () => {
+// lead decision 11 Dec, Workstream N: the tour loads exactly one script, /js/notice.js (the fan notice), and no inline script.
+test('G1-AC1 the tour page loads exactly one script, /js/notice.js, and no inline script', () => {
   const html = tourHtml();
-  assert.equal(byTag(tour(), 'script').length, 0, 'a <script> element is on the page');
-  assert.ok(!/<script\b/i.test(html), 'the text "<script" is in the page');
+  const scripts = byTag(tour(), 'script');
+  assert.deepEqual(
+    scripts.map((e) => e.attrs.src ?? null),
+    ['/js/notice.js'],
+    'the page must load exactly one script, /js/notice.js',
+  );
+  for (const e of scripts) {
+    const inline = e.children.map((c) => c.text ?? '').join('');
+    assert.equal(inline.trim(), '', 'the <script src> element has inline content');
+  }
+  assert.equal((html.match(/<script\b/gi) || []).length, 1, 'the text "<script" is in the page more than once');
 });
 
 test('G1-AC1 F1-AC2 tour page: no inline <style>, no style= attribute, no on*= attribute', () => {
