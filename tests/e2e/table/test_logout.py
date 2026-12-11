@@ -98,7 +98,7 @@ def t_table_click(b):
         p = G.new_page()
         hits = []
 
-        def answer(r, hits=hits):
+        def answer(r):  # one parameter: Playwright passes (route, request) when a handler takes two
             hits.append(r.request.url)
             r.fulfill(status=200, content_type='text/html', body='<!doctype html><title>signed out</title><p>signed out</p>')
         p.route('**' + HREF + '*', answer)
@@ -112,7 +112,7 @@ def t_table_click(b):
             for (const k of [...sg, ...ss]) sessionStorage.setItem(k, 'v-' + k); }""", [LOCAL_GONE, LOCAL_STAY, SESSION_GONE, SESSION_STAY])
         try:
             with p.expect_navigation(timeout=10000):
-                T(p, 'logout').first.click()
+                T(p, 'logout').first.click(timeout=10000)
         except Exception as e:  # noqa: BLE001
             check(f'O1-AC1 {name}: clicking logout navigates', False, str(e).splitlines()[0])
         p.wait_for_timeout(300)
