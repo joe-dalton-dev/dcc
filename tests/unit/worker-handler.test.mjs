@@ -34,7 +34,8 @@ const AUD = { table: AUD_TABLE, staging: AUD_STAGING };
 function setup(site, more = {}) {
   const c = certs(TEAM, [KEY]);
   const handler = createHandler({ fetch: c.fetch, now: () => NOW });
-  const env = { SITE: site, ASSETS: assets() };
+  // APP (F1-AC8): the E tests run the demo app, which serves every path through ASSETS unchanged
+  const env = { SITE: site, APP: 'demo', ASSETS: assets() };
   if (site === 'table' || site === 'staging') {
     env.ACCESS_TEAM_DOMAIN = TEAM;
     env.ACCESS_AUD = AUD[site];
@@ -355,7 +356,7 @@ test('E2-AC2: the default export has fetch(request, env, ctx) and serves the dem
   if (indexMod.error) throw new Error(`cannot load src/worker/index.js: ${indexMod.error.message}`);
   const worker = indexMod.mod.default;
   assert.equal(typeof worker?.fetch, 'function', 'export default { fetch }');
-  const env = { SITE: 'demo', ASSETS: assets() };
+  const env = { SITE: 'demo', APP: 'demo', ASSETS: assets() };
   const res = await worker.fetch(req('/'), env, ctx());
   assert.equal(res.status, 200);
   assertE1(res, 'demo');

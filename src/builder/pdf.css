@@ -1,0 +1,457 @@
+/* The PDF crawler sheet (spec A6), scoped to #pdfroot: the off-screen element the builder draws each page from.
+   Moved from the stage 1 page script, which inserted it as an inline <style> (refused by the CSP). */
+#pdfroot .pg {
+  position: relative;
+  width: 794px;
+  height: 1056px;
+  margin: 16px auto;
+  padding: 38px;
+  background: #fff;
+  color: #141414;
+  font:
+    400 12px/1.2 Barlow,
+    Arial,
+    sans-serif;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  overflow: hidden;
+  page-break-after: always;
+  break-after: page;
+}
+#pdfroot .fr {
+  position: absolute;
+  inset: 24px;
+  border: 2px solid #141414;
+}
+#pdfroot .st {
+  position: absolute;
+  width: 12px;
+  height: 12px;
+  background: #b3122e;
+}
+#pdfroot .hd {
+  display: flex;
+  align-items: flex-end;
+  gap: 14px;
+  border-bottom: 4px solid #b3122e;
+  padding-bottom: 8px;
+}
+#pdfroot h1 {
+  margin: 0;
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  background: #141414;
+  color: #ffc929;
+  padding: 6px 24px 6px 12px;
+  font:
+    400 24px/1 Bungee,
+    Impact,
+    sans-serif;
+  text-transform: uppercase;
+  clip-path: polygon(0 0, 100% 0, calc(100% - 14px) 100%, 0 100%);
+}
+#pdfroot .hg {
+  flex: 1;
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  column-gap: 10px;
+  row-gap: 4px;
+}
+#pdfroot .l {
+  font:
+    600 12px/1.2 Barlow,
+    Arial,
+    sans-serif;
+  color: #555;
+  margin-top: 3px;
+}
+#pdfroot .fl {
+  border-bottom: 1px solid #141414;
+  height: 20px;
+  font:
+    600 14px/20px 'Barlow Condensed',
+    Barlow,
+    Arial,
+    sans-serif;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#pdfroot .h {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 4px;
+}
+#pdfroot .c {
+  font:
+    400 12px/1 Bungee,
+    Impact,
+    sans-serif;
+  text-transform: uppercase;
+  color: #ffc929;
+  background: #141414;
+  padding: 3px 14px 3px 7px;
+  clip-path: polygon(0 0, 100% 0, calc(100% - 8px) 100%, 0 100%);
+}
+#pdfroot .n {
+  font:
+    600 12px/1 Barlow,
+    Arial,
+    sans-serif;
+  color: #555;
+}
+#pdfroot .mid {
+  display: flex;
+  gap: 14px;
+}
+#pdfroot .lc {
+  width: 232px;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+#pdfroot .rc {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+#pdfroot .box {
+  border: 2px solid #141414;
+  box-shadow: 2px 2px 0 #141414;
+}
+#pdfroot .sb {
+  display: grid;
+  grid-template-columns: 74px minmax(0, 1fr) 50px;
+  align-items: center;
+  height: 36px;
+  padding: 0 8px;
+  gap: 8px;
+  margin-bottom: 5px;
+}
+#pdfroot .sb b {
+  display: block;
+  font:
+    400 17px/1 Bungee,
+    Impact,
+    sans-serif;
+  color: #b3122e;
+}
+#pdfroot .sb small {
+  font:
+    600 12px/1.1 Barlow,
+    Arial,
+    sans-serif;
+  color: #555;
+}
+#pdfroot .sv {
+  text-align: center;
+  font:
+    700 19px/1 'Barlow Condensed',
+    Barlow,
+    Arial,
+    sans-serif;
+}
+#pdfroot .sm {
+  border-left: 2px solid #141414;
+  height: 100%;
+  display: grid;
+  place-items: center;
+  font:
+    700 19px/1 'Barlow Condensed',
+    Barlow,
+    Arial,
+    sans-serif;
+}
+#pdfroot .hb {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 4px;
+}
+#pdfroot .hb div {
+  height: 30px;
+  border: 2px solid #141414;
+  position: relative;
+  display: grid;
+  place-items: end center;
+  padding-bottom: 2px;
+  font:
+    700 15px/1 'Barlow Condensed',
+    Barlow,
+    Arial,
+    sans-serif;
+}
+#pdfroot .hb i {
+  position: absolute;
+  left: 2px;
+  top: 1px;
+  font:
+    600 8px/1 Barlow,
+    Arial,
+    sans-serif;
+  font-style: normal;
+  color: #555;
+}
+#pdfroot .df {
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+#pdfroot .r {
+  display: flex;
+  align-items: flex-end;
+  gap: 4px;
+  font:
+    600 13px/1 Barlow,
+    Arial,
+    sans-serif;
+}
+#pdfroot .r > div {
+  flex: 1;
+}
+#pdfroot .r .fl {
+  height: 16px;
+  line-height: 16px;
+  text-align: center;
+}
+#pdfroot .k {
+  font:
+    400 12px/1.4 Bungee,
+    Impact,
+    sans-serif;
+  width: 50px;
+}
+#pdfroot .g4 {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr 1.5fr;
+  gap: 6px;
+}
+#pdfroot .g2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: 8px;
+  row-gap: 4px;
+  padding: 6px 8px;
+}
+#pdfroot table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  border: 2px solid #141414;
+  box-shadow: 3px 3px 0 #141414;
+  table-layout: fixed;
+}
+#pdfroot th {
+  font:
+    700 12px/1.2 Barlow,
+    Arial,
+    sans-serif;
+  color: #fff;
+  background: #141414;
+  text-align: left;
+  padding: 4px 6px;
+}
+#pdfroot td {
+  height: 20px;
+  padding: 1px 6px;
+  border-bottom: 1px solid #9a9a9a;
+  border-right: 1px solid #9a9a9a;
+  font:
+    600 13px/1.15 'Barlow Condensed',
+    Barlow,
+    Arial,
+    sans-serif;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#pdfroot td.nw {
+  white-space: nowrap;
+}
+#pdfroot td:last-child {
+  border-right: 0;
+}
+#pdfroot tbody tr:last-child td {
+  border-bottom: 0;
+}
+#pdfroot .bt {
+  display: grid;
+  grid-template-columns: 1.1fr 1.2fr 1.3fr 1.2fr;
+  gap: 12px;
+}
+#pdfroot .hl {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+}
+#pdfroot .hl div {
+  height: 22px;
+  padding: 0 4px;
+  font:
+    600 12px/18px 'Barlow Condensed',
+    Barlow,
+    Arial,
+    sans-serif;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#pdfroot .gr {
+  display: flex;
+  gap: 6px;
+  align-items: flex-end;
+  height: 20px;
+  border-bottom: 1px solid #141414;
+  font:
+    600 12px/1 Barlow,
+    Arial,
+    sans-serif;
+  white-space: nowrap;
+  overflow: hidden;
+}
+#pdfroot .gr span {
+  color: #555;
+  width: 52px;
+  flex: none;
+}
+#pdfroot .gr em {
+  font:
+    600 13px/1 'Barlow Condensed',
+    Barlow,
+    Arial,
+    sans-serif;
+  font-style: normal;
+}
+#pdfroot .iv .fl {
+  height: 19px;
+  line-height: 19px;
+  border-bottom-color: #9a9a9a;
+  font-size: 13px;
+}
+#pdfroot .tip {
+  margin-top: auto;
+  background: #141414;
+  color: #fff;
+  padding: 6px 10px;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 3px 12px;
+  font:
+    400 10.5px/1.28 Barlow,
+    Arial,
+    sans-serif;
+}
+#pdfroot .tip b {
+  color: #ffc929;
+}
+#pdfroot .tip .ut {
+  grid-column: 1/-1;
+}
+#pdfroot {
+  position: fixed;
+  left: -10000px;
+  top: 0;
+  width: 794px;
+}
+#pdfroot * {
+  box-sizing: border-box;
+}
+#pdfroot .pg {
+  margin: 0;
+}
+#pdfroot td,
+#pdfroot th {
+  vertical-align: middle;
+}
+/* Positions, widths and colours that were style= attributes in stage 1 (the CSP refuses inline styles, spec F1-AC2) */
+#pdfroot .st.tl {
+  left: 19px;
+  top: 19px;
+}
+#pdfroot .st.tr {
+  right: 19px;
+  top: 19px;
+}
+#pdfroot .st.bl {
+  left: 19px;
+  bottom: 19px;
+}
+#pdfroot .st.br {
+  right: 19px;
+  bottom: 19px;
+}
+#pdfroot .s2 {
+  grid-column: span 2;
+}
+#pdfroot .s3 {
+  grid-column: span 3;
+}
+#pdfroot th.w5 {
+  width: 5%;
+}
+#pdfroot th.w7 {
+  width: 7%;
+}
+#pdfroot th.w10 {
+  width: 10%;
+}
+#pdfroot th.w11 {
+  width: 11%;
+}
+#pdfroot th.w24 {
+  width: 24%;
+}
+#pdfroot th.w25 {
+  width: 25%;
+}
+#pdfroot th.w28 {
+  width: 28%;
+}
+#pdfroot th.w32 {
+  width: 32%;
+}
+#pdfroot th.w33 {
+  width: 33%;
+}
+#pdfroot .g2.g2x4 {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+#pdfroot .gr span.u-wauto {
+  width: auto;
+}
+#pdfroot .hb div:nth-child(1) {
+  background: #f6d5d5;
+}
+#pdfroot .hb div:nth-child(2) {
+  background: #f7dccf;
+}
+#pdfroot .hb div:nth-child(3) {
+  background: #f8e3c9;
+}
+#pdfroot .hb div:nth-child(4) {
+  background: #f8eac4;
+}
+#pdfroot .hb div:nth-child(5) {
+  background: #f6efc2;
+}
+#pdfroot .hb div:nth-child(6) {
+  background: #eef0c3;
+}
+#pdfroot .hb div:nth-child(7) {
+  background: #e4eec6;
+}
+#pdfroot .hb div:nth-child(8) {
+  background: #daebca;
+}
+#pdfroot .hb div:nth-child(9) {
+  background: #d1e8cf;
+}
+#pdfroot .hb div:nth-child(10) {
+  background: #c8e4d2;
+}

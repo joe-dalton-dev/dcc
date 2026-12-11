@@ -2,7 +2,9 @@
 # Build, then run every suite. Exit 0 only if all pass (docs/ARCHITECTURE.md).
 #   1. node build.mjs
 #   2. node --test on tests/unit/*.test.mjs
-#   3. every tests/e2e/<page>/test_*.py against dist/<page>.html
+#   3. every tests/e2e/<page>/test_*.py against dist/<page>.html (file mode; site: dist/site)
+#   4. the builder and tracker suites again in served mode (spec F1-AC7): dist/site served by
+#      tests/support/serve.py with the demo E1 headers, each suite given --base-url http://localhost:<port>/<page>/
 set -u
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
@@ -40,6 +42,40 @@ for t in "${e2e[@]}"; do
   if [ ! -e "$target" ]; then echo "missing $target"; record "$t" FAIL; continue; fi
   if python3 "$t" "$target"; then record "$t" PASS; else record "$t" FAIL; fi
 done
+
+echo "== e2e tests, served mode"
+SERVE=tests/support/serve.py
+SERVED_PAGES=(builder tracker)
+if [ ! -f "$SERVE" ]; then
+  echo "served mode SKIPPED: $SERVE not found (it serves dist/site with the demo headers; spec F1-AC7)"
+  NAMES+=("e2e served mode ($SERVE missing)"); RESULTS+=(SKIP)
+else
+  port="$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1]); s.close()')"
+  python3 "$SERVE" dist/site --port "$port" > reports/serve.log 2>&1 &
+  serve_pid=$!
+  trap 'kill "$serve_pid" 2>/dev/null' EXIT
+  up=0
+  for _ in $(seq 1 50); do
+    if python3 -c "import urllib.request,sys; urllib.request.urlopen('http://localhost:$port/', timeout=1)" 2>/dev/null; then up=1; break; fi
+    if ! kill -0 "$serve_pid" 2>/dev/null; then break; fi
+    sleep 0.2
+  done
+  if [ "$up" -ne 1 ]; then
+    echo "served mode: $SERVE did not start on port $port (see reports/serve.log)"
+    record "e2e served mode (server did not start)" FAIL
+  else
+    for page in "${SERVED_PAGES[@]}"; do
+      t="tests/e2e/$page/test_$page.py"
+      url="http://localhost:$port/$page/"
+      echo "-- $t  ($url)"
+      if [ ! -f "$t" ]; then echo "missing $t"; record "$t (served)" FAIL; continue; fi
+      if python3 "$t" --base-url "$url"; then record "$t (served)" PASS; else record "$t (served)" FAIL; fi
+    done
+  fi
+  kill "$serve_pid" 2>/dev/null
+  wait "$serve_pid" 2>/dev/null
+  trap - EXIT
+fi
 
 echo
 echo "== summary"

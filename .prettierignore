@@ -11,12 +11,14 @@ prior-art/
 design/
 
 # Accepted stage 1 code, its tests and its docs (tags A-1.1-rc1, B-1.0-rc1), kept byte-for-byte for now.
-# Reformatting them would rewrite whitespace inside the page markup for no functional gain.
-# Phase 2 moves the inline page scripts into files; those files get formatted then, and these lines come out.
-src/builder/
-src/tracker/
-src/rules/
-build.mjs
+# The page templates: reformatting would rewrite whitespace inside the markup (between inline buttons, for one).
+# The rules modules: their coverage gates and the joined dist/site/js/dcc-rules.js stay byte-stable.
+# Phase 2 (F1) moved the inline page scripts and styles into files (src/builder/*.js|css, src/tracker/*.js|css),
+# which are formatted and checked, as are src/rules/samples.js and build.mjs.
+src/builder/index.html
+src/tracker/index.html
+src/rules/rules.js
+src/rules/play.js
 docs/
 tests/e2e/
 tests/golden/

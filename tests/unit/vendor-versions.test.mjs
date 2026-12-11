@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
+import { buildTemp } from '../support/build-temp.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const LIBS = ['jspdf', 'html2canvas'];
@@ -23,6 +24,9 @@ function templates() {
       html: readFileSync(path.join(src, d.name, 'index.html'), 'utf8'),
     }));
 }
+/** The version vendor/node_modules actually holds (its package.json) */
+const installedVersion = (lib) =>
+  JSON.parse(readFileSync(path.join(ROOT, 'vendor/node_modules', lib, 'package.json'), 'utf8')).version;
 const lockPackages = () => JSON.parse(readFileSync(path.join(ROOT, 'vendor/package-lock.json'), 'utf8')).packages || {};
 
 /** The jsPDF / html2canvas cdnjs URLs in one page: [{lib, version, url}] */
@@ -72,10 +76,26 @@ test('A6-AC5 every jsPDF and html2canvas URL in a page template has the version 
   assert.deepEqual(problems, [], problems.join('\n'));
 });
 
-test('A6-AC5 the builder page loads jsPDF 4.2.1 or later and html2canvas 1.4.1', () => {
+test('A6-AC5 the builder page loads jsPDF 4.2.1 or later and html2canvas 1.4.1', (t) => {
   const builder = templates().find((p) => p.page === 'builder');
   assert.ok(builder, 'src/builder/index.html is missing');
   const urls = libUrls(builder.html);
+  if (urls.length === 0) {
+    // F1: the page no longer loads the libraries from cdnjs; it loads the copies served from /vendor/, which the
+    // F1-AC1 tests below check byte for byte against vendor/node_modules (whose versions are checked here).
+    const installed = Object.fromEntries(LIBS.map((lib) => [lib, installedVersion(lib)]));
+    assert.ok(
+      cmpVersion(installed.jspdf, '4.2.1') >= 0,
+      `vendor/node_modules has jsPDF ${installed.jspdf}; A6-AC5 needs 4.2.1 or later`,
+    );
+    assert.equal(
+      installed.html2canvas,
+      '1.4.1',
+      `vendor/node_modules has html2canvas ${installed.html2canvas}; A6-AC5 needs 1.4.1`,
+    );
+    t.diagnostic('no cdnjs URL in the builder template: checked the vendored copies served from /vendor/ instead (F1)');
+    return;
+  }
   const jspdf = urls.filter((u) => u.lib === 'jspdf');
   const h2c = urls.filter((u) => u.lib === 'html2canvas');
   assert.ok(jspdf.length > 0, 'the builder page does not load jsPDF from cdnjs');
@@ -109,4 +129,42 @@ test('A6-AC5 versions compare numerically, not as text (4.10.0 is later than 4.2
   assert.equal(cmpVersion('10.0.0', '4.2.1'), 1);
   assert.equal(cmpVersion('4.2.1-beta.1', '4.2.1'), -1);
   assert.throws(() => cmpVersion('latest', '4.2.1'));
+});
+
+// ---------------------------------------------------------------- F1-AC1: the copies the demo serves
+// dist/site/vendor/<file> must be byte-identical to the pinned file in vendor/node_modules (built in a temp copy).
+const SERVED_LIBS = {
+  'html2canvas.min.js': 'html2canvas/dist/html2canvas.min.js',
+  'jspdf.umd.min.js': 'jspdf/dist/jspdf.umd.min.js',
+};
+
+test('A6-AC5 F1-AC1 vendor/node_modules holds the versions pinned in vendor/package-lock.json', () => {
+  const packages = lockPackages();
+  for (const lib of LIBS) {
+    const locked = packages[`node_modules/${lib}`]?.version;
+    assert.ok(locked, `vendor/package-lock.json has no node_modules/${lib}`);
+    assert.equal(
+      installedVersion(lib),
+      locked,
+      `vendor/node_modules/${lib} is not the locked version (run npm ci in vendor/)`,
+    );
+  }
+});
+
+for (const [file, rel] of Object.entries(SERVED_LIBS)) {
+  test(`F1-AC1 dist/site/vendor/${file} is byte-identical to vendor/node_modules/${rel}`, () => {
+    const b = buildTemp();
+    assert.equal(b.status, 0, `node build.mjs failed:\n${b.output.slice(-1500)}`);
+    const served = path.join(b.dist, 'site/vendor', file);
+    assert.ok(existsSync(served), `dist/site/vendor/${file} is missing`);
+    assert.ok(
+      readFileSync(served).equals(readFileSync(path.join(ROOT, 'vendor/node_modules', rel))),
+      `dist/site/vendor/${file} differs from vendor/node_modules/${rel}`,
+    );
+  });
+}
+
+test('F1-AC2 F1-AC4 no page template loads a library from cdnjs any more', () => {
+  const left = templates().flatMap((p) => libUrls(p.html).map((u) => `${p.file}: ${u.url}`));
+  assert.deepEqual(left, [], left.join('\n'));
 });

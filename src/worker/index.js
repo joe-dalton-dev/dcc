@@ -1,6 +1,8 @@
 // The one Worker for all three sites (spec E1-E3). Plain ES module, Web APIs only, no dependencies.
 // env.SITE: demo | table | staging. env.ASSETS: the static assets binding (dist/site).
 // Table and staging: env.ACCESS_TEAM_DOMAIN and env.ACCESS_AUD. env.MAINTENANCE === 'on' turns maintenance on.
+// env.APP (spec F1-AC8): 'demo' serves the demo app (home, builder, tracker); anything else, missing included, is
+// 'holding': the holding page at / with its own files and the maintenance page, 404 for everything else.
 import { securityHeaders } from './headers.js';
 import { createKeyStore, verifyAccessJwt } from './access.js';
 
@@ -8,6 +10,11 @@ const SITES = new Set(['demo', 'table', 'staging']);
 const METHODS = new Set(['GET', 'HEAD']);
 // The maintenance page's own files stay served during maintenance (E2-AC3).
 const MAINTENANCE_FILES = /^\/(?:site\.css|favicon\.svg|fonts\/[^/]+)$/;
+// The holding app (F1-AC8): its two pages, each read from its file, and the files they use; nothing else.
+const HOLDING_PAGES = new Map([
+  ['/', '/holding.html'],
+  ['/maintenance.html', '/maintenance.html'],
+]);
 
 // Copy into a new Response so the headers are mutable, drop any CORS header (E1-AC3), then set E1's headers,
 // which replace any value from the assets binding (E1-AC2).
@@ -64,9 +71,23 @@ export function createHandler(deps = {}) {
 
     if (!METHODS.has(request.method)) return text(site, 'Method not allowed', 405, { Allow: 'GET, HEAD' });
 
-    if (env.MAINTENANCE === 'on' && !MAINTENANCE_FILES.test(new URL(request.url).pathname)) {
+    const { pathname } = new URL(request.url);
+    if (env.MAINTENANCE === 'on' && !MAINTENANCE_FILES.test(pathname)) {
       const page = await env.ASSETS.fetch(new Request(new URL('/maintenance.html', request.url)));
       return finish(site, new Response(page.body, { status: 503, headers: page.headers }), { 'Retry-After': '3600' });
+    }
+
+    if (env.APP !== 'demo') {
+      // F1-AC8: the holding app. The holding page moved from /index.html to /holding.html and is served at /.
+      // A page is read with a bare request (method only), as the maintenance page is: forwarding the incoming request
+      // got a 307 to the extensionless path from the assets binding in wrangler dev, which the holding app refuses.
+      const file = HOLDING_PAGES.get(pathname);
+      if (file)
+        return finish(
+          site,
+          await env.ASSETS.fetch(new Request(new URL(file, request.url), { method: request.method })),
+        );
+      if (!MAINTENANCE_FILES.test(pathname)) return text(site, 'Not found', 404);
     }
 
     return finish(site, await env.ASSETS.fetch(request));

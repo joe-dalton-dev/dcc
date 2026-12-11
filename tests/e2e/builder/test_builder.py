@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Browser tests for the Crawler Intake builder (SPEC workstream A, O1, O2, N4, N8).
 
-Usage: python3 tests/e2e/builder/test_builder.py [dist/builder.html]
+Usage: python3 tests/e2e/builder/test_builder.py [dist/builder.html]                 (file mode)
+       python3 tests/e2e/builder/test_builder.py --base-url http://127.0.0.1:8790/builder/   (served mode, SPEC F1-AC7;
+       start the server first: python3 tests/support/serve.py dist/site --port 8790)
 Env:   DCC_SEED (default 20261208)  DCC_SWEEP_N (builds per combo and viewport, default 15)
 Writes reports/test_builder.json ({"suite","passed","failed"}), PDFs and PNG renders in reports/pdf/.
 Every check id starts with the AC id it covers. Exit code 1 if any check failed.
@@ -11,12 +13,12 @@ import sys, os, re, json, base64, random, subprocess, time, traceback
 # repository root from this file's own location (tests/e2e/<page>/), so any checkout path works
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 sys.path.insert(0, ROOT + '/tests/support')
-from common import setup  # noqa: E402
+from common import setup, saved_count, wait_saved, inject_axe, served_checks, positional, mode_args, mode_label, SERVED, BASE_URL  # noqa: E402
 from playwright.sync_api import sync_playwright  # noqa: E402
 
-ARGS = [a for a in sys.argv[1:] if not a.startswith('--')]
+ARGS = positional()
 PAGE = os.path.abspath(ARGS[0]) if ARGS else ROOT + '/dist/builder.html'
-URL = 'file://' + PAGE
+URL = BASE_URL if SERVED else 'file://' + PAGE
 SEED = int(os.environ.get('DCC_SEED', '20261208'))
 SWEEP_N = int(os.environ.get('DCC_SWEEP_N', '15'))
 REPORTS = ROOT + '/reports'
@@ -273,12 +275,12 @@ def render_png(path):
 
 
 def save_pdf(p, n_before, name, msg_sel, timeout=120000):
-    """Wait for the stubbed downloads to collect a new file; write it to reports/pdf; return (path, pages)."""
+    """Wait for a new saved file (downloads stub in file mode, a real download in served mode); write it to reports/pdf;
+    return (path, pages)."""
     try:
-        p.wait_for_function(f'window.__saved.length>{n_before}', timeout=timeout)
+        s = wait_saved(p, n_before, timeout=timeout)
     except Exception:  # noqa: BLE001
         return None, None, p.inner_text(msg_sel) if p.locator(msg_sel).count() else ''
-    s = p.evaluate('window.__saved')[-1]
     path = f'{PDFDIR}/{name}.pdf'
     open(path, 'wb').write(base64.b64decode(s['b64']))
     render_png(path)
@@ -508,7 +510,7 @@ def verify_finish(p, gold, tag, pdf=False):
     check(f'A5-AC2 {tag} golden {gid}: party code starts DCC5.', code.startswith('DCC5.'), code[:20])
 
     if pdf:
-        n_saved = p.evaluate('window.__saved.length')
+        n_saved = saved_count(p)
         n_pages = p.evaluate('window.__pdfPages.length')
         p.click('#dlSheet')
         path, pages, fn = save_pdf(p, n_saved, f'golden{gid}-{tag.strip("[]")}', '#imsg')
@@ -688,7 +690,7 @@ def run_goldens(b, vp, pdf):
             p.fill('#paste', '\n'.join(v1code(GOLD[k]['draft']) for k in sorted(GOLD)))
             p.click('#addCode')
             n = p.locator('#pbody table.stack').first.locator('tbody tr').count()
-            n_saved = p.evaluate('window.__saved.length')
+            n_saved = saved_count(p)
             n_pages = p.evaluate('window.__pdfPages.length')
             p.click('#dlAll')
             path, pages, fn = save_pdf(p, n_saved, f'party-{tag.strip("[]")}', '#pmsg', timeout=180000)
@@ -712,7 +714,7 @@ def run_goldens(b, vp, pdf):
                 p.click('#clearParty')
                 p.fill('#paste', '\n'.join(three))
                 p.click('#addCode')
-                n_saved = p.evaluate('window.__saved.length')
+                n_saved = saved_count(p)
                 n_pages = p.evaluate('window.__pdfPages.length')
                 p.click('#dlAll')
                 path, pages, fn = save_pdf(p, n_saved, f'party3-{tag.strip("[]")}', '#pmsg', timeout=120000)
@@ -828,7 +830,7 @@ def run_hostile(b, vp, full):
         check(f'{cid}: text sheet shows every typed string literally', not miss, {'missing': miss})
         hostile_ok(p, cid, 'text sheet copied')
         if full:
-            n_saved = p.evaluate('window.__saved.length')
+            n_saved = saved_count(p)
             p.click('#dlSheet')
             path, pages, fn = save_pdf(p, n_saved, f'hostile-{tag.strip("[]")}', '#imsg')
             check(f'{cid}: PDF saved', path is not None, fn)
@@ -1091,7 +1093,7 @@ def run_axe(b, vp):
         watch(p, f'axe-{scheme}@{w}')
 
         def scan(screen):
-            p.add_script_tag(path=AXE)
+            inject_axe(p, AXE)
             v = p.evaluate(AXE_RUN)
             for x in v:
                 for n in x['nodes']:
@@ -1190,46 +1192,63 @@ def run_glyph_contrast(b, vp):
 
 
 def run_no_downloads(b, vp=(1200, 900)):
+    """A6-AC3 / F1-AC6: no downloads stub (window.claude absent). Served mode never has the stub.
+    F1-AC6: without window.claude the page saves the PDF through a Blob and <a download> (a real browser download).
+    File mode also accepts the stage 1 behaviour (A6-AC3: the button explains that downloads aren't available),
+    so the single-file page built before F1 still passes; served mode requires the F1-AC6 download."""
     tag = f'[{vp[0]}]'
-    """A6-AC3: no downloads stub (window.claude absent); fonts and libraries still routed offline."""
-    class NoStub:
-        def __init__(self, c):
-            self.c = c
-
-        def add_init_script(self, *a, **k):
-            pass
-
-        def route(self, *a, **k):
-            return self.c.route(*a, **k)
     ctx = b.new_context(viewport={'width': vp[0], 'height': vp[1]})
-    setup(NoStub(ctx))
+    setup(ctx, stub=False)
     p = ctx.new_page()
     p.set_default_timeout(8000)
     errs = []
     p.on('pageerror', lambda e: errs.append(str(e)))
     watch(p, f'no-downloads{tag}')
     p.goto(URL)
+    check(f'F1-AC6 {tag}: window.claude is absent in this context', p.evaluate('typeof window.claude') == 'undefined')
     p.click('#t-party')
     p.click('#clearParty')
     p.fill('#paste', v1code(GOLD[1]['draft']) + '\n' + v1code(GOLD[4]['draft']))
     p.click('#addCode')
+    n_saved = saved_count(p)
     p.click('#dlAll')
-    try:
-        p.wait_for_function("document.querySelector('#pmsg').textContent.includes(\"isn't available\")", timeout=10000)
-    except Exception:  # noqa: BLE001
-        pass
+    explained = downloaded = False
+    for _ in range(600):  # up to 120 s: building a 2-page PDF can take a while
+        downloaded = saved_count(p) > n_saved
+        explained = "isn't available" in p.inner_text('#pmsg')
+        if downloaded or explained:
+            break
+        p.wait_for_timeout(200)
     msg = p.inner_text('#pmsg')
-    check(f'A6-AC3 {tag}: without downloads, Download all explains what to do (isn\'t available)', "isn't available" in msg, msg)
+    if downloaded:
+        path, pages, fn = save_pdf(p, n_saved, f'no-claude-party-{tag.strip("[]")}', '#pmsg', timeout=1000)
+        check_pdf_file(tag, 'F1-AC6 party of 2 saved through <a download>', path, pages if path else fn, 2)
+    if SERVED:
+        check(f'F1-AC6 {tag}: without window.claude, Download all saves the PDF as a real browser download', downloaded, msg)
+    else:
+        check(f'A6-AC3 F1-AC6 {tag}: without window.claude, Download all either downloads the PDF (F1-AC6) or explains what to do '
+              f'(isn\'t available, A6-AC3)', downloaded or explained, msg)
     first = p.locator('#pbody [data-sheet]').first
     if first.count():
         p.fill('#paste', '')
         p.evaluate("document.querySelector('#pmsg').textContent=''")
+        n_saved = saved_count(p)
         first.click()
-        try:
-            p.wait_for_function("document.querySelector('#pmsg').textContent.length>0", timeout=10000)
-        except Exception:  # noqa: BLE001
-            pass
-        check(f'A6-AC3 {tag}: without downloads, a single sheet button explains too', "isn't available" in p.inner_text('#pmsg'), p.inner_text('#pmsg'))
+        one_dl = one_explained = False
+        for _ in range(600):
+            one_dl = saved_count(p) > n_saved
+            one_explained = "isn't available" in p.inner_text('#pmsg')
+            if one_dl or one_explained:
+                break
+            p.wait_for_timeout(200)
+        if one_dl:
+            path, pages, fn = save_pdf(p, n_saved, f'no-claude-sheet-{tag.strip("[]")}', '#pmsg', timeout=1000)
+            check_pdf_file(tag, 'F1-AC6 single sheet saved through <a download>', path, pages if path else fn, 1)
+        if SERVED:
+            check(f'F1-AC6 {tag}: without window.claude, a single sheet button saves the PDF as a real download', one_dl, p.inner_text('#pmsg'))
+        else:
+            check(f'A6-AC3 F1-AC6 {tag}: without window.claude, a single sheet button downloads or explains too', one_dl or one_explained,
+                  p.inner_text('#pmsg'))
     check(f'A6-AC3 {tag}: page still works afterwards (tabs switch, no page error)', not errs and p.locator('#t-intake').count() == 1, errs[:3])
     p.click('#t-intake')
     check(f'A6-AC3 {tag}: intake view still renders', p.locator('#card [data-mode]').count() >= 2)
@@ -1350,7 +1369,17 @@ def run_sweep(b, vp, combos=None):
 
 def a8_static():
     rules = ROOT + '/src/rules/rules.js'
-    if PAGE.startswith(ROOT + '/dist/') and os.path.exists(rules):
+    if SERVED:
+        # F1 decision: the served pages load /js/dcc-rules.js, which joins the rules modules unchanged
+        from urllib.parse import urljoin
+        from urllib.request import urlopen
+        try:
+            served = urlopen(urljoin(BASE_URL, '/js/dcc-rules.js'), timeout=30).read().decode('utf-8')
+        except Exception as e:  # noqa: BLE001
+            served = f'(not served: {e})'
+        check('A8-AC1 F1-AC1: served /js/dcc-rules.js holds src/rules/rules.js verbatim', open(rules, encoding='utf-8').read() in served,
+              served[:200])
+    elif PAGE.startswith(ROOT + '/dist/') and os.path.exists(rules):
         page = open(PAGE, encoding='utf-8').read()
         check('A8-AC1: built page embeds src/rules/rules.js verbatim', open(rules, encoding='utf-8').read() in page)
     else:
@@ -1392,6 +1421,7 @@ def run_part(name):
             vp = next(v for v in VIEWPORTS if v[0] == int(w))
             section(f'O1 sweep [{w}] {m} {a}', run_sweep, b, vp, [(m, a == '1')])
         b.close()
+    served_checks(check, f'part {name}')
     json.dump({'passed': passed, 'failed': failed, 'errors': ERRORS, 'secs': round(time.time() - t0)},
               open(f'{PARTDIR}/{name}.json', 'w'))
 
@@ -1403,7 +1433,7 @@ def main():
         run_part(part)
         return
     workers = int(os.environ.get('DCC_WORKERS', '3'))
-    print(f'test_builder: page {PAGE}\nseed {SEED}, sweep {SWEEP_N} builds per combo and viewport, {workers} workers', flush=True)
+    print(f'test_builder: {mode_label() if SERVED else "page " + PAGE}\nseed {SEED}, sweep {SWEEP_N} builds per combo and viewport, {workers} workers', flush=True)
     t0 = time.time()
     # longest parts first, so the workers finish together
     order = ['goldens-1200', 'goldens-390', 'dupes-1200', 'hostile-1200', 'hostile-390'] + [x for x in PARTS if x.startswith('sweep-')] + ['axe-1200', 'axe-390', 'nodl', 'static']
@@ -1411,7 +1441,7 @@ def main():
     while todo or running:
         while todo and len(running) < workers:
             name = todo.pop(0)
-            running.append((name, subprocess.Popen([sys.executable, os.path.abspath(__file__), PAGE, f'--part={name}'],
+            running.append((name, subprocess.Popen([sys.executable, os.path.abspath(__file__), PAGE, f'--part={name}'] + mode_args(),
                                                    stdout=open(f'{PARTDIR}/{name}.log', 'w'), stderr=subprocess.STDOUT,
                                                    env=dict(os.environ, DCC_PARTDIR=PARTDIR))))
         time.sleep(0.5)
@@ -1439,7 +1469,7 @@ def main():
         shutil.rmtree(PARTDIR, ignore_errors=True)
     else:
         print(f'part logs kept in {PARTDIR}')
-    json.dump({'suite': 'test_builder', 'passed': passed, 'failed': failed}, open(REPORTS + '/test_builder.json', 'w'), indent=1)
+    json.dump({'suite': 'test_builder', 'mode': mode_label(), 'passed': passed, 'failed': failed}, open(REPORTS + '/test_builder.json', 'w'), indent=1)
     print(f'\nPASS {len(passed)}  FAIL {len(failed)}  ({time.time() - t0:.0f}s)  seed {SEED}')
     sys.exit(1 if failed else 0)
 

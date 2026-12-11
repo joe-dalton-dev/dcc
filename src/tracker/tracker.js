@@ -1,0 +1,2524 @@
+'use strict';
+// ---------------------------------------------------------------- basics
+const R = DCCRules,
+  P = DCCPlay,
+  html = DCCDom.html;
+window.DCCRules = R;
+window.DCCPlay = P;
+const $ = (id) => document.getElementById(id);
+const esc = (v) =>
+  String(v === null || v === undefined ? '' : v).replace(
+    /[&<>"']/g,
+    (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c],
+  );
+const M = '−';
+const sg = (n) => (n < 0 ? M + -n : '+' + n); // +3 / −2
+const sgs = (n) => (n < 0 ? M + ' ' + -n : '+ ' + n); // + 3 / − 2
+const tid = (id) => `data-testid="${id}"`;
+const clone = (o) => JSON.parse(JSON.stringify(o));
+const toInt = (v, d) => {
+  const n = parseInt(String(v).replace('−', '-'), 10);
+  return Number.isFinite(n) ? n : d;
+};
+const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
+let rng = Math.random;
+const rnd = () => rng();
+
+// ---------------------------------------------------------------- storage (try/catch everywhere; a failed write shows the banner)
+const KEY = 'dccTracker.v1.',
+  PROBE = KEY + 'probe';
+let saveFailed = false,
+  loadProblems = 0,
+  loadNotes = [],
+  storageBlocked = false,
+  conflict = null;
+const failed = new Set(); // keys whose last write failed (review R-B2): the banner stays until that same key saves
+const known = Object.create(null); // id -> updated.at of the stored version this tab knows (review R-B3)
+const own = (o, k) => P.own(o, k);
+function lsGet(k) {
+  try {
+    return localStorage.getItem(k);
+  } catch (e) {
+    return null;
+  }
+}
+function lsSet(k, v) {
+  try {
+    localStorage.setItem(k, v);
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+function lsDel(k) {
+  try {
+    localStorage.removeItem(k);
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+function lsKeys() {
+  const out = [];
+  try {
+    for (let i = 0; i < localStorage.length; i++) out.push(localStorage.key(i));
+  } catch (e) {}
+  return out;
+}
+function settle() {
+  saveFailed = failed.size > 0;
+}
+function probe() {
+  const ok = lsSet(PROBE, '1');
+  if (ok) {
+    lsDel(PROBE);
+    failed.delete(PROBE);
+  } else failed.add(PROBE);
+  storageBlocked = !ok;
+  settle();
+  return ok;
+}
+function write(k, v) {
+  const ok = lsSet(k, v);
+  if (ok) {
+    failed.delete(k);
+    if (failed.has(PROBE)) probe();
+  } else failed.add(k);
+  settle();
+  return ok;
+}
+function storedAt(id) {
+  const raw = lsGet(KEY + 'crawler.' + id);
+  if (raw === null) return null;
+  try {
+    const o = JSON.parse(raw);
+    return o && o.updated && typeof o.updated.at === 'string' ? o.updated.at : '';
+  } catch (e) {
+    return '';
+  }
+}
+// Another tab changed (or removed) this crawler since this tab last read or wrote it
+function stale(id) {
+  if (storageBlocked || !Object.prototype.hasOwnProperty.call(known, id)) return false;
+  const at = storedAt(id);
+  return at === null || at > known[id];
+}
+function saveRec(r) {
+  if (stale(r.id)) {
+    conflict = { id: r.id, name: r.identity.name };
+    return false;
+  }
+  const ok = write(KEY + 'crawler.' + r.id, JSON.stringify(r));
+  if (ok) known[r.id] = r.updated.at;
+  return ok;
+}
+function saveLog(id) {
+  return write(KEY + 'log.' + id, JSON.stringify(logs[id] || []));
+}
+function saveUi() {
+  return write(KEY + 'ui', JSON.stringify({ cur: ui.cur, tab: ui.tab, order: recs.map((r) => r.id) }));
+}
+// Roll log entries from storage: checked field by field, bad ones dropped (review R-B8)
+function cleanEntry(e) {
+  if (!e || typeof e !== 'object' || Array.isArray(e)) return null;
+  const int = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
+  const str = (v, n) => (typeof v === 'string' ? v.slice(0, n) : null);
+  const d20s = (v) => Array.isArray(v) && v.length >= 1 && v.length <= 2 && v.every((x) => int(x, 1, 20));
+  if (e.kind !== 'd20' && e.kind !== 'damage') return null;
+  if (typeof e.t !== 'number' || !isFinite(e.t) || typeof e.total !== 'number' || !isFinite(e.total)) return null;
+  const who = str(e.who, 40),
+    what = str(e.what, 80),
+    terms = str(e.terms === undefined ? '' : e.terms, 300);
+  if (who === null || what === null || terms === null) return null;
+  const out = {
+    id: str(e.id, 40) || 'l' + e.t,
+    t: e.t,
+    cid: str(e.cid, 40) || '',
+    who,
+    what,
+    kind: e.kind,
+    mode: '',
+    dice: [],
+    kept: null,
+    first: null,
+    firstKept: null,
+    terms,
+    total: e.total,
+    degree: typeof e.degree === 'string' && P.DEGREES.some((d) => d.label === e.degree) ? e.degree : '',
+    typed: e.typed === true,
+    reroll: e.reroll === true,
+    mod: int(e.mod, -999, 999) ? e.mod : 0,
+  };
+  if (e.kind === 'd20') {
+    if (['normal', 'adv', 'dis'].indexOf(e.mode) < 0 || !d20s(e.dice)) return null;
+    out.mode = e.mode;
+    out.dice = e.dice.slice();
+    out.kept = int(e.kept, 1, 20) ? e.kept : e.dice[0];
+    if (e.first !== null && e.first !== undefined) {
+      if (!d20s(e.first)) return null;
+      out.first = e.first.slice();
+      out.firstKept = int(e.firstKept, 1, 20) ? e.firstKept : e.first[0];
+    }
+  }
+  return out;
+}
+function readLog(id) {
+  const raw = lsGet(KEY + 'log.' + id);
+  if (raw === null) return null;
+  try {
+    const l = JSON.parse(raw);
+    return Array.isArray(l) ? l.slice(0, 50).map(cleanEntry).filter(Boolean) : [];
+  } catch (e) {
+    return [];
+  }
+}
+
+// ---------------------------------------------------------------- state
+let recs = [],
+  logs = Object.create(null),
+  undos = Object.create(null);
+const ui = {
+  tab: 'party',
+  cur: null,
+  logFilter: 'all',
+  importText: '',
+  removeAsk: false,
+  healMsg: '',
+  exportMsg: '',
+  addSkill: { name: '', stat: '?', rank: '1', msg: '' },
+  rem: { kind: 'Minor Injury', text: '' },
+  injAsk: null,
+  revive: null,
+};
+let importMsg = null,
+  queue = [],
+  prompt = null,
+  sheet = null,
+  res = null;
+const rs = {
+  kind: 'attack',
+  name: null,
+  untr: '',
+  adv: false,
+  dis: false,
+  mod: '0',
+  target: '',
+  opp: '0',
+  typed: false,
+  t1: '',
+  t2: '',
+  r1: '',
+  r2: '',
+  err: '',
+  rerr: '',
+  note: '',
+};
+
+function load() {
+  probe(); // review R-B7: say at once when this device can't save
+  let u = {};
+  try {
+    u = JSON.parse(lsGet(KEY + 'ui') || '{}') || {};
+  } catch (e) {
+    u = {};
+  }
+  const found = [];
+  lsKeys()
+    .filter((k) => k && k.indexOf(KEY + 'crawler.') === 0)
+    .forEach((k) => {
+      let raw;
+      try {
+        raw = JSON.parse(lsGet(k));
+      } catch (e) {
+        loadProblems++;
+        return;
+      }
+      try {
+        // This device's own records are never discarded for breaking a limit: trimmed with a notice (review R-B1)
+        const L = P.loadStored(raw);
+        found.push(L.rec);
+        known[L.rec.id] = L.rec.updated.at;
+        if (L.notes.length) {
+          loadNotes.push(L.rec.identity.name + ': ' + L.notes.join('; '));
+          saveRec(L.rec);
+        }
+      } catch (e) {
+        loadProblems++;
+      }
+    });
+  const order = Array.isArray(u.order) ? u.order : [];
+  found.sort((a, b) => {
+    const ia = order.indexOf(a.id),
+      ib = order.indexOf(b.id);
+    return (ia < 0 ? 1e9 : ia) - (ib < 0 ? 1e9 : ib);
+  });
+  recs = found;
+  recs.forEach((r) => {
+    logs[r.id] = readLog(r.id) || [];
+  });
+  ui.cur = recs.some((r) => r.id === u.cur) ? u.cur : recs[0] ? recs[0].id : null;
+  ui.tab =
+    ['party', 'status', 'roll', 'log', 'edit'].indexOf(u.tab) >= 0 && (ui.cur || u.tab === 'party' || u.tab === 'log')
+      ? u.tab
+      : ui.cur
+        ? 'status'
+        : 'party';
+}
+const cur = () => recs.find((r) => r.id === ui.cur) || null;
+
+// Every change to a crawler goes through here: undo keeps the previous record, then it saves straight away (B11-AC1, B3-AC5, B15-AC3).
+// A crawler changed in another tab is never overwritten (review R-B3): the change is refused and the conflict banner offers Reload.
+function commit(next, label) {
+  if (stale(next.id)) {
+    conflict = { id: next.id, name: next.identity.name };
+    return false;
+  }
+  const i = recs.findIndex((r) => r.id === next.id);
+  if (i >= 0) {
+    (undos[next.id] = undos[next.id] || []).push({ rec: recs[i], label });
+    if (undos[next.id].length > 100) undos[next.id].shift();
+    recs[i] = next;
+  } else recs.push(next);
+  next.updated = { at: new Date().toISOString(), by: 'this device' };
+  saveRec(next);
+  return true;
+}
+function undo() {
+  const c = cur();
+  if (!c) return;
+  const st = undos[c.id];
+  if (!st || !st.length) return;
+  if (stale(c.id)) {
+    conflict = { id: c.id, name: c.identity.name };
+    return;
+  }
+  const u = st.pop();
+  const i = recs.findIndex((r) => r.id === c.id);
+  const back = clone(u.rec);
+  back.updated = { at: new Date().toISOString(), by: 'this device' };
+  recs[i] = back;
+  saveRec(back);
+  res = null;
+  toast('Undone: ' + u.label);
+}
+function freshLog(cid) {
+  if (!storageBlocked) {
+    const l = readLog(cid);
+    if (l) logs[cid] = l;
+  }
+  return (logs[cid] = logs[cid] || []);
+}
+function addLog(cid, e) {
+  const l = freshLog(cid);
+  e.id = 'l' + Date.now().toString(36) + Math.floor(Math.random() * 1e6).toString(36);
+  e.t = Date.now();
+  e.cid = cid;
+  l.unshift(e);
+  if (l.length > 50) l.length = 50;
+  saveLog(cid);
+  return e;
+}
+function updLog(cid, id, patch) {
+  const e = freshLog(cid).find((x) => x.id === id);
+  if (e) {
+    Object.assign(e, patch);
+    saveLog(cid);
+  }
+}
+function dropLog(cid, id) {
+  logs[cid] = freshLog(cid).filter((x) => x.id !== id);
+  saveLog(cid);
+}
+// Two tabs (review R-B3): another tab's change refreshes this one
+window.addEventListener('storage', (e) => {
+  if (!e.key || e.key.indexOf(KEY) !== 0) return;
+  if (e.key.indexOf(KEY + 'crawler.') === 0) {
+    const id = e.key.slice((KEY + 'crawler.').length),
+      i = recs.findIndex((r) => r.id === id);
+    if (e.newValue === null) {
+      if (i >= 0) {
+        recs.splice(i, 1);
+        delete logs[id];
+        delete undos[id];
+        delete known[id];
+        if (ui.cur === id) {
+          ui.cur = recs[0] ? recs[0].id : null;
+          res = null;
+          sheet = null;
+        }
+      }
+    } else {
+      try {
+        const L = P.loadStored(JSON.parse(e.newValue));
+        if (i >= 0) recs[i] = L.rec;
+        else {
+          recs.push(L.rec);
+          logs[id] = readLog(id) || [];
+        }
+        known[id] = L.rec.updated.at;
+        undos[id] = [];
+      } catch (x) {
+        return;
+      }
+    }
+    if (conflict && conflict.id === id) conflict = null;
+    toast('Updated from another tab');
+    render();
+  } else if (e.key.indexOf(KEY + 'log.') === 0) {
+    const id = e.key.slice((KEY + 'log.').length);
+    if (recs.some((r) => r.id === id)) {
+      logs[id] = readLog(id) || [];
+      if (ui.tab === 'log') render();
+    }
+  }
+});
+
+// Toast: replaced by the next one, gone after a few seconds or when switching crawler
+let toastT = 0;
+function toast(t) {
+  const el = $('toast');
+  el.textContent = t;
+  el.classList.add('on');
+  clearTimeout(toastT);
+  toastT = setTimeout(clearToast, 2600);
+}
+function clearToast() {
+  clearTimeout(toastT);
+  const el = $('toast');
+  el.classList.remove('on');
+  el.textContent = '';
+}
+
+// ---------------------------------------------------------------- rules helpers for the page
+const dname = (c) => 'Crawler ' + c.identity.name;
+const sname = (c) => c.identity.name;
+const dying = (c) => c.state.dying !== null && c.state.dying !== undefined;
+const cantAct = (c) => dying(c) || c.state.dead;
+function statModOf(c, st) {
+  return R.STATS.indexOf(st) >= 0 ? R.modOf(c.stats[st].enh) : 0;
+}
+function chipsFor(c, sk) {
+  const out = [],
+    info = P.attackInfo(c, sk);
+  if (sk.n === 'Heal') return [{ t: 'Interrupt' }, { t: 'Self only', rm: 1 }];
+  if (!info) return out;
+  String(info.range || '')
+    .split(',')
+    .map((x) => x.trim())
+    .filter(Boolean)
+    .forEach((p, i) => {
+      const l = p.toLowerCase();
+      if (l === 'two hands') out.push({ t: 'Two hands', rm: 1 });
+      else if (l === 'once per round') out.push({ t: 'Once per round', rm: 1 });
+      else out.push({ t: p[0].toUpperCase() + p.slice(1) });
+    });
+  const n = (own(R.NOTES, sk.n) || [''])[0] || '';
+  if (/Needs ammunition/.test(n)) out.push({ t: 'Needs ammo', rm: 1 });
+  if (/Once per round/.test(n) && !out.some((x) => x.t === 'Once per round')) out.push({ t: 'Once per round', rm: 1 });
+  if (/Reload after a Major Fail/.test(n)) out.push({ t: 'Reload after a Major Fail', rm: 1 });
+  if (sk.n === "Wrasslin'") out.push({ t: 'Target Held on a hit', rm: 1 });
+  if (sk.n === 'Noggin Nocker') out.push({ t: 'Lose 1 slot on a hit', rm: 1 });
+  if (info.kind === 'weapon' && !info.dmgStat) out.push({ t: 'No damage stat' });
+  if (info.kind === 'custom')
+    out.push({ t: info.unset ? 'Damage not set: see Edit' : 'GM-set damage', rm: info.unset ? 1 : 0 });
+  return out;
+}
+function chipHtml(c, sk, withAi) {
+  const info = P.attackInfo(c, sk);
+  return (
+    chipsFor(c, sk)
+      .map((x) => `<span class="ch${x.rm ? ' rm' : ''}" ${tid('attack-chip')}>${esc(x.t)}</span>`)
+      .join('') +
+    (withAi !== false && info && info.aiText
+      ? `<span class="ch ai" ${tid('attack-ai')}>${esc(info.aiText)}</span>`
+      : '')
+  );
+}
+// To hit = d20 + rank + stat mod [02 §6]; damage = base die + rank die + damage stat mod (B5-AC2)
+function attackText(c, sk) {
+  if (sk.n === 'Heal') return '1 mana · +2 slots · self only';
+  const info = P.attackInfo(c, sk);
+  if (!info) return '';
+  const hit = sk.rk + statModOf(c, sk.kind === 'Spell' ? 'INT' : sk.st);
+  if (info.kind === 'custom' && info.unset) return `d20 ${sg(hit)} · damage not set yet`;
+  const dm = info.dmgStat ? statModOf(c, info.dmgStat) : null;
+  const dmg = `${info.baseDie} + ${R.rankDie(sk.rk)}${dm !== null ? ' + ' + dm : ''}${info.dmgType ? ' ' + info.dmgType : ''}`;
+  return `d20 ${sg(hit)} · ${info.kind === 'spell' ? info.mana + ' mana · ' : ''}${dmg}`;
+}
+
+// ---------------------------------------------------------------- render
+function render() {
+  const fk = focusKey();
+  const c = cur();
+  if (ui.tab !== 'party' && ui.tab !== 'log' && !c) ui.tab = 'party';
+  html($('hdr'), headerHtml(c));
+  html($('banner'), bannerHtml(c));
+  html($('tabs'), tabsHtml(c));
+  html(
+    $('main'),
+    `<div class="view" ${tid('view-' + ui.tab)} id="view">${{ party: partyHtml, status: statusHtml, roll: rollHtml, log: logHtml, edit: editHtml }[ui.tab](c)}</div>`,
+  );
+  html($('sheet'), sheet && c ? sheetHtml(c) : '');
+  restoreFocus(fk);
+}
+function focusKey() {
+  const a = document.activeElement;
+  if (!a || !a.dataset || !a.dataset.testid) return null;
+  let s = null,
+    e = null;
+  try {
+    s = a.selectionStart;
+    e = a.selectionEnd;
+  } catch (x) {}
+  return { id: a.dataset.testid, name: a.dataset.name || a.closest('[data-name]')?.dataset.name || null, s, e };
+}
+function restoreFocus(k) {
+  if (!k) return;
+  const els = [...document.querySelectorAll(`[data-testid="${k.id}"]`)];
+  const el =
+    els.find((x) => !k.name || (x.dataset.name || x.closest('[data-name]')?.dataset.name) === k.name) || els[0];
+  if (!el) return;
+  try {
+    el.focus({ preventScroll: true });
+    if (k.s !== null && el.setSelectionRange) el.setSelectionRange(k.s, k.e);
+  } catch (x) {}
+}
+
+function headerHtml(c) {
+  return `<div class="in"><div class="r1"><h1 ${tid('app-title')}>${c ? esc(dname(c)) : 'Party'}</h1><span class="sv${saveFailed || conflict ? ' bad' : ''}" ${tid('save-state')}>${saveFailed || conflict ? 'Not saved!' : 'Saved ✓'}</span></div>
+  ${c ? `<div class="r1" ${tid('app-sub')}><small>#${esc(c.identity.no || '—')} · ${esc(c.identity.species || '—')} · ${esc(c.identity.size || '')}</small><small><b><span ${tid('status-level')}>Level ${c.state.level}</span> · <span ${tid('status-floor')}>Floor ${c.state.floor}</span></b></small></div>` : `<small>${recs.length} crawler${recs.length === 1 ? '' : 's'} on this device</small>`}</div>`;
+}
+function bannerHtml(c) {
+  let h = '';
+  if (saveFailed) {
+    h += `<div class="ban" role="alert" ${tid('save-banner')}><b>This device can't save</b><p class="sm">${storageBlocked ? "Storage is blocked here, so crawlers from earlier visits can't be read either. " : ''}Changes last only until this page closes.${c ? ` Copy ${esc(sname(c))}'s export code now and paste it back in Party next time.` : ''}</p>
+    ${c ? `<label class="vh" for="sbc">Export code</label><textarea id="sbc" readonly ${tid('save-banner-code')}>${esc(P.exportCode(c))}</textarea><div class="row"><button class="btn pri" data-act="banner-copy" ${tid('save-banner-copy')}>Copy export code</button></div>` : ''}</div>`;
+  }
+  if (conflict)
+    h += `<div class="ban" role="alert" ${tid('conflict-banner')}><b>Changed in another tab</b><p class="sm">${esc(conflict.name)} was changed or removed in another tab or window on this device. This tab's last change was not saved, so nothing was overwritten. Reload to see the latest.</p><div class="row"><button class="btn pri" data-act="conflict-reload" ${tid('conflict-reload')}>Reload</button></div></div>`;
+  if (loadNotes.length)
+    h += `<div class="ban" role="status" ${tid('load-notice')}><b>Some saved data was trimmed to fit</b><p class="sm">${loadNotes.map(esc).join('<br>')}</p><div class="row"><button class="btn" data-act="notice-ok" ${tid('load-notice-ok')}>OK</button></div></div>`;
+  if (loadProblems)
+    h += `<div class="ban" role="alert" ${tid('load-problem')}><b>${loadProblems} saved crawler${loadProblems === 1 ? '' : 's'} couldn't be read</b><p class="sm">They were left untouched on this device.</p></div>`;
+  return h;
+}
+function tabsHtml(c) {
+  const T = [
+    ['party', '☰', 'Party'],
+    ['status', '♥', 'Status'],
+    ['roll', '⬢', 'Roll'],
+    ['log', '≡', 'Log'],
+    ['edit', '✎', 'Edit'],
+  ];
+  return T.map(
+    ([k, i, l]) =>
+      `<button role="tab" aria-selected="${ui.tab === k}" data-act="tab" data-v="${k}" ${tid('tab-' + k)} ${!c && (k === 'status' || k === 'roll' || k === 'edit') ? 'disabled' : ''}><i aria-hidden="true">${i}</i>${l}</button>`,
+  ).join('');
+}
+
+// ---------------------------------------------------------------- 1 party and import (B1)
+function partyHtml(c) {
+  let h = '';
+  if (prompt) h += promptHtml();
+  h += `<div class="cols"><div class="col"><div class="h4"><h2>Party</h2><span class="sm mut">${recs.length} on this device</span></div>`;
+  if (!recs.length)
+    h += `<p class="msg gm" ${tid('party-empty')}>No crawlers on this device yet. Paste a code from the Crawler Intake builder below.</p>`;
+  h += `<div class="ls" ${tid('party-list')}>${recs
+    .map((r) => {
+      const d = P.derive(r),
+        st = r.state;
+      return `<button class="li" data-act="sel" data-id="${esc(r.id)}" aria-current="${r.id === ui.cur}" ${tid('party-row')}><div><b ${tid('party-row-name')}>${esc(dname(r))}</b><span class="sm mut" ${tid('party-row-meta')}>#${esc(r.identity.no || '—')} · ${esc(r.identity.species)} · Level ${st.level} · Floor ${st.floor}</span></div>
+    <div class="r"><span class="band ${d.band}" ${tid('party-row-band')}>${d.pct}%${st.dead ? ' · Dead' : dying(r) ? ' · Dying' : ''}</span><div class="sm num" ${tid('party-row-health')}>${d.slotsNow}/10 slots · ${st.mana}/${d.maxMana} mana</div></div></button>`;
+    })
+    .join('')}</div></div>`;
+  h += `<div class="col"><div class="h4"><h2>Add crawlers</h2></div>
+  <div class="fld"><label for="imp">Paste DCC5 or DCT1 codes</label><textarea class="inp${importMsg && importMsg.kind === 'error' ? ' err' : ''}" id="imp" data-live="importText" ${tid('import-code')} placeholder="DCC5.…" spellcheck="false" autocomplete="off">${esc(ui.importText)}</textarea><small class="mut sm">One or several, any order. Codes stay on this device.</small></div>
+  ${importMsg ? `<div class="msg${importMsg.kind === 'ok' ? ' okm' : ''}" data-kind="${importMsg.kind}" ${tid('import-msg')} role="status">${importMsg.html}</div>` : ''}
+  ${importMsg && importMsg.warn ? `<div class="msg gm" ${tid('import-warn')}><b>Unfinished in the builder</b>, added anyway: ${importMsg.warn.map(esc).join('<br>')}</div>` : ''}
+  <div class="row"><button class="btn pri grow" data-act="imp-add" ${tid('import-add')} ${prompt ? 'disabled' : ''}>Add to party</button><button class="btn" data-act="imp-clear" ${tid('import-clear')}>Clear box</button></div>
+  <p class="sm mut">After import the tracker owns the crawler: ranks, level and gear change in Edit, not the builder.</p></div></div>`;
+  return h;
+}
+function promptHtml() {
+  const q = prompt.q;
+  if (prompt.type === 'dup') {
+    const e = prompt.existing,
+      d = P.derive(e);
+    return `<div class="card gold" ${tid('dup-prompt')} role="group" aria-label="Duplicate crawler"><div class="h4"><h3>${esc(sname(e))} is already here</h3></div>
+    <p>This code is <b>${esc(dname(e))} #${esc(e.identity.no)}</b>, who is already on this device at ${d.slotsNow}/10 slots and ${e.state.mana}/${d.maxMana} mana.</p>
+    <ul class="u-list sm"><li><b>Replace</b>: start fresh from the code. Current health, mana, marks and edits here are lost (Undo can bring them back).</li><li><b>Keep</b>: ignore this code; the crawler stays as it is.</li></ul>
+    <div class="g2"><button class="btn" data-act="dup-replace" ${tid('dup-replace')}>Replace</button><button class="btn pri" data-act="dup-keep" ${tid('dup-keep')}>Keep existing</button></div></div>`;
+  }
+  const w = prompt.weapon,
+    sk = q.rec.skills.find((s) => s.n === w),
+    cw = prompt.cw;
+  const dieB = P.DICE_CHOICES.map(
+    (d) =>
+      `<button aria-pressed="${cw.die === d}" data-act="cw-die" data-v="${d}" ${tid('cw-die-' + d)}>${d.slice(1)}</button>`,
+  ).join('');
+  const stB = [
+    ['STR', 'STR'],
+    ['DEX', 'DEX'],
+    ['CON', 'CON'],
+    ['INT', 'INT'],
+    ['CHA', 'CHA'],
+    ['none', 'None'],
+  ]
+    .map(
+      ([v, l]) =>
+        `<button aria-pressed="${cw.stat === v}" data-act="cw-stat" data-v="${v}" ${tid('cw-stat-' + v)}>${l}</button>`,
+    )
+    .join('');
+  const rgB = [
+    ['Melee', 'melee'],
+    ['Ranged', 'ranged'],
+  ]
+    .map(
+      ([v, k]) =>
+        `<button aria-pressed="${cw.range === v}" data-act="cw-range" data-v="${v}" ${tid('cw-range-' + k)}>${v}</button>`,
+    )
+    .join('');
+  return `<div class="card" ${tid('cw-prompt')} role="group" aria-label="Custom weapon damage"><div class="h4"><h3>${esc(q.rec.identity.name)}'s weapon needs damage</h3></div>
+  <p class="sm">The builder said <b>${esc(w)}</b>: "GM sets the damage". Ask your GM once; you can change it later in Edit.</p>
+  <div class="fld"><span class="lbl">Damage die</span><div class="u-seg6 seg" ${tid('cw-die')}>${dieB}</div></div>
+  <div class="fld"><span class="lbl">Damage stat</span><div class="u-seg3 seg">${stB}</div></div>
+  <div class="fld"><span class="lbl">Melee or ranged</span><div class="seg">${rgB}</div></div>
+  <div class="work" ${tid('cw-preview')}>${esc(w)}: d20 + ${sk ? sk.rk : 3} + ${esc(sk && R.STATS.indexOf(sk.st) >= 0 ? sk.st : 'STR')} mod to hit · <b>${esc(cw.die)} + ${esc(R.rankDie(sk ? sk.rk : 3))}${cw.stat !== 'none' ? ' + ' + esc(cw.stat) + ' mod' : ''}</b></div>
+  <button class="btn pri" data-act="cw-confirm" ${tid('cw-confirm')}>Add ${esc(dname(q.rec))}</button></div>`;
+}
+function splitCodes(t) {
+  return String(t || '')
+    .split(/[\s,;]+/)
+    .map((x) => x.trim())
+    .filter(Boolean);
+}
+const MAX_PASTE = 200000;
+const maxFor = (code) => (code.indexOf('DCT1.') === 0 ? P.MAX_DCT1 : P.MAX_DCC5);
+const oversizeMsg = () => ({
+  kind: 'error',
+  html: `<b>Not added.</b> That paste is too long to be crawler codes (over ${MAX_PASTE.toLocaleString('en')} characters). The box was cleared. Nothing else changed.`,
+});
+function doImport() {
+  // Size limits first, before any decoding (lead fix round 1: a 2 MB paste froze the page)
+  if (ui.importText.length > MAX_PASTE || (ui.oversize && !ui.importText)) {
+    importMsg = oversizeMsg();
+    ui.importText = '';
+    return;
+  }
+  const codes = splitCodes(ui.importText);
+  const big = codes.map((x, i) => (x.length > maxFor(x) ? i + 1 : 0)).filter(Boolean);
+  if (big.length) {
+    importMsg = {
+      kind: 'error',
+      html: `<b>Not added.</b> ${big.map((n) => `Code ${n} is too long to be a crawler code (over ${maxFor(codes[n - 1]).toLocaleString('en')} characters).`).join(' ')} Nothing else changed.`,
+    };
+    return;
+  }
+  if (!codes.length) {
+    importMsg = { kind: 'error', html: 'Paste at least one code first. Nothing changed.' };
+    return;
+  }
+  const ok = [],
+    bad = [];
+  codes.forEach((code, i) => {
+    try {
+      let rec;
+      if (code.indexOf('DCC5.') !== 0 && code.indexOf('DCT1.') !== 0)
+        throw new Error(/^DC[CT]\d+\./.test(code) ? 'old' : 'unknown');
+      if (code.indexOf('DCT1.') === 0) {
+        rec = P.importExport(code);
+        rec.id = P.newId();
+      } else rec = P.fromCode(code, { id: P.newId() });
+      let warn = null;
+      // An unfinished crawler still imports, with the builder's own problem list as a warning (review R-B14)
+      if (code.indexOf('DCC5.') === 0) {
+        try {
+          const pr = R.problems(R.decode(code));
+          if (pr.length) warn = rec.identity.name + ': ' + pr.join(' ');
+        } catch (x) {}
+      }
+      ok.push({ rec, n: i + 1, warn });
+    } catch (e) {
+      const m = /^([A-Z]{2,4}\d+)\./.exec(code);
+      const why =
+        e.message === 'old'
+          ? `is an old ${m ? esc(m[1]) : ''} code. Ask its owner to open the builder and copy a fresh code (it starts DCC5.)`
+          : e.message === 'schema'
+            ? "comes from a newer tracker and can't be read here"
+            : e.message === 'unknown'
+              ? 'is not a crawler code (they start DCC5. or DCT1.)'
+              : 'is damaged (part of it is missing, changed or out of range). Copy it again';
+      bad.push(`Code ${i + 1} ${why}.`);
+    }
+  });
+  if (bad.length) {
+    importMsg = { kind: 'error', html: `<b>Not added.</b> ${bad.join(' ')} Nothing else changed.` };
+    return;
+  }
+  queue = ok;
+  ui.done = { added: 0, replaced: 0, kept: 0 };
+  next();
+}
+function next() {
+  while (queue.length) {
+    const q = queue[0];
+    if (!q.dupDone) {
+      const ex = recs.find((r) => P.sameCrawler(r, q.rec));
+      if (ex) {
+        prompt = { type: 'dup', q, existing: ex };
+        return;
+      }
+      q.dupDone = true;
+    }
+    const w = Object.keys(q.rec.attacks || {}).find((k) => !q.rec.attacks[k].die);
+    if (w) {
+      prompt = { type: 'cw', q, weapon: w, cw: { die: '1d6', stat: 'STR', range: 'Melee' } };
+      return;
+    }
+    if (q.replace) {
+      const old = recs.find((r) => r.id === q.replace);
+      q.rec.id = old.id;
+      commit(q.rec, 'Replace from code');
+      ui.done.replaced++;
+    } else {
+      recs.push(q.rec);
+      q.rec.updated = { at: new Date().toISOString(), by: 'this device' };
+      saveRec(q.rec);
+      logs[q.rec.id] = [];
+      ui.done.added++;
+    }
+    ui.cur = q.rec.id;
+    res = null;
+    if (q.warn) ui.done.warn = (ui.done.warn || []).concat(q.warn);
+    queue.shift();
+  }
+  prompt = null;
+  const d = ui.done,
+    parts = [];
+  if (d.added) parts.push(`Added ${d.added} crawler${d.added === 1 ? '' : 's'}`);
+  if (d.replaced) parts.push(`replaced ${d.replaced}`);
+  if (d.kept) parts.push(`kept ${d.kept} as ${d.kept === 1 ? 'it was' : 'they were'}`);
+  importMsg = { kind: 'ok', html: esc(parts.join(', ') || 'Nothing added') + '.', warn: d.warn || null };
+  if (d.added || d.replaced) ui.importText = '';
+  saveUi();
+}
+
+// ---------------------------------------------------------------- 2 status (B2, B3-AC4, B9, B13, B14-AC2, B19, B20)
+function healthHtml(c, d) {
+  const slots = [];
+  for (let i = 1; i <= 10; i++)
+    slots.push(
+      `<span class="${i <= d.slotsNow ? 'on' : 'off'}" data-on="${i <= d.slotsNow ? 1 : 0}" data-index="${i}" ${tid('health-slot')}><b>${d.slotValue}</b><i>${i * 10}%</i></span>`,
+    );
+  const bandWord = c.state.dead ? 'dead' : dying(c) ? 'dying' : d.band;
+  return `<div class="h4"><h2>Health Bar</h2></div>
+  <div class="hbl"><span><span class="big" ${tid('health-now')}>${d.healthNow}/${d.health}</span> <span class="mut sm">health</span></span><span class="num"><span ${tid('health-slots')}>${d.slotsNow} of 10 slots</span> <span class="band ${d.band}" ${tid('health-band')}>${d.pct}% · ${bandWord}</span></span></div>
+  <div class="hb ${d.band}" data-band="${d.band}" role="img" aria-label="Health Bar: ${d.slotsNow} of 10 slots, ${d.healthNow} of ${d.health} health, ${d.pct} percent, ${bandWord}" ${tid('health-bar')}>${slots.join('')}</div>
+  <div class="legend"><span><i class="u-bggrn"></i>green 100–70%</span><span><i class="u-bgyel"></i>yellow 60–40%</span><span><i class="u-bghred"></i>red 30–0%</span><span>▨ lost</span></div>`;
+}
+function statusHtml(c) {
+  const d = P.derive(c),
+    st = c.state,
+    mx = d.maxMana;
+  const manaDots =
+    mx <= 20
+      ? `<div class="mana" aria-hidden="true">${Array.from({ length: mx }, (_, i) => `<i class="${i < st.mana ? 'f' : ''}"></i>`).join('')}</div>`
+      : '';
+  const und = undos[c.id] || [],
+    last = und[und.length - 1];
+  let h = '';
+  if (st.dead)
+    h += `<div class="dying" role="status" ${tid('dead-banner')}><h2>Countdown over</h2><p>The Dying countdown reached 0: ${esc(sname(c))} is dead. The GM has the final word; Undo still works.</p></div>`;
+  else if (dying(c))
+    h += `<div class="dying" role="status" ${tid('dying-banner')}><h2>Dying</h2><div class="cd" ${tid('dying-count')}>${st.dying}</div><p>rounds left · countdown started at CON mod (${sg(d.mods.CON)})</p><div class="u-jc row"><button class="btn gold" data-act="dying-tick" ${tid('dying-tick')}>Clean Up tick<small>&nbsp;countdown −1</small></button></div></div>`;
+  h += `<div class="cols st-cols"><div class="col">${healthHtml(c, d)}
+  <div class="tiles">
+    <div class="tile"><small>Mana</small><b ${tid('mana-now')}>${st.mana}/${mx}</b>${manaDots}</div>
+    <div class="tile"><small>Evade</small><b ${tid('evade-value')}>d20 ${sg(d.evadeBonus)}</b><em ${tid('evade-detail')}>DEX ${sg(d.dexMod)} · Dodge ${d.dodge} · buffs ${st.evadeBuff}</em></div>
+    <div class="tile"><small>DR</small><b ${tid('dr-value')}>${st.dr}</b><em>every type</em></div>
+    <div class="tile wide"><div><small>AI Favor</small><div class="mut sm">Spend on a reroll or an extra action.</div></div><div class="mstp"><button aria-label="AI Favor minus 1" data-act="ai" data-d="-1" ${tid('ai-minus')} ${st.aiFavor <= 0 ? 'disabled' : ''}>−</button><b ${tid('ai-value')}>${st.aiFavor}</b><button aria-label="AI Favor plus 1" data-act="ai" data-d="1" ${tid('ai-plus')}>+</button></div></div>
+    ${st.floor >= 2 ? `<div class="tile wide" ${tid('pop-row')}><div><small>Popularity</small><div class="mut sm">Floor 2 and up.</div></div><div class="mstp"><button aria-label="Popularity minus 1" data-act="pop" data-d="-1" ${tid('pop-minus')} ${st.popularity <= 0 ? 'disabled' : ''}>−</button><b ${tid('pop-value')}>${st.popularity}</b><button aria-label="Popularity plus 1" data-act="pop" data-d="1" ${tid('pop-plus')}>+</button></div></div>` : ''}
+    <div class="tile wide${d.standing ? ' redb' : ''}"><div><small>Standing modifier</small><div class="sm"><b ${tid('standing-value')} class="u-fi">${d.standing ? sg(d.standing) : 'None'}</b> <span ${tid('standing-detail')}>${d.standingParts.map((p) => esc(sg(p.v) + ' ' + p.t)).join(' · ')}</span>${d.standing ? ' · every d20 roll' : ''}</div></div>${st.standing.v ? `<button class="btn" data-act="standing-clear" ${tid('standing-clear')}>Clear</button>` : `<button class="btn" data-act="tab" data-v="edit">Set</button>`}</div>
+  </div>
+  ${remindersHtml(c)}</div><div class="col">
+  ${
+    ui.injAsk === c.id
+      ? `<div class="card gold" ${tid('injury-prompt')} role="group" aria-label="Injuries after combat"><p><b>Combat is over. Start the injury penalties now?</b> ${esc(
+          st.reminders
+            .filter((x) => x.pen && !x.on)
+            .map((x) => x.t + ' ' + sg(x.pen))
+            .join(', '),
+        )} on every check.</p><div class="g2"><button class="btn red" data-act="inj-start" ${tid('injury-start')}>Yes, start them</button><button class="btn" data-act="inj-skip" ${tid('injury-skip')}>Not now</button></div></div>`
+      : ''
+  }
+  <div class="card"><div class="h4"><h3>Actions this round</h3><button class="tg" aria-pressed="${!!st.inCombat}" data-act="combat" ${tid('combat-toggle')}>In combat</button></div>
+    ${
+      cantAct(c)
+        ? `<div class="pips" aria-label="Actions locked"><span class="u-op35 pip"></span><span class="u-op35 pip"></span><span class="sm mut">actions locked</span></div><span class="vh" ${tid('action-pips')} data-left="${st.actions}"></span><span class="vh" ${tid('actions-left')}>${st.actions} of ${2 + (st.extraBought ? 1 : 0)} left</span>`
+        : `<div class="pips" aria-label="${st.actions} actions left" ${tid('action-pips')} data-left="${st.actions}">${Array.from({ length: Math.max(st.actions, 2 + (st.extraBought ? 1 : 0)) }, (_, i) => `<span class="pip${i < st.actions ? ' f' : ''}"></span>`).join('')}<span class="num" ${tid('actions-left')}>${st.actions} of ${2 + (st.extraBought ? 1 : 0)} left</span></div>`
+    }
+    <p class="sm mut">${st.inCombat ? 'Attacks, spells, Heal and the first Evade each round spend a pip.' : 'Switch on In combat and rolls spend pips for you.'}</p>
+    <div class="g2"><button class="btn" data-act="new-round" ${tid('new-round')}>New round</button><button class="btn col" data-act="extra" ${tid('extra-action')} ${st.aiFavor < 1 || st.extraBought || cantAct(c) ? 'disabled' : ''}>+1 action<small>costs 1 AI Favor, no attack</small></button></div></div>
+  <div class="qb">
+    <button class="btn red" data-act="open-damage" ${tid('open-damage')}>Take damage</button><button class="btn" data-act="open-heal" ${tid('open-heal')}>Heal</button><button class="btn" data-act="open-rest" ${tid('open-rest')}>Rest</button>
+    <button class="btn" data-act="open-evade" ${tid('open-evade')} ${cantAct(c) ? 'disabled' : ''}>Evade<small>d20 ${sg(d.evadeBonus)}</small></button><button class="btn col" data-act="undo" ${tid('undo')} ${last ? '' : 'disabled'}>Undo<small ${tid('undo-label')}>${last ? esc(last.label) : 'nothing yet'}</small></button><button class="btn" data-act="open-roll" ${tid('open-roll')} ${cantAct(c) ? 'disabled' : ''}>Roll…</button>
+  </div>
+  ${cantAct(c) ? `<div class="card warn" ${tid('cant-act')}><div class="h4"><h3>Can't act</h3></div><p class="sm">A Dying crawler can't roll or spend actions. Heal is self only, so ${esc(sname(c))} can't cast it now. Any healing ends Dying: an amount healed here, an ally's healing, or an item the GM hands out.</p></div>` : ''}
+  <div class="h4"><h2>Attacks</h2></div>
+  <div class="ls">${c.skills
+    .filter((s) => s.kind === 'Attack' || s.kind === 'Spell')
+    .map((s) => {
+      const heal = s.n === 'Heal';
+      const healBlock = heal ? healBlockReason(c) : '';
+      return `<div class="li" ${tid('attack-row')} data-name="${esc(s.n)}"><div><b>${esc(s.n)} <span class="mut sm">${s.kind === 'Spell' ? 'spell, ' : ''}rank ${s.rk}</span></b><span class="num sm">${esc(attackText(c, s))}</span><div class="chips">${chipHtml(c, s)}</div>${healBlock ? `<span class="sm mut">${esc(healBlock)}</span>` : ''}</div>
+    ${heal ? `<button class="btn gold" data-act="cast-heal" ${tid('status-cast-heal')} ${healBlock ? 'disabled' : ''}>Cast</button>` : `<button class="btn gold" data-act="attack-roll" data-name="${esc(s.n)}" ${tid('attack-roll')} ${cantAct(c) ? 'disabled' : ''}>${s.kind === 'Spell' ? 'Cast' : 'Roll'}</button>`}</div>`;
+    })
+    .join('')}</div>
+  <p class="sm mut">Skills and stat checks: Roll tab. ${c.skills.length} skills, ${c.skills.filter((s) => s.tick).length} ticked.</p>
+  </div></div>`;
+  return h;
+}
+function remindersHtml(c) {
+  const st = c.state;
+  const opts = [
+    'Minor Injury',
+    'Major Injury',
+    'Long-Term Minor Injury',
+    'Long-Term Major Injury',
+    'Fatigued',
+    'Held',
+    'Other…',
+  ];
+  return `<div class="card rem-card"><div class="h4"><h3>Reminders</h3><span class="sm mut">${st.untried.length ? 'Tried untrained: ' + esc(st.untried.join(', ')) : ''}</span></div>
+  <div class="ls" ${tid('reminders')}>${st.reminders.length ? st.reminders.map((r, i) => `<div class="li" ${tid('reminder')} data-name="${esc(r.t)}"><div><b>${esc(r.t)}</b>${r.pen ? `<span class="sm mut">${sg(r.pen)} on checks${r.on ? '' : ' (not yet: after combat)'}</span>` : ''}</div><div class="row">${r.pen ? `<button class="btn" aria-pressed="${r.on}" data-act="rem-toggle" data-i="${i}" ${tid('reminder-toggle')}>${r.on ? 'Penalty on' : 'Start penalty'}</button>` : ''}<button class="btn" aria-label="Clear ${esc(r.t)}" data-act="rem-clear" data-i="${i}" ${tid('reminder-clear')}>✕</button></div></div>`).join('') : '<p class="sm mut">None. Injuries, Held and other notes go here; the app reminds and never blocks.</p>'}</div>
+  <div class="g2"><label class="vh" for="rk">Reminder</label><select class="inp" id="rk" data-live="rem.kind" ${tid('reminder-add-kind')}>${opts.map((o) => `<option${ui.rem.kind === o ? ' selected' : ''}>${o}</option>`).join('')}</select>
+  <button class="btn" data-act="rem-add" ${tid('reminder-add')}>Add reminder</button></div>
+  ${ui.rem.kind === 'Other…' ? `<label class="vh" for="rt">Reminder text</label><input class="inp" id="rt" data-live="rem.text" ${tid('reminder-add-text')} value="${esc(ui.rem.text)}" maxlength="120" placeholder="e.g. Advantage on next attack vs that mob">` : ''}</div>`;
+}
+function healBlockReason(c) {
+  if (cantAct(c)) return "Heal is self only: a Dying crawler can't cast it.";
+  if (c.state.mana < 1) return `Needs 1 mana. ${sname(c)} has 0 of ${P.derive(c).maxMana}.`;
+  return '';
+}
+function spendPip(r, note) {
+  if (!r.state.inCombat) return '';
+  if (r.state.actions > 0) {
+    r.state.actions--;
+    return '';
+  }
+  return 'No actions left this round (not blocked).';
+}
+// Heal [02 §4]: 1 mana, self only, 2 slots, Interrupt; no roll, no tick (mockup Q11)
+function castHeal() {
+  const c = cur();
+  if (!c) return;
+  const why = healBlockReason(c);
+  if (why) {
+    toast(why);
+    return;
+  }
+  let r = P.spendMana(c, 1);
+  r = P.heal(r, 2);
+  const n = spendPip(r);
+  commit(r, 'Cast Heal: −1 mana, +2 slots');
+  ui.healMsg = `Cast Heal: −1 mana, +2 slots → ${P.derive(r).slotsNow}/10 · ${r.state.mana}/${P.derive(r).maxMana} mana`;
+  toast(ui.healMsg + (n ? ' · ' + n : ''));
+}
+
+// ---------------------------------------------------------------- 3 roll (B5-B9, B13, B14, B16, B18)
+function rollOptions(c) {
+  const k = rs.kind;
+  if (k === 'attack') return c.skills.filter((s) => s.kind === 'Attack').map((s) => ({ name: s.n, sk: s }));
+  if (k === 'spell')
+    return c.skills.filter((s) => s.kind === 'Spell' && s.n !== 'Heal').map((s) => ({ name: s.n, sk: s }));
+  if (k === 'skill')
+    return c.skills.filter((s) => s.kind === 'Utility' || s.kind === 'Passive').map((s) => ({ name: s.n, sk: s }));
+  if (k === 'stat') return R.STATS.map((t) => ({ name: t, label: R.STAT_NAMES[t] + ' check' }));
+  return [{ name: 'Evade', label: 'Evade' }];
+}
+function untrainedList(c) {
+  const have = new Set(c.skills.map((s) => s.n.toLowerCase()));
+  const animal = c.identity.animal;
+  const ok = (n) => !have.has(n.toLowerCase()) && (animal || R.ANIMAL_ONLY.indexOf(n) < 0);
+  if (rs.kind === 'attack') return R.SKILL_NAMES.filter((n) => R.SKILLS[n][3] && ok(n));
+  if (rs.kind === 'skill') return R.SKILL_NAMES.filter((n) => !R.SKILLS[n][3] && ok(n));
+  if (rs.kind === 'spell') return R.SPELL_NAMES.filter(ok);
+  return [];
+}
+// The thing about to be rolled, with every number the roll needs
+function subject(c) {
+  const d = P.derive(c),
+    k = rs.kind;
+  const opts = rollOptions(c);
+  if (rs.untr && (k === 'attack' || k === 'skill' || k === 'spell')) {
+    const n = rs.untr;
+    if (k === 'spell')
+      return {
+        kind: k,
+        name: n,
+        title: n,
+        untrained: true,
+        blocked: "Spells can't be used untrained (a scroll still works: ask the GM).",
+      };
+    const b = own(R.SKILLS, n);
+    if (!b) return null;
+    if (b[1] === 'Passive' || b[0] === '—')
+      return { kind: k, name: n, title: n, untrained: true, blocked: "Passive skills can't be used untrained." };
+    const sm = statModOf(c, b[0]);
+    return {
+      kind: k,
+      name: n,
+      title: n + ' (untrained)',
+      untrained: true,
+      statKey: b[0],
+      statMod: sm,
+      rank: 0,
+      isAttack: k === 'attack',
+      terms: [[sm, b[0]]],
+    };
+  }
+  let o = opts.find((x) => x.name === rs.name) || opts[0];
+  if (!o) return null;
+  if (k === 'stat') {
+    const sm = statModOf(c, o.name);
+    return {
+      kind: k,
+      name: o.name,
+      title: R.STAT_NAMES[o.name] + ' check',
+      statKey: o.name,
+      statMod: sm,
+      rank: 0,
+      terms: [[sm, o.name]],
+    };
+  }
+  if (k === 'evade')
+    return {
+      kind: k,
+      name: 'Evade',
+      title: 'Evade',
+      statMod: d.evadeBonus,
+      rank: 0,
+      terms: [
+        [d.dexMod, 'DEX'],
+        [d.dodge, 'Dodge'],
+        [c.state.evadeBuff, 'buffs'],
+      ],
+    };
+  const sk = o.sk,
+    info = P.attackInfo(c, sk);
+  const stKey = sk.kind === 'Spell' ? 'INT' : sk.st;
+  const sm = statModOf(c, stKey);
+  // A skill at Rank 0 has no ranks: it is untrained [01 §3] (review R-B6)
+  if (sk.rk === 0) {
+    if (sk.kind === 'Spell')
+      return {
+        kind: k,
+        name: sk.n,
+        title: sk.n,
+        sk,
+        untrained: true,
+        blocked: "Rank 0: spells can't be used untrained (a scroll still works: ask the GM).",
+      };
+    if (sk.kind === 'Passive' || R.STATS.indexOf(stKey) < 0)
+      return {
+        kind: k,
+        name: sk.n,
+        title: sk.n,
+        sk,
+        untrained: true,
+        blocked: "Rank 0: Passive skills can't be used untrained.",
+      };
+    return {
+      kind: k,
+      name: sk.n,
+      title: sk.n + ' (untrained, rank 0)',
+      sk,
+      info,
+      untrained: true,
+      statKey: stKey,
+      statMod: sm,
+      rank: 0,
+      isAttack: k === 'attack',
+      terms: [[sm, stKey]],
+    };
+  }
+  const out = {
+    kind: k,
+    name: sk.n,
+    title: sk.n,
+    sk,
+    info,
+    statKey: stKey,
+    statMod: sm,
+    rank: sk.rk,
+    isAttack: k === 'attack' || k === 'spell',
+    terms: [
+      [sk.rk, 'rank'],
+      [sm, R.STATS.indexOf(stKey) >= 0 ? stKey : ''],
+    ],
+  };
+  if (k === 'spell' && info) {
+    out.mana = info.mana;
+    out.isSpell = true;
+    if (c.state.mana < info.mana)
+      out.blocked = `Needs ${info.mana} mana. ${sname(c)} has ${c.state.mana} of ${d.maxMana}.`;
+  }
+  return out;
+}
+function termText(terms, mod, standing) {
+  let t = terms.filter(([v, l]) => v && l !== undefined).map(([v, l]) => `${sgs(v)}${l ? ' ' + l : ''}`);
+  if (mod) t.push(`${sgs(mod)} mod`);
+  if (standing) t.push(`${sgs(standing)} standing`);
+  return t.join(' ');
+}
+function rollHtml(c) {
+  const d = P.derive(c);
+  const sj = subject(c);
+  let setup = `<div class="panel-h"><h2>Roll</h2><span class="sv">${esc(sname(c))} · ${c.state.actions} action${c.state.actions === 1 ? '' : 's'} left</span></div>`;
+  const K = [
+    ['attack', 'Attack'],
+    ['spell', 'Spell'],
+    ['skill', 'Skill'],
+    ['stat', 'Stat'],
+    ['evade', 'Evade'],
+  ];
+  setup += `<div class="seg" role="group" aria-label="What to roll">${K.map(([k, l]) => `<button aria-pressed="${rs.kind === k}" data-act="roll-kind" data-v="${k}" ${tid('roll-kind-' + k)}>${l}</button>`).join('')}</div>`;
+  const opts = rollOptions(c);
+  const curName = rs.untr ? null : sj ? sj.name : null;
+  setup += `<div class="ls">${
+    opts
+      .map((o) => {
+        let bonus = '',
+          sub = '',
+          chips = '';
+        if (o.sk) {
+          const stKey = o.sk.kind === 'Spell' ? 'INT' : o.sk.st,
+            sm = statModOf(c, stKey);
+          bonus = sg(o.sk.rk + sm);
+          sub = `d20 + ${o.sk.rk} rank${R.STATS.indexOf(stKey) >= 0 ? ' + ' + sm + ' ' + stKey : ''}${o.sk.kind === 'Passive' ? ' · Passive' : ''}`;
+          if (rs.kind === 'attack' || rs.kind === 'spell') {
+            sub += ' · ' + attackText(c, o.sk).split(' · ').slice(1).join(' · ');
+            chips = `<div class="chips">${chipHtml(c, o.sk)}</div>`;
+          }
+        } else if (rs.kind === 'stat') {
+          const sm = statModOf(c, o.name);
+          bonus = sg(sm);
+          sub = `d20 + ${sm} ${o.name}`;
+        } else {
+          bonus = sg(d.evadeBonus);
+          sub = `d20 + DEX ${sg(d.dexMod)}${d.dodge ? ' + Dodge ' + d.dodge : ''}${c.state.evadeBuff ? ' + buffs ' + c.state.evadeBuff : ''} · covers every attack this round, one roll each`;
+        }
+        return `<button class="li" aria-pressed="${curName === o.name}" data-act="roll-opt" data-name="${esc(o.name)}" ${tid('roll-option')}><div><b>${esc(o.label || o.name)}${o.sk && o.sk.tick ? ' <span class="sm mut">✓ ticked</span>' : ''}</b><span class="sm num mut">${esc(sub)}</span>${chips}</div><span class="r num">${bonus}</span></button>`;
+      })
+      .join('') || '<p class="sm mut">Nothing of this kind on the sheet.</p>'
+  }</div>`;
+  if (rs.kind === 'spell') {
+    const hb = healBlockReason(c);
+    setup += `<div class="li"><div><b>Heal <span class="mut sm">spell, rank 1</span></b><span class="sm">1 mana → +2 slots · self only · Interrupt · no roll</span>${hb ? `<span class="sm mut">${esc(hb)}</span>` : ''}</div><button class="btn gold" data-act="cast-heal" ${tid('cast-heal')} ${hb ? 'disabled' : ''}>Cast</button></div>`;
+  }
+  const ul = untrainedList(c);
+  if (ul.length)
+    setup += `<div class="fld"><label for="up">Something not on my sheet…</label><select class="inp" id="up" data-change="untr" ${tid('untrained-pick')}><option value="">${rs.kind === 'spell' ? 'Pick a spell' : 'Pick a skill'} (untrained: Disadvantage, stat mod only)</option>${ul.map((n) => `<option${rs.untr === n ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select></div>`;
+  if (sj && sj.blocked)
+    setup += `<div class="card warn"><div class="h4"><h3>Blocked</h3></div><p class="sm" ${tid('roll-blocked')}>${esc(sj.blocked)}</p></div>`;
+  const tgt = rs.target === '' ? null : toInt(rs.target, null);
+  setup += `<div class="g2"><button class="tg" aria-pressed="${rs.adv}" data-act="roll-adv" ${tid('roll-adv')}>Advantage</button><button class="tg" aria-pressed="${rs.dis}" data-act="roll-dis" ${tid('roll-dis')}>Disadvantage</button></div>
+  <p class="u-mtn6 sm mut">Both on cancel out to a plain d20.${sj && sj.untrained ? ' Untrained adds a Disadvantage.' : ''}</p>
+  <div class="g2"><div class="fld"><label for="rm">Modifier this roll</label><div class="stp"><button aria-label="Modifier minus 1" data-act="roll-mod" data-d="-1" ${tid('roll-mod-minus')}>−</button><input id="rm" inputmode="numeric" data-live="rs.mod" ${tid('roll-mod')} value="${esc(rs.mod)}"><button aria-label="Modifier plus 1" data-act="roll-mod" data-d="1" ${tid('roll-mod-plus')}>+</button></div></div>
+  <div class="fld"><span class="lbl">Standing</span><div class="inp num u-flexc${d.standing ? ' u-bred' : ''}" ${tid('roll-standing')}>${d.standing ? esc(sg(d.standing)) : 'None'}</div><small class="sm mut">${d.standingParts.length ? esc(d.standingParts.map((p) => p.t).join(', ')) + ' · every d20' : 'from Status'}</small></div></div>
+  <div class="fld"><label for="rt2">Target (optional)</label><input class="inp" id="rt2" inputmode="numeric" data-live="rs.target" ${tid('roll-target')} value="${esc(rs.target)}" placeholder="Blank: the GM calls the degree">
+  <div class="chips"><button class="ch" data-act="diff" data-v="stat" ${tid('diff-stat')}>Stat ${P.difficulty('stat', c.state.floor)}</button><button class="ch" data-act="diff" data-v="unopposed" ${tid('diff-unopposed')}>Unopposed ${P.difficulty('unopposed', c.state.floor)}</button><button class="ch" data-act="diff" data-v="opposed" ${tid('diff-opposed')}>Opposed ${10 + c.state.floor} + mod</button>
+  <label class="sm" for="om">mod</label><input class="u-w45 inp" id="om" inputmode="numeric" data-live="rs.opp" ${tid('roll-opp-mod')} value="${esc(rs.opp)}"></div></div>
+  <div class="fld"><span class="lbl">Dice</span><div class="seg"><button aria-pressed="${!rs.typed}" data-act="dice" data-v="app" ${tid('dice-app')}>App rolls</button><button aria-pressed="${rs.typed}" data-act="dice" data-v="typed" ${tid('dice-typed')}>Type my own die</button></div></div>`;
+  const mode = rollMode(sj);
+  const typedOpen = res && res.cid === c.id && res.typedMode;
+  if (rs.typed && typedOpen)
+    setup += `<p class="sm mut">Typed dice for the next roll: tap Done on the result first.</p>`;
+  if (rs.typed && !typedOpen)
+    setup += `<div class="g2"><div class="fld"><label for="t1">d20 rolled</label><input class="inp num${rs.err ? ' err' : ''}" id="t1" inputmode="numeric" data-live="rs.t1" ${tid('typed-d20-1')} value="${esc(rs.t1)}"></div>${mode !== 'normal' ? `<div class="fld"><label for="t2">second d20</label><input class="inp num${rs.err ? ' err' : ''}" id="t2" inputmode="numeric" data-live="rs.t2" ${tid('typed-d20-2')} value="${esc(rs.t2)}"></div>` : ''}</div>`;
+  if (rs.err) setup += `<div class="msg" ${tid('typed-error')} role="alert">${esc(rs.err)}</div>`;
+  if (cantAct(c))
+    setup += `<div class="card warn" ${tid('roll-blocked-dying')}><p class="sm"><b>A Dying crawler can't roll or spend actions.</b> Heal them first (Status → Heal).</p></div>`;
+  else if (sj) {
+    const mod = toInt(rs.mod, 0),
+      b = sj.rank + sj.statMod;
+    const extra = [
+      mod ? sg(mod) + ' mod' : '',
+      d.standing ? sg(d.standing) + ' standing' : '',
+      mode === 'adv' ? 'Advantage' : mode === 'dis' ? 'Disadvantage' : '',
+    ]
+      .filter(Boolean)
+      .join(' ');
+    setup += `<button class="btn gold roll" data-act="roll-go" ${tid('roll-go')} ${sj.blocked ? 'disabled' : ''}>${sj.isSpell ? `Cast ${esc(sj.name)} (${sj.mana} mana)` : `Roll d20 ${sg(b)}`}<small id="rgx">${esc(extra || (tgt !== null ? 'target ' + tgt : 'no extras'))}</small></button>`;
+  }
+  if (rs.note) setup += `<p class="msg gm" ${tid('roll-note')}>${esc(rs.note)}</p>`;
+  const result = res && res.cid === c.id ? resultHtml(c) : '';
+  return `<div class="cols roll-cols"><div class="col">${setup}</div><div class="col res-col">${result || '<p class="sm mut">Pick what to roll, set Advantage, Disadvantage and a modifier, then roll (or type a physical die). With no target the GM calls the degree and you tap it.</p>'}</div></div>`;
+}
+function rollMode(sj) {
+  const dis = rs.dis || !!(sj && sj.untrained);
+  return rs.adv && !dis ? 'adv' : dis && !rs.adv ? 'dis' : 'normal';
+}
+const D20MSG = 'A d20 shows 1 to 20. Check the die and type it again.';
+function typedD20(sj, forceMode) {
+  const mode = forceMode || rollMode(sj),
+    vals = [rs.t1].concat(mode !== 'normal' ? [rs.t2] : []).map((v) => (String(v).trim() === '' ? NaN : Number(v)));
+  if (!P.validateTyped(vals, 20)) throw new Error('typed');
+  return vals;
+}
+function doRoll() {
+  const c = cur();
+  if (!c || cantAct(c)) return;
+  const sj = subject(c);
+  if (!sj || sj.blocked) return;
+  const d = P.derive(c);
+  let typed = null;
+  rs.err = '';
+  rs.note = '';
+  if (rs.typed) {
+    try {
+      typed = typedD20(sj);
+    } catch (e) {
+      rs.err = D20MSG;
+      return;
+    }
+  }
+  const mod = clamp(toInt(rs.mod, 0), -99, 99);
+  let chk;
+  try {
+    chk = P.check({
+      rank: sj.rank,
+      statMod: sj.statMod,
+      mod,
+      standing: d.standing,
+      adv: rs.adv,
+      dis: rs.dis,
+      untrained: !!sj.untrained,
+      rng: rnd,
+      typed,
+    });
+  } catch (e) {
+    rs.err = D20MSG;
+    return;
+  }
+  let r = clone(c),
+    label = 'Roll: ' + sj.title,
+    ticked = null,
+    untr = null,
+    note = '';
+  if (sj.isSpell) {
+    r = P.spendMana(r, sj.mana);
+    label = `Cast ${sj.name}: −${sj.mana} mana`;
+  }
+  if (sj.kind === 'attack' || sj.kind === 'spell') note = spendPip(r);
+  if (sj.kind === 'evade' && !r.state.evaded) {
+    note = spendPip(r);
+    if (r.state.inCombat) r.state.evaded = true;
+  }
+  // Advancement tick [02 §8]: any check with a skill on the sheet; never Passive skills or Heal (B7-AC1)
+  if (sj.sk && !sj.untrained && sj.sk.kind !== 'Passive' && sj.sk.n !== 'Heal') {
+    const s = r.skills.find((x) => x.n === sj.sk.n);
+    if (s && !s.tick) {
+      s.tick = true;
+    }
+    ticked = sj.sk.n;
+  }
+  // Tried untrained, Floors 1-2 [01 §3] (B7-AC2): a de-duplicated, capped set
+  if (sj.untrained && !sj.sk) {
+    r = P.addUntried(r, sj.name);
+    untr = sj.name;
+  }
+  if (JSON.stringify(r.state) !== JSON.stringify(c.state) || JSON.stringify(r.skills) !== JSON.stringify(c.skills))
+    commit(r, label);
+  rs.note = note;
+  const target = rs.target === '' ? null : toInt(rs.target, null);
+  const terms = termText(sj.terms, mod, d.standing);
+  // The per-roll modifier resets after every roll (the standing modifier is the persistent one); typed values are cleared (R-B4)
+  rs.mod = '0';
+  rs.t1 = '';
+  rs.t2 = '';
+  rs.r1 = '';
+  rs.r2 = '';
+  rs.rerr = '';
+  res = {
+    cid: c.id,
+    sj: {
+      kind: sj.kind,
+      name: sj.name,
+      title: sj.title,
+      untrained: !!sj.untrained,
+      isAttack: !!sj.isAttack,
+      isSpell: !!sj.isSpell,
+      rank: sj.rank,
+      statMod: sj.statMod,
+      terms: sj.terms,
+      skn: sj.sk ? sj.sk.n : null,
+    },
+    chk,
+    mod,
+    standing: d.standing,
+    target,
+    typed: !!typed,
+    typedMode: !!rs.typed,
+    rerolled: false,
+    first: null,
+    ticked,
+    untr,
+    degree: null,
+    dmg: null,
+    dmgLog: null,
+    dmgTyping: false,
+    dmgErr: '',
+    noggin: null,
+    advRem: false,
+    terms,
+  };
+  autoDegree();
+  const e = addLog(c.id, {
+    who: sname(c),
+    what: sj.title,
+    kind: 'd20',
+    mode: chk.roll.mode,
+    dice: chk.roll.dice,
+    kept: chk.roll.kept,
+    first: null,
+    terms,
+    total: chk.total,
+    degree: res.degree ? P.degreeLabel(res.degree) : '',
+    typed: !!typed,
+    reroll: false,
+    mod,
+  });
+  res.logId = e.id;
+  if (res.degree) afterDegree();
+}
+function autoDegree() {
+  const n = res.chk.natural;
+  if (n === 20) res.degree = 'crit';
+  else if (n === 1) res.degree = 'critfail';
+  else if (res.target !== null) res.degree = P.degree(res.chk.total, res.target, n);
+  else res.degree = null;
+}
+// Degree chosen (tapped or by target): drive damage (B6-AC3, B5-AC3)
+function afterDegree() {
+  const c = cur();
+  if (!c || !res) return;
+  updLog(c.id, res.logId, { degree: res.degree ? P.degreeLabel(res.degree) : '' });
+  if (!res.sj.isAttack) return;
+  if (P.isHit(res.degree)) {
+    if (!res.dmg) {
+      const sp = dmgSpec(c);
+      if (res.typedMode && sp && !sp.untrained && !sp.unset) {
+        res.dmg = { pending: true, spec: sp, parts: [] };
+        res.dmgTyping = true;
+        res.dmgErr = '';
+      } else rollDamage(c, null);
+    } else if (res.dmg.pending) {
+      res.dmg.spec = dmgSpec(c) || res.dmg.spec;
+    } else recomputeDamage(c);
+  } else if (res.dmg) {
+    if (res.dmgLog) dropLog(c.id, res.dmgLog);
+    res.dmg = null;
+    res.dmgLog = null;
+    res.noggin = null;
+    res.dmgTyping = false;
+  }
+}
+// The damage dice a hit needs: base die (count doubled on a natural 20) and the rank die; flat parts need no die
+function dieSlots(sp, crit) {
+  const out = [],
+    b = parseDie(sp.baseDie),
+    r = parseDie(sp.rankDie);
+  if (b.sides) out.push({ label: 'base', sides: b.sides, count: b.n * (crit ? 2 : 1) });
+  if (r.sides) out.push({ label: 'rank', sides: r.sides, count: r.n });
+  return out;
+}
+function dmgSpec(c) {
+  const sj = res.sj;
+  if (sj.untrained) return { untrained: true, statMod: statModOf(c, 'STR'), label: 'STR' };
+  const sk = c.skills.find((s) => s.n === sj.skn);
+  if (!sk) return null;
+  const info = P.attackInfo(c, sk);
+  if (!info) return null;
+  if (info.kind === 'custom' && info.unset) return { unset: true };
+  return {
+    baseDie: info.baseDie,
+    rankDie: R.rankDie(sk.rk),
+    statMod: info.dmgStat ? statModOf(c, info.dmgStat) : 0,
+    label: info.dmgStat || '',
+    dmgType: info.dmgType,
+  };
+}
+function rollDamage(c, typed) {
+  const sp = dmgSpec(c);
+  if (!sp) return;
+  if (sp.unset) {
+    res.dmg = { unset: true };
+    return;
+  }
+  const o = Object.assign({}, sp, {
+    crit: res.degree === 'crit',
+    amazing: res.degree === 'amazing',
+    floor: c.state.floor,
+    rng: rnd,
+    typed: typed || undefined,
+  });
+  const dm = P.damage(o);
+  res.dmg = Object.assign(dm, { spec: sp, typed: !!typed });
+  res.noggin = res.sj.skn === 'Noggin Nocker' ? 'ask' : null;
+  const e = addLog(c.id, {
+    who: sname(c),
+    what: res.sj.title.replace(/ \(untrained.*\)$/, '') + ' damage',
+    kind: 'damage',
+    mode: '',
+    dice: [],
+    kept: null,
+    first: null,
+    terms: dmgTerms(res.dmg, c),
+    total: dm.total,
+    degree: '',
+    typed: !!typed,
+    reroll: false,
+  });
+  res.dmgLog = e.id;
+}
+function recomputeDamage(c) {
+  const dm = res.dmg;
+  if (!dm || dm.unset || dm.pending) return;
+  const sp = dm.spec;
+  const typed = dm.untrained
+    ? undefined
+    : {
+        base: (dm.parts.find((p) => p.label === 'base') || { rolls: undefined }).rolls,
+        rank: (dm.parts.find((p) => p.label === 'rank') || { rolls: undefined }).rolls,
+      };
+  if (typed) {
+    if (!typed.base || !typed.base.length) delete typed.base;
+    if (!typed.rank || !typed.rank.length) delete typed.rank;
+  }
+  const nd = P.damage(
+    Object.assign({}, sp, {
+      crit: res.degree === 'crit',
+      amazing: res.degree === 'amazing',
+      floor: c.state.floor,
+      typed,
+    }),
+  );
+  res.dmg = Object.assign(nd, { spec: sp, typed: dm.typed });
+  updLog(c.id, res.dmgLog, { terms: dmgTerms(res.dmg, c), total: nd.total });
+}
+function dmgTerms(dm, c) {
+  if (dm.untrained)
+    return `untrained: 1 ${sgs(dm.spec.statMod)} STR${dm.floorAdded ? ' + ' + dm.floorAdded + ' Floor' : ''}, no die`;
+  const t = dm.parts
+    .map((p) => (p.rolls.length ? `${p.die.replace(/^1d/, 'd')} [${p.rolls.join(', ')}]` : `${p.die} ${p.label}`))
+    .join(' + ');
+  return (
+    t +
+    (dm.spec.statMod || dm.spec.label ? ` ${sgs(dm.spec.statMod)} ${dm.spec.label || 'mod'}` : '') +
+    (dm.floorAdded ? ` + ${dm.floorAdded} Floor` : '')
+  );
+}
+function aiReroll() {
+  const c = cur();
+  if (!c || !res || res.cid !== c.id) return;
+  if (res.rerolled || c.state.aiFavor < 1 || res.chk.natural === 1 || cantAct(c)) return;
+  let typed = null;
+  rs.rerr = '';
+  const mode = res.chk.roll.mode;
+  // Typed mode asks for the NEW die (both dice with Adv/Dis) before the Favor is spent (review R-B4)
+  if (res.typedMode) {
+    const vals = [rs.r1]
+      .concat(mode !== 'normal' ? [rs.r2] : [])
+      .map((v) => (String(v).trim() === '' ? NaN : Number(v)));
+    if (!P.validateTyped(vals, 20)) {
+      rs.rerr = mode !== 'normal' ? 'Type both new d20s (1 to 20) first.' : 'Type the new d20 (1 to 20) first.';
+      return;
+    }
+    typed = vals;
+  }
+  // AI Favor reroll [01 §6]: once per check, not on a natural 1; with Adv/Dis the whole roll is rerolled and kept the same way (GM ruling)
+  const chk = P.check({
+    rank: res.sj.rank,
+    statMod: res.sj.statMod,
+    mod: res.mod,
+    standing: res.standing,
+    adv: mode === 'adv',
+    dis: mode === 'dis',
+    rng: rnd,
+    typed,
+  });
+  chk.untrained = res.sj.untrained;
+  const r = clone(c);
+  r.state.aiFavor--;
+  commit(r, 'AI Favor reroll');
+  res.first = res.chk.roll;
+  res.chk = chk;
+  res.rerolled = true;
+  res.typed = res.typed || !!typed;
+  if (res.dmgLog) dropLog(c.id, res.dmgLog);
+  res.dmg = null;
+  res.dmgLog = null;
+  res.noggin = null;
+  res.dmgTyping = false;
+  rs.r1 = '';
+  rs.r2 = '';
+  autoDegree();
+  updLog(c.id, res.logId, {
+    first: res.first.dice,
+    firstKept: res.first.kept,
+    mode: chk.roll.mode,
+    dice: chk.roll.dice,
+    kept: chk.roll.kept,
+    total: chk.total,
+    reroll: true,
+    typed: res.typed,
+    degree: res.degree ? P.degreeLabel(res.degree) : '',
+  });
+  if (res.degree) afterDegree();
+}
+function d20Faces(roll, small) {
+  const keptIdx =
+    roll.dice.length > 1
+      ? roll.mode === 'adv'
+        ? roll.dice.indexOf(Math.max.apply(null, roll.dice))
+        : roll.dice.indexOf(Math.min.apply(null, roll.dice))
+      : 0;
+  return roll.dice
+    .map(
+      (v, i) =>
+        `<span class="d20${v === 20 && i === keptIdx ? ' n20' : ''}" data-kept="${i === keptIdx ? 1 : 0}" ${small ? '' : tid('result-d20')}>${v}</span>`,
+    )
+    .join('');
+}
+function resultHtml(c) {
+  const R0 = res,
+    chk = R0.chk,
+    roll = chk.roll,
+    sj = R0.sj;
+  const nat = chk.natural;
+  const modeTxt =
+    roll.mode === 'adv'
+      ? 'Advantage: kept the higher'
+      : roll.mode === 'dis'
+        ? 'Disadvantage: kept the lower'
+        : 'One d20';
+  let h = `<div class="panel-h"><h2 ${tid('result-title')}>${esc(sj.title)}</h2><span class="sv">${esc(sname(c))} · ${c.state.actions} action${c.state.actions === 1 ? '' : 's'} left</span></div>
+  <div class="card" ${tid('roll-result')}>
+  ${R0.first ? `<p class="sm mut">First roll [${R0.first.dice.join(', ')}] → <span class="ch ai">AI Favor reroll</span></p>` : ''}
+  <div class="dice" aria-label="${esc(modeTxt)}: rolled ${roll.dice.join(' and ')}, kept ${roll.kept}">${d20Faces(roll)}<span class="sm mut" ${tid('result-mode')}>${esc(modeTxt)}${R0.typed ? '' : ''}</span>${R0.typed ? `<span class="ch ty" ${tid('result-typed')}>typed</span>` : ''}</div>
+  <div class="work" ${tid('result-working')}>${esc(roll.kept + (R0.terms ? ' ' + R0.terms : ''))}</div>
+  <div class="total"><span class="mut">Total${R0.target !== null ? ' vs target ' + R0.target : ''}</span><span class="t" ${tid('result-total')}>${chk.total}</span></div>
+  <div class="h4"><h3>Degree</h3></div>
+  <div class="deg" role="group" aria-label="Degree">${P.DEGREES.map((g) => {
+    const locked = nat === 20 || nat === 1 ? g.id !== R0.degree : g.id === 'crit' || g.id === 'critfail';
+    const lab = {
+      crit: 'Critical Hit<br><small>nat 20 only</small>',
+      amazing: 'Amazing',
+      success: 'Success',
+      near: 'Near Miss',
+      fail: 'Fail',
+      major: 'Major Fail',
+      critfail: 'Critical Fail<br><small>nat 1 only</small>',
+    }[g.id];
+    return `<button aria-pressed="${R0.degree === g.id}" data-act="degree" data-v="${g.id}" ${tid('degree-' + g.id)} ${locked ? 'disabled' : ''}>${lab}</button>`;
+  }).join('')}</div>
+  <p class="sm" ${tid('result-degree')}><b>${R0.degree ? esc(P.degreeLabel(R0.degree)) : 'Tap the degree the GM calls'}</b>${R0.degree && R0.target !== null && nat !== 20 && nat !== 1 ? ' · picked by the app from the target' : nat === 20 || nat === 1 ? ' · a natural ' + nat + ' always wins' : ''}</p>
+  ${R0.typedMode && !R0.rerolled && c.state.aiFavor >= 1 && nat !== 1 && !cantAct(c) ? `<div class="g2"><div class="fld"><label for="rr1">New d20 for a reroll</label><input class="inp num" id="rr1" inputmode="numeric" data-live="rs.r1" ${tid('reroll-d20-1')} value="${esc(rs.r1)}"></div>${roll.mode !== 'normal' ? `<div class="fld"><label for="rr2">second new d20</label><input class="inp num" id="rr2" inputmode="numeric" data-live="rs.r2" ${tid('reroll-d20-2')} value="${esc(rs.r2)}"></div>` : ''}</div>` : ''}
+  ${rs.rerr ? `<div class="msg" ${tid('reroll-error')} role="alert">${esc(rs.rerr)}</div>` : ''}
+  <div class="row"><button class="btn grow" data-act="ai-reroll" ${tid('ai-reroll')} ${R0.rerolled || c.state.aiFavor < 1 || nat === 1 || cantAct(c) ? 'disabled' : ''}>AI Favor reroll<small>&nbsp;· ${c.state.aiFavor} left${nat === 1 ? ' · not on a natural 1' : R0.rerolled ? ' · used' : ''}</small></button></div>`;
+  if (R0.ticked) h += `<div class="msg gm" ${tid('tick-msg')}>✓ ${esc(R0.ticked)} ticked for advancement.</div>`;
+  if (R0.untr)
+    h += `<div class="msg okm" ${tid('untrained-msg')}>${esc(R0.untr)} added to Tried untrained (${c.state.untried.length} so far: ${esc(c.state.untried.join(', '))}). Pick one for Rank 1 at the end of the session.</div>`;
+  if (sj.isAttack && sj.skn) {
+    const sk = c.skills.find((s) => s.n === sj.skn);
+    if (sk) h += `<div class="chips" ${tid('reminder-chips')}>${chipHtml(c, sk)}</div>`;
+  }
+  if (sj.kind === 'evade') {
+    if (R0.degree === 'crit' || R0.degree === 'amazing')
+      h += `<div class="msg okm" ${tid('evade-adv-msg')}>Avoided. Advantage on your next attack against that mob.</div>`;
+    else if (R0.degree === 'success') h += `<div class="msg okm">Avoided (an area attack is halved instead).</div>`;
+    else if (R0.degree === 'near') h += `<div class="msg">Near Miss: hit, but an ally can Intervene.</div>`;
+    else if (R0.degree === 'major')
+      h += `<div class="msg">Major Fail: + Floor damage and a Minor Injury after combat.</div>`;
+    else if (R0.degree === 'critfail')
+      h += `<div class="msg">Natural 1: double damage and a Major Injury after combat.</div>`;
+    h += `<button class="btn red" data-act="evade-to-damage" ${tid('evade-to-damage')}>Enter the damage…</button>`;
+  }
+  if (sj.isAttack && R0.degree && !P.isHit(R0.degree))
+    h += `<p class="sm mut">A miss: no damage.${R0.degree === 'major' ? ' Major Fail: a miss with a consequence.' : ''}</p>`;
+  if (sj.isAttack && R0.dmg) h += damageHtml(c);
+  h += `<button class="btn pri" data-act="roll-done" ${tid('roll-done')}>Done</button></div>`;
+  return h;
+}
+function damageHtml(c) {
+  const dm = res.dmg;
+  let h = `<hr class="sp"><div class="h4"><h3>Damage</h3></div>`;
+  if (dm.unset)
+    return (
+      h + `<p class="msg">The damage for ${esc(res.sj.name)} isn't set yet. Set its die in Edit, then roll again.</p>`
+    );
+  const sp = dm.spec;
+  if (dm.pending) {
+    h += `<p class="sm">Type the damage dice you rolled${res.degree === 'crit' ? ' (natural 20: roll the base die twice)' : ''}. The total shows once they're in.</p>`;
+  } else if (dm.untrained) {
+    h += `<div class="work" ${tid('damage-working')}>Untrained hit: 1 ${esc(sgs(sp.statMod))} STR${dm.floorAdded ? ' + ' + dm.floorAdded + ' Floor' : ''} = <b>${dm.total}</b>, no die, whatever the weapon</div>`;
+  } else {
+    const faces = dm.parts
+      .map((p) =>
+        p.rolls.length
+          ? p.rolls
+              .map(
+                (v) =>
+                  `<span class="dd" ${tid('damage-die')} data-die="d${parseDie(p.die).sides}">${v}<small>d${parseDie(p.die).sides}</small></span>`,
+              )
+              .join('<span>+</span>')
+          : `<span class="dd">${esc(p.die)}<small>rank</small></span>`,
+      )
+      .join('<span>+</span>');
+    h += `<div class="dice">${faces}${sp.label ? `<span>${sp.statMod < 0 ? M : '+'}</span><span class="dd">${Math.abs(sp.statMod)}<small>${esc(sp.label)}</small></span>` : ''}${dm.floorAdded ? `<span>+</span><span class="dd fl">${dm.floorAdded}<small>Floor</small></span>` : ''}</div>`;
+    const w =
+      dm.parts.map((p) => (p.rolls.length ? `${p.die} [${p.rolls.join(', ')}]` : `${p.die}`)).join(' + ') +
+      (sp.label ? ` ${sgs(sp.statMod)} ${sp.label}` : '') +
+      (dm.floorAdded ? ` + ${dm.floorAdded} Floor` : '');
+    h += `<div class="work" ${tid('damage-working')}>${res.degree === 'crit' ? 'base die doubled: ' : ''}${esc(w)} = <b>${dm.total}</b></div>`;
+  }
+  if (!dm.pending)
+    h += `<div class="total"><span class="mut">${res.degree === 'crit' ? 'Critical Hit: only the base die doubles' : res.degree === 'amazing' ? `Amazing adds the Floor (${c.state.floor})` : 'Damage'}${dm.typed ? ' · typed' : ''}</span><span class="t" ${tid('damage-total')}>${dm.total}</span></div>`;
+  if (sp.dmgType) h += `<div class="chips"><span class="ch">${esc(sp.dmgType)}</span></div>`;
+  if (!dm.untrained) {
+    h += `<button class="btn" data-act="dmg-typeswitch" ${tid('damage-type-dice')}>Type damage dice</button>`;
+    if (res.dmgTyping) {
+      const ins = [];
+      dieSlots(sp, res.degree === 'crit').forEach((p) => {
+        for (let i = 0; i < p.count; i++)
+          ins.push(
+            `<div class="fld"><label for="td-${p.label}-${i}">d${p.sides} (${p.label === 'base' ? 'base die' : 'rank die'})</label><input class="inp num" id="td-${p.label}-${i}" inputmode="numeric" ${tid(`typed-${p.label}-${i + 1}`)} data-tdmg="${p.label}" data-sides="${p.sides}" data-i="${i}" value=""></div>`,
+          );
+      });
+      h += `<div class="g2">${ins.join('')}</div>${res.dmgErr ? `<div class="msg" ${tid('typed-error')} role="alert">${esc(res.dmgErr)}</div>` : ''}<button class="btn pri" data-act="dmg-typed-go" ${tid('damage-typed-go')}>Use these dice</button>`;
+    }
+  }
+  if (res.noggin === 'ask')
+    h += `<div class="card gold" ${tid('noggin-prompt')}><div class="h4"><h3>Headbutt hurts</h3></div><p class="sm">A Noggin Nocker hit costs ${esc(sname(c))} 1 health slot. The app won't take it unless you tap.</p><div class="g2"><button class="btn red" data-act="noggin-lose" ${tid('noggin-lose')}>Lose 1 slot</button><button class="btn" data-act="noggin-skip" ${tid('noggin-skip')}>Not this time</button></div></div>`;
+  return h;
+}
+const parseDie = (s) => P.parseDie(s);
+function typedDamageGo() {
+  const c = cur();
+  if (!c || !res || !res.dmg) return;
+  const vals = { base: [], rank: [] };
+  let bad = null;
+  document.querySelectorAll('[data-tdmg]').forEach((el) => {
+    const sd = +el.dataset.sides;
+    const v = String(el.value).trim() === '' ? NaN : Number(el.value);
+    if (!P.validateTyped([v], sd)) bad = bad || `A d${sd} shows 1 to ${sd}. Check the die and type it again.`;
+    vals[el.dataset.tdmg].push(v);
+  });
+  if (bad) {
+    res.dmgErr = bad;
+    return;
+  }
+  res.dmgErr = '';
+  res.dmgTyping = false;
+  const typed = {};
+  if (vals.base.length) typed.base = vals.base;
+  if (vals.rank.length) typed.rank = vals.rank;
+  const sp = res.dmg.spec;
+  const nd = P.damage(
+    Object.assign({}, sp, {
+      crit: res.degree === 'crit',
+      amazing: res.degree === 'amazing',
+      floor: c.state.floor,
+      typed,
+    }),
+  );
+  const wasPending = res.dmg.pending;
+  res.dmg = Object.assign(nd, { spec: sp, typed: true });
+  if (wasPending) {
+    res.noggin = res.sj.skn === 'Noggin Nocker' ? 'ask' : null;
+    res.dmgLog = addLog(c.id, {
+      who: sname(c),
+      what: res.sj.title.replace(/ \(untrained.*\)$/, '') + ' damage',
+      kind: 'damage',
+      mode: '',
+      dice: [],
+      kept: null,
+      first: null,
+      terms: dmgTerms(res.dmg, c),
+      total: nd.total,
+      degree: '',
+      typed: true,
+      reroll: false,
+    }).id;
+  } else updLog(c.id, res.dmgLog, { terms: dmgTerms(res.dmg, c), total: nd.total, typed: true });
+}
+
+// ---------------------------------------------------------------- 4 sheets: damage (B3, B13) and heal & rest (B4, B5-AC5, B20-AC2)
+function openDamage(evade) {
+  const c = cur();
+  if (!c) return;
+  sheet = {
+    type: 'damage',
+    amount: '0',
+    dtype: '—',
+    dr: String(c.state.dr),
+    mode: 'normal',
+    evade: evade || 'none',
+    area: false,
+  };
+}
+function dmgCalc(c) {
+  const d = P.derive(c),
+    s = sheet,
+    amount = clamp(toInt(s.amount, 0), 0, 99999),
+    floor = c.state.floor;
+  let pre = '',
+    amt = amount,
+    e = null;
+  if (s.evade !== 'none') {
+    e = P.evadeDamage({ degree: s.evade, amount, floor, area: s.area });
+    amt = e.amount;
+    if (e.working && !e.avoided && e.amount !== amount) pre = e.working + ' · ';
+  }
+  const a = P.applyDamage({ amount: amt, dr: clamp(toInt(s.dr, 0), 0, 9999), slotValue: d.slotValue, mode: s.mode });
+  return { d, amount, e, a, pre, avoided: !!(e && e.avoided) };
+}
+function dmgLive(c) {
+  const k = dmgCalc(c),
+    d = k.d,
+    st = c.state;
+  let w, out, btn;
+  if (k.avoided) {
+    w = `Evaded: ${k.amount} avoided`;
+    out = `No damage.${k.e.advantageNext ? ' Advantage on your next attack against that mob.' : ''}`;
+    btn = 'Evaded: no damage';
+  } else {
+    w = `${k.pre}${k.a.working}<br><span class="mut sm">slot value ${d.slotValue} · remainder ${k.a.remainder} ignored</span>`;
+    if (dying(c))
+      out =
+        k.a.afterMode > 0
+          ? `Dying: countdown ${st.dying} → ${Math.max(0, st.dying - 1)}${st.dying - 1 <= 0 ? ' (countdown over)' : ''}.`
+          : 'No damage gets through.';
+    else {
+      const after = Math.max(0, d.slotsNow - k.a.slots);
+      out =
+        `${d.slotsNow}/10 → ${after}/10.` +
+        (after === 0 && k.a.slots > 0
+          ? ` ${esc(sname(c))} starts <b>Dying</b> with ${Math.max(1, d.mods.CON)} round${d.mods.CON === 1 ? '' : 's'} (CON mod ${sg(d.mods.CON)}).`
+          : '');
+    }
+    if (k.e && k.e.injury) out += ` Notes a ${k.e.injury} (after combat).`;
+    if (k.e && k.e.advantageNext) out += ' Advantage on your next attack against that mob.';
+    btn = `Take ${k.a.slots} slot${k.a.slots === 1 ? '' : 's'}`;
+  }
+  return `<div class="work" ${tid('dmg-working')}>${w}</div><div class="msg${k.avoided ? ' okm' : ''}" ${tid('dmg-outcome')}>${out}</div><button class="u-fs18 btn red roll" data-act="dmg-apply" ${tid('dmg-apply')}>${btn}</button>`;
+}
+function applyDamageSheet() {
+  const c = cur();
+  if (!c) return;
+  const k = dmgCalc(c);
+  if (k.avoided) {
+    sheet = null;
+    toast('Evaded: no damage');
+    if (k.e.advantageNext) addReminder(c, 'Advantage on next attack vs that mob', false, 'Evade: Advantage reminder');
+    return;
+  }
+  let r = c;
+  const slots = k.a.slots;
+  if (dying(c)) {
+    if (k.a.afterMode > 0) r = P.takeSlots(c, Math.max(1, slots));
+  } else r = P.takeSlots(c, slots);
+  r = clone(r);
+  if (k.e && k.e.injury) r = P.addReminder(r, k.e.injury, false);
+  if (k.e && k.e.advantageNext) r = P.addReminder(r, 'Advantage on next attack vs that mob', false);
+  const ty = sheet.dtype && sheet.dtype !== '—' ? ' ' + sheet.dtype.toLowerCase() : '';
+  commit(r, `Take ${slots} slot${slots === 1 ? '' : 's'} (${k.amount}${ty})`);
+  sheet = null;
+  const lost = r.state.slotsLost - c.state.slotsLost;
+  toast(
+    dying(c)
+      ? `Dying countdown ${c.state.dying} → ${r.state.dying}`
+      : `Lost ${lost} slot${lost === 1 ? '' : 's'}${lost < slots ? ` (${slots} from the hit)` : ''}${dying(r) ? ': Dying' : ''}`,
+  );
+}
+function healLive(c) {
+  const n = clamp(toInt(sheet.amount, 0), 0, 10),
+    d = P.derive(c);
+  return `<button class="btn pri" data-act="heal-apply" ${tid('heal-apply')} ${n < 1 ? 'disabled' : ''}>Heal ${n} → ${Math.min(10, d.slotsNow + n)}/10</button>`;
+}
+function sheetHtml(c) {
+  const d = P.derive(c),
+    st = c.state;
+  if (sheet.type === 'damage') {
+    const s = sheet;
+    const modes = [
+      ['normal', 'Normal', ''],
+      ['resist', 'Resist', '½'],
+      ['vuln', 'Vulnerable', '×2'],
+      ['immune', 'Immune', 'none'],
+    ];
+    const ev = [
+      ['none', 'No Evade', ''],
+      ['amazing', 'Nat 20 / Amazing', ''],
+      ['success', 'Success', ''],
+      ['near', 'Near Miss', ''],
+      ['fail', 'Fail', ''],
+      ['major', 'Major Fail', '+Floor'],
+      ['critfail', 'Natural 1', '×2'],
+    ];
+    const types = ['—', 'Bludgeoning', 'Piercing', 'Slashing', 'Fire', 'Ice', 'Electric', 'Necrotic', 'Other'];
+    return `<div class="ov" data-act="ov"><div class="sh" role="dialog" aria-modal="true" aria-labelledby="shh" ${tid('sheet-damage')}><div class="ah"><h2 id="shh">Take damage</h2><span class="sv">${esc(sname(c))} · ${d.slotsNow}/10</span><button class="btn" data-act="sheet-close" ${tid('sheet-close')} aria-label="Close">✕</button></div><div class="pc">
+    <div class="g2"><div class="fld"><label for="da">Amount</label><div class="stp"><button aria-label="Amount minus 1" data-act="dmg-step" data-d="-1" ${tid('dmg-minus')}>−</button><input id="da" inputmode="numeric" data-live="sheet.amount" ${tid('dmg-amount')} value="${esc(s.amount)}"><button aria-label="Amount plus 1" data-act="dmg-step" data-d="1" ${tid('dmg-plus')}>+</button></div></div>
+    <div class="fld"><label for="dt">Type</label><select class="inp" id="dt" data-live="sheet.dtype" ${tid('dmg-type')}>${types.map((t) => `<option${s.dtype === t ? ' selected' : ''}>${t}</option>`).join('')}</select></div></div>
+    <div class="fld"><label for="dd">DR (from the sheet, works on every type; this hit only)</label><input class="inp" id="dd" inputmode="numeric" data-live="sheet.dr" ${tid('dmg-dr')} value="${esc(s.dr)}"></div>
+    <div class="fld"><span class="lbl">${esc(sname(c))} is…</span><div class="seg">${modes.map(([k, l, x]) => `<button aria-pressed="${s.mode === k}" data-act="dmg-mode" data-v="${k}" ${tid('dmg-mode-' + k)}>${l}${x ? `<small>${x}</small>` : ''}</button>`).join('')}</div></div>
+    <hr class="sp"><div class="h4"><h3>Evade outcome (GM's call)</h3></div>
+    <div class="deg">${ev.map(([k, l, x]) => `<button aria-pressed="${s.evade === k}" data-act="dmg-evade" data-v="${k}" ${tid('evade-' + k)}>${l}${x ? `<br><small>${x}</small>` : ''}</button>`).join('')}</div>
+    <button class="tg" aria-pressed="${s.area}" data-act="dmg-area" ${tid('dmg-area')}>Area attack (a success halves it)</button>
+    <div id="live" class="u-grid14">${dmgLive(c)}</div></div></div></div>`;
+  }
+  const s = sheet;
+  const hb = healBlockReason(c);
+  // Rest previews come from DCCPlay.rest itself, so the preview and the result can't drift apart (review R-B13)
+  const pv = (k) => {
+    const r = P.rest(c, k),
+      e = P.derive(r);
+    return `→ ${e.slotsNow}/10 · ${r.state.mana}/${e.maxMana} mana`;
+  };
+  const rests = [
+    ['hour', 'Calm hour', `+1 slot, +5 mana ${pv('hour')}`, ''],
+    [
+      'short',
+      'Short rest · 2 h',
+      `+5 slots, +${Math.floor(d.maxMana / 2)} mana (half of ${d.maxMana}, down) ${pv('short')}`,
+      'Ends a Minor Injury',
+    ],
+    ['long', 'Long rest · 8 h', `Full ${pv('long')}`, 'Also ends Fatigued, a Major Injury, a Long-Term Minor Injury'],
+    ['day', 'Full day · 30 h', `Full ${pv('day')}`, 'Also ends a Long-Term Major Injury'],
+  ];
+  return `<div class="ov" data-act="ov"><div class="sh" role="dialog" aria-modal="true" aria-labelledby="shh" ${tid('sheet-heal')}><div class="ah"><h2 id="shh">Heal &amp; rest</h2><span class="sv">${esc(sname(c))} · ${d.slotsNow}/10 · ${st.mana}/${d.maxMana} mana</span><button class="btn" data-act="sheet-close" ${tid('sheet-close')} aria-label="Close">✕</button></div><div class="pc">
+  ${ui.revive ? `<div class="card warn" ${tid('revive-prompt')} role="alertdialog" aria-label="Bring back"><p><b>Bring ${esc(sname(c))} back? (GM's call)</b> The Dying countdown is over. Only go ahead if the GM has ruled ${esc(sname(c))} alive.</p><div class="g2"><button class="btn red" data-act="revive-yes" ${tid('revive-yes')}>Yes, bring back</button><button class="btn" data-act="revive-no" ${tid('revive-no')}>No</button></div></div>` : ''}
+  ${ui.healMsg ? `<div class="msg okm" ${tid('heal-msg')} role="status">${esc(ui.healMsg)}</div>` : ''}
+  <div class="h4"><h3>Heal slots</h3></div>
+  <div class="g2"><div class="stp"><button aria-label="Heal minus 1" data-act="heal-step" data-d="-1" ${tid('heal-minus')}>−</button><input aria-label="Slots to heal" inputmode="numeric" data-live="sheet.amount" ${tid('heal-amount')} value="${esc(s.amount)}"><button aria-label="Heal plus 1" data-act="heal-step" data-d="1" ${tid('heal-plus')}>+</button></div><div id="live" class="u-grid">${healLive(c)}</div></div>
+  <div class="li"><div><b>Cast Heal</b><span class="sm">1 mana → +2 slots · self only · Interrupt (1 action)</span>${hb ? `<span class="sm mut">${esc(hb)}</span>` : ''}</div><button class="btn gold" data-act="cast-heal" ${tid('heal-cast')} ${hb ? 'disabled' : ''}>Cast</button></div>
+  <div class="fld"><label for="ma">Restore mana: an amount or full</label><div class="row"><input class="u-w6 inp" id="ma" inputmode="numeric" data-live="sheet.mana" ${tid('mana-amount')} value="${esc(s.mana)}"><button class="btn" data-act="mana-restore" ${tid('mana-restore')}>Restore</button><button class="btn" data-act="mana-full" ${tid('mana-full')}>Full</button></div></div>
+  <p class="sm mut">Never over 10 slots or max mana (INT ${d.maxMana}). The capped part is shown, not hidden.</p>
+  <div class="h4" id="rest-h"><h3>Rest</h3></div>
+  <div class="ls">${rests.map(([k, l, t, x]) => `<div class="li"><div><b>${l}</b><span class="sm num">${t}</span>${x ? `<div class="chips"><span class="ch rm">${x}</span></div>` : ''}</div><button class="btn" data-act="rest" data-v="${k}" ${tid('rest-' + k)}>Rest</button></div>`).join('')}</div>
+  </div></div></div>`;
+}
+function healBy(n, label, extra) {
+  const c = cur();
+  if (!c) return;
+  const before = P.derive(c);
+  let r = P.heal(c, n);
+  if (extra) r = extra(r);
+  const after = P.derive(r),
+    over = Math.max(0, n - (after.slotsNow - before.slotsNow));
+  commit(r, label);
+  ui.healMsg = `${label}: +${n} slot${n === 1 ? '' : 's'} → ${after.slotsNow}/10${over ? ` (${over} over the cap ignored)` : ''}`;
+}
+function manaBy(n, label) {
+  const c = cur();
+  if (!c) return;
+  const r = P.restoreMana(c, n),
+    d = P.derive(r);
+  const gain = r.state.mana - c.state.mana,
+    want = n === 'full' ? gain : n;
+  commit(r, label);
+  ui.healMsg = `${label}: +${gain} mana → ${r.state.mana}/${d.maxMana}${want > gain ? ` (${want - gain} over the cap ignored)` : ''}`;
+}
+function doRest(kind) {
+  const c = cur();
+  if (!c) return;
+  const r = P.rest(c, kind),
+    d = P.derive(r);
+  const ended = c.state.reminders.map((x) => x.t).filter((t) => own(P.INJURIES, t) !== undefined);
+  const left = r.state.reminders.map((x) => x.t);
+  const gone = [];
+  ended.forEach((t) => {
+    const i = left.indexOf(t);
+    if (i >= 0) left.splice(i, 1);
+    else gone.push(t);
+  });
+  const names = { hour: 'Calm hour', short: 'Short rest', long: 'Long rest', day: 'Full day' };
+  commit(r, names[kind]);
+  ui.healMsg = `${names[kind]}: ${d.slotsNow}/10 · ${r.state.mana}/${d.maxMana} mana${gone.length ? '. Ended: ' + gone.join(', ') : ''}`;
+}
+
+// ---------------------------------------------------------------- 5 edit and export (B11, B15, B20-AC1)
+function stepper(id, label, val, extra) {
+  return `<div class="fld"><label for="${id}">${label}</label><div class="stp"><button aria-label="${label} minus 1" data-act="edit-step" data-f="${id}" data-d="-1" ${tid(id + '-minus')}>−</button><input id="${id}" inputmode="numeric" data-edit="${id}" ${tid(id)} value="${esc(val)}"${extra || ''}><button aria-label="${label} plus 1" data-act="edit-step" data-f="${id}" data-d="1" ${tid(id + '-plus')}>+</button></div></div>`;
+}
+function editHtml(c) {
+  const d = P.derive(c),
+    st = c.state,
+    und = undos[c.id] || [],
+    last = und[und.length - 1];
+  let h = `<div class="cols"><div class="col"><div class="panel-h"><h2>Edit ${esc(sname(c))}</h2><span class="sv">Changes save as you go</span></div>
+  <div class="g2"><div class="fld"><label for="en">Name</label><input class="inp" id="en" data-edit="name" ${tid('edit-name')} value="${esc(c.identity.name)}" maxlength="40"></div><div class="fld"><label for="eno">Crawler number</label><input class="inp" id="eno" data-edit="no" ${tid('edit-no')} value="${esc(c.identity.no)}" maxlength="40"></div>
+  <div class="fld"><label for="esp">Species</label><input class="inp" id="esp" data-edit="species" ${tid('edit-species')} value="${esc(c.identity.species)}" maxlength="40"></div><div class="fld"><label for="epr">Pronouns</label><input class="inp" id="epr" data-edit="pronouns" ${tid('edit-pronouns')} value="${esc(c.identity.pronouns)}" maxlength="40"></div></div>
+  <div class="h4"><h3>Track</h3></div>
+  <div class="g2">${stepper('edit-level', 'Level', st.level)}${stepper('edit-floor', 'Floor', st.floor)}${stepper('edit-dr', 'DR', st.dr)}${stepper('edit-evade-buff', 'Evade buffs', st.evadeBuff)}${stepper('edit-health', 'Health (slots)', d.slotsNow)}${stepper('edit-mana', 'Mana', st.mana)}${stepper('edit-ai', 'AI Favor', st.aiFavor)}${stepper('edit-pop', 'Popularity', st.popularity)}</div>
+  <p class="sm mut">Popularity shows on Status from Floor 2.</p>
+  <div class="g2">${stepper('edit-standing', 'Standing modifier', st.standing.v)}<div class="fld"><label for="esn">Standing note</label><input class="inp" id="esn" data-edit="standing-note" ${tid('edit-standing-note')} value="${esc(st.standing.note)}" maxlength="120" placeholder="e.g. Minor Injury"></div></div>
+  <div class="h4"><h3>Stats</h3></div>
+  <div class="stats num"><span class="sm mut">Stat</span><span class="sm mut">Unenhanced</span><span class="sm mut">Enhanced</span><span class="sm mut">Mod</span>
+  ${R.STATS.map((t) => `<b>${t}</b><input class="inp" aria-label="${t} unenhanced" inputmode="numeric" data-stat="${t}" data-which="base" ${tid(`edit-stat-${t}-base`)} value="${c.stats[t].base}"><input class="inp" aria-label="${t} enhanced" inputmode="numeric" data-stat="${t}" data-which="enh" ${tid(`edit-stat-${t}-enh`)} value="${c.stats[t].enh}"><b ${tid(`edit-stat-${t}-mod`)}>${sg(d.mods[t])}</b>`).join('')}</div>
+  <p class="sm mut">The enhanced score (unenhanced + gear, spells, buffs) drives the mod and everything below. Changing the unenhanced score moves the enhanced one by the same amount.</p>
+  <div class="chips"><span class="ch" ${tid('edit-slot-value')}>Slot value ${d.slotValue}</span><span class="ch" ${tid('edit-health-max')}>Health ${d.health}</span><span class="ch" ${tid('edit-max-mana')}>Max mana ${d.maxMana}</span><span class="ch" ${tid('edit-evade')}>Evade d20 ${sg(d.evadeBonus)}</span></div>
+  </div><div class="col">
+  <div class="h4"><h3>Skills (${c.skills.length})</h3></div>
+  <div class="ls">${c.skills
+    .map((s) => {
+      const cw = own(c.attacks, s.n);
+      return `<div class="li sk" ${tid('edit-skill')} data-name="${esc(s.n)}"><div><b>${esc(s.n)}</b><span class="sm mut">${esc(s.st)} · ${esc(s.kind)} · ${esc(s.src || 'added here')}${s.tick ? ' · ticked' : ''}</span>
+    ${s.kind !== 'Passive' && s.n !== 'Heal' ? `<div><button class="ch" aria-pressed="${s.tick}" data-act="skill-tick" data-name="${esc(s.n)}" ${tid('edit-skill-tick')}>${s.tick ? '✓ Ticked' : 'Not ticked'}</button></div>` : ''}
+    ${
+      cw
+        ? `<div class="row"><label class="vh" for="cwd-${esc(s.n)}">Damage die</label><select class="u-wauto inp" id="cwd-${esc(s.n)}" data-cw="die" data-name="${esc(s.n)}" ${tid('edit-cw-die')}>${['', ...P.DICE_CHOICES].map((x) => `<option value="${x}"${cw.die === x ? ' selected' : ''}>${x || 'die?'}</option>`).join('')}</select><label class="vh" for="cws-${esc(s.n)}">Damage stat</label><select class="u-wauto inp" id="cws-${esc(s.n)}" data-cw="stat" data-name="${esc(s.n)}" ${tid('edit-cw-stat')}>${[
+            ['', 'no stat'],
+            ['STR', 'STR'],
+            ['DEX', 'DEX'],
+            ['CON', 'CON'],
+            ['INT', 'INT'],
+            ['CHA', 'CHA'],
+          ]
+            .map(([v, l]) => `<option value="${v}"${cw.stat === v ? ' selected' : ''}>${l}</option>`)
+            .join(
+              '',
+            )}</select><label class="vh" for="cwr-${esc(s.n)}">Melee or ranged</label><select class="u-wauto inp" id="cwr-${esc(s.n)}" data-cw="range" data-name="${esc(s.n)}" ${tid('edit-cw-range')}>${['Melee', 'Ranged'].map((v) => `<option${(cw.range === 'Ranged' ? 'Ranged' : 'Melee') === v ? ' selected' : ''}>${v}</option>`).join('')}</select></div>`
+        : ''
+    }</div>
+    <div class="stp"><button aria-label="${esc(s.n)} rank minus 1" data-act="skill-step" data-name="${esc(s.n)}" data-d="-1" ${tid('edit-skill-minus')}>−</button><input aria-label="${esc(s.n)} rank" inputmode="numeric" data-rank="${esc(s.n)}" data-name="${esc(s.n)}" ${tid('edit-skill-rank')} value="${s.rk}"><button aria-label="${esc(s.n)} rank plus 1" data-act="skill-step" data-name="${esc(s.n)}" data-d="1" ${tid('edit-skill-plus')}>+</button></div>
+    <button class="u-rmx btn" aria-label="Remove ${esc(s.n)}" data-act="skill-remove" data-name="${esc(s.n)}" ${tid('edit-skill-remove')}>✕</button></div>`;
+    })
+    .join('')}</div>
+  <div class="card"><div class="h4"><h3>Add a skill</h3></div>
+  ${st.untried.length ? `<div class="chips"><span class="sm mut">Tried untrained:</span>${st.untried.map((n) => `<button class="ch ai" data-act="untried" data-name="${esc(n)}" ${tid('untried-chip')}>${esc(n)}</button>`).join('')}</div>` : ''}
+  <div class="fld"><label for="asn">Skill or spell</label><input class="inp" id="asn" list="askl" data-live="addSkill.name" ${tid('add-skill-name')} value="${esc(ui.addSkill.name)}" maxlength="60" autocomplete="off"><datalist id="askl">${R.SKILL_NAMES.concat(
+    R.SPELL_NAMES,
+  )
+    .map((n) => `<option value="${esc(n)}">`)
+    .join('')}</datalist></div>
+  <div class="g2"><div class="fld"><label for="ass">Stat (own skills)</label><select class="inp" id="ass" data-live="addSkill.stat" ${tid('add-skill-stat')}>${['?', ...R.STATS].map((t) => `<option${ui.addSkill.stat === t ? ' selected' : ''}>${t}</option>`).join('')}</select></div><div class="fld"><label for="asr">Rank</label><input class="inp" id="asr" inputmode="numeric" data-live="addSkill.rank" ${tid('add-skill-rank')} value="${esc(ui.addSkill.rank)}"></div></div>
+  ${ui.addSkill.msg ? `<div class="msg" ${tid('add-skill-msg')}>${esc(ui.addSkill.msg)}</div>` : ''}
+  <button class="btn pri" data-act="add-skill" ${tid('add-skill-go')}>Add${ui.addSkill.name ? ' ' + esc(ui.addSkill.name) : ''} at Rank ${esc(ui.addSkill.rank || '1')}</button></div>
+  <button class="btn col" data-act="undo" ${tid('edit-undo')} ${last ? '' : 'disabled'}>Undo<small>${last ? esc(last.label) : 'nothing yet'}</small></button>
+  <div class="h4"><h3>Move ${esc(sname(c))} to another device</h3></div>
+  <div class="fld"><label for="exc">Export code</label><textarea class="inp" id="exc" readonly ${tid('export-code')}>${esc(P.exportCode(c))}</textarea></div>
+  <div class="row"><button class="btn pri" data-act="export-copy" ${tid('export-copy')}>Copy</button>${ui.exportMsg ? `<span class="sm" ${tid('export-msg')} role="status">${esc(ui.exportMsg)}</span>` : ''}</div>
+  <p class="sm mut">Carries stats, skills, health, mana, AI Favor, DR, standing, ticks, tried-untrained and reminders. The roll log stays here. On the new device: Party → paste.</p>
+  ${ui.removeAsk ? `<div class="card warn"><p><b>Remove ${esc(dname(c))} and their roll log from this device?</b> This can't be undone; copy the export code first if unsure.</p><div class="g2"><button class="btn red" data-act="remove-confirm" ${tid('remove-confirm')}>Remove</button><button class="btn" data-act="remove-cancel" ${tid('remove-cancel')}>Cancel</button></div></div>` : `<button class="btn red" data-act="remove" ${tid('remove-crawler')}>Remove ${esc(sname(c))} from this device…</button>`}
+  </div></div>`;
+  return h;
+}
+function editField(f, raw, delta) {
+  const c = cur();
+  if (!c) return;
+  let r = clone(c);
+  const st = r.state,
+    d = P.derive(c);
+  const num = (v, lo, hi) => clamp(delta !== undefined ? v + delta : toInt(raw, v), lo, hi);
+  let label = '';
+  switch (f) {
+    case 'edit-level':
+      st.level = num(st.level, 1, 99);
+      label = 'Level ' + c.state.level + ' → ' + st.level;
+      break;
+    case 'edit-floor':
+      st.floor = num(st.floor, 1, 99);
+      label = 'Floor ' + c.state.floor + ' → ' + st.floor;
+      break;
+    case 'edit-dr':
+      st.dr = num(st.dr, 0, 999);
+      label = 'DR ' + c.state.dr + ' → ' + st.dr;
+      break;
+    case 'edit-evade-buff':
+      st.evadeBuff = num(st.evadeBuff, -99, 99);
+      label = 'Evade buffs ' + c.state.evadeBuff + ' → ' + st.evadeBuff;
+      break;
+    case 'edit-health': {
+      const n = num(d.slotsNow, 0, 10);
+      r = P.setSlots(r, n);
+      label = 'Health ' + d.slotsNow + ' → ' + n + ' slots';
+      break;
+    }
+    case 'edit-mana':
+      st.mana = num(st.mana, 0, d.maxMana);
+      label = 'Mana ' + c.state.mana + ' → ' + st.mana;
+      break;
+    case 'edit-ai':
+      st.aiFavor = num(st.aiFavor, 0, 999);
+      label = 'AI Favor ' + c.state.aiFavor + ' → ' + st.aiFavor;
+      break;
+    case 'edit-pop':
+      st.popularity = num(st.popularity, 0, 999999);
+      label = 'Popularity ' + c.state.popularity + ' → ' + st.popularity;
+      break;
+    case 'edit-standing':
+      st.standing.v = num(st.standing.v, -99, 99);
+      label = 'Standing ' + sg(c.state.standing.v) + ' → ' + sg(st.standing.v);
+      break;
+    case 'standing-note':
+      st.standing.note = String(raw).slice(0, 120);
+      label = 'Standing note';
+      break;
+    case 'name': {
+      const v = String(raw).trim().slice(0, 40);
+      if (!v) return;
+      r.identity.name = v;
+      label = 'Name';
+      break;
+    }
+    case 'no':
+      r.identity.no = String(raw).trim().slice(0, 40);
+      label = 'Crawler number';
+      break;
+    case 'species':
+      r.identity.species = String(raw).trim().slice(0, 40);
+      label = 'Species';
+      break;
+    case 'pronouns':
+      r.identity.pronouns = String(raw).trim().slice(0, 40);
+      label = 'Pronouns';
+      break;
+    default:
+      return;
+  }
+  if (JSON.stringify(r) === JSON.stringify(c)) return;
+  commit(r, label);
+}
+function editStat(t, which, raw) {
+  const c = cur();
+  if (!c) return;
+  const r = clone(c),
+    s = r.stats[t],
+    v = clamp(toInt(raw, s[which]), 0, 999);
+  if (which === 'base') {
+    s.enh = clamp(s.enh + (v - s.base), 0, 999);
+    s.base = v;
+  } else s.enh = v;
+  r.state.mana = Math.min(r.state.mana, r.stats.INT.enh);
+  if (JSON.stringify(r.stats) === JSON.stringify(c.stats)) return;
+  commit(r, `${t} ${which === 'base' ? 'unenhanced' : 'enhanced'} ${c.stats[t][which]} → ${v}`);
+}
+function editSkill(name, fn, label) {
+  const c = cur();
+  if (!c) return;
+  const r = clone(c);
+  const s = r.skills.find((x) => x.n === name);
+  if (!s) return;
+  if (fn(s, r) === false) return;
+  if (JSON.stringify(r) === JSON.stringify(c)) return;
+  commit(r, label);
+}
+function addSkill() {
+  const c = cur();
+  if (!c) return;
+  const a = ui.addSkill,
+    raw = String(a.name || '')
+      .trim()
+      .slice(0, 60);
+  if (!raw) {
+    a.msg = 'Type a skill or spell name.';
+    return;
+  }
+  const bookN = R.SKILL_NAMES.find((n) => n.toLowerCase() === raw.toLowerCase()),
+    spellN = R.SPELL_NAMES.find((n) => n.toLowerCase() === raw.toLowerCase());
+  const name = bookN || spellN || raw;
+  if (c.skills.some((s) => s.n.toLowerCase() === name.toLowerCase())) {
+    a.msg = 'Already on the sheet. Change its rank above.';
+    return;
+  }
+  if (c.skills.length >= P.LIMITS.skills) {
+    a.msg = `A sheet holds at most ${P.LIMITS.skills} skills. Remove one first.`;
+    return;
+  }
+  const rk = clamp(toInt(a.rank, 1), 0, 15);
+  let s;
+  if (spellN) s = { n: spellN, rk, st: 'INT', kind: 'Spell', ck: 'Evade', tick: false, src: 'Added in tracker', bk: 1 };
+  else if (bookN) {
+    const b = own(R.SKILLS, bookN);
+    s = { n: bookN, rk, st: b[0], kind: b[1], ck: b[2], tick: false, src: 'Added in tracker', bk: 1 };
+  } else
+    s = {
+      n: name,
+      rk,
+      st: R.STATS.indexOf(a.stat) >= 0 ? a.stat : '?',
+      kind: 'Utility',
+      ck: 'GM decides',
+      tick: false,
+      src: 'Added in tracker',
+      bk: 0,
+    };
+  const r = clone(c);
+  r.skills.push(s);
+  r.state.untried = r.state.untried.filter((n) => n.toLowerCase() !== name.toLowerCase());
+  commit(r, 'Add ' + name + ' at Rank ' + rk);
+  ui.addSkill = { name: '', stat: '?', rank: '1', msg: '' };
+}
+function addReminder(c, t, on, label) {
+  const r = P.addReminder(c, t, on);
+  if (JSON.stringify(r.state.reminders) !== JSON.stringify(c.state.reminders)) commit(r, label || 'Reminder: ' + t);
+}
+async function copyText(text, el) {
+  try {
+    await navigator.clipboard.writeText(text);
+    return 'Copied.';
+  } catch (e) {
+    if (el) {
+      el.focus();
+      el.select();
+    }
+    return 'Copying was blocked here. The code is selected: copy it yourself.';
+  }
+}
+
+// ---------------------------------------------------------------- 6 log (B10)
+function logHtml() {
+  const f = ui.logFilter;
+  let all = [];
+  if (f === 'all') recs.forEach((r) => (all = all.concat(logs[r.id] || [])));
+  else all = (logs[f] || []).slice();
+  all.sort((a, b) => b.t - a.t);
+  all = all.slice(0, 50);
+  const tm = (t) => {
+    const d = new Date(t);
+    return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+  };
+  const dice = (e) => {
+    if (e.kind !== 'd20') return esc(e.terms);
+    const ds = (arr, kept, mode) => {
+      const ki =
+        arr.length > 1
+          ? mode === 'adv'
+            ? arr.indexOf(Math.max.apply(null, arr))
+            : arr.indexOf(Math.min.apply(null, arr))
+          : 0;
+      return '[' + arr.map((v, i) => (i === ki ? esc(v) : `<s>${esc(v)}</s>`)).join(', ') + ']';
+    };
+    const pre = e.mode === 'adv' ? 'Adv ' : e.mode === 'dis' ? 'Dis ' : '';
+    return `${pre}d20 ${e.first ? ds(e.first, e.firstKept, e.mode) + ` → <span class="ch ai" ${tid('log-reroll')}>AI Favor reroll</span> ` : ''}${ds(e.dice, e.kept, e.mode)}${e.typed ? ` <span class="ch ty" ${tid('log-typed')}>typed</span>` : ''} ${esc(e.terms)}`;
+  };
+  return `<div class="panel-h"><h2>Roll log</h2><span class="sv">last 50</span></div>
+  <div class="u-segfit seg" role="group" aria-label="Show rolls for"><button aria-pressed="${f === 'all'}" data-act="log-filter" data-id="all" ${tid('log-filter-all')}>All</button>${recs.map((r) => `<button aria-pressed="${f === r.id}" data-act="log-filter" data-id="${esc(r.id)}" ${tid('log-filter')}>${esc(r.identity.name)}</button>`).join('')}</div>
+  ${all.length ? `<div class="lg">${all.map((e) => `<div class="le${e.kind === 'damage' ? ' dmg' : ''}" ${tid('log-row')}><span class="tm" ${tid('log-time')}>${tm(e.t)}</span><div class="wh"><b ${tid('log-who')}>${esc(e.who)} · ${esc(e.what)}</b><span class="num" ${tid('log-dice')}>${dice(e)}${e.kind === 'damage' && e.typed ? ` <span class="ch ty" ${tid('log-typed')}>typed</span>` : ''}</span></div><div class="tt"><span ${tid('log-total')}>${esc(e.total)}</span><small ${tid('log-degree')}>${esc(e.degree || '')}&nbsp;</small></div></div>`).join('')}</div>` : `<p class="msg gm" ${tid('log-empty')}>No rolls yet.</p>`}`;
+}
+
+// ---------------------------------------------------------------- events
+function act(a, el) {
+  const c = cur(),
+    ds = el.dataset;
+  // Healing or resting a dead crawler asks first: the GM has the final word (lead decision, review R-B19)
+  const heals = a === 'heal-apply' || a === 'rest';
+  if (heals && c && c.state.dead && !ui.reviveOk) {
+    ui.revive = { a, v: ds.v };
+    render();
+    return;
+  }
+  switch (a) {
+    case 'tab':
+      if (el.disabled) return;
+      ui.tab = ds.v;
+      ui.removeAsk = false;
+      saveUi();
+      window.scrollTo(0, 0);
+      break;
+    case 'sel':
+      clearToast();
+      ui.injAsk = null;
+      ui.revive = null;
+      ui.cur = ds.id;
+      ui.tab = 'status';
+      res = null;
+      rs.name = null;
+      rs.untr = '';
+      ui.removeAsk = false;
+      ui.healMsg = '';
+      ui.exportMsg = '';
+      saveUi();
+      window.scrollTo(0, 0);
+      break;
+    case 'imp-add':
+      importMsg = null;
+      doImport();
+      break;
+    case 'imp-clear':
+      ui.importText = '';
+      ui.oversize = false;
+      importMsg = null;
+      break;
+    case 'dup-replace':
+      prompt.q.replace = prompt.existing.id;
+      prompt.q.dupDone = true;
+      prompt = null;
+      next();
+      break;
+    case 'dup-keep':
+      queue.shift();
+      ui.done.kept++;
+      prompt = null;
+      next();
+      break;
+    case 'cw-die':
+      prompt.cw.die = ds.v;
+      break;
+    case 'cw-stat':
+      prompt.cw.stat = ds.v;
+      break;
+    case 'cw-range':
+      prompt.cw.range = ds.v;
+      break;
+    case 'cw-confirm': {
+      const e = { die: prompt.cw.die, stat: prompt.cw.stat === 'none' ? '' : prompt.cw.stat };
+      if (prompt.cw.range === 'Ranged') e.range = 'Ranged';
+      prompt.q.rec.attacks[prompt.weapon] = e;
+      prompt = null;
+      next();
+      break;
+    }
+    case 'ai': {
+      if (!c) return;
+      const r = clone(c);
+      r.state.aiFavor = clamp(r.state.aiFavor + +ds.d, 0, 999);
+      if (r.state.aiFavor !== c.state.aiFavor) commit(r, 'AI Favor ' + c.state.aiFavor + ' → ' + r.state.aiFavor);
+      break;
+    }
+    case 'pop': {
+      if (!c) return;
+      const r = clone(c);
+      r.state.popularity = clamp(r.state.popularity + +ds.d, 0, 999999);
+      if (r.state.popularity !== c.state.popularity)
+        commit(r, 'Popularity ' + c.state.popularity + ' → ' + r.state.popularity);
+      break;
+    }
+    case 'standing-clear': {
+      const r = clone(c);
+      r.state.standing = { v: 0, note: '' };
+      commit(r, 'Clear standing modifier');
+      break;
+    }
+    case 'rem-toggle': {
+      const r = clone(c),
+        x = r.state.reminders[+ds.i];
+      if (!x) return;
+      x.on = !x.on;
+      commit(r, (x.on ? 'Start ' : 'Pause ') + x.t);
+      break;
+    }
+    case 'rem-clear': {
+      const r = clone(c),
+        x = r.state.reminders[+ds.i];
+      if (!x) return;
+      r.state.reminders.splice(+ds.i, 1);
+      commit(r, 'Clear ' + x.t);
+      break;
+    }
+    case 'rem-add': {
+      const k = ui.rem.kind,
+        t = k === 'Other…' ? String(ui.rem.text).trim().slice(0, 120) : k;
+      if (!t) return;
+      addReminder(c, t, true);
+      ui.rem.text = '';
+      break;
+    }
+    case 'combat': {
+      const r = clone(c);
+      r.state.inCombat = !r.state.inCombat;
+      if (r.state.inCombat) {
+        r.state.actions = 2;
+        r.state.extraBought = false;
+        r.state.evaded = false;
+      }
+      commit(r, r.state.inCombat ? 'Combat on' : 'Combat off');
+      // Injuries noted by Evade start "after combat": ask once when combat ends (review R-B9)
+      ui.injAsk = !r.state.inCombat && r.state.reminders.some((x) => x.pen && !x.on) ? c.id : null;
+      break;
+    }
+    case 'inj-start': {
+      const r = clone(c);
+      r.state.reminders.forEach((x) => {
+        if (x.pen && !x.on) x.on = true;
+      });
+      commit(r, 'Start injury penalties');
+      ui.injAsk = null;
+      break;
+    }
+    case 'inj-skip':
+      ui.injAsk = null;
+      break;
+    case 'new-round': {
+      const r = clone(c);
+      r.state.actions = 2;
+      r.state.extraBought = false;
+      r.state.evaded = false;
+      commit(r, 'New round');
+      break;
+    }
+    case 'extra': {
+      if (c.state.aiFavor < 1 || c.state.extraBought || cantAct(c)) return;
+      const r = clone(c);
+      r.state.aiFavor--;
+      r.state.actions++;
+      r.state.extraBought = true;
+      commit(r, '+1 action for 1 AI Favor');
+      toast('+1 action: non-attack only');
+      break;
+    }
+    case 'open-damage':
+      ui.healMsg = '';
+      openDamage();
+      break;
+    case 'open-heal':
+    case 'open-rest':
+      ui.healMsg = '';
+      sheet = { type: 'heal', amount: '2', mana: '' };
+      if (a === 'open-rest')
+        setTimeout(() => {
+          const h = $('rest-h');
+          if (h) h.scrollIntoView({ block: 'start' });
+        }, 0);
+      break;
+    case 'open-evade':
+      rs.kind = 'evade';
+      rs.name = 'Evade';
+      rs.untr = '';
+      ui.tab = 'roll';
+      res = null;
+      saveUi();
+      break;
+    case 'open-roll':
+      ui.tab = 'roll';
+      saveUi();
+      break;
+    case 'undo':
+      undo();
+      break;
+    case 'attack-roll': {
+      const s = c.skills.find((x) => x.n === ds.name);
+      rs.kind = s && s.kind === 'Spell' ? 'spell' : 'attack';
+      rs.name = ds.name;
+      rs.untr = '';
+      ui.tab = 'roll';
+      res = null;
+      saveUi();
+      break;
+    }
+    case 'cast-heal':
+      castHeal();
+      break;
+    case 'dying-tick':
+      commit(P.tickDying(c), 'Clean Up tick');
+      break;
+    case 'roll-kind':
+      rs.kind = ds.v;
+      rs.name = null;
+      rs.untr = '';
+      rs.err = '';
+      break;
+    case 'roll-opt':
+      rs.name = ds.name;
+      rs.untr = '';
+      rs.err = '';
+      break;
+    case 'roll-adv':
+      rs.adv = !rs.adv;
+      break;
+    case 'roll-dis':
+      rs.dis = !rs.dis;
+      break;
+    case 'roll-mod':
+      rs.mod = String(clamp(toInt(rs.mod, 0) + +ds.d, -99, 99));
+      break;
+    case 'diff': {
+      const F = c.state.floor;
+      rs.target = String(ds.v === 'opposed' ? P.difficulty('opposed', F, toInt(rs.opp, 0)) : P.difficulty(ds.v, F));
+      break;
+    }
+    case 'dice':
+      rs.typed = ds.v === 'typed';
+      rs.err = '';
+      break;
+    case 'roll-go':
+      doRoll();
+      if (res && !rs.err) setTimeout(() => window.scrollTo(0, 0), 0);
+      break;
+    case 'degree':
+      if (!res || el.disabled) return;
+      res.degree = ds.v;
+      afterDegree();
+      break;
+    case 'ai-reroll':
+      aiReroll();
+      break;
+    case 'roll-done':
+      res = null;
+      rs.note = '';
+      break;
+    case 'dmg-typeswitch':
+      if (res) {
+        res.dmgTyping = true;
+        res.dmgErr = '';
+      }
+      break;
+    case 'dmg-typed-go':
+      typedDamageGo();
+      break;
+    case 'noggin-lose': {
+      res.noggin = 'done';
+      commit(P.takeSlots(c, 1), 'Noggin Nocker: lose 1 slot');
+      toast('Lost 1 slot (Noggin Nocker)');
+      break;
+    }
+    case 'noggin-skip':
+      res.noggin = 'skip';
+      break;
+    case 'evade-to-damage':
+      openDamage(res && res.degree ? (res.degree === 'crit' ? 'amazing' : res.degree) : 'none');
+      break;
+    case 'sheet-close':
+      sheet = null;
+      ui.revive = null;
+      break;
+    case 'ov':
+      if (el !== evTarget) return;
+      sheet = null;
+      break;
+    case 'dmg-step':
+      sheet.amount = String(clamp(toInt(sheet.amount, 0) + +ds.d, 0, 99999));
+      break;
+    case 'dmg-mode':
+      sheet.mode = ds.v;
+      break;
+    case 'dmg-evade':
+      sheet.evade = ds.v;
+      break;
+    case 'dmg-area':
+      sheet.area = !sheet.area;
+      break;
+    case 'dmg-apply':
+      applyDamageSheet();
+      break;
+    case 'heal-step':
+      sheet.amount = String(clamp(toInt(sheet.amount, 0) + +ds.d, 0, 10));
+      break;
+    case 'heal-apply': {
+      const n = clamp(toInt(sheet.amount, 0), 0, 10);
+      if (n >= 1) healBy(n, 'Heal ' + n);
+      break;
+    }
+    case 'mana-restore': {
+      const n = clamp(toInt(sheet.mana, 0), 0, 9999);
+      if (n > 0) manaBy(n, 'Restore ' + n + ' mana');
+      break;
+    }
+    case 'mana-full':
+      manaBy('full', 'Restore mana to full');
+      break;
+    case 'rest':
+      doRest(ds.v);
+      break;
+    case 'edit-step':
+      editField(ds.f, null, +ds.d);
+      break;
+    case 'skill-step':
+      editSkill(
+        ds.name,
+        (s) => {
+          const v = clamp(s.rk + +ds.d, 0, s.n === 'Heal' ? 1 : 15);
+          if (v === s.rk) return false;
+          s.rk = v;
+        },
+        `${ds.name} rank ${+ds.d > 0 ? '+1' : '−1'}`,
+      );
+      break;
+    case 'skill-tick':
+      editSkill(
+        ds.name,
+        (s) => {
+          s.tick = !s.tick;
+        },
+        ds.name + ' tick',
+      );
+      break;
+    case 'skill-remove':
+      editSkill(
+        ds.name,
+        (s, r) => {
+          r.skills = r.skills.filter((x) => x.n !== ds.name);
+          if (r.attacks) delete r.attacks[ds.name];
+        },
+        'Remove ' + ds.name,
+      );
+      break;
+    case 'untried':
+      ui.addSkill.name = ds.name;
+      ui.addSkill.msg = '';
+      break;
+    case 'add-skill':
+      addSkill();
+      break;
+    case 'export-copy':
+      copyText(P.exportCode(c), $('exc')).then((m) => {
+        ui.exportMsg = m;
+        render();
+      });
+      return;
+    case 'banner-copy':
+      copyText(P.exportCode(c), $('sbc')).then((m) => toast(m));
+      return;
+    case 'remove':
+      ui.removeAsk = true;
+      break;
+    case 'remove-cancel':
+      ui.removeAsk = false;
+      break;
+    case 'remove-confirm': {
+      const id = c.id;
+      recs = recs.filter((r) => r.id !== id);
+      lsDel(KEY + 'crawler.' + id);
+      lsDel(KEY + 'log.' + id);
+      delete logs[id];
+      delete undos[id];
+      ui.cur = recs[0] ? recs[0].id : null;
+      ui.tab = 'party';
+      ui.removeAsk = false;
+      res = null;
+      if (ui.logFilter === id) ui.logFilter = 'all';
+      saveUi();
+      toast('Removed');
+      break;
+    }
+    case 'log-filter':
+      ui.logFilter = ds.id;
+      break;
+    case 'conflict-reload':
+      location.reload();
+      return;
+    case 'revive-yes': {
+      const rv = ui.revive;
+      ui.revive = null;
+      if (!rv) break;
+      ui.reviveOk = true;
+      try {
+        act(rv.a, { dataset: { act: rv.a, v: rv.v } });
+      } finally {
+        ui.reviveOk = false;
+      }
+      return;
+    }
+    case 'revive-no':
+      ui.revive = null;
+      break;
+    case 'notice-ok':
+      loadNotes = [];
+      break;
+    default:
+      return;
+  }
+  render();
+}
+let evTarget = null;
+document.addEventListener('click', (e) => {
+  evTarget = e.target;
+  const el = e.target.closest('[data-act]');
+  if (!el || el.disabled) return;
+  act(el.dataset.act, el);
+});
+// Live fields: update the model; redraw only the readouts that depend on them
+document.addEventListener('input', (e) => {
+  const el = e.target,
+    k = el.dataset && el.dataset.live;
+  if (!k) return;
+  const [a, b] = k.split('.');
+  if (a === 'importText') {
+    // Refuse an oversized paste at once and empty the box, so the browser never lays out megabytes of text (lead fix round 1)
+    if (el.value.length > MAX_PASTE) {
+      el.value = '';
+      ui.importText = '';
+      ui.oversize = true;
+      importMsg = oversizeMsg();
+      render();
+      return;
+    }
+    ui.importText = el.value;
+    ui.oversize = false;
+  } else if (a === 'rs') rs[b] = el.value;
+  else if (a === 'sheet' && sheet) sheet[b] = el.value;
+  else if (a === 'rem') {
+    ui.rem[b] = el.value;
+    if (b === 'kind') render();
+  } else if (a === 'addSkill') {
+    ui.addSkill[b] = el.value;
+    ui.addSkill.msg = '';
+  }
+  const c = cur();
+  if (a === 'sheet' && sheet && c) {
+    const lv = $('live');
+    if (lv) html(lv, sheet.type === 'damage' ? dmgLive(c) : healLive(c));
+  }
+  if (a === 'rs' && (b === 'mod' || b === 'target') && c && ui.tab === 'roll') {
+    const keep = focusKey();
+    html($('main'), `<div class="view" ${tid('view-roll')} id="view">${rollHtml(c)}</div>`);
+    restoreFocus(keep);
+  }
+});
+document.addEventListener('change', (e) => {
+  const el = e.target,
+    ds = el.dataset || {};
+  if (ds.edit) {
+    editField(ds.edit, el.value);
+    render();
+  } else if (ds.stat) {
+    editStat(ds.stat, ds.which, el.value);
+    render();
+  } else if (ds.rank) {
+    const v = clamp(toInt(el.value, 0), 0, 15);
+    editSkill(
+      ds.rank,
+      (s) => {
+        const w = s.n === 'Heal' ? Math.min(1, v) : v;
+        if (w === s.rk) return false;
+        s.rk = w;
+      },
+      ds.rank + ' rank → ' + v,
+    );
+    render();
+  } else if (ds.cw) {
+    const c = cur();
+    const r = clone(c);
+    r.attacks[ds.name] = Object.assign({}, own(r.attacks, ds.name), { [ds.cw]: el.value });
+    if (ds.cw === 'range' && el.value !== 'Ranged') delete r.attacks[ds.name].range;
+    commit(r, ds.name + ' damage ' + ds.cw);
+    render();
+  } else if (ds.change === 'untr') {
+    rs.untr = el.value;
+    rs.err = '';
+    render();
+  } else if (ds.live === 'addSkill.stat' || ds.live === 'sheet.dtype') {
+    /* already stored on input */
+  }
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && sheet) {
+    sheet = null;
+    render();
+  }
+});
+
+// ---------------------------------------------------------------- test hook (docs/TRACKER-UI.md)
+window.__dccTracker = {
+  records: () => clone(recs),
+  current: () => (cur() ? clone(cur()) : null),
+  setRng: (fn) => {
+    rng = typeof fn === 'function' ? fn : Math.random;
+  },
+  log: (id) => clone(logs[id || ui.cur] || []),
+  undoDepth: () => (undos[ui.cur] || []).length,
+};
+
+load();
+render();

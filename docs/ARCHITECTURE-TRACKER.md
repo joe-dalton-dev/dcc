@@ -7,13 +7,13 @@ Read with `docs/ARCHITECTURE.md` (shared conventions), `docs/SPEC.md` (Workstrea
 ```
 src/rules/rules.js        creation rules (DCCRules). Workstream A owns it; B may only READ it.
 src/rules/play.js         play rules (DCCPlay) — new, B builder owns it
-src/tracker/index.html    tracker page; contains /*@@RULES@@*/ then /*@@PLAY@@*/ in a <script>
+src/tracker/index.html    tracker page template; its script and styles are src/tracker/tracker.js and tracker.css (F1)
 docs/TRACKER-UI.md        the tracker's screen contract (data-testid list) — B builder writes it FIRST
 tests/unit/play.test.mjs  unit tests for DCCPlay — B test writer
 tests/e2e/tracker/test_tracker.py   — B test writer, written from SPEC + TRACKER-UI.md
 ```
 
-`build.mjs` already inlines `src/rules/play.js` at `/*@@PLAY@@*/` (exactly once) after the rules module. Don't change `rules.js`: if the tracker needs a creation rule that `DCCRules` doesn't expose, ask the lead.
+`build.mjs` joins `rules.js`, `play.js` and `samples.js` into `js/dcc-rules.js`, loaded before the page script (see ARCHITECTURE.md, Build). Don't change `rules.js`: if the tracker needs a creation rule that `DCCRules` doesn't expose, ask the lead.
 
 ## Play module contract (`src/rules/play.js`)
 

@@ -1,0 +1,298 @@
+{
+ "about": "F1-AC9 golden: the three builder sample crawlers exactly as src/builder/index.html held them at commit c40a306 (const SAMPLE, after its .map defaults). DCCSamples.DRAFTS must decode to these crawlers (DCCRules.encode then DCCRules.decode on both sides). Names may keep or drop the \" (sample)\" suffix (open question in the F1 test report).",
+ "drafts": [
+  {
+   "an": false,
+   "sp": "",
+   "sz": "Small",
+   "m": "who",
+   "n": "Dana (sample)",
+   "no": "2041187",
+   "a": [
+    4,
+    0,
+    0,
+    0,
+    0,
+    4,
+    0,
+    4
+   ],
+   "lp": [
+    {
+     "pk": [
+      "Escape Artist",
+      "Running"
+     ],
+     "cn": "",
+     "cs": [
+      {
+       "n": "",
+       "st": ""
+      },
+      {
+       "n": "",
+       "st": ""
+      }
+     ],
+     "b": 2
+    },
+    {
+     "pk": [
+      "Jumping",
+      "Throwing"
+     ],
+     "cn": "",
+     "cs": [
+      {
+       "n": "",
+       "st": ""
+      },
+      {
+       "n": "",
+       "st": ""
+      }
+     ],
+     "b": 5
+    },
+    {
+     "pk": [
+      "Survival",
+      "Tactics"
+     ],
+     "cn": "",
+     "cs": [
+      {
+       "n": "",
+       "st": ""
+      },
+      {
+       "n": "",
+       "st": ""
+      }
+     ],
+     "b": 11
+    },
+    {
+     "pk": [
+      "Climbing",
+      "Endurance"
+     ],
+     "cn": "",
+     "cs": [
+      {
+       "n": "",
+       "st": ""
+      },
+      {
+       "n": "",
+       "st": ""
+      }
+     ],
+     "b": 8
+    }
+   ],
+   "ord": null,
+   "cb": {
+    "k": "weapon",
+    "n": "Warhammer",
+    "st": "STR"
+   },
+   "smp": 1
+  },
+  {
+   "an": false,
+   "sp": "",
+   "sz": "Small",
+   "m": "who",
+   "n": "Marcus (sample)",
+   "no": "1650302",
+   "a": [
+    2,
+    3,
+    2,
+    4,
+    2,
+    3,
+    2,
+    3
+   ],
+   "lp": [
+    {
+     "pk": [
+      "Fabricate",
+      "Engineering"
+     ],
+     "cn": "",
+     "cs": [
+      {
+       "n": "",
+       "st": ""
+      },
+      {
+       "n": "",
+       "st": ""
+      }
+     ],
+     "b": 5
+    },
+    {
+     "pk": [
+      "Investigation",
+      "Repair"
+     ],
+     "cn": "",
+     "cs": [
+      {
+       "n": "",
+       "st": ""
+      },
+      {
+       "n": "",
+       "st": ""
+      }
+     ],
+     "b": 10
+    },
+    {
+     "pk": [
+      "Detect Lies",
+      "First Aid"
+     ],
+     "cn": "",
+     "cs": [
+      {
+       "n": "",
+       "st": ""
+      },
+      {
+       "n": "",
+       "st": ""
+      }
+     ],
+     "b": 3
+    },
+    {
+     "pk": [
+      "Aiming",
+      "Perception"
+     ],
+     "cn": "",
+     "cs": [
+      {
+       "n": "",
+       "st": ""
+      },
+      {
+       "n": "",
+       "st": ""
+      }
+     ],
+     "b": 3
+    }
+   ],
+   "ord": null,
+   "cb": {
+    "k": "spell",
+    "n": "Fire Fingers",
+    "st": "INT"
+   },
+   "smp": 1
+  },
+  {
+   "an": false,
+   "sp": "",
+   "sz": "Small",
+   "m": "real",
+   "n": "Sam (sample)",
+   "no": "8887123",
+   "ra": [
+    2,
+    2,
+    1,
+    1,
+    2,
+    1,
+    0,
+    1,
+    1,
+    0
+   ],
+   "lp": [
+    {
+     "pk": [
+      "Climbing",
+      "Swimming"
+     ],
+     "cn": "",
+     "cs": [
+      {
+       "n": "",
+       "st": ""
+      },
+      {
+       "n": "",
+       "st": ""
+      }
+     ],
+     "b": 7
+    },
+    {
+     "pk": [
+      "Animal Handling",
+      "Tracking"
+     ],
+     "cn": "",
+     "cs": [
+      {
+       "n": "",
+       "st": ""
+      },
+      {
+       "n": "",
+       "st": ""
+      }
+     ],
+     "b": 0
+    },
+    {
+     "pk": [],
+     "cn": "Welder",
+     "cs": [
+      {
+       "n": "Welding",
+       "st": "DEX"
+      },
+      {
+       "n": "Fabricate",
+       "st": ""
+      }
+     ],
+     "b": -1
+    },
+    {
+     "pk": [],
+     "cn": "Fly fishing",
+     "cs": [
+      {
+       "n": "Fly Tying",
+       "st": "DEX"
+      },
+      {
+       "n": "Survival",
+       "st": ""
+      }
+     ],
+     "b": -1
+    }
+   ],
+   "ord": null,
+   "cb": {
+    "k": "fist",
+    "n": "Wrasslin'",
+    "st": "STR"
+   },
+   "smp": 1
+  }
+ ]
+}

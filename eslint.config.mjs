@@ -7,6 +7,32 @@ import html from 'eslint-plugin-html';
 
 const withoutPrompt = (g) => Object.fromEntries(Object.entries(g).filter(([k]) => k !== 'prompt'));
 
+// Spec F1-AC3: markup reaches the DOM only through DCCDom.html and script URLs only through DCCDom.scriptUrl
+// (src/shared/dom.js, the 'dcc-html' Trusted Types policy). Everywhere else these sinks are refused.
+const VIA_DOM = 'use DCCDom (src/shared/dom.js): the pages run under Trusted Types (spec F1-AC3)';
+const SINKS = {
+  'no-restricted-properties': [
+    'error',
+    { property: 'innerHTML', message: VIA_DOM },
+    { property: 'outerHTML', message: VIA_DOM },
+    { property: 'insertAdjacentHTML', message: VIA_DOM },
+    { property: 'srcdoc', message: VIA_DOM },
+    { object: 'document', property: 'write', message: VIA_DOM },
+    { object: 'document', property: 'writeln', message: VIA_DOM },
+  ],
+  'no-restricted-syntax': [
+    'error',
+    {
+      selector: "CallExpression[callee.property.name='setAttribute'][arguments.0.value=/^(src|srcdoc)$/i]",
+      message: VIA_DOM,
+    },
+    {
+      selector: 'CallExpression[callee.property.name=/^(createContextualFragment|parseFromString)$/]',
+      message: VIA_DOM,
+    },
+  ],
+};
+
 export default [
   {
     ignores: [
@@ -47,9 +73,22 @@ export default [
     languageOptions: { globals: { DCCRules: 'readonly' } },
   },
   {
-    // Inline <script> in the page templates. The build inlines the rules modules at a marker.
-    files: ['src/**/*.html'],
-    plugins: { html },
+    // samples.js reads the DCCRules global in the browser (and requires rules.js under Node).
+    files: ['src/rules/samples.js'],
+    languageOptions: { globals: { DCCRules: 'readonly' } },
+  },
+  {
+    // The DOM module: a plain browser script that also loads under Node, like the rules modules.
+    files: ['src/shared/*.js'],
+    languageOptions: {
+      ecmaVersion: 2022,
+      sourceType: 'script',
+      globals: { ...globals.browser, module: 'writable' },
+    },
+  },
+  {
+    // The page scripts (spec F1): classic scripts loaded after /js/dcc-rules.js and /js/dom.js.
+    files: ['src/builder/*.js', 'src/tracker/*.js'],
     languageOptions: {
       ecmaVersion: 2022,
       sourceType: 'script',
@@ -58,9 +97,41 @@ export default [
         ...withoutPrompt(globals.browser),
         DCCRules: 'readonly',
         DCCPlay: 'readonly',
+        DCCSamples: 'readonly',
+        DCCDom: 'readonly',
         html2canvas: 'readonly',
         jspdf: 'readonly',
       },
+    },
+  },
+  {
+    // Page templates: no inline script is allowed (the build refuses one), but any that appears is still linted.
+    files: ['src/**/*.html'],
+    plugins: { html },
+    languageOptions: { ecmaVersion: 2022, sourceType: 'script', globals: { ...globals.browser } },
+  },
+  {
+    // F1-AC3: the Trusted Types sinks, everywhere in src/ except the one module allowed to use them.
+    files: ['src/**/*.js', 'src/**/*.html'],
+    ignores: ['src/shared/dom.js'],
+    rules: SINKS,
+  },
+  {
+    // F1-AC3: no script URL set directly. Which element a `.src` belongs to can't be known statically, so the page
+    // code may not assign `.src` at all (the rules and Worker modules have no DOM; play.js has a record field `src`).
+    files: ['src/builder/**/*.js', 'src/tracker/**/*.js', 'src/shared/**/*.js', 'src/**/*.html'],
+    ignores: ['src/shared/dom.js'],
+    rules: {
+      'no-restricted-syntax': [
+        ...SINKS['no-restricted-syntax'],
+        { selector: "AssignmentExpression > MemberExpression.left[property.name='src']", message: VIA_DOM },
+        { selector: "AssignmentExpression > MemberExpression.left[property.value='src']", message: VIA_DOM },
+        {
+          selector:
+            "CallExpression[callee.object.name='Object'][callee.property.name='assign'] Property[key.name='src']",
+          message: VIA_DOM,
+        },
+      ],
     },
   },
   {

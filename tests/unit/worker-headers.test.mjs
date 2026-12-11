@@ -37,7 +37,8 @@ before(async () => {
 function setup(site, { maintenance, extra } = {}) {
   const c = certs(TEAM, [KEY]);
   const handler = createHandler({ fetch: c.fetch, now: () => NOW });
-  const env = { SITE: site, ASSETS: assets(extra) };
+  // APP (F1-AC8): the E tests run the demo app, which serves every path through ASSETS unchanged
+  const env = { SITE: site, APP: 'demo', ASSETS: assets(extra) };
   if (site === 'table' || site === 'staging') {
     env.ACCESS_TEAM_DOMAIN = TEAM;
     env.ACCESS_AUD = site === 'table' ? AUD_TABLE : AUD_STAGING;
