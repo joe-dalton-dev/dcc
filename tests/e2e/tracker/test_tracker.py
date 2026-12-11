@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Browser tests for the Party Tracker stage 1 (SPEC workstream B, B1-B20, N1, N2, N4, N5, N6, N8) and C1 (health and mana by amount).
+Also F2-AC5/AC6/AC8: this-device mode applies every change through DCCActions.applyOp (t_f2_local).
 
 Usage: python3 tests/e2e/tracker/test_tracker.py [dist/tracker.html]                 (file mode)
        python3 tests/e2e/tracker/test_tracker.py --base-url http://127.0.0.1:8790/tracker/   (served mode, SPEC F1-AC7;
@@ -1838,6 +1839,130 @@ def t_r2_toast_and_mod(page):
           f'first total {t1}, roll-mod after {val!r}, next total {t2}')
 
 
+# ------------------------------------------------------------------ F2: shared play actions in this-device mode
+# SPEC F2-AC6: this-device mode makes every crawler change through LocalStore.apply -> DCCActions.applyOp, and the
+# __dccTracker hook (setRng included) works as before. The init script below wraps DCCActions.applyOp as the page's
+# rules script defines it (the global `var DCCActions` assignment goes through this setter), and records the type of
+# every op the page applies. F2-AC5: log entries carry `by`. F2-AC8: applyOp in the page gives the same outcomes and
+# state as in Node for a fixed seed (tests/support/f2-fixed.mjs, run in both places).
+F2_SPY = """(() => { window.__f2ops = []; let v;
+  Object.defineProperty(window, 'DCCActions', { configurable: true, enumerable: true,
+    get() { return v; },
+    set(x) {
+      if (!x || typeof x.applyOp !== 'function') { v = x; return; }
+      const orig = x.applyOp, w = Object.assign({}, x);
+      w.applyOp = function (state, op, ctx) {
+        const rec = { type: op && op.type, ok: true };
+        window.__f2ops.push(rec);
+        try { return orig.apply(x, arguments); } catch (e) { rec.ok = false; rec.code = String(e && e.message); throw e; }
+      };
+      v = w;
+    } });
+})();"""
+F2_FIXED = open(ROOT + '/tests/support/f2-fixed.mjs', encoding='utf-8').read().replace('export function runFixed', 'function runFixed')
+F2_SEED = 20261210
+
+
+def f2_node_fixed():
+    js = ("import { runFixed } from %s; import { createRequire } from 'node:module';"
+          "const r = createRequire(%s);"
+          "const m = { DCCPlay: r('./src/rules/play.js'), DCCSamples: r('./src/rules/samples.js'), DCCActions: r('./src/rules/actions.js') };"
+          "process.stdout.write(JSON.stringify(runFixed(m, %d)));") % (
+        json.dumps('file://' + ROOT + '/tests/support/f2-fixed.mjs'), json.dumps(ROOT + '/'), F2_SEED)
+    out = subprocess.run(['node', '--input-type=module', '-e', js], capture_output=True, text=True, cwd=ROOT)
+    if out.returncode != 0:
+        raise RuntimeError('node run of the fixed sequence failed: ' + (out.stderr or '')[-300:])
+    return json.loads(out.stdout)
+
+
+def f2_ops(page):
+    return page.evaluate('window.__f2ops || []')
+
+
+def f2_step(page, label, want, do):
+    """Run `do`, then check the page applied an op of type `want` through DCCActions.applyOp."""
+    n = len(f2_ops(page))
+    do()
+    new = f2_ops(page)[n:]
+    check(f'F2-AC6 {label} goes through DCCActions.applyOp as a "{want}" op', any(o.get('type') == want and o.get('ok') for o in new),
+          new or 'no applyOp call recorded')
+
+
+def t_f2_local(browser, vp):
+    ctx, p = new_page(browser, vp, F2_SPY, 'f2')
+    try:
+        p.goto(URL)
+        p.wait_for_selector('[data-testid="app-title"]')
+        api = p.evaluate("""() => { const A = window.DCCActions;
+            return A ? [typeof A.applyOp, typeof A.newState, !!A.OPS].join(',') : 'missing'; }""")
+        check('F2-AC6 the tracker page loads DCCActions (applyOp, newState, OPS)', api == 'function,function,true', api)
+        reset(p)
+        f2_step(p, 'importing a DCC5. code', 'import', lambda: import_codes(p, [CODES['1']]))
+        select(p, 'Rex')  # CON 6: slot value 3, DR 0
+        f2_step(p, 'taking damage', 'damage', lambda: take(p, 14))
+        check('F2-AC6 B3-AC2 damage through applyOp: slot value 3, 14 damage, 4 slots lost', cur(p)['state']['slotsLost'] == 4,
+              cur(p)['state']['slotsLost'])
+        f2_step(p, 'undo', 'undo', lambda: (tab(p, 'status'), T(p, 'undo').click()))
+        check('F2-AC6 B3-AC5 undo through applyOp restores health', cur(p)['state']['slotsLost'] == 0, cur(p)['state']['slotsLost'])
+        take(p, 14)
+
+        def heal_one():
+            open_heal(p)
+            fill(T(p, 'heal-amount'), 1)
+            T(p, 'heal-apply').click()
+            close_sheet(p)
+        f2_step(p, 'healing by slots', 'heal', heal_one)
+        check('F2-AC6 B4-AC1 heal 1 slot through applyOp', cur(p)['state']['slotsLost'] == 3, cur(p)['state']['slotsLost'])
+
+        def rest_hour():
+            open_heal(p)
+            T(p, 'rest-hour').click()
+            close_sheet(p)
+        f2_step(p, 'a calm hour rest', 'rest', rest_hour)
+        f2_step(p, 'AI Favor plus', 'adjust', lambda: (tab(p, 'status'), T(p, 'ai-plus').click()))
+        check('F2-AC6 B19-AC1 AI Favor +1 through applyOp', cur(p)['state']['aiFavor'] == 2, cur(p)['state']['aiFavor'])
+        f2_step(p, 'switching In combat on', 'round', lambda: (tab(p, 'status'), toggle(T(p, 'combat-toggle'), True)))
+        f2_step(p, 'adding a reminder', 'reminderAdd', lambda: add_reminder(p, 'Held'))
+        f2_step(p, 'editing the Level', 'edit', lambda: edit(p, 'edit-level', 2))
+        check('F2-AC6 B15-AC1 Level edit through applyOp', cur(p)['state']['level'] == 2, cur(p)['state']['level'])
+        totals = []
+
+        def attack():
+            pick(p, 'attack', 'Warhammer')
+            totals.append(roll(p, d20s(14)))
+        f2_step(p, 'an attack roll', 'roll', attack)
+        check('F2-AC6 __dccTracker.setRng still drives the dice: Warhammer d20 14 + 3 + 2 = 19', totals == [19], totals)
+
+        def hit():
+            set_rng(p, [], 0.0)
+            T(p, 'degree-success').click()
+        f2_step(p, 'calling the degree', 'degree', hit)
+        check('F2-AC6 B5-AC2 the hit rolls damage through applyOp (all ones: 1 + 1 + 2 = 4)', num(txt(T(p, 'damage-total'))) == 4,
+              txt(T(p, 'damage-working')))
+        done(p)
+        log = p.evaluate('window.__dccTracker.log()')
+        check('F2-AC5 every log entry keeps the stage 1 fields and adds by', bool(log) and all(
+            all(k in e for k in ('t', 'who', 'what', 'kind', 'dice', 'total', 'degree', 'typed', 'by')) for e in log),
+            log[:2])
+        refused = [o for o in f2_ops(p) if not o.get('ok')]
+        check('F2-AC6 the page sent no op that applyOp refused during normal play', not refused, refused[:5])
+        # F2-AC8: the same fixed sequence in the page and in Node
+        try:
+            want = f2_node_fixed()
+        except Exception as e:  # noqa: BLE001
+            check('F2-AC8 the fixed op sequence runs in Node (src/rules/actions.js)', False, e)
+            return
+        got = p.evaluate("""(seed) => { %s
+            if (!window.DCCSamples || !window.DCCActions) return 'DCCSamples or DCCActions missing in the page';
+            return JSON.stringify(runFixed({ DCCPlay: window.DCCPlay, DCCSamples: window.DCCSamples, DCCActions: window.DCCActions }, seed)); }"""
+                         % F2_FIXED, F2_SEED)
+        got = json.loads(got) if got.startswith('{') else got
+        check('F2-AC8 applyOp in the page gives the same outcomes and state as in Node for a fixed seed', got == want,
+              got if isinstance(got, str) else 'outcomes or state differ')
+    finally:
+        ctx.close()
+
+
 # ------------------------------------------------------------------ main
 def main():
     global VW
@@ -1900,6 +2025,7 @@ def main():
                 if vp[0] == 390:
                     section('V-N2', t_r2_axe, browser, vp)
                 section('N1', t_themes, browser, vp)
+                section('F2-AC6', t_f2_local, browser, vp)
             browser.close()
         VW = ''
         check('N8 zero uncaught console errors', not ERRORS, '\n'.join(ERRORS[:20]))
