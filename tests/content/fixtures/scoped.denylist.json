@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "about": "Fixture denylist for tests/unit/n4-content-scoped.test.mjs (spec N4-AC1, scoped allows). Invented terms only.",
+  "scan": ["scoped"],
+  "allow": [
+    {
+      "phrase": "Zorbulon Dance",
+      "why": "fixture: a scoped allow, only in the notice module and its built copies",
+      "in": ["scoped/src/notice/gate.js", "scoped/dist/**/notice-*.js", "scoped/dist/*.single.html"]
+    },
+    {
+      "phrase": "Zorbulon Waltz",
+      "why": "fixture: a global allow (no in), allowed everywhere"
+    }
+  ],
+  "entries": [
+    {
+      "term": "Zorbulon",
+      "category": "monster"
+    }
+  ]
+}

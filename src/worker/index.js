@@ -25,8 +25,9 @@ export { Usage } from './usage.js';
 
 const SITES = new Set(['demo', 'table', 'staging']);
 const METHODS = new Set(['GET', 'HEAD']);
-// The maintenance page's own files stay served during maintenance (E2-AC3).
-const MAINTENANCE_FILES = /^\/(?:site\.css|favicon\.svg|fonts\/[^/]+)$/;
+// The maintenance page's own files stay served during maintenance (E2-AC3), and with them the fan notice every
+// page carries (spec N2-AC1: /js/notice.js and /css/notice.css); the holding app serves the same files.
+const MAINTENANCE_FILES = /^\/(?:site\.css|favicon\.svg|fonts\/[^/]+|js\/notice\.js|css\/notice\.css)$/;
 // The holding app (F1-AC8): its two pages, each read from its file, and the files they use; nothing else.
 // The party API (spec F "HTTP routes"): path, method, the action the Party object runs, and who may call it.
 // `session`: needs a valid cookie for the party; `gm`: and the GM role; `upgrade`: a WebSocket upgrade request.

@@ -1,0 +1,180 @@
+/* The fan-project notice and the rules gate (spec N2, N3), shared by every page with /js/notice.js.
+   Game-show look: broadcast red, gold, maroon-black; Bungee display, Barlow text (the @font-face rules come from
+   each page's own stylesheet); light and dark through light-dark(), following the page's color-scheme.
+   Every control is at least 44 px. */
+.dcc-fan,
+.dcc-gate {
+  --dcc-bg: light-dark(#fff, #150b0f);
+  --dcc-ink: light-dark(#1a1214, #f7eef0);
+  --dcc-mut: light-dark(#5e4e53, #c9b6bc);
+  --dcc-pan: light-dark(#f7f1f2, #21141a);
+  --dcc-line: light-dark(#e4d6d9, #3c2731);
+  --dcc-red: #d4163c;
+  --dcc-redtx: light-dark(#b0102f, #ff7a93);
+  --dcc-gold: #ffc929;
+  --dcc-gink: #2a1d00;
+}
+/* N2: the notice */
+footer.dcc-fan {
+  display: grid;
+  gap: 8px;
+  justify-items: center;
+  text-align: center;
+  padding: 16px max(3vw, 14px) 24px;
+  border-top: 4px solid var(--dcc-gold);
+  background: var(--dcc-pan);
+  color: var(--dcc-mut);
+  font:
+    14px/1.5 Barlow,
+    system-ui,
+    sans-serif;
+}
+.dcc-fan-text {
+  margin: 0;
+  max-width: 70ch;
+}
+.dcc-fan-links {
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px 16px;
+}
+.dcc-fan-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 4px;
+  color: var(--dcc-redtx);
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* N3: the gate, over the whole page */
+body.dcc-gated {
+  overflow: hidden;
+}
+.dcc-gate {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483000;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  overflow-y: auto;
+  background: rgb(21 11 15 / 0.82);
+  font:
+    16px/1.5 Barlow,
+    system-ui,
+    sans-serif;
+}
+.dcc-gate:focus {
+  outline: none;
+}
+.dcc-gate-card {
+  width: min(100%, 520px);
+  display: grid;
+  gap: 14px;
+  justify-items: start;
+  background: var(--dcc-bg);
+  color: var(--dcc-ink);
+  border: 3px solid var(--dcc-gold);
+  border-top: 10px solid var(--dcc-red);
+  border-radius: 16px;
+  padding: 22px 20px;
+  box-shadow: 0 18px 60px rgb(0 0 0 / 0.5);
+}
+.dcc-gate-chip {
+  font:
+    700 13px/1 Barlow,
+    sans-serif;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  background: var(--dcc-gold);
+  color: var(--dcc-gink);
+  border: 2px solid var(--dcc-gink);
+  padding: 6px 10px;
+  border-radius: 999px;
+}
+.dcc-gate-title {
+  margin: 0;
+  font-family: Bungee, Impact, sans-serif;
+  font-weight: 400;
+  font-size: clamp(22px, 5vw, 30px);
+  line-height: 1.1;
+  color: var(--dcc-ink);
+}
+.dcc-gate-text,
+.dcc-gate-links,
+.dcc-gate-small {
+  margin: 0;
+}
+.dcc-gate-small {
+  color: var(--dcc-mut);
+  font-size: 14px;
+}
+.dcc-gate-buy {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 10px 18px;
+  border: 2px solid var(--dcc-gink);
+  border-radius: 10px;
+  background: var(--dcc-gold);
+  color: var(--dcc-gink);
+  font-weight: 700;
+  text-decoration: none;
+}
+.dcc-gate-buy:hover {
+  background: color-mix(in srgb, var(--dcc-gold) 80%, #fff);
+}
+.dcc-gate-check {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  width: 100%;
+  padding: 8px 12px;
+  border: 2px solid var(--dcc-line);
+  border-radius: 10px;
+  background: var(--dcc-pan);
+  font-weight: 600;
+  cursor: pointer;
+}
+.dcc-gate-check input {
+  flex: none;
+  width: 26px;
+  height: 26px;
+  margin: 0;
+  accent-color: var(--dcc-red);
+  cursor: pointer;
+}
+.dcc-gate-go {
+  min-height: 44px;
+  min-width: 44px;
+  padding: 10px 26px;
+  border: 2px solid var(--dcc-gink);
+  border-radius: 10px;
+  background: var(--dcc-red);
+  color: #fff;
+  font:
+    400 18px/1 Bungee,
+    Impact,
+    sans-serif;
+  cursor: pointer;
+}
+.dcc-gate-go:disabled {
+  background: var(--dcc-line);
+  color: var(--dcc-mut);
+  border-color: var(--dcc-line);
+  cursor: not-allowed;
+}
+.dcc-gate :focus-visible,
+.dcc-fan :focus-visible {
+  outline: 3px solid var(--dcc-gold);
+  outline-offset: 2px;
+}
+.dcc-gate-return:focus {
+  outline: none;
+}

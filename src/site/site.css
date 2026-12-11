@@ -187,3 +187,19 @@ main > .note {
 .go:hover {
   background: color-mix(in srgb, var(--gold) 80%, #fff);
 }
+
+/* Spec N1: the product name and the credit directly under it (home, tour) */
+.top .brand {
+  font-family: Bungee, Impact, sans-serif;
+  font-size: clamp(18px, 4vw, 24px);
+  line-height: 1;
+  color: #fff;
+  padding-bottom: 4px;
+  border-bottom: 3px solid var(--gold);
+}
+.top .credit {
+  margin-top: -6px;
+  font-weight: 600;
+  font-size: 15px;
+  letter-spacing: 0.02em;
+}

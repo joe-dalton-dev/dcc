@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 // Content denylist check: spec C2 (AC1-AC7), contract in docs/ARCHITECTURE.md "Content check contract".
+// Spec N4-AC1: an allow entry may carry "in": [paths or globs]; its phrase is then allowed only in those files.
 //
 //   node scripts/check-content.mjs [--denylist <file>] [--root <dir>] [path ...]
 //
@@ -69,6 +70,28 @@ function argPath(root, p) {
 }
 const under = (rel, prefix) => prefix === '' || rel === prefix || rel.startsWith(prefix + '/');
 
+// An allow entry's "in" item (N4-AC1): a path (that file, or everything under that folder) or a glob, relative to
+// --root like every denylist path. In a glob `*` and `?` stay inside one path segment and `**` spans segments.
+function pathMatcher(p) {
+  const norm = normPath(p);
+  if (!/[*?]/.test(norm)) return (rel) => under(rel, norm);
+  let src = '';
+  for (let i = 0; i < norm.length; i++) {
+    const c = norm[i];
+    if (c === '*' && norm[i + 1] === '*') {
+      i++;
+      if (norm[i + 1] === '/') {
+        i++;
+        src += '(?:.*/)?';
+      } else src += '.*';
+    } else if (c === '*') src += '[^/]*';
+    else if (c === '?') src += '[^/]';
+    else src += escape(c);
+  }
+  const re = new RegExp(`^${src}$`);
+  return (rel) => re.test(rel);
+}
+
 function parseArgs(argv) {
   const opts = { denylist: null, root: REPO, paths: [] };
   for (let i = 0; i < argv.length; i++) {
@@ -106,6 +129,9 @@ function loadDenylist(file) {
     if (d[k] !== undefined && !isStrList(d[k])) fail(`denylist "${k}" must be a list of paths`);
   if (d.allow !== undefined && !(Array.isArray(d.allow) && d.allow.every((a) => a && nonEmpty(a.phrase))))
     fail('denylist "allow" must be a list of {phrase, why}');
+  for (const a of d.allow ?? [])
+    if (a.in !== undefined && !(isStrList(a.in) && a.in.length > 0 && a.in.every(nonEmpty)))
+      fail(`denylist allow "${a.phrase}": "in" must be a non-empty list of paths or globs`);
   const entries = d.entries.map((e, i) => {
     if (!e || typeof e !== 'object' || !nonEmpty(e.term)) fail(`denylist entry ${i + 1} has no "term"`);
     if (e.only !== undefined && !isStrList(e.only))
@@ -124,7 +150,11 @@ function loadDenylist(file) {
       if (rel === '') fail(`denylist "exclude" path "${p}" covers the whole root, which would switch the check off`);
       return rel;
     }),
-    allow: (d.allow ?? []).map((a) => wordRegex(a.phrase)),
+    allow: (d.allow ?? []).map((a) => {
+      const re = wordRegex(a.phrase);
+      if (a.in !== undefined) re.within = a.in.map(pathMatcher); // N4-AC1: scoped to these files
+      return re;
+    }),
     entries,
   };
 }
@@ -192,7 +222,8 @@ function main(argv) {
   let withHits = 0;
   for (const rel of files) {
     const entries = deny.entries.filter((e) => !e.only || e.only.some((p) => under(rel, p))); // C2-AC4
-    const hits = scanFile(readFileSync(join(opts.root, rel), 'utf8'), entries, deny.allow);
+    const allow = deny.allow.filter((a) => !a.within || a.within.some((m) => m(rel))); // N4-AC1
+    const hits = scanFile(readFileSync(join(opts.root, rel), 'utf8'), entries, allow);
     for (const h of hits) console.log(`${rel}:${h.line}:${h.col}: "${h.e.term}" (${h.e.category})`);
     total += hits.length;
     if (hits.length) withHits++;

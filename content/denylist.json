@@ -11,6 +11,11 @@
     {
       "phrase": "Lee Driscoll",
       "why": "a real contributor credited in jsPDF's licence header (dist/site/vendor/jspdf.umd.min.js, byte-identical); not the game's character (lead, 11 Dec 2026)"
+    },
+    {
+      "phrase": "Dungeon Crawler Carl",
+      "in": ["src/shared/notice.js", "dist/site/js/notice.js"],
+      "why": "the fan-project notice and rules gate name the game and link to its official rules (GM, 11 Dec 2026, spec Workstream N); allowed only in that module and its built copy, refused everywhere else, page titles and meta included (N4-AC1)"
     }
   ],
   "left_out": [
@@ -27,8 +32,8 @@
       "why": "open with the GM whether starting spells count as items; today they are treated as mechanics"
     },
     {
-      "term": "the game's full title (no longer allowed)",
-      "why": "F1 removed it from every page; with the allow entry gone, its last word is denied everywhere, which enforces F1-AC9 (lead, 11 Dec 2026, from review-F1 M3). Re-add an allow only if the GM decides the title may appear."
+      "term": "the game's full title (outside the notice module)",
+      "why": "F1 removed it from every page and N4-AC1 keeps it that way: the one allow entry for it is scoped with \"in\" to src/shared/notice.js and dist/site/js/notice.js; its last word is denied everywhere else (lead, 11 Dec 2026; GM, Workstream N)"
     }
   ],
   "entries": [

@@ -14,7 +14,8 @@ same-origin link on the page answers 200 (the direct answer, redirects not follo
 1200 px, light and dark; no sideways scroll at 390 px; zero console errors; zero securitypolicyviolation events; no
 request to another origin; link-buttons at least 44 px tall. Test writer's reading (R6): the link-buttons are the
 `a.go` links and the `a[data-testid="tour-try"]` links on the tour page.
-Also G1-AC1 (no <script> in the rendered page) and G1-AC4 (the home page's tour link opens /tour/).
+Also G1-AC1 (the rendered page loads exactly one script, /js/notice.js, and no inline script: lead decision
+11 Dec, Workstream N) and G1-AC4 (the home page's tour link opens /tour/).
 """
 import sys, os, json, traceback
 from urllib.parse import urlsplit, urldefrag
@@ -22,6 +23,7 @@ from urllib.parse import urlsplit, urldefrag
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 sys.path.insert(0, ROOT + '/tests/support')
 import serve  # noqa: E402
+import rules_gate  # noqa: E402  (the official link URLs, N2-AC1)
 from playwright.sync_api import sync_playwright  # noqa: E402
 
 ARGS = [a for a in sys.argv[1:] if not a.startswith('--')]
@@ -57,6 +59,13 @@ def section(cid, f, *a, **k):
         traceback.print_exc()
         check(cid + ' ran to completion', False, f'{type(e).__name__}: {str(e).splitlines()[0] if str(e) else ""}')
         return None
+
+
+# lead decision 11 Dec, Workstream N: accept exactly the two official links, on <a href> only.
+# N2-AC1: the fan-project notice and the rules gate link to the official rules (plain navigation, never loaded by the
+# page; N2-AC2 keeps the no-request checks). These two URLs, on <a href> only, are the one exception to "no URL to
+# another origin".
+OFFICIAL_LINKS = (rules_gate.CORE_URL, rules_gate.STARTER_URL)
 
 
 INIT = """window.__csp = [];
@@ -115,8 +124,10 @@ def t_page(browser, base, vp, scheme):
     csp_hdr = resp.headers.get('content-security-policy') if resp else None
     check(f'G1-AC5 {tag}: served under the demo E1 Content-Security-Policy',
           csp_hdr == serve.demo_headers().get('Content-Security-Policy'), csp_hdr)
-    scripts = p.evaluate('() => document.scripts.length')
-    check(f'G1-AC1 {tag}: the rendered page has no <script> element', scripts == 0, scripts)
+    # lead decision 11 Dec, Workstream N: exactly one script, /js/notice.js, and no inline script.
+    scripts = p.evaluate("() => [...document.scripts].map(s => [s.getAttribute('src'), s.textContent.trim()])")
+    check(f'G1-AC1 {tag}: the rendered page loads exactly one script, /js/notice.js, and no inline script',
+          scripts == [['/js/notice.js', '']], scripts)
     imgs = load_all_images(p)
     p.wait_for_load_state('networkidle')
     check(f'G1-AC5 {tag}: the page has images', len(imgs) > 0, imgs)
@@ -152,8 +163,8 @@ def t_links(browser, base):
     for url in same:
         r = ctx.request.get(url, max_redirects=0)
         check(f'G1-AC5 tour: link {urlsplit(url).path} answers 200', r.status == 200, r.status)
-    other = [h for h in hrefs if not (h.startswith(origin + '/') or h == origin)]
-    check('G1-AC5 tour: no link to another origin', not other, other)
+    other = [h for h in hrefs if not (h.startswith(origin + '/') or h == origin) and h not in OFFICIAL_LINKS]
+    check('G1-AC5 tour: no link to another origin (N2-AC1: except the official rules links)', not other, other)
     ctx.close()
 
 

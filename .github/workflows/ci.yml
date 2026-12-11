@@ -172,6 +172,8 @@ jobs:
           python "tests/e2e/$PAGE/test_$PAGE.py" "$target" || status=1
           # Spec G1-AC5: the guided tour, served from dist/site like the site suite.
           if [ "$PAGE" = site ]; then python tests/e2e/site/test_tour.py dist/site || status=1; fi
+          # Spec Workstream N: the credit, the fan-project notice and the rules gate, served from dist/site.
+          if [ "$PAGE" = site ]; then python tests/e2e/site/test_notice.py dist/site || status=1; fi
           # Spec P: debuffs, roll feed and Popularity
           if [ "$PAGE" = tracker ]; then python tests/e2e/tracker/test_tracker_p.py dist/tracker.html || status=1; fi
           # Spec K2: gear, advancement and the GM loot panel

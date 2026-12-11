@@ -11,10 +11,13 @@
     <title>Crawler tools: build your crawler, track your party</title>
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="/site.css" />
+    <link rel="stylesheet" href="/css/notice.css" />
   </head>
   <body>
     <header class="top">
       <div class="in">
+        <p class="brand" data-testid="brand">Crawler Tools</p>
+        <p class="credit" data-testid="credit">Brought to you by Dungeon Crawler Joe</p>
         <span class="chip">Live demo</span>
         <h1>Table tools for your game night</h1>
         <p class="sub">Build yourself as a crawler, then run the whole party from a phone or a laptop.</p>
@@ -49,8 +52,9 @@
         every phone at the table sees the same crawlers. Only the people you give a link to can open it.
       </p>
     </main>
-    <footer class="mut">
+    <footer class="mut" data-testid="fan-notice">
       <p>A fan-made table tool for game night.</p>
     </footer>
+    <script src="/js/notice.js"></script>
   </body>
 </html>
