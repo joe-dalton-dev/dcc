@@ -98,8 +98,21 @@ const OP_TYPES = [
   'release',
   'claim',
   'rename',
+  // Workstream M (fight ops, GM only)
+  'fightStart',
+  'fightStep',
+  'fightEnd',
+  'fightUndo',
+  'mobAdd',
+  'mobDamage',
+  'mobHeal',
+  'mobEdit',
+  'mobDeclare',
+  'mobRoll',
 ];
-const PARTY_OPS = ['import', 'remove', 'release', 'claim', 'rename'];
+const FIGHT_OPS = OP_TYPES.slice(OP_TYPES.indexOf('fightStart'));
+// Fight ops (workstream M) are party ops too: no cid or base, checked on meaning; their tests are tests/unit/combat*.
+const PARTY_OPS = ['import', 'remove', 'release', 'claim', 'rename', ...FIGHT_OPS];
 const REJECTED = [
   'stale',
   'forbidden',

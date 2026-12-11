@@ -964,11 +964,11 @@ All under `/api/library/`, Access-checked, `Origin` exactly `ORIGIN` on every no
 | `src/library/store.js` | Vitest, project `library` (local D1 with `migrations/` applied) | 90% |
 | `src/library/page.js`, `stores.js` | Chromium V8 coverage from `tests/e2e/library/` | 80% |
 
-## Workstream K: Combat and encounters (plan Phase 4b)
+## Workstream M: Combat and encounters (plan Phase 4b)
 
-Source: the plan, Phase 4b ("mobs and rounds … encounters started on the combat board with each mob lettered and tracked"); doc 07 section 5 (Combat, Encounters); doc 03 (the five-step round, mob actions, attacks, degrees); doc 04 (mobs die at 0%, debuffs on mobs); doc 12 (content exclusion; mockups approved as drawn); the approved mockups "DM board in combat" and "Encounter builder and bestiary". Built as a parallel workstream (Joseph, 11 Dec 2026, Ultra plan). Three slices: **K1** (the fight rules module and the reducer hook), **K2** (the Party object: schema, authz, persistence and the player view), **K3** (the combat board panel, the start-fight picker and the player's mob strip).
+Source: the plan, Phase 4b ("mobs and rounds … encounters started on the combat board with each mob lettered and tracked"); doc 07 section 5 (Combat, Encounters); doc 03 (the five-step round, mob actions, attacks, degrees); doc 04 (mobs die at 0%, debuffs on mobs); doc 12 (content exclusion; mockups approved as drawn); the approved mockups "DM board in combat" and "Encounter builder and bestiary". Built as a parallel workstream (Joseph, 11 Dec 2026, Ultra plan). Three slices: **M1** (the fight rules module and the reducer hook), **M2** (the Party object: schema, authz, persistence and the player view), **M3** (the combat board panel, the start-fight picker and the player's mob strip).
 
-### Decisions (lead of K, under the GM's standing authority; the GM may overrule)
+### Decisions (lead of M, under the GM's standing authority; the GM may overrule)
 
 - **No initiative.** The book has none (doc 03 §2): the board runs the five-step round (1 Mob declaration, 2 Crawler reactions, 3 Mobs resolve, 4 Crawler actions, 5 Clean Up). Crawlers act in any order within their steps.
 - **One fight per party**, held in the party state as `fight` (`null` when there is none). Only the GM changes it. Starting a fight turns combat on for every crawler; ending it turns combat off.
@@ -999,7 +999,7 @@ Source: the plan, Phase 4b ("mobs and rounds … encounters started on the comba
 - `src/worker/schema.js`: one strict zod object per fight op (below); monster records inside ops are checked as objects of at most 16 KiB of JSON each and validated by the reducer.
 - `src/worker/party/authz.js`: the ten fight ops are GM-only (`forbidden` for players).
 - `src/worker/party/object.js`: the fight is the meta row `fight` (JSON text, absent = `null`). `loadState` adds `fight`; for fight ops it loads the logs and undo steps of every crawler (Clean Up may change them all); `persist` writes the row when the fight changed (deletes it when `null`). The snapshot carries `fight` (the GM's sockets the whole fight, players' `DCCCombat.playerView`); an event carries `fight` (by role, as above) whenever the op changed it.
-- `src/combat/board.js`, `src/combat/board.css` (K3): the combat board panel, `DCCCombatBoard.mount(container, ctx)` → `unmount()`, with `ctx = { role, getState(), subscribe(cb) → unsubscribe, send(op) → Promise<result>, dom: DCCDom, library: store | null }` (the lead's panel contract). `src/combat/strip.js` (K3): the player's mob strip, same mount contract.
+- `src/combat/board.js`, `src/combat/board.css` (M3): the combat board panel, `DCCCombatBoard.mount(container, ctx)` → `unmount()`, with `ctx = { role, getState(), subscribe(cb) → unsubscribe, send(op) → Promise<result>, dom: DCCDom, library: store | null }` (the lead's panel contract). `src/combat/strip.js` (M3): the player's mob strip, same mount contract.
 
 ### Fight state (v 1)
 
@@ -1027,20 +1027,20 @@ Every number in a mob comes from `DCCLibrary.atFloor(monster, floor)` (attack `d
 
 | Op | Fields | Does | Refused `invalid` when |
 |---|---|---|---|
-| `fightStart` | `name` (1–60), `floor` 1–99, `surprise`, `encounterId?`, `entries: [{ monster, count 1–20 }]` (1–12 entries, total ≤ 40) | New fight; mobs lettered in order; `actions = actionsLeft = actionsFor(kind, partySize)` with `partySize` = the number of crawlers (at least 1); round/step from `surprise`; effect `combatOn` for every crawler | a fight runs; a monster fails `validateMonster`; caps |
+| `fightStart` | `name` (1–60), `floor` 1–99, `surprise?` (default `none`), `encounterId?`, `entries: [{ monster, count 1–20 }]` (1–12 entries, total ≤ 40) | New fight; mobs lettered in order; `actions = actionsLeft = actionsFor(kind, partySize)` with `partySize` = the number of crawlers (at least 1); round/step from `surprise`; effect `combatOn` for every crawler | a fight runs; a monster fails `validateMonster`; caps |
 | `fightStep` | `to`: `next` | 1→2→3→4; 4→5 runs Clean Up (effects `cleanUp` for every crawler in combat; mob debuffs tick; every mob's `actionsLeft = actions`, `declared = []`); 5→1 adds 1 to `round`. Round 0 (surprise) step 4 → round 1 step 1 with no Clean Up | no fight |
 | `fightEnd` | – | `fight = null`; effect `combatOff` for every crawler; result `{ defeated: [{ letter, name, kind, level, loot }], rounds }` | no fight |
 | `fightUndo` | – | The fight as before the last fight op (not `fightStart`/`fightEnd`) | no fight; empty stack |
 | `mobAdd` | `monster`, `count` 1–20 | Reinforcements: new mobs with the next letters | no fight; total over 40 |
-| `mobDamage` | `letter`; either `amount` 0–9999 or `cid` + `logId` (a `kind: 'damage'` entry in that crawler's log, not applied before); `type` (≤ 40, may be `''`); `mode?` (`normal`, `resist`, `vuln`, `immune`: forces the mode) | `DCCLibrary.damageMob` (or `DCCPlay.applyDamage` with the forced mode); slots capped; a mob reaching 0 is `down` with `downRound`; result `{ working, slots, down, bossDown? }`; the log id joins `applied` | mob already down; both or neither of `amount` and `logId`; the entry already applied |
+| `mobDamage` | `letter`; either `amount` 0–9999 or `cid` + `logId` (a `kind: 'damage'` entry in that crawler's log, not applied before); `damageType?` (≤ 40, default `''`; not `type`, which names the op); `mode?` (`normal`, `resist`, `vuln`, `immune`: forces the mode) | `DCCLibrary.damageMob` (or `DCCPlay.applyDamage` with the forced mode); slots capped; a mob reaching 0 is `down` with `downRound`; result `{ working, slots, down, bossDown? }`; the log id joins `applied` | mob already down; both or neither of `amount` and `logId`; the entry already applied |
 | `mobHeal` | `letter`, `slots` 1–40 | Slots back, `down` cleared if any are left | – |
 | `mobEdit` | `letter`, `field` (`slotsLost` 0–slots, `evade` 0–99, `dr` 0–99, `actionsLeft` 0–99, `note` text ≤ 200, `down` bool) , `value` | Sets the field (the GM's override); `slotsLost = slots` also sets `down` | – |
-| `mobDeclare` | `letter`, `attack` (index into the mob's attacks, or −1 for another action), `targets` (0–12 crawler ids in the party), `note` (≤ 120) | Adds a declaration (copying the attack's name, hit, damage, type, shape) and spends 1 action | mob down; no actions left; unknown attack index; a target not in the party |
-| `mobRoll` | `letter`, `index` (declaration), `typed?: [ints]` (one per die, each 1..die) | Rolls the declaration's damage (`DCCLibrary.parseDice`; dice from `rng`; typed dice instead when given); stores `rolled`; result `{ dice, bonus, total, typed }` | declaration has no damage (−1) or its text does not parse; typed count or range wrong |
+| `mobDeclare` | `letter`, `attack` (index into the mob's attacks, or −1 for another action), `targets?` (0–12 crawler ids in the party, default none), `note?` (≤ 120, default `''`) | Adds a declaration (copying the attack's name, hit, damage, type, shape) and spends 1 action | mob down; no actions left; unknown attack index; a target not in the party |
+| `mobRoll` | `letter`, `index` (declaration), `typed?: [ints]` (one per die, each 1..die) | Rolls the declaration's damage (`DCCLibrary.parseDice`; dice from `rng`; typed dice instead when given); stores `rolled`; result `{ dice, bonus, total, typed }` (total never below 0) | declaration has no damage (−1) or its text does not parse; typed count or range wrong |
 
 Every applied fight op adds a fight log entry (plain text in our own words, e.g. "C: 11 − 1 DR = 10 → 3 slots (Dana's hit)") and pushes the fight as it was onto `undo` (except `fightStart`, `fightEnd`, `fightUndo`).
 
-### K1. Fight rules and the reducer hook (slice 1)
+### M1. Fight rules and the reducer hook (slice 1)
 
 - AC1. `DCCCombat` loads as a classic script after `DCCLibrary` and under Node `require`; the bundle defines it and `dist/lib/dcc-rules.mjs` exports it with the five existing globals unchanged.
 - AC2. `fightStart` builds the mobs from invented monsters at Floor 1 and Floor 2 (+F numbers and `dmgF` damage applied), letters A, B, C… across entries, actions 1 for ordinary mobs and one per crawler for Elites and Bosses, round/step per `surprise`, and turns combat on for every crawler (each gets 2 actions, an undo step "Combat on", a new `ver`).
@@ -1054,7 +1054,7 @@ Every applied fight op adds a fight log entry (plain text in our own words, e.g.
 - AC10. Property test: over random seeded sequences of fight and crawler ops, `slotsLost` stays 0..slots, `actionsLeft` 0..actions, `applied` and `log` and `undo` stay within their caps, `version` only rises, and the same seed gives the same state.
 - AC11. Coverage: `src/combat/combat.js` 95% lines and branches; `src/rules/actions.js` keeps 95%.
 
-### K2. The fight on the party server (slice 2)
+### M2. The fight on the party server (slice 2)
 
 - AC1. `schema.js` accepts each fight op with its fields and refuses unknown keys, wrong types and out-of-range values (`invalid`); a frame over 128 KiB is still `too_big`.
 - AC2. `authorize` allows the fight ops for the GM only (`forbidden` for a player, whatever crawler it owns).
@@ -1064,7 +1064,7 @@ Every applied fight op adds a fight log entry (plain text in our own words, e.g.
 - AC6. A party with no fight row loads with `fight: null` (existing parties unchanged); every existing Workers and unit test passes.
 - AC7. Coverage gates unchanged or higher (`schema.js` 95%, `authz.js` 100%).
 
-### K3. The combat board and the player's mob strip (slice 3)
+### M3. The combat board and the player's mob strip (slice 3)
 
 - AC1. In the tracker's party mode for the GM, and in this-device mode, a "Combat" panel mounts `DCCCombatBoard`. With no fight it shows "Start a fight": the saved encounters and monsters from the library store (the this-device store `dcc.lib.` on the demo and in this-device mode; the API store on table/staging when `<meta name="dcc-library" content="api">` is set), a Floor input (default the party's Floor), surprise (none / mobs / crawlers), and "Start fight"; with an empty library it says "Create your first monster in the Library" and links `/library/`.
 - AC2. In a fight the board follows the "DM board in combat" mockup: round number; the five steps with the current one marked and "Go to Clean Up →" / "Next step →"; the mob table (mob letter and name, Health `n/m slots · p%`, Evade, DR, "This round" declarations with targets); the selected mob's card (size, type, level, Health, Surprise, Evade, Move, DR, stat mods, attacks with "Evade vs N · damage type · range", special rules, "Floor N already added"); "+ Reinforcements"; "End combat"; "Undo".
@@ -1075,7 +1075,7 @@ Every applied fight op adds a fight log entry (plain text in our own words, e.g.
 - AC7. A full round in the browser: start a fight from an invented encounter of 2 mobs, declare, roll damage, apply it to a crawler, have the crawler attack, apply the hit to a mob, go to Clean Up (actions reset), defeat a mob, end the fight; in this-device mode and in party mode with a GM and a player device.
 - AC8. Page-script coverage of `board.js` and `strip.js` at least 80% from the browser suite.
 
-### K coverage and tests
+### M coverage and tests
 
 | Code | Runner | Minimum |
 |---|---|---|
