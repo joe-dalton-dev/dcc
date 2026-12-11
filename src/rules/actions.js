@@ -68,6 +68,10 @@ var DCCActions = (function () {
     'mobEdit',
     'mobDeclare',
     'mobRoll',
+    // Mob debuffs and Boss down (spec M4)
+    'mobEffectAdd',
+    'mobEffectRemove',
+    'bossDone',
   ];
   // Caps (SPEC F "Caps"): crawlers per party, codes per import, log entries and undo steps per crawler
   var CAPS = { crawlers: 12, codes: 4, log: 50, undo: 20 };

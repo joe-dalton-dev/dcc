@@ -1,5 +1,5 @@
 'use strict';
-/* global DCCCombat, DCCLibrary, DCCPlay, document, module */
+/* global DCCCombat, DCCEffects, DCCKit, DCCLibrary, DCCPlay, document, module */
 /* The GM's combat board (spec M3, mockup "DM board in combat"): DCCCombatBoard.mount(container, ctx) -> unmount().
    ctx = { role, getState(), subscribe(cb) -> unsubscribe, send(op) -> Promise<result>, dom: DCCDom,
            library: store | null, openEvade?(cid, { hit, amount, type, letter, name }) }
@@ -7,6 +7,9 @@
    - No fight: "Start a fight" from the library's saved encounters or one monster (DCCLibraryStores shape).
    - In a fight: round and the five steps, the mob table, the selected mob's card, the hit panel (mobDamage), the
      declare panel (mobDeclare, mobRoll) and each declaration's Evade / damage for its target crawler.
+   - M4: mob debuffs (mobEffectAdd / mobEffectRemove, DCCEffects), the Difficulty they take off a mob's attacks, and
+     the Boss level-up panel (fight.bossPending: levelUp with reason 'boss', then bossDone). A pending encounter from
+     the Library arrives as ctx.preselect = { encounterId } and is selected in the start form (nothing starts).
    Markup only through ctx.dom.html with every typed value escaped (esc); nothing here sets a style attribute.
    Every op goes through ctx.send; a refusal shows in combat-error (role alert), never silently. */
 var DCCCombatBoard = (function () {
@@ -102,6 +105,22 @@ var DCCCombatBoard = (function () {
     return own(ERRORS, code) || 'That can’t be done right now.';
   }
 
+  /** One debuff on a mob as text: "Poisoned ×2", "Woozy · 2 rounds" (spec M4-AC3). */
+  function debuffLabel(e) {
+    var c = DCCEffects.find(e.id);
+    return (
+      (c ? c.name : String(e.text)) +
+      (e.stacks > 1 ? ' ×' + e.stacks : '') +
+      (e.rounds ? ' · ' + plural(e.rounds, 'round') : '')
+    );
+  }
+  /** The catalogue debuffs a mob can be given: every entry that is not a stage 1 reminder. */
+  function mobCatalogue() {
+    return DCCEffects.CATALOGUE.filter(function (c) {
+      return !c.reminder;
+    });
+  }
+
   // ---------------------------------------------------------------- the board
   function mount(container, ctx) {
     var dom = ctx.dom;
@@ -115,11 +134,15 @@ var DCCCombatBoard = (function () {
       hit: { src: '', amount: '', type: '', mode: 'auto' },
       decl: { letter: null, attack: null, targets: [] },
       dtarget: {},
+      fx: { id: mobCatalogue()[0].id, text: '', rounds: '' },
+      boss: { letter: null, tier: '1', cids: null },
       error: '',
       note: '',
       busy: false,
     };
     var live = true;
+    // An encounter handed over from the Library's "Start fight" (spec M4-AC5): selected once the library is loaded
+    var pre = ctx.preselect && typeof ctx.preselect.encounterId === 'string' ? ctx.preselect.encounterId : null;
     var root = document.createElement('div');
     root.className = 'cb';
     container.appendChild(root);
@@ -156,6 +179,11 @@ var DCCCombatBoard = (function () {
           lib.monsters = r[0];
           lib.encounters = r[1];
           lib.state = 'ready';
+          if (pre && encounterById(pre)) {
+            ui.start.enc = pre;
+            ui.start.mon = '';
+          }
+          pre = null;
           render();
         },
         function (e) {
@@ -491,6 +519,22 @@ var DCCCombatBoard = (function () {
           tid('mob-name') +
           '>' +
           esc(m.name) +
+          '</span><span class="cb-chips cb-rdebuffs" ' +
+          tid('mob-debuffs') +
+          '>' +
+          m.debuffs
+            .map(function (e) {
+              return (
+                '<span class="cb-chip cb-debuff" ' +
+                tid('mob-debuff') +
+                ' data-id="' +
+                esc(e.id) +
+                '">' +
+                esc(debuffLabel(e)) +
+                '</span>'
+              );
+            })
+            .join('') +
           '</span></td><td data-label="Health" class="cb-n" ' +
           tid('mob-health') +
           '>' +
@@ -643,6 +687,7 @@ var DCCCombatBoard = (function () {
       }
       if (m.loot) h += '<p class="cb-sm"><b>Loot:</b> ' + esc(m.loot) + '</p>';
       if (m.note) h += '<p class="cb-sm"><b>Note:</b> ' + esc(m.note) + '</p>';
+      h += debuffsHtml(m);
       h +=
         '<p class="cb-sm cb-mut">Floor ' +
         f.floor +
@@ -650,6 +695,214 @@ var DCCCombatBoard = (function () {
         esc(rule) +
         '</p></div>';
       return h;
+    }
+    // The selected mob's debuffs (spec M4-AC3): each with its text and a remove button, what they take off the mob's
+    // attacks, and "+ Debuff" (catalogue entries that are not reminders, or Custom… with text) with optional rounds
+    function debuffsHtml(m) {
+      var h = '<div class="cb-fx"><h4>Debuffs</h4>';
+      var pen = DCCEffects.mobPenalty(m.debuffs);
+      var lines = [];
+      if (pen.dis) lines.push('Disadvantage: Difficulty ' + MINUS + '5');
+      if (pen.minus) lines.push('Penalty ' + MINUS + pen.minus);
+      if (lines.length)
+        h +=
+          '<p class="cb-pen cb-sm" ' +
+          tid('mob-penalty') +
+          '>' +
+          lines
+            .map(function (l) {
+              return '<span>' + esc(l) + '</span>';
+            })
+            .join(' · ') +
+          '</p><p class="cb-mut cb-sm">Lowers the Evade target of attacks declared from now on.</p>';
+      if (m.debuffs.length) {
+        h +=
+          '<ul class="cb-list cb-fxlist">' +
+          m.debuffs
+            .map(function (e, i) {
+              var c = DCCEffects.find(e.id);
+              return (
+                '<li><b>' +
+                esc(debuffLabel(e)) +
+                '</b>' +
+                (c ? ' · ' + esc(c.text) : '') +
+                ' <button type="button" class="cb-btn cb-ghost cb-x" data-cb="fx-remove" data-letter="' +
+                esc(m.letter) +
+                '" data-i="' +
+                i +
+                '" data-id="' +
+                esc(e.id) +
+                '" ' +
+                tid('mob-effect-remove') +
+                (ui.busy ? ' disabled' : '') +
+                '>Remove<span class="cb-vh"> ' +
+                esc(debuffLabel(e)) +
+                '</span></button></li>'
+              );
+            })
+            .join('') +
+          '</ul>';
+      } else h += '<p class="cb-mut cb-sm">None.</p>';
+      if (m.down) return h + '</div>';
+      var f = ui.fx;
+      h +=
+        '<div class="cb-g3"><div class="cb-fld"><label for="cb-fx">Debuff</label><select id="cb-fx" class="cb-inp" data-cb-in="fx.id" ' +
+        tid('mob-effect-select') +
+        '>' +
+        mobCatalogue()
+          .map(function (c) {
+            return (
+              '<option value="' + esc(c.id) + '"' + (f.id === c.id ? ' selected' : '') + '>' + esc(c.name) + '</option>'
+            );
+          })
+          .join('') +
+        '<option value="custom"' +
+        (f.id === 'custom' ? ' selected' : '') +
+        '>Custom…</option></select></div><div class="cb-fld"><label for="cb-fxt">Custom text</label><input id="cb-fxt" class="cb-inp" maxlength="40" autocomplete="off" data-cb-in="fx.text" ' +
+        tid('mob-effect-text') +
+        ' value="' +
+        esc(f.text) +
+        '"' +
+        (f.id === 'custom' ? '' : ' placeholder="Custom… only"') +
+        '></div><div class="cb-fld"><label for="cb-fxr">Rounds (optional)</label><input id="cb-fxr" class="cb-inp" type="number" min="1" max="99" inputmode="numeric" data-cb-in="fx.rounds" ' +
+        tid('mob-effect-rounds') +
+        ' value="' +
+        esc(f.rounds) +
+        '"></div></div><button type="button" class="cb-btn cb-gold" data-cb="fx-add" ' +
+        tid('mob-effect-add') +
+        (ui.busy ? ' disabled' : '') +
+        '>+ Debuff</button>';
+      return h + '</div>';
+    }
+    function addDebuff(m) {
+      var f = ui.fx;
+      var op = { type: 'mobEffectAdd', letter: m.letter, effect: f.id };
+      var rounds = String(f.rounds).trim();
+      if (rounds) {
+        var r = toInt(rounds, NaN);
+        if (!(r >= 1 && r <= 99) || String(r) !== rounds) {
+          ui.error = 'Rounds: 1 to 99, or leave it empty.';
+          return render();
+        }
+        op.rounds = r;
+      }
+      var text = f.text.trim();
+      if (f.id === 'custom') {
+        if (!text || text.length > 40) {
+          ui.error = 'Custom debuff: type its text (1 to 40 characters).';
+          return render();
+        }
+        op.text = text;
+      }
+      var c = DCCEffects.find(f.id);
+      run(op, function () {
+        ui.note = m.letter + ': ' + (c ? c.name : text) + ' added';
+        ui.fx.text = '';
+        ui.fx.rounds = '';
+      });
+    }
+    // The Boss level-up (spec M4-AC4): shown while fight.bossPending names a Boss, until sent or dismissed
+    function bossHtml(st) {
+      var f = st.fight;
+      var pending = Array.isArray(f.bossPending) ? f.bossPending : [];
+      var m = null;
+      for (var j = 0; j < pending.length && !m; j++) m = mobBy(f, pending[j]);
+      if (!m) return '';
+      var crawlers = crawlersOf(st);
+      var b = ui.boss;
+      if (b.letter !== m.letter) {
+        ui.boss = b = { letter: m.letter, tier: '1', cids: null };
+      }
+      if (b.cids === null)
+        b.cids = st.crawlers
+          .filter(function (c) {
+            return !(c.rec.state && c.rec.state.dying !== null && c.rec.state.dying !== undefined);
+          })
+          .map(function (c) {
+            return c.rec.id;
+          });
+      var h =
+        '<section class="cb-card cb-boss" role="region" aria-labelledby="cb-boss-h" ' +
+        tid('boss-levelup') +
+        ' data-letter="' +
+        esc(m.letter) +
+        '"><h3 id="cb-boss-h">Boss down: ' +
+        esc(m.letter) +
+        ' · ' +
+        esc(m.name) +
+        '</h3><p class="cb-sm">Level up the crawlers who took part. Nothing changes until you press Level up.</p>' +
+        '<div class="cb-fld"><label for="cb-tier">Boss tier</label><select id="cb-tier" class="cb-inp" data-cb-in="boss.tier" ' +
+        tid('boss-tier') +
+        '>' +
+        DCCKit.BOSS_TIERS.map(function (t) {
+          return (
+            '<option value="' +
+            t.n +
+            '"' +
+            (String(t.n) === b.tier ? ' selected' : '') +
+            '>' +
+            esc(t.name) +
+            ' (+' +
+            plural(t.n, 'level') +
+            ')</option>'
+          );
+        }).join('') +
+        '</select></div><fieldset class="cb-targets"><legend>Crawlers</legend>';
+      h += crawlers.length
+        ? crawlers
+            .map(function (c) {
+              return (
+                '<label class="cb-check"><input type="checkbox" value="' +
+                esc(c.id) +
+                '" data-cb-in="boss.cid" ' +
+                tid('boss-crawler') +
+                (b.cids.indexOf(c.id) >= 0 ? ' checked' : '') +
+                '><span>' +
+                esc(c.name) +
+                '</span></label>'
+              );
+            })
+            .join('')
+        : '<p class="cb-mut cb-sm">No crawlers in the party.</p>';
+      h +=
+        '</fieldset><div class="cb-row"><button type="button" class="cb-btn cb-gold" data-cb="boss-go" ' +
+        tid('boss-levelup-btn') +
+        (b.cids.length && !ui.busy ? '' : ' disabled') +
+        '>Level up</button><button type="button" class="cb-btn cb-ghost" data-cb="boss-dismiss" ' +
+        tid('boss-levelup-dismiss') +
+        (ui.busy ? ' disabled' : '') +
+        '>Dismiss</button></div></section>';
+      return h;
+    }
+    function bossLevelUp(st) {
+      var b = ui.boss;
+      var ids = st.crawlers.map(function (c) {
+        return c.rec.id;
+      });
+      var cids = (b.cids || []).filter(function (id) {
+        return ids.indexOf(id) >= 0;
+      });
+      if (!b.letter || !cids.length) return;
+      var letter = b.letter;
+      run({ type: 'levelUp', cids: cids, reason: 'boss', n: clamp(toInt(b.tier, 1), 1, 6) }, function (r) {
+        var lv = r.level || {};
+        var note = crawlersOf(state())
+          .filter(function (c) {
+            return HAS.call(lv, c.id);
+          })
+          .map(function (c) {
+            return c.name + ': level ' + lv[c.id];
+          })
+          .join(', ');
+        ui.note = note;
+        // The level-up is done: the panel closes (the note stays, also if closing it is refused)
+        run({ type: 'bossDone', letter: letter }, function () {
+          ui.note = note;
+        }).then(function () {
+          if (!ui.note) ui.note = note;
+          if (live) render();
+        });
+      });
     }
     // Damage entries not yet applied, newest first: [{ cid, id, label, total, who }]
     function hitSources(st) {
@@ -1029,7 +1282,7 @@ var DCCCombatBoard = (function () {
       var f = st.fight;
       var crawlers = crawlersOf(st);
       var m = selected(f);
-      var h = headHtml(f);
+      var h = headHtml(f) + bossHtml(st);
       h += '<div class="cb-cols"><div class="cb-col">' + tableHtml(f, crawlers) + '</div><div class="cb-col">';
       if (m) h += cardHtml(f, m) + hitHtml(st, m) + declHtml(st, m, crawlers);
       return h + '</div></div>';
@@ -1136,6 +1389,13 @@ var DCCCombatBoard = (function () {
       } else if (a === 'roll' && (d = declOf(f, el.dataset))) run({ type: 'mobRoll', letter: d.m.letter, index: d.i });
       else if (a === 'decl-evade' && (d = declOf(f, el.dataset))) declEvade(st, d);
       else if (a === 'decl-hit' && (d = declOf(f, el.dataset))) declHit(st, d);
+      else if (a === 'fx-add') {
+        var fm = mobBy(f, ui.sel);
+        if (fm) addDebuff(fm);
+      } else if (a === 'fx-remove')
+        run({ type: 'mobEffectRemove', letter: el.dataset.letter, index: toInt(el.dataset.i, -1) });
+      else if (a === 'boss-go') bossLevelUp(st);
+      else if (a === 'boss-dismiss' && ui.boss.letter) run({ type: 'bossDone', letter: ui.boss.letter });
     }
     function onSubmit(e) {
       if (!e.target.dataset || e.target.dataset.cbForm !== 'start') return;
@@ -1160,6 +1420,8 @@ var DCCCombatBoard = (function () {
           b.disabled = !!(m.down || p.why || ui.busy);
           b.textContent = 'Apply' + (p.why || m.down ? '' : ' ' + plural(p.slots, 'slot'));
         }
+      } else if (k === 'fx.text' || k === 'fx.rounds') {
+        ui.fx[k.slice(3)] = el.value;
       } else if (k === 'start.count' || k === 'start.floor' || k === 'rcount') {
         if (k === 'rcount') ui.rcount = el.value;
         else ui.start[k.slice(6)] = el.value;
@@ -1186,6 +1448,15 @@ var DCCCombatBoard = (function () {
       else if (k === 'rmon') ui.rmon = el.value;
       else if (k === 'hit.src') ui.hit.src = el.value;
       else if (k === 'hit.mode') ui.hit.mode = el.value;
+      else if (k === 'fx.id') ui.fx.id = el.value;
+      else if (k === 'boss.tier') ui.boss.tier = el.value;
+      else if (k === 'boss.cid') {
+        var bc = (ui.boss.cids || []).filter(function (x) {
+          return x !== el.value;
+        });
+        if (el.checked) bc.push(el.value);
+        ui.boss.cids = bc;
+      }
       // Typed fields were taken on input; no redraw here, so a click that blurs one lands on its button
       else if (el.tagName === 'INPUT' && el.type !== 'checkbox') return;
       else if (k === 'decl.attack') ui.decl.attack = toInt(el.value, -1);

@@ -490,8 +490,11 @@ HOUND = monster(HOSTILE, size=2, level=1, slots=2, each=1, dr=(0, False), surpri
                 attacks=[attack(HOSTILE, 3, '1d4', HOSTILE, 'single', HOSTILE)], special=[{'name': HOSTILE, 'text': HOSTILE}],
                 typ=HOSTILE, loot=HOSTILE, resist=(), vuln=(), immune=())
 
+BOSS = monster('Cog Hound', kind='boss', size=4, level=6, slots=2, each=1, dr=(0, False), surprise=(0, False), evade=(8, False),
+               attacks=[attack('Bite', 7, '1d4', 'Piercing')], resist=(), vuln=(), immune=(), loot='A brass collar')
+
 ID = {'mob': rid('m_', 1), 'drone': rid('m_', 2), 'gear': rid('m_', 3), 'hound': rid('m_', 4),
-      'enc': rid('e_', 5), 'party_enc': rid('e_', 6), 'hostile_enc': rid('e_', 7)}
+      'enc': rid('e_', 5), 'party_enc': rid('e_', 6), 'hostile_enc': rid('e_', 7), 'boss': rid('m_', 8)}
 
 
 def encounter(name, entries):
@@ -518,7 +521,8 @@ def rows_of(pairs, n0=0):
 
 def library_seed():
     mons = [(ID['mob'], validated('monsters', MOB)), (ID['drone'], validated('monsters', DRONE)),
-            (ID['gear'], validated('monsters', GEAR)), (ID['hound'], validated('monsters', HOUND))]
+            (ID['gear'], validated('monsters', GEAR)), (ID['hound'], validated('monsters', HOUND)),
+            (ID['boss'], validated('monsters', BOSS))]
     encs = [(ID['enc'], validated('encounters', encounter('Test Ambush', [(ID['mob'], 1), (ID['drone'], 1)]))),
             (ID['party_enc'], validated('encounters', encounter('Gear Ambush', [(ID['gear'], 1), (ID['drone'], 1)]))),
             (ID['hostile_enc'], validated('encounters', encounter(HOSTILE, [(ID['hound'], 2)])))]
@@ -834,6 +838,268 @@ def t_hostile(page):
     check('M3-AC6 N4 nothing injected anywhere on the board', injected(page) == 0, injected(page))
     check('M3-AC6 window.__pwned stays undefined', page.evaluate('window.__pwned === undefined'))
     end_fight(page)
+    close_board(page)
+
+
+# ------------------------------------------------------------------ M4-AC3 mob debuffs on the board (this-device)
+REMINDER_IDS = ('fatigued', 'injMinor', 'injMajor', 'injLongMinor', 'injLongMajor')
+
+
+def debuffs_of(page, letter):
+    return mob_row(page, letter).locator('[data-testid="mob-debuff"]')
+
+
+def debuff_chip(page, letter, did):
+    return mob_row(page, letter).locator(f'[data-testid="mob-debuff"][data-id="{did}"]')
+
+
+def add_debuff(page, letter, effect, text=None, rounds=None):
+    """M4 R-M4-1: pick the mob, choose the effect, optional text and rounds, press mob-effect-add; waits for the row's
+    debuff list to change. Returns True when it changed."""
+    select_mob(page, letter)
+    choose(T(page, 'mob-effect-select'), effect)
+    if text is not None:
+        fill(T(page, 'mob-effect-text'), text)
+    if T(page, 'mob-effect-rounds').count():
+        fill(T(page, 'mob-effect-rounds'), '' if rounds is None else rounds)
+    before = ntxt(in_row(page, letter, 'mob-debuffs'))
+    T(page, 'mob-effect-add').first.click()
+    return bool(wait_until(page, lambda: ntxt(in_row(page, letter, 'mob-debuffs')) != before, 5000))
+
+
+def remove_debuff(page, letter, did, name=None):
+    """R-M4-2: the contract puts one mob-effect-remove on each debuff without fixing where: inside its mob-debuff, or
+    carrying the debuff's data-id itself, or (last) labelled with the debuff's name; card first, then the row."""
+    select_mob(page, letter)
+    btn = None
+    for scope in ('[data-testid="mob-card"]', f'[data-testid="mob-row"][data-letter="{letter}"]'):
+        for sel in (f'[data-testid="mob-debuff"][data-id="{did}"] [data-testid="mob-effect-remove"]',
+                    f'[data-testid="mob-effect-remove"][data-id="{did}"]'):
+            loc = page.locator(f'{scope} {sel}')
+            if loc.count():
+                btn = loc
+                break
+        if btn is not None:
+            break
+    if btn is None and name:
+        btn = page.locator('[data-testid="mob-effect-remove"]').filter(has_text=name)
+    btn.first.click()
+    return wait_until(page, lambda: debuff_chip(page, letter, did).count() == 0, 5000)
+
+
+def t_debuffs(page):
+    """M4-AC3 (+ AC1, AC2 through the board): add and remove mob debuffs, the penalty text, the lowered hit, ticking at
+    Clean Up. Test Mob (A) at Floor 1: 3 slots of 2, Claw "Evade vs 5"; Brass Drone (B). Dice from the page's rng (R4):
+    Blood Trail 1d6 at rng 0.5 = 4, + 1 Floor = 5 at DR 0 → 2 slots → 1/3."""
+    fresh_local(page)
+    rex = rec_named(page, 'Rex')
+    open_board(page)
+    if not start_fight(page, encounter=ID['enc']):
+        raise RuntimeError('no fight')
+    select_mob(page, 'A')
+    vals = [v for v, _ in options(T(page, 'mob-effect-select'))]
+    check('M4-AC3 mob-effect-select lists the catalogue debuffs (burned, bleed, enraged, sore, staggered)',
+          all(x in vals for x in ('burned', 'bleed', 'enraged', 'sore', 'staggered')), vals)
+    check('M4-AC3 mob-effect-select offers "Custom…" (custom)', 'custom' in vals, vals)
+    check('M4-AC3 mob-effect-select leaves out the reminder debuffs (Fatigued, the injuries)', not any(x in vals for x in REMINDER_IDS), vals)
+    labels = dict(options(T(page, 'mob-effect-select')))
+    check('M4-AC3 the options are named (Blood Trail, Burned)', 'Blood Trail' in labels.get('bleed', '') and 'Burned' in labels.get('burned', ''),
+          labels)
+    pen0 = ntxt(T(page, 'mob-penalty'))
+    check('M4-AC3 a mob with no debuffs shows no mob-debuff and no penalty', debuffs_of(page, 'A').count() == 0
+          and 'Penalty' not in pen0 and 'Disadvantage' not in pen0, [debuffs_of(page, 'A').count(), pen0])
+    # add
+    check('M4-AC3 + Debuff adds Blood Trail to Test Mob (mob-debuff data-id="bleed" in the row)', add_debuff(page, 'A', 'bleed')
+          and debuff_chip(page, 'A', 'bleed').count() == 1, ntxt(in_row(page, 'A', 'mob-debuffs')))
+    check('M4-AC3 the row shows the debuff by name', 'Blood Trail' in ntxt(in_row(page, 'A', 'mob-debuffs')), ntxt(in_row(page, 'A', 'mob-debuffs')))
+    add_debuff(page, 'A', 'enraged', rounds=5)
+    e = ntxt(debuff_chip(page, 'A', 'enraged'))
+    check('M4-AC3 a timed debuff shows its rounds left ("5 rounds")', re.search(r'\b5 rounds?\b', e), e)
+    add_debuff(page, 'B', 'stunned')
+    add_debuff(page, 'B', 'stunned')
+    st = ntxt(debuff_chip(page, 'B', 'stunned'))
+    check('M4-AC3 a stacked debuff shows its stacks ("×2")', debuff_chip(page, 'B', 'stunned').count() == 1
+          and re.search(r'[×x]\s*2\b', st), st)
+    check('M4-AC3 a custom debuff with text is added ("Glue Trap")', add_debuff(page, 'A', 'custom', text='Glue Trap', rounds=1)
+          and 'Glue Trap' in ntxt(debuff_chip(page, 'A', 'custom')), ntxt(in_row(page, 'A', 'mob-debuffs')))
+    check('M4-AC3 a debuff is removed with its remove button (mob-effect-remove)', remove_debuff(page, 'A', 'custom'))
+    check('M4-AC3 removing one leaves the others', debuff_chip(page, 'A', 'bleed').count() == 1 and debuff_chip(page, 'A', 'enraged').count() == 1)
+    add_debuff(page, 'A', 'custom', text=HOSTILE)
+    check('M4-AC3 a custom debuff named with markup shows as text', HOSTILE in ntxt(in_row(page, 'A', 'mob-debuffs')) and injected(page) == 0,
+          [ntxt(in_row(page, 'A', 'mob-debuffs')), injected(page)])
+    remove_debuff(page, 'A', 'custom')
+    # the penalty on the card
+    add_debuff(page, 'A', 'sore')
+    select_mob(page, 'A')
+    pen = ntxt(T(page, 'mob-penalty'))
+    check(f'M4-AC3 the card shows "Penalty {MINUS}1" for Sore as Shit', f'Penalty {MINUS}1' in pen or 'Penalty -1' in pen, pen)
+    check('M4-AC3 no Disadvantage line without a dis debuff', 'Disadvantage' not in pen, pen)
+    add_debuff(page, 'A', 'staggered')
+    select_mob(page, 'A')
+    pen = ntxt(T(page, 'mob-penalty'))
+    check(f'M4-AC3 the card shows "Disadvantage: Difficulty {MINUS}5" for Staggered', f'Disadvantage: Difficulty {MINUS}5' in pen
+          or 'Disadvantage: Difficulty -5' in pen, pen)
+    # AC2 through the board: Claw 5 − 5 − 1 → 0
+    declare(page, 'A', '0', [rex['id']])
+    d = ntxt(in_row(page, 'A', 'mob-declared'))
+    check('M4-AC2 the declaration shows the lowered number ("Evade vs 0": 5 − 5 − 1, never below 0)', 'Evade vs 0' in d, d)
+    page.screenshot(path=f'{SHOTS}/board-debuffs-{VW}.png', full_page=True)
+    # AC1 Clean Up ticks
+    go_to_step(page, 4)
+    before = health_parts(health_of(page, 'A'))
+    set_rng(page, [], 0.5)
+    T(page, 'combat-next').first.click()
+    wait_until(page, lambda: step_now(page) == 5, 5000)
+    wait_until(page, lambda: health_parts(health_of(page, 'A')) != before, 3000)
+    after = health_parts(health_of(page, 'A'))
+    check('M4-AC1 Go to Clean Up ticks Blood Trail: Test Mob loses health', before == (3, 3, 100) and after and after[0] < 3, [before, after])
+    check('M4-AC1 R4 Blood Trail 4 + 1 Floor = 5 at DR 0 → 2 slots: "1/3 slots"', after and after[:2] == (1, 3), health_of(page, 'A'))
+    e = ntxt(debuff_chip(page, 'A', 'enraged'))
+    check('M4-AC1 timers count down at Clean Up (Enraged 5 → 4 rounds)', re.search(r'\b4 rounds?\b', e) and not re.search(r'\b5 rounds?\b', e), e)
+    check('M4-AC1 Blood Trail stays on (until cured)', debuff_chip(page, 'A', 'bleed').count() == 1)
+    check('M4-AC1 Brass Drone (no damage debuff) is unhurt', health_of(page, 'B') == '2/2 slots · 100%', health_of(page, 'B'))
+    page.evaluate('window.__dccTracker.setRng(null)')
+    end_fight(page)
+    close_board(page)
+
+
+# ------------------------------------------------------------------ M4-AC4 Boss down: the level-up panel
+def levels(page):
+    return {r['id']: r['state'].get('level') for r in recs(page)}
+
+
+def down_boss(page, letter):
+    hit(page, letter, source='', amount=99, mode='normal')
+    return wait_until(page, lambda: shown(T(page, 'boss-levelup')), 5000)
+
+
+def t_boss(page):
+    fresh_local(page)
+    rex, marcus = rec_named(page, 'Rex'), rec_named(page, 'Marcus')
+    open_board(page)
+    if not start_fight(page, monster=ID['boss'], count=1):
+        raise RuntimeError('no fight')
+    check('M4-AC4 no boss-levelup while the Boss stands', not shown(T(page, 'boss-levelup')))
+    lv0 = levels(page)
+    check('M4-AC4 a Boss going down shows boss-levelup', down_boss(page, 'A'))
+    panel = T(page, 'boss-levelup')
+    check('M4-AC4 boss-levelup is a region (role="region", or a labelled <section>)', panel.count() and panel.first.evaluate(
+        "e => e.getAttribute('role') === 'region' || (e.tagName === 'SECTION' && !!(e.getAttribute('aria-label') || e.getAttribute('aria-labelledby')))"))
+    check('M4-AC4 it names the Boss (A, Cog Hound)', 'Cog Hound' in ntxt(panel) and re.search(r'\bA\b', ntxt(panel)), ntxt(panel))
+    tiers = options(T(page, 'boss-tier'))
+    check('M4-AC4 boss-tier offers the six tiers (values 1..6), Neighborhood first', [v for v, _ in tiers] == ['1', '2', '3', '4', '5', '6']
+          and 'Neighborhood' in dict(tiers).get('1', ''), tiers)
+    check('M4-AC4 boss-tier defaults to 1 (Neighborhood)', T(page, 'boss-tier').first.input_value() == '1',
+          T(page, 'boss-tier').first.input_value())
+    boxes = page.locator('[data-testid="boss-crawler"]')
+    got = {boxes.nth(i).get_attribute('value'): boxes.nth(i).is_checked() for i in range(boxes.count())}
+    check('M4-AC4 every crawler not Dying is a boss-crawler checkbox, checked by default', got == {rex['id']: True, marcus['id']: True}, got)
+    check('M4-AC4 nothing is levelled until the GM presses the button', levels(page) == lv0, [lv0, levels(page)])
+    # survives a reload (this-device): kept with the fight as bossPending
+    page.reload()
+    wait_app(page)
+    open_board(page)
+    check('M4-AC4 boss-levelup is still shown after a reload', wait_until(page, lambda: shown(T(page, 'boss-levelup')), 5000))
+    T(page, 'boss-levelup-btn').first.click()
+    ok = wait_until(page, lambda: all(levels(page)[k] == lv0[k] + 1 for k in lv0), 5000)
+    check('M4-AC4 Level up (tier 1) raises every ticked crawler by 1 level', ok, [lv0, levels(page)])
+    body = norm(page.evaluate('() => document.body.innerText'))
+    check('M4-AC4 the result is shown ("Rex: level N")', f"Rex: level {lv0[rex['id']] + 1}" in body, body[-400:])
+    page.reload()
+    wait_app(page)
+    open_board(page)
+    page.wait_for_timeout(300)
+    check('M4-AC4 once sent, boss-levelup does not come back after a reload', not shown(T(page, 'boss-levelup')))
+    # a second Boss: dismiss
+    T(page, 'combat-reinforce').first.click()
+    choose(T(page, 'combat-monster'), ID['boss'])
+    fill(T(page, 'combat-count'), 1)
+    T(page, 'combat-reinforce-btn').first.click()
+    wait_until(page, lambda: mob_row(page, 'B').count() == 1, 5000)
+    lv1 = levels(page)
+    check('M4-AC4 a second Boss going down shows boss-levelup again', down_boss(page, 'B'))
+    check('M4-AC4 it names Boss B', re.search(r'\bB\b', ntxt(T(page, 'boss-levelup'))), ntxt(T(page, 'boss-levelup')))
+    T(page, 'boss-levelup-dismiss').first.click()
+    check('M4-AC4 boss-levelup-dismiss hides the panel', wait_until(page, lambda: not shown(T(page, 'boss-levelup')), 3000))
+    check('M4-AC4 dismissing levels nobody', levels(page) == lv1, [lv1, levels(page)])
+    page.reload()
+    wait_app(page)
+    open_board(page)
+    page.wait_for_timeout(300)
+    check('M4-AC4 a dismissed panel stays gone after a reload', not shown(T(page, 'boss-levelup')))
+    end_fight(page)
+    close_board(page)
+
+
+# ------------------------------------------------------------------ M4-AC5 the tracker takes a pending encounter
+def set_pending(page, enc_id, age_ms=0):
+    page.evaluate("""([id, age]) => localStorage.setItem('dcc.combat.pending',
+        JSON.stringify({ encounterId: id, at: Date.now() - age }))""", [enc_id, age_ms])
+
+
+def pending_left(page):
+    return page.evaluate("() => localStorage.getItem('dcc.combat.pending')")
+
+
+def t_pending(page):
+    fresh_local(page)
+    if SERVED:
+        check('M4-AC5 the tracker remembers itself on load (dcc.combat.tracker = "/tracker/")',
+              page.evaluate("() => localStorage.getItem('dcc.combat.tracker')") == '/tracker/',
+              page.evaluate("() => localStorage.getItem('dcc.combat.tracker')"))
+    set_pending(page, ID['enc'])
+    page.reload()
+    wait_app(page)
+    opened = wait_until(page, lambda: shown(board(page)), 5000)
+    check('M4-AC5 a fresh pending entry opens the Combat panel on load', opened)
+    check('M4-AC5 with that encounter selected in combat-encounter', opened and T(page, 'combat-encounter').first.input_value() == ID['enc'],
+          T(page, 'combat-encounter').first.input_value() if T(page, 'combat-encounter').count() else None)
+    check('M4-AC5 it does not start the fight by itself', mob_row(page, 'A').count() == 0 and shown(T(page, 'combat-start')))
+    check('M4-AC5 the pending entry is removed', pending_left(page) is None, pending_left(page))
+    check('M4-AC5 no crawler is put in combat', not any(r['state'].get('inCombat') for r in recs(page)))
+    page.reload()
+    wait_app(page)
+    page.wait_for_timeout(400)
+    check('M4-AC5 a reload without a pending entry does not open the panel again', not shown(board(page)))
+    # 11 minutes old: ignored
+    set_pending(page, ID['enc'], 11 * 60 * 1000)
+    page.reload()
+    wait_app(page)
+    page.wait_for_timeout(400)
+    check('M4-AC5 a pending entry over 10 minutes old does not open the panel', not shown(board(page)))
+    page.evaluate("() => localStorage.removeItem('dcc.combat.pending')")
+    # an unknown encounter id: the normal start form
+    set_pending(page, rid('e_', 99))
+    page.reload()
+    wait_app(page)
+    page.wait_for_timeout(400)
+    if shown(board(page)):
+        check('M4-AC5 an unknown encounter id shows the normal start form', shown(T(page, 'combat-start')) and mob_row(page, 'A').count() == 0)
+    else:
+        check('M4-AC5 an unknown encounter id starts nothing', mob_row(page, 'A').count() == 0)
+    check('M4-AC5 nothing was injected or started', not any(r['state'].get('inCombat') for r in recs(page)))
+    close_board(page)
+    page.evaluate("() => localStorage.removeItem('dcc.combat.pending')")
+
+
+def t_library_handoff(page):
+    """M4-AC5 end to end (served): the Library's Start fight on a saved encounter lands on /tracker/ with the Combat
+    panel open and that encounter selected."""
+    fresh_local(page)
+    page.goto(ORIGIN + '/library/')
+    page.wait_for_selector('[data-testid="lib-title"]', timeout=15000)
+    tab(page, 'encounters')
+    page.locator('[data-testid="enc-row"]').filter(has_text='Test Ambush').first.click()
+    start = T(page, 'enc-start')
+    wait_until(page, lambda: start.count() and not disabled(start), 5000)
+    check('M4-AC5 the Library offers Start fight for the saved encounter', start.count() and not disabled(start))
+    start.first.click()
+    page.wait_for_url(re.compile(r'/tracker/$'), timeout=15000)
+    wait_app(page)
+    opened = wait_until(page, lambda: shown(board(page)), 5000)
+    check('M4-AC5 Start fight in the Library opens the tracker\'s Combat panel', opened, page.url)
+    check('M4-AC5 with the Library\'s encounter selected', opened and T(page, 'combat-encounter').first.input_value() == ID['enc'])
+    check('M4-AC5 and not started', mob_row(page, 'A').count() == 0)
     close_board(page)
 
 
@@ -1161,6 +1427,22 @@ def t_party(pw, server):
     check('M3-AC1 the GM\'s board shows Velvet Gear\'s numbers (the GM sees everything)', health_of(pA, 'A') == '39/39 slots · 100%'
           and num(ntxt(in_row(pA, 'A', 'mob-evade'))) == 37 and num(ntxt(in_row(pA, 'A', 'mob-dr'))) == 31, health_of(pA, 'A'))
     pB.screenshot(path=f'{SHOTS}/player-strip-start.png', full_page=True)
+    gm_path = pA.evaluate("() => localStorage.getItem('dcc.combat.tracker')")
+    check('M4-AC5 party: the GM\'s tracker remembers its party path (dcc.combat.tracker = /p/<64 hex>)',
+          gm_path and re.fullmatch(r'/p/[0-9a-f]{64}', gm_path), gm_path)
+    # M4-AC3: mob debuffs on the player's strip, names only
+    add_debuff(pA, 'B', 'enraged', rounds=5)
+    add_debuff(pA, 'B', 'stunned')
+    add_debuff(pA, 'B', 'stunned')
+    wait_until(pB, lambda: strip_mob(pB, 'B').locator('[data-testid="strip-debuff"]').count() >= 2, 10000)
+    sd = strip_mob(pB, 'B').locator('[data-testid="strip-debuff"]')
+    names = [ntxt(sd.nth(i)) for i in range(sd.count())]
+    check('M4-AC3 the player\'s strip shows mob B\'s debuffs by name (strip-debuff: Enraged, Stunned)',
+          any('Enraged' in n for n in names) and any('Stunned' in n for n in names), names)
+    stext = ntxt(strip_mob(pB, 'B'))
+    check('M4-AC3 the strip shows no stacks or rounds ("×2", "5 rounds")', not re.search(r'[×]\s*2|\b5 rounds?\b', stext), stext)
+    check('M4-AC3 a mob with no debuffs has no strip-debuff', strip_mob(pB, 'A').locator('[data-testid="strip-debuff"]').count() == 0)
+    check('M4-AC3 R6 still no hidden mob numbers on the player\'s page (debuffs added)', not leaks(pB), leaks(pB))
 
     # declare against Dana; the player sees it
     declare(pA, 'A', '0', [dana['id']])
@@ -1287,6 +1569,13 @@ def local_sections(browser, vp):
     section('M3-AC1 surprise', t_surprise, page)
     section('M3-AC6 hostile', t_hostile, page)
     section('M3-AC6 N2', t_a11y, page)
+    section('M4-AC3', t_debuffs, page)
+    section('M4-AC4', t_boss, page)
+    section('M4-AC5', t_pending, page)
+    if SERVED:
+        section('M4-AC5 library', t_library_handoff, page)
+        page.goto(URL)
+        wait_app(page)
     ctx.close()
     section('M3-AC6 axe', t_themes, browser, vp)
     if SERVED and vp[0] == 1200:

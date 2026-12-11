@@ -846,6 +846,158 @@ Source: the plan, "Phase 5: Showcase and launch" and "Showcase". G1 is a paralle
 - AC8. `README.md` has the sections (as `##` headings) "Try it", "How it's built", "Security", "Tests" and "Licence"; it links `https://dcc.joedalton.us/`, `https://dcc.joedalton.us/tour/` and `docs/SHOWCASE.md`, and shows at least one tour image by relative path. `docs/SHOWCASE.md` has "How it's built", "Threat model" and "Test evidence". Every relative link and image in both files resolves to a file in the repository.
 - AC9. G1 deploys to staging with the next merge to `main`; production goes out with the GM's next release.
 
+## Backlog
+
+Items the GM has asked for that are not yet specified. Each is folded into the phase named.
+
+- **BL-1 Party codes and joining (GM, 11 Dec 2026; Phase 3, DM board).** Today a player has to find their crawler's code in the builder and the DM has no easy way to see or share the party. Either:
+  - make each crawler's code (DCC5 for a builder crawler, DCT1 for a tracked one) visible to its player in the tracker, with a copy button, and make the party code visible to the DM; or
+  - improve how players join a party, so that copying codes by hand is no longer needed.
+
+  The Phase 3 spec decides which, with acceptance criteria. The GM secret and the invite secrets still never appear in a URL path or query, only in the fragment.
+
+## Automatic production releases (GM, 11 Dec 2026)
+
+The GM removed the approval step on the `production` environment. E6-AC1 changes: after CI passes on a push to `main`, staging deploys and is smoke-tested, then the same commit deploys to the table and the demo, each smoke-tested. Starting Deploy by hand with a release tag still works, for a rollback or a redeploy. Pull requests still never deploy and never see the deploy secrets. A failed staging deploy or smoke test stops production.
+
+## Workstream H: Private table, sign-in and the DM board (plan Phase 3)
+
+Source: the plan, "Roles and sign-in", "Architecture", the threat and control table and Phase 3's checks; workstreams E, F and L (L-Routes); Backlog BL-1; "Automatic production releases" (GM, 11 Dec 2026). Phase 3 turns the table and staging from the holding app into the real app on the same Party Durable Object, signed in by Cloudflare Access, and adds the DM board on both sites. Seven slices, in order H1 → H7; each is tested, reviewed and merged before the next. Every merge to `main` now reaches the table and demo automatically after staging, so each slice must be safe to release on its own.
+
+### Decisions (lead, under the GM's standing authority; the GM may overrule)
+
+- **Access is the whole sign-in** on table and staging (plan "Roles and sign-in"): no passwords, no other identity provider, no login code. The identity is the `email` claim of the Access JWT that E3 already verifies, trimmed and lower-cased; a valid token with no email, or one over 254 characters, gets 403. The Worker uses that email on every request; no table route ever reads an identity from the client.
+- **Accounts** are rows in the baseline `users` table (0001), keyed by email. The first request from an email creates its row; `last_seen_at` is refreshed at most once an hour per isolate. The app stores nothing else about a person (plan "Privacy").
+- **Who is GM** (plan): an email on the `GM_EMAILS` list may create parties and is the GM of the parties it owns. `GM_EMAILS` is a Worker **secret** (comma-separated, lower-cased), not a var: the repository is public and must not carry the group's addresses. Missing or empty → nobody can create a party (fails closed). Every other email Access lets in is a player and sees only the parties it belongs to.
+- **Membership lives in D1** (`party_members`, from 0001): the Worker looks up the caller's role for the party on every party request and upgrade and passes it to the object; a non-member gets 404, so a party's existence is not revealed. The object keeps a copy of the member list, pushed by the Worker on every change, for checks that must stay synchronous (`assign`).
+- **No party cookie and no GM link on the table.** The Access email is already a stronger identity than a cookie, and a removed member must lose access at once. The Party object's seat on the table is the member's email; `X-DCC-Epoch` is not used there. The invite link stays (secret in the fragment, 16 random bytes, only its SHA-256 kept, traded once, GM can reset it), but trading it **adds the signed-in email to `party_members` as a player**; it sets no cookie. This departs from "as on the demo" deliberately; see the threat table row "A removed player keeps playing".
+- **Same Party object, one more mode.** `src/worker/party/object.js` serves both apps; `env.APP` picks the mode. Table parties have their own `PARTY` namespace (a different script), so no demo id can open a table party.
+- **Table parties are kept**: no idle deletion on table or staging. Demo parties idle for 90 days are deleted (H6), as the plan's Phase 3 checks require.
+- **D1 mirror** (plan "Architecture"): on the table each Party object writes its snapshot to `party_state` and new log entries to `roll_log` within 5 s of a change. The object's own storage stays the authority during play; the mirror is for listing and restore.
+- **One alarm per object.** A Durable Object has a single alarm, already used by the usage meter. H adds a small scheduler in the object: each job (usage flush, D1 mirror, socket expiry, demo idle check) keeps its due time in storage, the alarm is set to the earliest, and `alarm()` runs every job that is due.
+- **Backups to R2 are not in Phase 3**: the plan's Phase 3 checks don't list them, the bucket is a new Cloudflare resource, and the deploy token has no R2 right today. Until then D1's 7-day point-in-time restore and the objects' 30-day restore cover the table. Listed as open for before the group's first real session.
+- **Usage cap stays demo-only.** Table and staging bind `PARTY` and `DB` only; without `USAGE` the meter is a no-op. F4-AC10's "staging with low limits turns busy" check moves to the local party suite (`wrangler dev -c wrangler/demo.json`), since staging now mirrors the table.
+- **BL-1, joining (option 2, a better join flow).** Players don't copy codes between people. A player joins by invite link (demo and table) or is added by email (table), then either claims an unclaimed crawler or brings their own with the import box on the join screen (a builder `DCC5.` code or a tracker `DCT1.` code); on the table the GM can also assign a crawler to a member's email. "A crawler made in the builder imports into a shared party with its party code" (plan) reads as that crawler's `DCC5.` code. The existing tracker export (B11) still gives a player their own crawler's code. Secrets appear only in fragments, never in a path, query, log or D1.
+- **Turnstile is not in H**: it needs a CSP change (a third-party script and frame), a widget and a secret. Listed as open.
+
+### Interfaces
+
+- `env` (table and staging): `SITE`, `ASSETS`, `ACCESS_TEAM_DOMAIN`, `ACCESS_AUD` (E), `APP` `table`, `ORIGIN` (`https://table.dcc.joedalton.us` or staging's), `PARTY` (class `Party`), `DB` (D1), `GM_EMAILS` (secret). No `SESSION_KEY`, `USAGE` or `USAGE_LIMITS`. The demo adds `IDLE_MS` only in test configs (never in `wrangler/*.json`; E4 guard).
+- `src/worker/accounts.js`: `identity(email)` → `{ ok: true, email }` (trimmed, lower-cased, ≤ 254, one `@`) or `{ ok: false }`; `isGm(email, env)`; `touchUser(db, email, now)`; `roleIn(db, partyId, email)` → `'gm' | 'player' | null`; `partiesOf(db, email)`; `addMember`, `removeMember`, `createParty`, `deleteParty`, `audit(db, actor, action, partyId, detail)`. Prepared statements with bound parameters only.
+- `src/worker/table.js`: the table app's router (`/api/me`, the table party routes, L-Routes), called by `index.js` when `APP` is `table`. It passes `X-DCC-Role`, `X-DCC-Seat` (the email) and `X-DCC-Exp` (the Access token's `exp`) to the object.
+- `src/worker/schema.js` gains `parseMemberBody` (`{ email }`), `parseCreateBody` (`{ name? }` 1–40) and the `assign` op; every body and message stays strict.
+- `src/board/board.js` (`DCCBoard`, classic script): `register(panel)`, `panels()`, `start(root, store, opts)`. A panel is `{ id, title, roles, apps, order, mount }`: `id` matches `^[a-z][a-z0-9-]{1,30}$` and is unique (a duplicate throws); `roles` ⊆ `['gm','player']` (default `['gm']`); `apps` ⊆ `['demo','table']` (default both); `mount(container, ctx)` returns `unmount()`. `ctx` is frozen: `{ role, getState(), subscribe(cb) → unsubscribe, send(op) → Promise<result>, dom: DCCDom }`. `getState()` is the store's current snapshot, deep-frozen; `subscribe` calls `cb(state)` after every snapshot and event; `send` is the party store's `apply` (adds `opId` when missing; resolves with the `ack` result, rejects `Error(code)` on `rejected`).
+- `src/board/panels/<id>.js`: one file per panel, each calling `DCCBoard.register`; `src/board/panels.json` lists them in load order. Phase 4 threads add files and lines there, nothing else in the shell.
+- Pages: `/b/<partyId>` serves `dist/site/board/index.html` on both apps. On the table: `/` is the table home (`dist/site/table/index.html`: party list, "New party" for GMs, links to the builder and the library), `/p/<id>` the tracker in party mode, `/library/` the library page with `<meta name="dcc-library" content="api">` (built as `dist/site/library/table.html`; the demo answers 404 for that file).
+- `migrations/0003_table.sql` (Wrangler D1 format; 0001 and 0002 are workstream L's).
+- `scripts/d1-preflight.mjs <database> <config>`: run by the deploy job before migrations (H7).
+
+### Table API (APP `table`)
+
+Every route is behind E3. Every non-GET and every upgrade needs `Origin` exactly `ORIGIN` (403 `origin`) and, with a body, `Content-Type: application/json` (415); bodies over 4 KiB (16 KiB on L-Routes) get 413. Errors are `{"error":"<code>"}`; every `/api/` response is `no-store`; no `Access-Control-*` header; `OPTIONS` 405.
+
+| Route | Who | Does |
+|---|---|---|
+| `GET /api/me` | any signed-in email | 200 `{ email, gm, parties: [{ id, name, role, updated }] }` |
+| `POST /api/parties` | GM list | Body `{ name? }`; 201 `{ partyId, inviteSecret }`; 403 if not on the list; 409 `limit` past 20 owned parties |
+| `GET /api/parties/<id>/me` | member | 200 `{ role, crawlerId, name }`; 404 for a non-member |
+| `POST /api/parties/<id>/session` | any signed-in email | Body `{ kind: 'join', secret }`; match → adds the email as a player (an existing member keeps its role), 200 `{ role }`; miss → 403; `kind: 'gm'` → 400 `invalid` |
+| `POST /api/parties/<id>/links/invite` | GM | New invite secret, returned once; the old link stops working; members stay members |
+| `GET`, `POST`, `DELETE /api/parties/<id>/members` | GM | List `[{ email, role, crawlers }]`; add `{ email }` as a player; remove `{ email }` (not the owner) |
+| `DELETE /api/parties/<id>` | GM | Deletes the party's object storage and its D1 rows (`parties` cascade) |
+| `GET /api/parties/<id>/ws` (Upgrade) | member | The WebSocket, F's protocol |
+| L-Routes `/api/library/<kind>[/<id>]` | GM list | Workstream L's table, owner = the caller's email |
+
+### H1. Table app, accounts and config
+
+Objective: table and staging run the real app behind Access, with accounts, and the demo still can't reach them.
+
+- AC1. `wrangler/table.json` and `wrangler/staging.json`: `APP` `table`; `ORIGIN` their own origin; `durable_objects.bindings` `[{ "name": "PARTY", "class_name": "Party" }]`; the table's `migrations` `[{ "tag": "v1", "new_sqlite_classes": ["Party"] }]`; staging keeps its `v1` and adds what Wrangler needs to drop its `USAGE` binding (checked by `wrangler deploy --dry-run`); `d1_databases` as E4-AC4 plus `migrations_dir` `../migrations`. No `USAGE`, `USAGE_LIMITS`, `BUSY_SHARE`, `SESSION_KEY` or `IDLE_MS`.
+- AC2. E4 is amended and its guard test extended: the demo config is unchanged and still has no D1, no R2, no table or staging id or name; the table and staging configs carry no demo origin; staging's file holds no table database id and the table's no staging one. Every config passes `wrangler deploy --dry-run` (E4-AC6).
+- AC3. With `APP=table`: a request without a valid Access token gets 403 before any route (E3, unchanged); a valid token with no email, an empty email or one over 254 characters gets 403 on every route, pages included.
+- AC4. The first request from an email creates its `users` row; later requests in the same hour on the same isolate write nothing; `GET /api/me` answers for that email only.
+- AC5. `GM_EMAILS` missing, empty or not containing the caller → `gm: false` and `POST /api/parties` 403; the match ignores case and surrounding spaces. The value never appears in a response or a log.
+- AC6. Pages: `/` (table home), `/builder/`, `/tracker/`, `/p/<id>`, `/b/<id>`, `/library/` and their files are served under E1 (table headers, `no-store`); everything else 404. The table home lists the caller's parties from `/api/me`, shows "New party" only to a GM, and uses only `DCCDom.html` with escaped text.
+- AC7. A staging party made in Phase 2 (demo mode, no table meta) answers 404 on the table app and is never opened as a table party.
+
+### H2. Table parties
+
+Objective: the demo's live party, owned by an account and shared by membership.
+
+- AC1. `POST /api/parties` (GM): inserts `parties` (id = the new object's hex id, `owner_email`) and a `party_members` row with role `gm`, then creates the object with the samples (`DCCSamples.codes()`) and an invite hash; if the object call fails the D1 rows are removed. The response carries the invite secret once; only its hash is kept, in the object.
+- AC2. Party list: `/api/me` lists exactly the parties the email is a member of, with its role; a party deleted by its GM disappears from every member's list.
+- AC3. Every party route and upgrade looks up the role in D1 first: a non-member gets 404 and no object is called; the object gets the role and seat from the Worker only, never from a message (F3-AC10 holds with the email as seat).
+- AC4. Invite exchange: a right secret adds the caller as a player (an existing GM stays GM) and writes an `audit_log` row; a wrong one 403 with nothing written; 20 misses per email per party per hour → 429 `rate`. A reset makes the old secret fail and changes no membership.
+- AC5. Members: the GM adds an email (lower-cased, validated) as a player; removing a member deletes its `party_members` row, releases its crawlers in the object, closes its sockets with 4001 and writes `audit_log`. The owner can't be removed. A party holds at most 30 members; a GM makes at most 60 member changes an hour (429 `rate`).
+- AC6. Op `assign` (GM, table only): `{ cid, base, email }` with `email` a current member or `''` (unassign); sets the crawler's owner seat; refused `invalid` for a non-member email and `forbidden` on the demo. Op `import` is amended: a player who owns no crawler may import exactly one code, which becomes its own crawler (both apps; F's op table is amended to match).
+- AC7. Snapshots on the table give the GM each crawler's `player` (member email or `''`); a player's snapshot carries no other member's email. A player acts only on its own crawler and sees the others read-only, as on the demo.
+- AC8. Sockets: the object stores the Access token's `exp` in the socket attachment and closes the socket with 4001 at that time (via the scheduler), so a person removed from the Access policy loses an open connection when the token runs out; the reconnect then fails at E3. Tested with an injected clock.
+- AC9. D1 mirror: within 5 s of an applied op, `party_state` holds the party's `version` and snapshot JSON and `roll_log` holds each new log entry (`crawler_id` NULL, the crawler id inside `entry`), at most 5,000 entries per party (oldest removed). A failed mirror write is retried with backoff and never blocks or reorders play. Tested with a local D1.
+- AC10. The F3 and F4 live-state checks pass on the table app (`wrangler dev -c wrangler/table.json --local` with a test Access key set; the bypass exists only in the test config): ordering, stale rejection, duplicate `opId`, reconnect without loss, restart survival.
+
+### H3. Library routes on table and staging
+
+Objective: the L2 editors page saves to D1 on the table.
+
+- AC1. The L-Routes are served with `APP=table` only, exactly as workstream L's table says, through `libraryStore(env.DB, email)`; the demo answers 404 for `/api/library/…`.
+- AC2. Only GM-list emails may use them (403 otherwise). The owner is the caller's lower-cased email; one GM never reads or changes another's rows (404).
+- AC3. Bodies: JSON only, ≤ 16 KiB (413), wrong `Origin` 403; store results map `invalid` → 400 with `errors`, `not_found` → 404, `stale` and `limit` → 409, create → 201, delete → 204.
+- AC4. `/library/` on the table serves the API-store page; the L2 browser suite passes against `wrangler dev` with the table config.
+
+### H4. DM board shell and built-in panels
+
+Objective: the GM's view of a party, on both apps, that Phase 4 extends with panels.
+
+- AC1. Before UI work, `docs/TRACKER-UI.md` gains a "DM board" section with testids `board`, `board-grid`, `board-panel` (with `data-panel=<id>`), `panel-collapse`, `panel-error`, `board-gm-only`, `roster-card` (many), `roster-open`, `roster-favor-up`, `roster-favor-down`, `roster-damage`, `roster-heal`, `members`, `member-add`, `member-remove`, `assign`, `invite-link`, `invite-reset`, and the hook `window.__dccBoard = { panels(), mounted(), subscribers() }`.
+- AC2. `/b/<id>` opens the party store (`src/tracker/party.js`) and mounts each registered panel whose `roles` and `apps` match, in `order`, each in its own `section` with a heading and a collapse button. A player sees `board-gm-only` with a link to `/p/<id>`; a non-member or a signed-out device sees the tracker's `signed-out` state.
+- AC3. Layout: one column at 390 px, more from 900 px; no sideways scroll; collapsed panels and order are kept in `localStorage` key `dccBoard.v1.layout` (UI only, no game data).
+- AC4. Contract: a test panel receives `ctx` with exactly the documented keys, frozen; `getState()` changes can't reach the store; `subscribe` fires once per snapshot or event; `send` resolves with the result or rejects with the `rejected` code; leaving the page calls every `unmount`, after which `subscribers()` is 0.
+- AC5. A panel that throws in `mount` or a callback shows `panel-error` in its own section; the other panels keep working.
+- AC6. Built-in panel `roster` (GM): a card per crawler, live, with name, health bar and band, mana, Dying, AI Favor, Popularity (hidden on Floor 1), and its player; quick actions damage, heal and AI Favor ±1 send the F ops; `roster-open` opens `/p/<id>?crawler=<cid>` where the GM can run that crawler and override any value with `edit`. Two devices: a change shows on the board within 1 s.
+- AC7. Built-in panel `members` (GM): on the table, the member list with add, remove and `assign`; on the demo, the invite link with copy and reset (GM link handling as F4). Secrets are shown only from the response that made them, never stored.
+- AC8. Served under E1 with zero CSP violations; markup only through `DCCDom`; names with markup show as text; axe-core clean at 390 px and 1200 px, light and dark; 44 px targets.
+
+### H5. Joining (BL-1)
+
+- AC1. After a player trades an invite link (or opens a table party it was added to) and owns no crawler, the tracker shows a join screen: `claim` on each unclaimed crawler, and an import box (`join-import`) for one `DCC5.` or `DCT1.` code.
+- AC2. Importing there makes that crawler the player's own; a second import while owning one is refused `forbidden`; a bad code shows an error and changes nothing.
+- AC3. The link's fragment is removed with `history.replaceState` whatever the outcome; no secret reaches a path, query, `Referer`, log, D1 row or `localStorage` (except the demo's invite link, as F4-AC2).
+- AC4. On the table, a member the GM assigned a crawler to opens the party and lands on that crawler with no code and no link.
+
+### H6. Demo idle deletion
+
+- AC1. Every applied op and link exchange moves the demo object's idle job to `lastActive + 90 days`; when it runs and the party has been idle that long, the party is deleted as F3-AC15 (sockets closed 4004); otherwise it is moved forward.
+- AC2. With `IDLE_MS` set in the test config, an idle party is deleted and one used inside the window is never deleted; table and staging objects never schedule the job.
+
+### H7. Security and release
+
+- AC1. A request to the table carrying a valid Access token and `Origin: https://dcc.joedalton.us` (or no Origin) is refused 403 on every non-GET route and on the WebSocket upgrade, before any D1 or object call.
+- AC2. E1 is unchanged on every site (CSP and Trusted Types included); `check-headers.mjs` passes on the table's `/`, `/b/<id>` and an `/api/` error.
+- AC3. Every new body and message goes through zod (`schema.js`) with strict objects; every D1 statement in `src/worker/` uses `prepare(…).bind(…)` (a unit test refuses string-built SQL); a name like `x'); DROP TABLE users; --` is stored as text.
+- AC4. Nothing logged contains an email, a token, a secret or its hash (F3-AC17's capture extended to the table routes).
+- AC5. `migrations/0003_table.sql` is additive only: `users.last_seen_at`, `parties.owner_email`, `parties.updated_at`, `party_members.added_at`, and indexes on `party_members(email)` and `parties(owner_email)`. A unit test refuses `DROP`, `RENAME` and `ALTER … DROP` in any migration numbered 0003 or later, so a Worker one release older still runs on the new schema (rollback stays safe).
+- AC6. Deploy: for staging and then production, the job runs `scripts/d1-preflight.mjs`, then `wrangler d1 migrations apply <db> --remote`, then deploys the Worker. The preflight lists pending migrations and, when `0002_library.sql` is pending, fails unless `monsters`, `items` and `encounters` are empty; it also fails on any pending migration that breaks AC5. A failed preflight or migration stops that deploy and everything after it.
+- AC7. Before the H1 merge, the GM sets the `GM_EMAILS` secret on `dcc-table` and `dcc-staging` (a Cloudflare setting: ask first); the runbook gains setting it, adding and removing members, and the preflight.
+
+### H coverage and tests
+
+| Code | Runner | Minimum |
+|---|---|---|
+| `src/worker/accounts.js` | Vitest with a local D1 | 95% |
+| `src/worker/table.js`, `src/worker/index.js` | both | 95% |
+| `src/worker/party/authz.js` (every role × op, `assign` and player `import` added) | `scripts/coverage.mjs` | 100% branches |
+| `src/worker/schema.js` | `scripts/coverage.mjs` | 95% |
+| `src/worker/party/object.js` (table mode, scheduler, mirror) | Vitest | 90% |
+| `src/board/*.js`, `src/board/panels/*.js`, table home script | Chromium V8 coverage | 80% |
+
+Step 5 gains `5 Browser (board)` and `5 Browser (table)` against `wrangler dev --local`. The test Access setup (a local key pair and `ACCESS_*` pointing at a local key server) lives only in test configs and is never in `wrangler/*.json`.
+
+- Settled (lead, GM may override): a player can act only on the crawlers assigned to them and sees the rest of the party read-only, as on the demo (H2-AC7).
+- Settled (lead, GM may override): one GM per party, the owner. A co-GM goes on the backlog.
+- Settled (lead, GM may override): R2 nightly backups and the restore drill move to Phase 5 (launch). They need an R2 bucket and R2 on the deploy token.
+- Settled (lead, GM may override): no Turnstile. It would loosen the strict CSP; the demo keeps the usage cap and the recommended WAF rate-limit rule instead.
+- Settled (lead): the D1 `crawlers` table (0001) stays unused in Phase 3; crawlers live in the party object and are mirrored in `party_state`.
+
 ## Workstream L: Monster, item and loot library (plan Phase 4a/4b data)
 
 Source: the plan, Phase 4 (4b "bestiary and encounter builder … the GM's own monsters, with share codes"; 4c "the GM's own items and equipment"); doc 07 section 5; doc 12 (content exclusion, sample monsters and potions, mockups approved as drawn); the approved mockups "New monster form", "Encounter builder and bestiary" and "Items and equipment". Built as a parallel workstream to Phase 3 (Joseph, 11 Dec 2026). Two slices: **L1** (data: the shared library module, the D1 migrations and the D1 store) and **L2** (the GM editors page). The Worker routes, Access wiring and the combat board are the lead's (Phase 3/4b) and are not in this workstream; L lists the routes to wire (L-Routes).
@@ -1206,6 +1358,24 @@ Every applied fight op adds a fight log entry (plain text in our own words, e.g.
 - Declare (selected mob): `declare-attack` (select: attack index or `-1`), `declare-target` checkboxes with `value` = crawler id, `declare-btn`; each declaration `decl-row` with `decl-roll`, `decl-total` (text after rolling), `decl-target` (select of its targets), `decl-evade` (opens the Evade roll for that crawler with the attack's hit as target) and `decl-hit` (applies the rolled total as `damage` to the chosen target, mode `normal`).
 - Errors from `send` show in `combat-error` (role `alert`), never silently.
 - Player strip `[data-testid="mob-strip"]` (shown to a player in party mode whenever a fight runs): `strip-mob` with `data-letter`, `data-band`, the name and size as text, and `strip-declared` lines for actions against the player's crawler.
+
+### M4. Mob debuffs, Boss down and Start fight from the Library (slice 4)
+
+Lead decisions (11 Dec 2026): mob debuffs use workstream P's `DCCEffects` exactly as crawlers do (doc 04 "Debuffs on mobs": the GM doesn't roll for mobs, so Disadvantage lowers the mob's Difficulty by 5 and a −X penalty lowers it by X). Ongoing damage ignores DR and is applied by damage type (resist / vulnerable / immune), as `DCCLibrary.damageMob` with DR 0. The Boss-down level-up is 4c's `levelUp` op, sent by the board, never a new op. The Library page cannot know which party is open, so "Start fight" hands the encounter to the tracker the GM last used.
+
+Two new fight ops (GM only, party ops; `DCCCombat.OPS`, `DCCActions.OPS`, schema and authz as the other fight ops; each pushes a fight undo step and a log entry):
+
+| Op | Fields | Does | Refused `invalid` when |
+|---|---|---|---|
+| `mobEffectAdd` | `letter`, `effect` (a `DCCEffects` id, not a reminder; or `custom` with `text` 1–40), `rounds?` 1–99 | `mob.debuffs = DCCEffects.add(mob.debuffs, effect, { rounds, text })` | mob down; `DCCEffects.add` refuses |
+| `mobEffectRemove` | `letter`, `index` 0–29 | `DCCEffects.remove` | index out of range |
+
+- AC1. Clean Up (4→5) also ticks every mob that is not down: `DCCEffects.tick(mob.debuffs, { floor: fight.floor, rng })`; each hit is applied with `damageMob` at DR 0 by the hit's damage type; a mob reaching 0 is `down` with `downRound` (and `bossDown` in the result for a Boss); `fightStep`'s result gains `mobTicks: [{ letter, hits, ended, slots }]`; the fight log has one line per hit ("B: Burned 1d10 [7] + 1 Floor = 8 → 2 slots"). A down mob's debuffs neither tick nor count down. Dice only from `ctx.rng`.
+- AC2. `mobDeclare` copies the attack's printed `hit` as `hitBase` and stores `hit = max(0, hitBase − (dis ? 5 : 0) − minus)` from `DCCEffects.mobPenalty(mob.debuffs)` at the time of declaring, plus `penalty: { dis, minus }`. `playerView` shows `hit` (players Evade against the lowered number) and never `hitBase` or `penalty`.
+- AC3. The board shows each mob's debuffs (name, stacks, rounds left) in the mob row and card, with "+ Debuff" (a select of the `DCCEffects.CATALOGUE` entries that are not reminders, plus "Custom…" with text, and an optional rounds input) and a remove button per debuff; the card shows "Disadvantage: Difficulty −5" and "Penalty −X" when they apply. Testids: `mob-debuffs` (in the row), `mob-debuff` (each, with `data-id`), `mob-effect-select`, `mob-effect-text`, `mob-effect-rounds`, `mob-effect-add`, `mob-effect-remove` (each debuff), `mob-penalty` (card). The player's strip shows each mob's debuff names (not stacks or rounds) as `strip-debuff`; `playerView` gains `debuffs: [name]` per mob.
+- AC4. Boss down: when a `mobDamage`, `mobEdit` or Clean Up result lists `bossDown`, the board shows `boss-levelup` (role region) with the Boss's letter and name, a tier select `boss-tier` (`DCCKit.BOSS_TIERS`, default 1 "Neighborhood"), the crawlers to level as checkboxes `boss-crawler` (value = crawler id; all crawlers not Dying checked by default), `boss-levelup-btn` ("Level up") which sends `{ type: 'levelUp', cids, reason: 'boss', n: tier }` and shows the result ("Dana: level 3"), and `boss-levelup-dismiss`. It stays until sent or dismissed, also across a reload in this-device mode (kept with the fight as `fight.bossPending: [letter]`, cleared by a new op `bossDone { letter }`, GM only, no undo step). Nothing is levelled without the GM pressing the button.
+- AC5. Library "Start fight": the encounter tab's `enc-start` is enabled for a saved encounter (disabled with "Save the encounter first" for an unsaved one). It writes `localStorage['dcc.combat.pending'] = JSON.stringify({ encounterId, at })` and navigates to the tracker the GM last opened (`localStorage['dcc.combat.tracker']`, a same-origin path the tracker writes on load: `/tracker/` or `/p/<64 hex>`; anything else counts as missing), else `/tracker/`. The tracker, on load as GM (or this-device), with a pending entry under 10 minutes old, opens the Combat panel with that encounter selected in `combat-encounter` and removes the entry; it does not start the fight by itself. An unknown encounter id shows the normal start form. The path is checked against `^/(tracker/|p/[0-9a-f]{64})$` before navigating (no open redirect).
+- AC6. Tests: unit (M1 harness) for AC1, AC2 and the two ops plus `bossDone`; Workers for the new ops' schema, authz and that `playerView` hides `hitBase`, `penalty`, stacks and rounds; browser (combat suite) for AC3–AC5 in file and served mode and the strip in party mode. Coverage gates unchanged (combat.js 95/95, board.js and strip.js 80%, library page.js 80%).
 
 ### M coverage and tests
 
