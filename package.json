@@ -10,7 +10,7 @@
     "lint:js": "eslint .",
     "lint:format": "prettier --check .",
     "lint:py": "ruff check .",
-    "test:unit": "npm run test:unit:rules && npm run test:unit:play && npm run test:unit:effects && npm run test:unit:samples && npm run test:unit:actions && npm run test:unit:worker && npm run test:unit:f3 && npm run test:unit:library && npm run test:unit:kit",
+    "test:unit": "node scripts/coverage-all.mjs",
     "test:unit:rules": "node scripts/coverage.mjs --file src/rules/rules.js --lines 95 --branches 95",
     "test:unit:play": "node scripts/coverage.mjs --file src/rules/play.js --lines 95 --branches 95",
     "test:unit:effects": "node scripts/coverage.mjs --file src/rules/effects.js --lines 95 --branches 95",
@@ -27,6 +27,73 @@
     "check:content": "node scripts/check-content.mjs",
     "check:wrangler": "wrangler deploy --dry-run -c wrangler/demo.json --outdir /tmp/wr-demo && wrangler deploy --dry-run -c wrangler/table.json --outdir /tmp/wr-table && wrangler deploy --dry-run -c wrangler/staging.json --outdir /tmp/wr-staging"
   },
+  "coverageGates": [
+    {
+      "file": "src/rules/rules.js",
+      "lines": 95,
+      "branches": 95
+    },
+    {
+      "file": "src/rules/play.js",
+      "lines": 95,
+      "branches": 95
+    },
+    {
+      "file": "src/rules/effects.js",
+      "lines": 95,
+      "branches": 95
+    },
+    {
+      "file": "src/rules/samples.js",
+      "lines": 95,
+      "branches": 95
+    },
+    {
+      "file": "src/rules/actions.js",
+      "lines": 95,
+      "branches": 95
+    },
+    {
+      "file": "src/worker/access.js",
+      "lines": 100,
+      "branches": 100
+    },
+    {
+      "file": "src/worker/headers.js",
+      "lines": 95,
+      "branches": 95
+    },
+    {
+      "file": "src/worker/index.js",
+      "lines": 95,
+      "branches": 95
+    },
+    {
+      "file": "src/worker/tokens.js",
+      "lines": 100,
+      "branches": 100
+    },
+    {
+      "file": "src/worker/party/authz.js",
+      "lines": 100,
+      "branches": 100
+    },
+    {
+      "file": "src/worker/schema.js",
+      "lines": 95,
+      "branches": 95
+    },
+    {
+      "file": "src/library/library.js",
+      "lines": 95,
+      "branches": 95
+    },
+    {
+      "file": "src/rules/kit.js",
+      "lines": 95,
+      "branches": 95
+    }
+  ],
   "devDependencies": {
     "@cloudflare/vitest-plugin": "1.11.3",
     "@eslint/js": "10.0.1",

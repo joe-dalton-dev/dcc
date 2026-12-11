@@ -276,7 +276,7 @@ All D0 results go in `reports/agent-sec/phase0.md`, with what was tried, what ha
 | --- | --- | --- | --- |
 | Test writer | Read, search, write, edit, shell | `tests/**` | Test commands |
 | Builder | Read, search, write, edit, shell | `src/**`, `build.mjs`, `scripts/**` | Build and test commands |
-| Designer | Read, search, write | `design/**` | None |
+| Designer | Read, search, write, edit, shell | `design/**` | Screenshot commands: Playwright against `design/**` (GM, 11 Dec 2026, so the designer can check its own mockups) |
 | Verifier | Read, search, write, shell | `reports/verify-*.md` | Build and test commands |
 | Reviewer | Read, search, write, shell | `reports/review-*.md` | Read-only git: `diff`, `log`, `show`, `status` |
 
@@ -960,7 +960,7 @@ All under `/api/library/`, Access-checked, `Origin` exactly `ORIGIN` on every no
 
 | Code | Runner | Minimum |
 |---|---|---|
-| `src/library/library.js` | `scripts/coverage.mjs` (`npm run test:unit:library`) | 95% lines and branches |
+| `src/library/library.js` | `scripts/coverage-all.mjs` (`coverageGates` in `package.json`) | 95% lines and branches |
 | `src/library/store.js` | Vitest, project `library` (local D1 with `migrations/` applied) | 90% |
 | `src/library/page.js`, `stores.js` | Chromium V8 coverage from `tests/e2e/library/` | 80% |
 
