@@ -134,10 +134,14 @@ async function tick(g) {
   if (ans.type === 'ack') g.ver = ans.version;
   return ans;
 }
-/** `count` ops, moving the clock 10 s every 20 so the socket limit (5 a second, burst 20; review-F4) is never reached. */
+/** Clock step before each op: the socket bucket (5 a second, burst 20; SPEC "Lead decisions from review-F4" 2) refills
+ * more than the one message each op spends, so it never empties. 100 ops take 25 s, under the 30 s flush interval, so
+ * a Party's flushes still come only from flushParty and its alarm. */
+const OP_STEP = 250;
+/** `count` ops, moving the clock OP_STEP before each so the socket limit is never reached. */
 async function ticks(g, count) {
   for (let i = 0; i < count; i++) {
-    if (i && i % 20 === 0) advance(10 * SEC);
+    advance(OP_STEP);
     const a = await tick(g);
     expect(a.type, `op ${i}: ${JSON.stringify(a)}`).toBe('ack');
   }

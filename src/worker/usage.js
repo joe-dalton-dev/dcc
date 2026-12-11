@@ -344,7 +344,10 @@ export function createMeter(opts) {
       }
       pending.doRequests += 1;
       try {
-        return await party(action);
+        const answer = await party(action);
+        // The party refused the socket: it knows the site is busy (its flag outlives hibernation, review-F4 L5)
+        if (action === 'ws' && answer.status === 503) remember(true, now());
+        return answer;
       } catch (e) {
         if (!isDailyLimitError(e)) throw e;
         meter.limitHit(env, ctx);
@@ -378,8 +381,13 @@ export function createPartyMeter(ctx, env, hooks) {
   busy = busy || { value: false, at: -Infinity };
   const stub = () => usageStub(env);
   let saved = busy;
-  function setBusy(value) {
-    busy = { value, at: Date.now() };
+  // Busy lasts until 00:00 UTC once known (a day's counts only grow): a later "not busy" from Usage, as after its
+  // rows were lost, does not clear a flag learned today.
+  const busyToday = (t) => busy.value && dayOf(busy.at) === dayOf(t);
+  function setBusy(answer) {
+    const t = Date.now();
+    const value = answer || busyToday(t);
+    busy = { value, at: t };
     // Written when it changes, or at most once per BUSY_TTL_MS to keep its age: one row, not one per flush
     if (value !== saved.value || busy.at - saved.at >= BUSY_TTL_MS) {
       saved = busy;
@@ -453,8 +461,9 @@ export function createPartyMeter(ctx, env, hooks) {
       if (!s) return false;
       const t = Date.now();
       // A flag from an earlier UTC day (kept in storage) is never busy today: busy always ends at 00:00 UTC
-      if (busy.value && dayOf(busy.at) !== dayOf(t)) busy = { value: false, at: -Infinity };
-      if (t - busy.at >= BUSY_TTL_MS && !refreshing) {
+      if (busy.value && !busyToday(t)) busy = { value: false, at: -Infinity };
+      // Busy today stays busy until 00:00 UTC, so Usage is not asked again
+      if (!busy.value && t - busy.at >= BUSY_TTL_MS && !refreshing) {
         refreshing = true;
         pending.messages += FREE_MESSAGES_PER_REQUEST; // this call to Usage, as one request
         ctx.waitUntil(

@@ -13,7 +13,7 @@
 import { authorize } from './authz.js';
 import { MAX_MESSAGE_BYTES, parseClientMessage } from '../schema.js';
 import { hashSecret, newSecret, safeEqual } from '../tokens.js';
-import { createPartyMeter } from '../usage.js';
+import { createPartyMeter, secondsToMidnight } from '../usage.js';
 
 export const CAPS = Object.freeze({
   crawlers: 12,
@@ -395,6 +395,12 @@ export class Party {
   connect(request) {
     const s = this.session(request);
     if (s instanceof Response) return s;
+    // F4-AC10: the busy flag this party knows (kept in storage across hibernation, review-F4 L5) refuses the socket
+    // even when the Worker's own flag says not busy; any socket still open closes 4029.
+    if (this.usage.busyNow()) {
+      this.closeAll(CLOSE.busy, 'busy');
+      return json(503, { error: 'busy' }, { 'Retry-After': String(secondsToMidnight(Date.now())) });
+    }
     // At most 4 open sockets per seat (review-F3 decision 4): the new one replaces that seat's oldest, closed 4002.
     // Replacing comes first, so a seat at its own limit never meets the party cap.
     // Sockets opened in the same millisecond keep the runtime's order (sort is stable).

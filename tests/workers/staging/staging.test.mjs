@@ -37,10 +37,11 @@ const api = (method, path, { cookie, origin = ORIGIN, contentType = 'application
 const json = (r) => JSON.parse(r.text);
 
 let addr = 0;
-/** A different client address per creation, so the F4-AC9 limit (10 per address per hour) never refuses setup. */
+/** A different client per creation, each in its own IPv6 /64 (the F4-AC9 limit is keyed on the /64, SPEC "Lead
+ * decisions from review-F4" 4), so the 10 per address per hour limit never refuses setup. */
 async function createParty() {
   const r = await api('POST', '/api/parties', {
-    headers: { 'CF-Connecting-IP': `2001:db8:5::${(++addr).toString(16)}` },
+    headers: { 'CF-Connecting-IP': `2001:db8:5:${(++addr).toString(16)}::1` },
   });
   expect(r.status, r.text).toBe(201);
   const { partyId, gmSecret, inviteSecret } = json(r);
