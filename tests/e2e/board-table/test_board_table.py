@@ -513,9 +513,12 @@ def t_gm_board():
     check('H4-AC7 table: one assign select per crawler (data-id)',
           all(assign_select(p, cid).count() == 1 for cid in S['ids'].values()), S['ids'])
     inv = invite_of(p)
-    check('H4-AC7 table: no invite link is shown until one is made (secrets only from the response that made them)',
-          inv is None and '#join=' not in p.content(), inv)
-    check('H4-AC7 table: invite-hidden says to make a new one', shown(T(m, 'invite-hidden')) or T(p, 'invite-hidden').count() > 0)
+    # V3-AC3 amends H4-AC7: on the table, New party keeps the invite link on the GM's device, so it is shown at once.
+    check('H4-AC7 V3-AC3 table: the invite link kept by New party is shown in the members panel',
+          inv is not None and inv['id'] == S.get('pid'), inv)
+    # V3-AC3: with the link kept, invite-hidden is no longer the state shown.
+    check('H4-AC7 V3-AC3 table: invite-hidden is not shown while the kept invite link is shown',
+          not shown(T(m, 'invite-hidden')), inv)
     for name in ('Dana', 'Marcus', 'Sam'):
         rp = card(p, name).locator('[data-testid="roster-player"]')
         check(f'H4-AC6 BT6 {name}\'s roster-player shows no email while unassigned', rp.count() == 1 and '@' not in txt(rp), txt(rp))
@@ -524,8 +527,10 @@ def t_gm_board():
 # ------------------------------------------------------------------ AC4 invite: reset on the board, trade by a player
 def t_invite():
     p, pid, G = need('pg', 'the GM board'), need('pid', 'a party'), need('G', 'the GM context')
+    # V3-AC3: the kept link is already shown, so wait for a link that differs from the previous one.
+    prev = invite_of(p)
     T(p, 'invite-reset').first.click()
-    inv = wait_for(lambda: invite_of(p), 10, page=p)
+    inv = wait_for(lambda: (lambda x: x if x and (not prev or x['secret'] != prev['secret']) else None)(invite_of(p)), 10, page=p)
     check('H4-AC7 H2-AC4 invite-reset shows a new invite link /p/<id>#join=<secret>', inv and inv['id'] == pid, inv)
     if not inv:
         raise RuntimeError('no invite link')
@@ -533,7 +538,9 @@ def t_invite():
     check('H4-AC7 invite-msg reports the reset (data-kind ok)',
           wait_for(lambda: T(p, 'invite-msg').count() and T(p, 'invite-msg').first.get_attribute('data-kind') == 'ok', 5, page=p))
     st = storage(p)
-    check('H4-AC7 table: the invite secret is never stored on the device', not any(inv['secret'] in (v or '') for v in st.values()), list(st))
+    # V3-AC3: the GM's device keeps the invite link under dccParty.v1.invite.<partyId> and nowhere else.
+    check('H4-AC7 V3-AC3 table: the invite secret is kept only under dccParty.v1.invite.<partyId> on the GM device',
+          {k for k, v in st.items() if inv['secret'] in (v or '')} == {f'local:dccParty.v1.invite.{pid}'}, list(st))
     if T(p, 'invite-copy').count():
         G.grant_permissions(['clipboard-read', 'clipboard-write'], origin=S['base'])
         T(p, 'invite-copy').first.click()
