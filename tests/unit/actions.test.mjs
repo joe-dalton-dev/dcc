@@ -114,6 +114,10 @@ const OP_TYPES = [
   'mobEdit',
   'mobDeclare',
   'mobRoll',
+  // Workstream M slice M4 (GM only)
+  'mobEffectAdd',
+  'mobEffectRemove',
+  'bossDone',
 ];
 const FIGHT_OPS = OP_TYPES.slice(OP_TYPES.indexOf('fightStart'));
 // Fight ops (workstream M) are party ops too: no cid or base, checked on meaning; their tests are tests/unit/combat*.

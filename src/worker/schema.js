@@ -196,6 +196,15 @@ const OP = z.discriminatedUnion('type', [
     note: z.string().max(120).optional(),
   }),
   partyOp('mobRoll', { letter, index: int(0, 99), typed: z.array(int(1, 100)).min(1).max(20).optional() }),
+  // Mob debuffs and Boss down (spec M4); the effect id and the custom text are checked again by DCCEffects.add
+  partyOp('mobEffectAdd', {
+    letter,
+    effect: z.string().regex(/^[A-Za-z]{1,20}$/),
+    rounds: int(1, 99).optional(),
+    text: z.string().min(1).max(40).optional(),
+  }),
+  partyOp('mobEffectRemove', { letter, index: int(0, 29) }),
+  partyOp('bossDone', { letter }),
   // Workstream P: debuffs, Clean Up and Popularity (ids and once-only rules checked again by the reducer)
   crawlerOp('effectAdd', {
     effect: z.string().regex(/^[A-Za-z]{1,20}$/),

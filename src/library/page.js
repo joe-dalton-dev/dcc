@@ -648,6 +648,27 @@
     toast('Deleted');
     render(TAB[kind].p + '-new');
   }
+  // "Start fight" (spec M4-AC5): the Library can't know which party is open, so it leaves the encounter for the
+  // tracker the GM last opened (the path that page noted, checked here so it can only be this site's tracker or a
+  // party page: no open redirect), else /tracker/. The tracker selects it on its board; nothing starts by itself.
+  const TRACKER_PATH = /^\/(tracker\/|p\/[0-9a-f]{64})$/;
+  function trackerPath() {
+    let p = null;
+    try {
+      p = storage ? storage.getItem('dcc.combat.tracker') : null;
+    } catch (e) {}
+    return typeof p === 'string' && TRACKER_PATH.test(p) ? p : '/tracker/';
+  }
+  function startFight(id) {
+    try {
+      storage.setItem('dcc.combat.pending', JSON.stringify({ encounterId: id, at: Date.now() }));
+    } catch (e) {
+      S.error = 'This browser won’t let the Library hand the encounter to the tracker (storage is blocked).';
+      render();
+      return;
+    }
+    window.location.assign(trackerPath());
+  }
   function open(kind, row) {
     const ed = newEd(kind, S.ed[kind]);
     ed.id = row.id;
@@ -2036,22 +2057,27 @@
         'Notes',
         area('enc-notes', d.notes, (v) => (d.notes = v), { rows: 3 }),
       ),
-      h(
-        'div',
-        { cls: 'stack' },
-        btn('Start fight → combat board', {
-          tid: 'enc-start',
-          cls: 'red',
-          disabled: true,
-          attrs: { 'aria-describedby': 'enc-start-note' },
-        }),
-        h('p', {
-          tid: 'enc-start-note',
-          cls: 'mut sm',
-          attrs: { id: 'enc-start-note' },
-          text: 'Needs the combat board (coming next)',
-        }),
-      ),
+      part(() => {
+        const ed = S.ed.encounters;
+        const saved = !!ed.id;
+        return [
+          btn('Start fight → combat board', {
+            tid: 'enc-start',
+            cls: 'red',
+            disabled: !saved || ed.busy,
+            attrs: { 'aria-describedby': 'enc-start-note' },
+            click: () => startFight(ed.id),
+          }),
+          h('p', {
+            tid: 'enc-start-note',
+            cls: 'mut sm',
+            attrs: { id: 'enc-start-note' },
+            text: saved
+              ? 'Opens the combat board in the tracker you used last, with this encounter picked. The fight starts when you press Start fight there.'
+              : 'Save the encounter first',
+          }),
+        ];
+      }, 'stack'),
       actions('encounters'),
     );
   }

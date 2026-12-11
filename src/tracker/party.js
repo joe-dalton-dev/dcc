@@ -65,6 +65,9 @@ const PartyStore = (() => {
     'mobEdit',
     'mobDeclare',
     'mobRoll',
+    'mobEffectAdd',
+    'mobEffectRemove',
+    'bossDone',
   ];
   const DELAYS = [250, 500, 1000, 2000, 4000, 8000, 10000];
   const PING_MS = 25000;
