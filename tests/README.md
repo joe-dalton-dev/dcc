@@ -88,6 +88,17 @@ The tracker's axe-core check (N2, 390 px, light and dark) loads `vendor/node_mod
 Node 22 note: `node --test tests/unit/` (a bare directory) is treated as a module path and fails; use the glob above
 (or plain `node --test`, which finds `**/*.test.mjs`).
 
+Private table, H1 (table app, accounts and config). Needs the D1 migrations in `migrations/` (workstream L's
+`0001_baseline.sql` and H's `0003_table.sql`): the Node tests run them in `node:sqlite` (`support/d1-sqlite.mjs`),
+the Workers project `h1` applies them to a local D1 (`workers/h1/apply-migrations.mjs`, wired in `vitest.config.mjs`).
+Readings where the spec is open are at the top of each file (R1..R4, A1..A5, T1..T6, W1..W3, and the browser R1..R6).
+
+```sh
+node --test tests/unit/h1-*.test.mjs tests/unit/worker-config.test.mjs tests/unit/f3-static.test.mjs
+node build.mjs && npx vitest run --project h1
+node build.mjs && python3 tests/e2e/table/test_table_home.py     # writes reports/test_table_home.json
+```
+
 ## What is here
 
 | Path | What it checks |
@@ -128,6 +139,12 @@ Node 22 note: `node --test tests/unit/` (a bare directory) is treated as a modul
 | `unit/g1-static.test.mjs` | G1-AC1..AC4, AC7, AC8 without a browser: the temp build writes `tour/index.html`, `tour.css` and the images; no `<script>`, F1-AC2 rules; page structure (lang, one h1, stylesheets, favicon, "about 5 minutes", 6 to 8 `tour-step`s each with h2, text, img and a `tour-try` link to `/builder/` or `/tracker/`, a link to `/`); images (alt, width/height = PNG/WebP header size, under `/tour/img/`, lazy after the first step, 1600 px, 250 KB / 2 MB decimal, no orphans in `src/site/tour/img/`); the home page `home-tour` link; check-content on `dist/`, README.md, docs/SHOWCASE.md and no table/staging host; README/SHOWCASE headings, links, a tour image, every relative link resolving. Readings R1..R6 at the top of the file |
 | `unit/g1-routing.test.mjs` | G1-AC6 through `createHandler` with its own fake ASSETS (SITE_FILES plus the tour): APP=demo serves `/tour/`, `tour.css`, an image (demo, staging) with E1; 405, maintenance, Access on `/tour/`; APP=holding 404 for the tour |
 | `e2e/site/test_tour.py` | G1-AC5 (and AC1, AC4 in the browser): `/tour/` served by `support/serve.py` with the demo headers, offline, at 1200 and 390 px light and dark: 200, every image loads, same-origin links 200, axe, no sideways scroll, console, CSP events, other origins, `a.go` and `tour-try` links at least 44 px; the home page tour link opens `/tour/`. Writes `reports/test_tour.json` |
+| `unit/h1-config.test.mjs` | H1-AC1, AC2: `wrangler/table.json` and `staging.json` (APP table, own ORIGIN, PARTY only, table v1 [Party], staging v1 kept plus Usage deleted, D1 with `migrations_dir`, no USAGE/USAGE_LIMITS/BUSY_SHARE/SESSION_KEY/IDLE_MS/GM_EMAILS); the demo config unchanged; no demo origin in table/staging; no cross ids |
+| `unit/h1-accounts.test.mjs` | H1-AC3..AC5 on `src/worker/accounts.js`: `identity`, `isGm`, `touchUser`, `roleIn`, `partiesOf`, `audit` against `support/d1-sqlite.mjs` |
+| `unit/h1-table.test.mjs` | H1-AC3..AC7 through `createHandler` with APP=table: unusable emails 403 everywhere, users row on first request, nothing written within the hour (injected clock), `/api/me`, GM_EMAILS (case, spaces, missing, never leaked), pages and 404s, a party with no D1 rows 404 with no object call; the demo never touches `DB` |
+| `support/d1-sqlite.mjs` | A D1 stand-in on `node:sqlite` with the repository's migrations, foreign keys on, a statement log (`writes()`), and `seedParty` |
+| `workers/h1/*.test.mjs` | H1-AC3..AC7 in the Workers runtime (project `h1`): real local D1, faked `Date` for the hourly rule, pages equal to their `dist/site` files and every referenced file served, the table home script (`/api/me`, `DCCDom.html`, no HTML sinks), a Phase 2 party written into a Party object answering 404 with its storage unchanged |
+| `e2e/table/test_table_home.py` | H1-AC6 page half: `/table/` served by `support/serve.py`, `/api/me` from fixtures: parties listed with links to `/p/<id>` or `/b/<id>`, "New party" for a GM only, a markup name as text, builder and library links, CSP, console, other origins, axe at 390/1200 light and dark |
 | `content/fixtures/` | Fixture denylists and file trees for the content check. Invented terms only (Zorbulon, Quaxle Tonic, Glimmerwick, and the spec's generic "rat"); the real denylist excludes this folder |
 | `e2e/tracker/test_tracker.py` | The built tracker in headless Chromium at 1200×900 and 390×800, through the `data-testid`s in docs/TRACKER-UI.md and `window.__dccTracker` (`setRng` makes dice deterministic): B1–B20 and C1 by AC id, N1 (light/dark screenshots in `reports/tracker-shots/`), N2 (44 px targets, labels, focus), N4 hostile input, N5/B11 reload and blocked storage, N6 (< 200 ms), N8 console errors; F2-AC6 (a spy on `DCCActions.applyOp`, set by an init script, sees each UI change as its op type), F2-AC5 (`by` on log entries), F2-AC8 (the fixed sequence gives the same result in the page as in Node) |
 | `e2e/builder/test_builder.py` | The built page in headless Chromium at 1200×900 and 390×800: the 5 golden crawlers end to end (preview, text sheet, party code, PDF), dead-end and back-edit scenarios, animal combat, roll button, party and rules tabs, PDF without a downloads API, hostile names, a seeded random sweep, console errors |

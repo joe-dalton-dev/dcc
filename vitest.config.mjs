@@ -12,9 +12,18 @@
 //            site-wide budgets; the HMAC creation and lockout keys) (tests/workers/budgets/**).
 // - meter:   SITE=demo, APP=demo, low rowsWritten only (review-F4 decisions 3 and 8: what Usage counts; the busy
 //            flag on a daily-limit error and across a Party's eviction) (tests/workers/meter/**).
+// - h1:      SITE=table, APP=table (SPEC H1), behind Access, PARTY (class Party) and a local D1 `DB` with the
+//            repository's migrations applied by tests/workers/h1/apply-migrations.mjs; GM_EMAILS set in the test
+//            config only (tests/workers/h1/**).
 // The Access key set is served by a stub of the runtime's fetch inside the tests (tests/workers/access.mjs).
+import { existsSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vitest/config';
-import { cloudflareTest } from '@cloudflare/vitest-plugin';
+import { cloudflareTest, readD1Migrations } from '@cloudflare/vitest-plugin';
+
+const MIGRATIONS = fileURLToPath(new URL('./migrations', import.meta.url));
+// Missing migrations/ gives an empty list here; the h1 setup file then fails every h1 test with a clear message.
+const migrations = async () => (existsSync(MIGRATIONS) ? readD1Migrations(MIGRATIONS) : []);
 
 const project = (name, configPath, include) => ({
   plugins: [cloudflareTest({ wrangler: { configPath } })],
@@ -30,6 +39,21 @@ export default defineConfig({
       project('usage', './tests/workers/usage/wrangler.test.json', ['tests/workers/usage/**/*.test.mjs']),
       project('budgets', './tests/workers/budgets/wrangler.test.json', ['tests/workers/budgets/**/*.test.mjs']),
       project('meter', './tests/workers/meter/wrangler.test.json', ['tests/workers/meter/**/*.test.mjs']),
+      {
+        plugins: [
+          cloudflareTest(async () => ({
+            wrangler: { configPath: './tests/workers/h1/wrangler.test.json' },
+            miniflare: { bindings: { TEST_MIGRATIONS: await migrations() } },
+          })),
+        ],
+        test: {
+          name: 'h1',
+          include: ['tests/workers/h1/**/*.test.mjs'],
+          setupFiles: ['./tests/workers/h1/apply-migrations.mjs'],
+          testTimeout: 30000,
+          hookTimeout: 30000,
+        },
+      },
     ],
     coverage: {
       provider: 'istanbul',
@@ -42,6 +66,9 @@ export default defineConfig({
         'src/worker/party/object.js': { lines: 90, branches: 90, functions: 90, statements: 90 },
         'src/worker/index.js': { lines: 95, branches: 95, functions: 95, statements: 95 },
         'src/worker/usage.js': { lines: 90, branches: 90, functions: 90, statements: 90 },
+        // SPEC "H coverage and tests": accounts.js (Vitest with a local D1) and table.js 95%.
+        'src/worker/accounts.js': { lines: 95, branches: 95, functions: 95, statements: 95 },
+        'src/worker/table.js': { lines: 95, branches: 95, functions: 95, statements: 95 },
       },
     },
   },
