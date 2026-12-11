@@ -25,8 +25,8 @@ Project docs 08, 10 and 11 (and the mockup canvas) still show the game's monster
   - 3: private table, sign-in and the DM board.
   - 4a, 4b, 4c: the rest of the DM tooling.
   - 5: showcase and launch.
-  - Work one phase at a time, and stop at the end of each for the GM's sign-off.
-- **Status (10 Dec 2026):** Phase 0's PRs are signed off by the GM and squash-merged: #1 (CLAUDE.md and the CI pipeline) and #4 (content cleanup and the denylist check). Still to apply, and not covered by that sign-off: the `main` ruleset, secret scanning with push protection, and the Renovate config in `.github/settings/`. Demo PRs #2 and #3 stay open until branch protection is on. Phase 1 has not started.
+  - Stop at the end of each phase for the GM's sign-off. Independent workstreams run in parallel (GM, 11 Dec 2026); see "Running in parallel" below.
+- **Status (11 Dec 2026, from `main`'s history; check `git log` and the open PRs for anything newer):** merged to `main`: Phase 0 (#1, #4), Phase 1 (#7, #8, #9), Phase 2 F1–F4 (#10–#13), Phase 5 G1 guided tour (#20) the GM library L1 (#22, includes #21) and Phase 4a debuffs, roll feed and Popularity (#29). On branches: `phase3/spec`, `library/l2-editors`, `combat/k1-fight`, `phase4c/k1-kit`, `ci/auto-production`. From 10 Dec, still to confirm: the `main` ruleset, secret scanning with push protection, and the Renovate config in `.github/settings/`.
 - **Security design:** the plan's threat and control table is the contract. Key points:
   - strict CSP with Trusted Types, and no CORS;
   - `__Host-` cookies, exact-origin checks on every state-changing request and WebSocket upgrade;
@@ -66,9 +66,11 @@ Project docs 08, 10 and 11 (and the mockup canvas) still show the game's monster
   | Designer    | `design/**`                         | Write production code                   |
   | Verifier    | `reports/verify-*.md`               | Change code or tests                    |
   | Reviewer    | `reports/review-*.md`               | Change code or tests                    |
+  | Planner     | `docs/plans/**`                     | Write code, tests or other docs         |
 
   The lead (the main session) plans, integrates, commits and talks to the GM.
 
+- **Running in parallel (GM, 11 Dec 2026). Use sub-agents for build work; don't do it inline.** The roles are defined in `.claude/agents/` with their models pinned: planner (Fable, once per phase), test writer, builder and designer (Sonnet; builder on Opus for large or security-sensitive tasks), verifier (Haiku), reviewer (Opus). Each runs in its own git worktree from the lead's current commit (`.claude/settings.json`). Start each phase with the planner's `docs/plans/<phase>.md`, then **launch every task in a parallel group in one message**, in the background. Full rules: `docs/PROCESS.md`, "Running in parallel".
 - Every bug fix comes with a test that fails without it.
 - Test in a real browser before saying anything works. Report by requirement ID, and say plainly what failed or was skipped.
 - Never weaken, skip or delete a test, or lower a coverage threshold, without asking the GM. Any such change needs a line in the PR saying why.
@@ -104,7 +106,7 @@ vendor/                 pinned libraries (npm ci in vendor/): fonts and the PDF 
 .github/workflows/ci.yml   the pipeline
 .github/settings/       prepared GitHub settings (rulesets, Renovate), applied by the GM by hand
 docs/                   spec, architecture, process, rules summary, release notes
-reports/                test output (git-ignored); verify-*.md and review-*.md are committed with git add -f
+reports/                test output (git-ignored), except verify-*.md and review-*.md, which are committed
 ```
 
 ## Commands
@@ -119,10 +121,10 @@ bash scripts/test.sh               # build, unit tests and both browser suites (
 
 ## CI (`.github/workflows/ci.yml`), on every pull request and push to `main`
 
-Job names carry the plan's step numbers. Each step needs the one before it, so a failure stops everything after it.
+Job names carry the plan's step numbers. Jobs run as soon as their inputs exist (GM, 11 Dec 2026): steps 1, 2, 3 and CodeQL and the dependency audit start together; integration, the browser suites and the header scan wait only for the build.
 
 1. `1 Lint, format and content`: ESLint, Prettier, ruff and the content denylist check (spec C2). The build job also runs the content check on `dist/`.
-2. `2 Unit tests and coverage`: 95% of lines and branches per rules module (`scripts/coverage.mjs`, with thresholds in `package.json`).
+2. `2 Unit tests and coverage`: one run of the unit suite, then each file checked against its own thresholds (`scripts/coverage-all.mjs`, with the gates in `coverageGates` in `package.json`, the only list of thresholds).
 3. `3 Build`.
 4. (Integration tests in Cloudflare's local runtime: from Phase 2, once Workers exist.)
 5. `5 Browser and accessibility (builder)` and `5 Browser and accessibility (tracker)`: Playwright and axe-core against the built pages.

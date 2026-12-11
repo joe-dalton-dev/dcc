@@ -9,6 +9,7 @@ export const MAX_MESSAGE_BYTES = 128 * 1024; // client frames (spec F "Caps")
 export const MAX_BODY_BYTES = 4 * 1024; // request bodies (spec F "HTTP routes")
 const MAX_DCC5 = 20000;
 const MAX_DCT1 = 60000;
+const MAX_RECORD_BYTES = 16 * 1024; // an item or loot table carried by a K op (spec K "Interfaces")
 const BAD_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
 const invalid = { ok: false, code: 'invalid' };
@@ -32,6 +33,28 @@ const code = z.string().refine((c) => {
   return (t.startsWith('DCC5.') && c.length <= MAX_DCC5) || (t.startsWith('DCT1.') && c.length <= MAX_DCT1);
 });
 
+// Workstream K: a library record travels inside the op as a plain object of at most 16 KiB of JSON; DCCLibrary
+// checks its fields in the reducer.
+const record = z
+  .record(z.string(), z.unknown())
+  .refine((o) => new TextEncoder().encode(JSON.stringify(o)).length <= MAX_RECORD_BYTES);
+const itemId = z.string().regex(/^k[a-z0-9-]{1,30}$/);
+const qty = int(1, 999);
+const slot = z.enum([
+  'head',
+  'torso',
+  'hands',
+  'held1',
+  'held2',
+  'legs',
+  'feet',
+  'face',
+  'neck',
+  'waist',
+  'ring',
+  'other',
+]);
+
 // ---------------------------------------------------------------- ops (the op table)
 // Crawler ops carry cid and base; party ops are checked on meaning and carry neither (except the crawler they name).
 const crawlerOp = (type, fields) =>
@@ -48,8 +71,9 @@ const OP = z.discriminatedUnion('type', [
     mod: int(-99, 99),
     target: int(0, 99).nullable(),
     typed: d20.optional(),
+    show: bool.optional(),
   }),
-  crawlerOp('degree', { logId: id, degree }),
+  crawlerOp('degree', { logId: id, degree, pick: z.enum(['self', 'party', 'two', 'one']).optional() }),
   crawlerOp('damageTyped', { logId: id, typed: z.strictObject({ base: dice, rank: dice }) }),
   crawlerOp('reroll', { logId: id, typed: d20.optional() }),
   crawlerOp('evadeResult', { logId: id.optional(), degree, amount, area: bool, mode, dr: dr.optional() }),
@@ -71,6 +95,37 @@ const OP = z.discriminatedUnion('type', [
   crawlerOp('reminderClear', { index: int(0, 999) }),
   crawlerOp('customWeapon', { name, die: z.string().max(8), stat: z.string().max(8), range: z.string().max(8) }),
   crawlerOp('undo', {}),
+  // Gear, advancement and loot (spec K "Op types")
+  crawlerOp('itemAdd', {
+    item: record.optional(),
+    code: z.string().max(8192).optional(),
+    qty: qty.optional(),
+    note: z.string().max(120).optional(),
+  }),
+  crawlerOp('itemEdit', { itemId, qty: qty.optional(), note: z.string().max(120).optional() }),
+  crawlerOp('itemRemove', { itemId, qty: qty.optional() }),
+  crawlerOp('itemGive', { itemId, to: id, qty: qty.optional() }),
+  crawlerOp('equip', { itemId, slot }),
+  crawlerOp('stow', { itemId, to: z.enum(['pack', 'hot']) }),
+  crawlerOp('hotSpell', { name, on: bool }),
+  crawlerOp('itemUse', { itemId }),
+  crawlerOp('wealth', { field: z.enum(['gold', 'junk']), delta: int(-999999999, 999999999) }),
+  crawlerOp('advance', {
+    when: z.enum(['session', 'floor']),
+    learn: name.optional(),
+    typed: z
+      .record(name, int(1, 20))
+      .refine((t) => Object.keys(t).length <= 100)
+      .optional(),
+  }),
+  crawlerOp('lootRoll', { table: record, items: z.array(record).max(50).optional() }),
+  partyOp('levelUp', {
+    cids: z.array(id).min(1).max(12),
+    reason: z.enum(['hours', 'quest', 'boss', 'kill', 'grind', 'other']),
+    n: int(1, 15).optional(),
+    adjust: int(-15, 15).optional(),
+    d2: bool.optional(),
+  }),
   partyOp('import', { codes: z.array(code).min(1).max(4), replace: id.optional() }),
   partyOp('remove', { cid: id }),
   partyOp('release', { cid: id }),
@@ -80,6 +135,25 @@ const OP = z.discriminatedUnion('type', [
   // spec writes it: `base` is required (the board's party store adds the crawler's ver) and a stale one is refused.
   // Membership is the object's check.
   partyOp('assign', { cid: id, base: z.number().int().min(0), email: z.union([z.literal(''), email]) }),
+  // Workstream P: debuffs, Clean Up and Popularity (ids and once-only rules checked again by the reducer)
+  crawlerOp('effectAdd', {
+    effect: z.string().regex(/^[A-Za-z]{1,20}$/),
+    rounds: int(1, 99).optional(),
+    text: z.string().max(40).optional(),
+  }),
+  crawlerOp('effectRemove', { index: int(0, 29) }),
+  crawlerOp('cleanUp', {}),
+  crawlerOp('popAward', {
+    reason: z.enum(['weapon', 'charisma', 'entertaining', 'event']),
+    note: z.string().max(60).optional(),
+  }),
+  crawlerOp('popLoss', {
+    reasons: z
+      .array(z.enum(['plainWeapon', 'lowCharisma', 'boring', 'earlyStairs', 'grinding']))
+      .min(1)
+      .max(5)
+      .refine((r) => new Set(r).size === r.length),
+  }),
 ]);
 
 const FRAME = z.discriminatedUnion('type', [

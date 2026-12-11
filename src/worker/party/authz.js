@@ -2,11 +2,14 @@
 // the Worker-checked session, never from the op) and the party state (DCCActions' shape: crawlers [{ rec, ver,
 // owner }], owner = the claiming seat or ''), and changes nothing.
 //   Crawler ops: the GM on any crawler; a player only on the crawler its seat owns.
-//   remove, release, rename: the GM. claim: a player who owns no crawler, only an unclaimed crawler.
+//   remove, release, rename, lootRoll, levelUp: the GM. claim: a player who owns no crawler, only an unclaimed crawler.
+//   popAward, popLoss (spec P5): crawler ops, but the GM's alone.
 //   import: the GM; or a player who owns no crawler, with exactly one code and no `replace` (spec H2-AC6, both apps):
 //   that crawler becomes the player's own (the Party object sets its owner).
 //   assign (spec H2-AC6): the GM, on the table only (`view.app`), to a current member (`view.members`, the object's
 //   copy of the member list) or '' to unassign; anything else is refused `invalid`.
+// On the table a crawler's owner is the email it is assigned to (op `assign`), so every crawler op above, Phase 4's
+// included, lets a player act only on the crawler assigned to them; others' crawlers are read-only.
 // Rules about what an op does (AI Favor raised only by the GM, a player's undo of its own change only) are the
 // reducer's: DCCActions.applyOp applies them with the same actor.
 
@@ -31,8 +34,28 @@ const CRAWLER_OPS = new Set([
   'reminderClear',
   'customWeapon',
   'undo',
+  'effectAdd',
+  'effectRemove',
+  'cleanUp',
+  'popAward',
+  'popLoss',
+  // Gear (spec K "Op types"): the owner and the GM; itemGive by the owner of the giving crawler (op.cid)
+  'itemAdd',
+  'itemEdit',
+  'itemRemove',
+  'itemGive',
+  'equip',
+  'stow',
+  'hotSpell',
+  'itemUse',
+  'wealth',
+  'advance',
 ]);
-const GM_OPS = new Set(['remove', 'release', 'rename']);
+// Crawler ops only the GM may send (Popularity awards and losses, spec P5); the reducer checks the role again
+const GM_CRAWLER_OPS = new Set(['popAward', 'popLoss']);
+// lootRoll names a crawler but, like levelUp, is the GM's alone (spec K decisions: loot rolls and levels). import is
+// not here: a player may import one crawler of their own (H2-AC6), handled below.
+const GM_OPS = new Set(['remove', 'release', 'rename', 'lootRoll', 'levelUp']);
 const ROLES = new Set(['gm', 'player']);
 
 const refuse = (code) => ({ ok: false, code });
@@ -46,6 +69,7 @@ export function authorize(actor, op, view) {
   const gm = actor.role === 'gm';
   const seat = actor.seat;
   if (CRAWLER_OPS.has(op.type)) {
+    if (GM_CRAWLER_OPS.has(op.type) && !gm) return refuse('forbidden');
     const c = crawlerOf(view, op.cid);
     return gm || (c && seat && c.owner === seat) ? { ok: true } : refuse('forbidden');
   }

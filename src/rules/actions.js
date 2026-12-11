@@ -1,4 +1,4 @@
-/* global DCCRules, DCCPlay */
+/* global DCCRules, DCCPlay, DCCEffects, DCCKit */
 /* DCC Crawler Tools: shared play actions (DCCActions), spec workstream F2.
    Plain script, no imports, like rules.js and play.js: defines the global DCCActions and also works under Node (require).
    One reducer for both tracker modes: the party server applies client ops with it, and this-device mode runs the same
@@ -10,6 +10,7 @@ var DCCActions = (function () {
   'use strict';
   var R = typeof DCCRules !== 'undefined' ? DCCRules : require('./rules.js');
   var P = typeof DCCPlay !== 'undefined' ? DCCPlay : require('./play.js');
+  var FX = typeof DCCEffects !== 'undefined' ? DCCEffects : require('./effects.js');
 
   // The op table (SPEC F "Message protocol")
   var OPS = [
@@ -38,6 +39,24 @@ var DCCActions = (function () {
     'release',
     'claim',
     'rename',
+    'effectAdd',
+    'effectRemove',
+    'cleanUp',
+    'popAward',
+    'popLoss',
+    // Gear, advancement and loot (SPEC K "Op types"), applied by DCCKit.apply
+    'itemAdd',
+    'itemEdit',
+    'itemRemove',
+    'itemGive',
+    'equip',
+    'stow',
+    'hotSpell',
+    'itemUse',
+    'wealth',
+    'advance',
+    'lootRoll',
+    'levelUp',
   ];
   // Caps (SPEC F "Caps"): crawlers per party, codes per import, log entries and undo steps per crawler
   var CAPS = { crawlers: 12, codes: 4, log: 50, undo: 20 };
@@ -167,6 +186,48 @@ var DCCActions = (function () {
     return t.join(' ');
   }
 
+  // ---------------------------------------------------------------- debuffs and Popularity on the record (workstream P)
+  // Both fields are optional on the record (missing means empty), as DCCPlay.sanitize stores them
+  function effectsOf(r) {
+    return r.state.effects || [];
+  }
+  function setEffects(x, list) {
+    if (list.length) x.r.state.effects = list;
+    else delete x.r.state.effects;
+  }
+  function popOf(r) {
+    return clone(r.state.pop || { awards: [], losses: [] });
+  }
+  function setPop(x, p) {
+    if (p.awards.length || p.losses.length) x.r.state.pop = p;
+    else delete x.r.state.pop;
+  }
+  // A debuff-ending event (DCCEffects.endOn); the names ended go to result.ended for the page's toast
+  function endFx(x, event) {
+    var o = FX.endOn(effectsOf(x.r), event);
+    if (!o.ended.length) return;
+    setEffects(x, o.list);
+    x.result.ended = (x.result.ended || []).concat(o.ended);
+  }
+  // Slots lost or healed since `was` (slots lost before the op): losing one ends Terrified, healing one ends Sepsis (P1-AC5)
+  function slotEvents(x, was) {
+    var now = x.r.state.slotsLost;
+    if (now > was) endFx(x, 'slot');
+    if (now < was) endFx(x, 'healed');
+  }
+  // The Taint (P1-AC5): healing leaves slots lost (and Dying) as they were
+  function tainted(x) {
+    if (!FX.noHeal(effectsOf(x.r))) return false;
+    x.result.note = 'The Taint stopped the healing.';
+    return true;
+  }
+  function bumpPop(x, delta) {
+    var s = x.r.state,
+      was = s.popularity;
+    s.popularity = Math.max(0, Math.min(999999, was + delta));
+    return was;
+  }
+
   // ---------------------------------------------------------------- the op being applied
   function begin(state, ctx) {
     var now = Math.floor(ctx.now());
@@ -184,7 +245,7 @@ var DCCActions = (function () {
       },
       actor: ctx.actor,
       by: String(ctx.actor.label || '').slice(0, 40),
-      n: 0,
+      seq: { n: 0 },
       prev: [],
       changed: [],
       log: [],
@@ -207,6 +268,10 @@ var DCCActions = (function () {
     var step = { rec: rec, label: label, by: x.actor.seat };
     // Log entries this step changed or dropped (a reroll, an Evade roll used): undo puts them back too
     if (x.prev && x.prev.length) step.log = x.prev;
+    // A gift names the receiver and what it got: undo takes it back out (lead decision, review-K1 (5))
+    if (x.pair) step.pair = x.pair;
+    // A step from the server's dice (advance, lootRoll, levelUp): no player may undo it (lead decision, review-K1 (4))
+    if (x.dice) step.dice = true;
     put(x.s.undo, rec.id, P.own(x.s.undo, rec.id).concat([step]).slice(-CAPS.undo));
   }
   // The record changed: stamp it, keep the old one for undo (F2-AC5), set ver (F2-AC3)
@@ -217,7 +282,7 @@ var DCCActions = (function () {
       // undo puts the record back exactly as it was, stamp included (B3-AC5)
       if (!x.undoing) x.r.updated = { at: x.iso, by: x.by };
       if (x.undoing) put(x.s.undo, x.cid, stack.slice(0, -1));
-      else pushUndo(x, old, x.label);
+      else if (!x.noUndo) pushUndo(x, old, x.label);
       x.s.crawlers[x.i] = { rec: x.r, ver: x.s.version, owner: x.c.owner };
       x.changed.push(x.cid);
     }
@@ -227,7 +292,7 @@ var DCCActions = (function () {
   // ---------------------------------------------------------------- roll log (stage 1 entry shape plus by, F2-AC5)
   function addEntry(x, e) {
     e = Object.assign(
-      { id: 'l' + x.now.toString(36) + '-' + x.s.version.toString(36) + '-' + x.n++, t: x.now, cid: x.cid },
+      { id: 'l' + x.now.toString(36) + '-' + x.s.version.toString(36) + '-' + x.seq.n++, t: x.now, cid: x.cid },
       e,
     );
     e.by = x.by;
@@ -354,7 +419,10 @@ var DCCActions = (function () {
   // Heal [02 §4, B5-AC5]: the `roll` op for the spell Heal casts it: 1 mana, +2 slots, self only, no d20, no tick
   function castHeal(x) {
     if (x.r.state.mana < 1) fail('mana');
-    x.r = P.heal(P.spendMana(x.r, 1, x.now), 2, x.now);
+    var was = x.r.state.slotsLost;
+    x.r = P.spendMana(x.r, 1, x.now);
+    if (!tainted(x)) x.r = P.heal(x.r, 2, x.now);
+    slotEvents(x, was);
     spendPip(x);
     x.label = 'Cast Heal: −1 mana, +2 slots';
     x.result.cast = 'Heal';
@@ -362,12 +430,15 @@ var DCCActions = (function () {
   function roll(x, op) {
     check(oneOf(op.kind, Object.keys(ROLL_KINDS)) && flag(op.untrained) && flag(op.adv) && flag(op.dis));
     check(isInt(op.mod, -99, 99) && (op.target === null || isInt(op.target, 0, 99)));
+    // A show check (Table 10) is a skill or stat check only (P4-AC1)
+    check(flag(op.show) && (!op.show || op.kind === 'skill' || op.kind === 'stat'));
     var sj = subject(x.r, op);
     if (dying(x.r)) fail('dying');
     if (sj.heal) return castHeal(x);
     if (x.r.state.mana < sj.mana) fail('mana');
     var typed = d20Typed(op.typed),
-      d = P.derive(x.r);
+      d = P.derive(x.r),
+      fx = FX.forcesDis(effectsOf(x.r), !!sj.attack);
     var chk = rules(function () {
       return P.check({
         rank: sj.rank,
@@ -375,7 +446,8 @@ var DCCActions = (function () {
         mod: op.mod,
         standing: d.standing,
         adv: !!op.adv,
-        dis: !!op.dis,
+        // Debuffs that force Disadvantage (P1-AC3); with Advantage chosen they cancel out (B5-AC1)
+        dis: !!op.dis || fx.length > 0,
         untrained: !!sj.untrained,
         rng: x.rng,
         typed: typed,
@@ -409,6 +481,9 @@ var DCCActions = (function () {
       mod: op.mod,
       roll: { kind: op.kind, name: op.name, untrained: !!sj.untrained, attack: !!sj.attack, target: op.target },
     });
+    if (fx.length) e.fx = fx;
+    if (op.show) e.roll.show = true;
+    endFx(x, sj.attack ? 'rollAttack' : 'roll');
     x.result.logId = e.id;
     x.result.ticked = sj.tick || null;
     x.result.untried = sj.untried || null;
@@ -511,11 +586,38 @@ var DCCActions = (function () {
       g = op.degree;
     check(e.roll && !e.applied);
     check(natOk(e, g));
-    updEntry(x, i, { degree: g });
+    // A pick only on a show check (DCCEffects.showDelta checks it); Table 10 applies once per roll (P4-AC2)
+    check(op.pick === undefined || e.roll.show);
+    var patch = { degree: g };
+    if (e.roll.show) patch.pop = showPop(x, e, g, op.pick);
+    updEntry(x, i, patch);
     x.result.logId = e.id;
     if (!e.roll.attack) return;
     if (P.isHit(g)) writeDamage(x, i, null);
     else dropDamage(x, e.id);
+  }
+  // Table 10 on a show check (P4-AC2): the roller's Popularity now; +1 for each other crawler after this one closes
+  function showPop(x, e, g, pick) {
+    check(!e.pop);
+    var p = FX.showDelta(g, pick);
+    bumpPop(x, p.delta);
+    x.label = 'Show: ' + p.note;
+    x.result.pop = p;
+    if (p.party) x.after = [partyPlusOne.bind(null, x)];
+    return p;
+  }
+  // The party +1 (P4-AC3): each other crawler gains 1 Popularity as its own undo step
+  function partyPlusOne(x) {
+    x.s.crawlers.forEach(function (c, i) {
+      if (c.rec.id === x.cid) return;
+      var rec = clone(c.rec);
+      rec.state.popularity = Math.min(999999, rec.state.popularity + 1);
+      rec.updated = { at: x.iso, by: x.by };
+      var step = { rec: c.rec, label: 'Show: +1 for the party', by: x.actor.seat };
+      put(x.s.undo, rec.id, P.own(x.s.undo, rec.id).concat([step]).slice(-CAPS.undo));
+      x.s.crawlers[i] = { rec: rec, ver: x.s.version, owner: c.owner };
+      x.changed.push(rec.id);
+    });
   }
   // Typed damage dice (B8): counts and ranges checked by DCCPlay.damage against the weapon's dice
   function damageTyped(x, op) {
@@ -535,9 +637,11 @@ var DCCActions = (function () {
     check(e.roll && !e.reroll && !e.applied && e.kept !== 1 && x.r.state.aiFavor >= 1);
     lastCheck(x, i);
     if (dying(x.r)) fail('dying');
-    var typed = d20Typed(op.typed);
+    var typed = d20Typed(op.typed),
+      fx = FX.forcesDis(effectsOf(x.r), !!e.roll.attack);
+    // The roll's own mode, plus Disadvantage from debuffs on the crawler now (P1-AC3)
     var d = rules(function () {
-      return P.d20({ adv: e.mode === 'adv', dis: e.mode === 'dis', rng: x.rng, typed: typed });
+      return P.d20({ adv: e.mode === 'adv', dis: e.mode === 'dis' || fx.length > 0, rng: x.rng, typed: typed });
     });
     var total = d.kept + (e.total - e.kept);
     x.r.state.aiFavor--;
@@ -552,7 +656,10 @@ var DCCActions = (function () {
       reroll: true,
       typed: e.typed || !!typed,
       degree: g,
+      mode: d.mode,
     });
+    if (fx.length) x.L[i].fx = fx;
+    endFx(x, e.roll.attack ? 'rollAttack' : 'roll');
     dropDamage(x, e.id);
     x.result.logId = e.id;
   }
@@ -570,6 +677,7 @@ var DCCActions = (function () {
       });
     if (!dying(r)) x.r = P.takeSlots(r, a.slots, x.now);
     else if (a.afterMode > 0) x.r = P.takeSlots(r, Math.max(1, a.slots), x.now);
+    slotEvents(x, r.state.slotsLost);
     x.label = 'Take ' + plural(a.slots, 'slot') + ' (' + amount + ')';
     x.result.slots = a.slots;
     x.result.working = a.working;
@@ -608,7 +716,9 @@ var DCCActions = (function () {
   // ---------------------------------------------------------------- heal, rest, dying, rounds (B3-AC4, B4, B9, B20-AC2)
   function heal(x, op) {
     check(isInt(op.slots, 1, 10));
-    x.r = P.heal(x.r, op.slots, x.now);
+    var was = x.r.state.slotsLost;
+    if (!tainted(x)) x.r = P.heal(x.r, op.slots, x.now);
+    slotEvents(x, was);
     x.label = 'Heal ' + op.slots;
   }
   function restoreMana(x, op) {
@@ -618,7 +728,13 @@ var DCCActions = (function () {
   }
   function rest(x, op) {
     check(typeof op.kind === 'string' && HAS.call(RESTS, op.kind));
+    var s = x.r.state,
+      taint = tainted(x);
     x.r = P.rest(x.r, op.kind, x.now);
+    // The Taint: mana and the injuries a rest ends still go, but no slot comes back and Dying stays (P1-AC5)
+    if (taint) Object.assign(x.r.state, { slotsLost: s.slotsLost, dying: s.dying, dead: s.dead });
+    slotEvents(x, s.slotsLost);
+    endFx(x, 'rest');
     x.label = RESTS[op.kind];
   }
   function dyingTick(x) {
@@ -631,8 +747,10 @@ var DCCActions = (function () {
       s = x.r.state;
     check(typeof a === 'string' && HAS.call(ROUND, a));
     x.label = ROUND[a];
-    if (a === 'combatOff') s.inCombat = false;
-    else if (a === 'extraAction') {
+    if (a === 'combatOff') {
+      s.inCombat = false;
+      endFx(x, 'combat');
+    } else if (a === 'extraAction') {
       // One extra non-attack action per round for 1 AI Favor (B9-AC3)
       if (dying(x.r)) fail('dying');
       check(s.aiFavor >= 1 && !s.extraBought);
@@ -704,7 +822,12 @@ var DCCActions = (function () {
     return sk;
   }
   var EDITS = {
-    level: numEdit('level', 1, 99, 'Level'),
+    // Levels are raised only by the GM (lead decision, review-K1 (3)), as for AI Favor
+    level: function (x, v) {
+      check(isInt(v, 1, 99));
+      if (v > x.r.state.level && x.actor.role !== 'gm') fail('forbidden');
+      return numEdit('level', 1, 99, 'Level')(x, v);
+    },
     floor: numEdit('floor', 1, 99, 'Floor'),
     dr: numEdit('dr', 0, 999, 'DR'),
     evadeBuff: numEdit('evadeBuff', -99, 99, 'Evade buffs'),
@@ -720,8 +843,10 @@ var DCCActions = (function () {
     // Health in slots lost (0..10): 10 starts Dying, less ends it (DCCPlay.setSlots)
     slotsLost: function (x, v) {
       check(isInt(v, 0, 10));
-      var was = 10 - x.r.state.slotsLost;
+      var lost = x.r.state.slotsLost,
+        was = 10 - lost;
       x.r = P.setSlots(x.r, 10 - v, x.now);
+      slotEvents(x, lost);
       return 'Health ' + was + ' → ' + (10 - v) + ' slots';
     },
     standing: function (x, v) {
@@ -799,6 +924,13 @@ var DCCActions = (function () {
       return s !== sk;
     });
     delete x.r.attacks[sk.n];
+    releaseAttack(x.r, sk.n);
+    // A Spell skill on the Hotlist leaves it with the skill (SPEC K: a Hotlist spell is a Spell skill on the sheet)
+    if (x.r.kit) {
+      x.r.kit.spells = x.r.kit.spells.filter(function (n) {
+        return n !== sk.n;
+      });
+    }
     x.label = 'Remove ' + sk.n;
   }
   // Reminders (B18, B14-AC2): notes once per text, injuries with their penalty (DCCPlay.addReminder)
@@ -841,7 +973,15 @@ var DCCActions = (function () {
     var e = { die: op.die, stat: op.stat };
     if (op.range === 'Ranged') e.range = 'Ranged';
     x.r.attacks[n] = e;
+    releaseAttack(x.r, sk.n);
     x.label = n + ' damage';
+  }
+  // An equipped weapon that set skill n's custom weapon no longer does once the skill is removed or given another
+  // custom weapon: unequipping it then leaves the skill alone (lead decision, review-K1 (6))
+  function releaseAttack(r, n) {
+    (r.kit ? r.kit.items : []).forEach(function (e) {
+      if (e.applied && e.applied.attack && e.applied.attack.skill === n) e.applied.attack = null;
+    });
   }
   // Undo (B3-AC5, F2-AC5): the last change to this crawler; a player only its own seat's last change
   function undo(x) {
@@ -849,6 +989,8 @@ var DCCActions = (function () {
       top = stack[stack.length - 1];
     check(top);
     if (x.actor.role !== 'gm') {
+      // No rerolling the server's dice by undoing them (lead decision, review-K1 (4))
+      check(!top.dice);
       if (top.by !== x.actor.seat) fail('forbidden');
       // A player can't win back AI Favor spent (a reroll, an extra action) by undoing it (lead decision, review-F2 (1))
       check(top.rec.state.aiFavor <= x.r.state.aiFavor);
@@ -857,6 +999,17 @@ var DCCActions = (function () {
     x.undoing = true;
     x.result.undone = top.label;
     if (top.log) restoreLog(x, top.log);
+    if (top.pair && typeof top.pair.itemId === 'string') undoGift(x, top.pair);
+  }
+  // Undoing a gift (lead decision, review-K1 (5)): take qty of itemId back out of the receiver's kit, with ver and no
+  // undo step; `stale` when it no longer holds that many. A removed receiver is skipped. A pair without an itemId
+  // (from before that decision) reverts only this crawler.
+  function undoGift(x, pair) {
+    if (findIndex(x.s, pair.cid) < 0) return;
+    var y = openOther(x, pair.cid);
+    if (!kitMod().takeBack(y.r, pair.itemId, pair.qty)) fail('stale');
+    y.noUndo = true;
+    closeCrawler(y);
   }
   // Put back the log entries an undone step changed: checks first (their damage as it is now goes), then the damage
   // entries they had. Entries since trimmed from the 50-entry log stay gone.
@@ -887,6 +1040,161 @@ var DCCActions = (function () {
         return d !== e.id;
       });
     });
+  }
+
+  // ---------------------------------------------------------------- debuffs, Clean Up, Popularity (workstream P)
+  // Add a debuff (P1-AC1): Fatigued and the injuries are stage 1 reminders with their penalty on; Sepsis adds Staggered
+  function effectAdd(x, op) {
+    var c = FX.find(op.effect);
+    if (c && c.reminder) {
+      check(op.rounds === undefined && op.text === undefined);
+      x.r = P.addReminder(x.r, c.name, true, x.now);
+      x.label = 'Debuff: ' + c.name;
+      return;
+    }
+    var list = FX.add(effectsOf(x.r), op.effect, { rounds: op.rounds, text: op.text });
+    if (c && c.also) list = FX.add(list, c.also, {});
+    setEffects(x, list);
+    x.label = 'Debuff: ' + (c ? c.name : op.text.trim());
+  }
+  function effectRemove(x, op) {
+    var list = effectsOf(x.r),
+      out = FX.remove(list, op.index),
+      e = list[op.index];
+    setEffects(x, out);
+    x.label = 'Remove ' + (e.text || FX.find(e.id).name);
+  }
+  // Saved from the brink (doc 04; P1-AC4): a free CON stat check, d20 + CON mod against 10 + Floor, app dice
+  function brink(x) {
+    var d = P.d20({ rng: x.rng }),
+      total = d.kept + P.derive(x.r).mods.CON,
+      target = 10 + x.r.state.floor;
+    return { dice: d.dice, total: total, target: target, saved: d.kept === 20 || (d.kept !== 1 && total >= target) };
+  }
+  // One debuff hit in Clean Up: damage that ignores DR (mode normal, the type only shown), or the Dying countdown
+  function fxHit(x, h, list) {
+    var r = x.r,
+      e = {
+        who: r.identity.name,
+        what: h.name + ' damage',
+        kind: 'effect',
+        mode: '',
+        dice: h.rolls,
+        kept: null,
+        first: null,
+        firstKept: null,
+        terms: h.die.replace(/^1d/, 'd') + ' [' + h.rolls.join(', ') + '] + ' + h.floor * h.stacks + ' Floor',
+        total: h.total,
+        degree: '',
+        typed: false,
+        reroll: false,
+        mod: 0,
+        slots: 0,
+      };
+    if (h.type) e.type = h.type;
+    var a = P.applyDamage({ amount: h.total, dr: 0, slotValue: P.derive(r).slotValue, mode: 'normal' });
+    if (!dying(r) && a.slots > 0 && r.state.slotsLost + a.slots >= 10) {
+      e.brink = brink(x);
+      if (e.brink.saved) {
+        list = list.filter(function (f) {
+          return f.id !== h.id;
+        });
+        x.result.saved = (x.result.saved || []).concat([h.name]);
+      }
+    }
+    if (!e.brink || !e.brink.saved) {
+      x.r = P.takeSlots(r, dying(r) ? 1 : a.slots, x.now);
+      e.slots = x.r.state.slotsLost - r.state.slotsLost;
+    }
+    addEntry(x, e);
+    x.result.hits.push({
+      name: h.name,
+      total: h.total,
+      slots: e.slots,
+      saved: !!e.brink && e.brink.saved,
+      slotsNow: 10 - x.r.state.slotsLost,
+    });
+    return list;
+  }
+  // Clean Up for one crawler (P1-AC4), on a crawler already opened (the combat module calls it per crawler too):
+  // Dying −1, then each debuff hit, then the timers, then in combat a new round's actions. One undo step.
+  function cleanUp(x) {
+    var was = x.r.state.slotsLost,
+      t = FX.tick(effectsOf(x.r), { floor: x.r.state.floor, rng: x.rng }),
+      list = t.list;
+    x.label = 'Clean Up';
+    x.result.hits = [];
+    x.r = P.tickDying(x.r, x.now);
+    t.hits.forEach(function (h) {
+      list = fxHit(x, h, list);
+    });
+    setEffects(x, list);
+    x.result.ended = (x.result.ended || []).concat(t.ended);
+    slotEvents(x, was);
+    var s = x.r.state;
+    if (s.inCombat) Object.assign(s, { actions: 2, extraBought: false, evaded: false });
+  }
+  // Popularity awards and losses (doc 11; P5): the GM only, checked here as well as by authorize
+  function gmOnly(x) {
+    if (x.actor.role !== 'gm') fail('forbidden');
+  }
+  function popEntry(x, what, was, note) {
+    var e = {
+      who: x.r.identity.name,
+      what: what,
+      kind: 'pop',
+      mode: '',
+      dice: [],
+      kept: null,
+      first: null,
+      firstKept: null,
+      terms: 'Popularity ' + was + ' → ' + x.r.state.popularity,
+      total: x.r.state.popularity,
+      degree: '',
+      typed: false,
+      reroll: false,
+      mod: 0,
+      delta: x.r.state.popularity - was,
+    };
+    if (note) e.note = note;
+    addEntry(x, e);
+    x.label = what;
+  }
+  function popAward(x, op) {
+    gmOnly(x);
+    var a = FX.AWARDS.filter(function (w) {
+        return w.id === op.reason;
+      })[0],
+      p = popOf(x.r),
+      cha = x.r.stats.CHA.enh;
+    check(a && (op.note === undefined || (typeof op.note === 'string' && op.note.length <= 60)));
+    check(!a.once || p.awards.indexOf(a.id) < 0);
+    check(!a.needs || cha >= a.needs.min);
+    if (a.once) p.awards.push(a.id);
+    setPop(x, p);
+    popEntry(x, 'Popularity +1: ' + a.short, bumpPop(x, 1), op.note ? op.note.trim() : '');
+  }
+  function popLoss(x, op) {
+    gmOnly(x);
+    var r = op.reasons,
+      p = popOf(x.r),
+      cha = x.r.stats.CHA.enh,
+      ids = FX.LOSSES.map(function (l) {
+        return l.id;
+      });
+    check(Array.isArray(r) && r.length >= 1);
+    var picked = r.map(function (id, n) {
+      check(oneOf(id, ids) && r.indexOf(id) === n && p.losses.indexOf(id) < 0);
+      var l = FX.LOSSES[ids.indexOf(id)];
+      check(!l.needs || cha <= l.needs.max);
+      return l;
+    });
+    p.losses = p.losses.concat(r);
+    setPop(x, p);
+    var what = picked.map(function (l) {
+      return l.short;
+    });
+    popEntry(x, 'Popularity ' + MINUS + r.length + ': ' + what.join(', '), bumpPop(x, -r.length));
   }
 
   // ---------------------------------------------------------------- party ops (checked on meaning, no base)
@@ -1000,8 +1308,57 @@ var DCCActions = (function () {
     reminderClear: reminderClear,
     customWeapon: customWeapon,
     undo: undo,
+    effectAdd: effectAdd,
+    effectRemove: effectRemove,
+    cleanUp: cleanUp,
+    popAward: popAward,
+    popLoss: popLoss,
   };
-  var PARTY = { import: importOp, remove: remove, release: release, claim: claim, rename: rename };
+  // ---------------------------------------------------------------- gear, advancement and loot (SPEC K)
+  // Another crawler changed by the same op (itemGive's receiver, levelUp's crawlers): no base check, its own undo
+  // step, ver and log through closeCrawler, like the crawler an op names.
+  function openOther(x, cid) {
+    var i = findIndex(x.s, cid);
+    if (i < 0) fail('not_found');
+    var y = Object.assign({}, x, {
+      prev: [],
+      logged: false,
+      undoing: false,
+      pair: undefined,
+      dice: false,
+      noUndo: false,
+    });
+    y.i = i;
+    y.c = x.s.crawlers[i];
+    y.cid = cid;
+    y.r = clone(y.c.rec);
+    y.L = P.own(x.s.logs, cid).slice();
+    y.label = '';
+    return y;
+  }
+  var KIT_HELPERS = { addEntry: addEntry, open: openOther, close: closeCrawler, maxRank: maxRank };
+  function kitMod() {
+    return typeof DCCKit !== 'undefined' ? DCCKit : require('./kit.js');
+  }
+  function kit(x, op) {
+    kitMod().apply(x, op, KIT_HELPERS);
+  }
+  [
+    'itemAdd',
+    'itemEdit',
+    'itemRemove',
+    'itemGive',
+    'equip',
+    'stow',
+    'hotSpell',
+    'itemUse',
+    'wealth',
+    'advance',
+    'lootRoll',
+  ].forEach(function (t) {
+    CRAWLER[t] = kit;
+  });
+  var PARTY = { import: importOp, remove: remove, release: release, claim: claim, rename: rename, levelUp: kit };
 
   /** Apply one op. Returns { state, changed: [cid], log: [entry], result } or throws Error(code) with no change. */
   function applyOp(state, op, ctx) {
@@ -1014,6 +1371,11 @@ var DCCActions = (function () {
       openCrawler(x, op);
       CRAWLER[t](x, op);
       closeCrawler(x);
+      // Changes to other crawlers that follow from this op (a show check's party +1), each its own undo step
+      if (x.after)
+        x.after.forEach(function (f) {
+          f();
+        });
     } else PARTY[t](x, op);
     return { state: x.s, changed: x.changed, log: x.log, result: x.result };
   }

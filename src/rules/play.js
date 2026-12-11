@@ -1,7 +1,9 @@
+/* global DCCEffects */
 /* DCC Crawler Tools: play rules (DCCPlay), workstream B.
    Plain ES2019 script, no imports. Pure functions: no DOM, no storage; dice only through an injected rng.
    Builds on DCCRules (creation rules). Sources: DCC RPG project docs 01-12 via docs/RULES.md,
    the GM rulings in docs/SPEC.md ("Decisions and GM rulings", "Decisions from the mockup review"). */
+/* global DCCKit */
 var DCCPlay = (function () {
   'use strict';
   var R = typeof DCCRules !== 'undefined' ? DCCRules : (typeof require === 'function' ? require('./rules.js') : null);
@@ -23,6 +25,8 @@ var DCCPlay = (function () {
   }
   function s(v, cap) { return (v === null || v === undefined ? '' : String(v)).slice(0, cap || 400); }
   function pickRng(rng) { return typeof rng === 'function' ? rng : Math.random; }
+  // DCCEffects (debuffs, Popularity) loads after this module, so it is looked up when needed (workstream P)
+  function FX() { return typeof DCCEffects !== 'undefined' ? DCCEffects : require('./effects.js'); }
 
   // ---------------------------------------------------------------- dice [01 §2]
 
@@ -217,7 +221,8 @@ var DCCPlay = (function () {
       state: { slotsLost: 0, mana: dv.maxMana, aiFavor: dv.aiFavor, popularity: 0, level: dv.level, floor: dv.floor, dr: dv.dr, evadeBuff: 0,
         standing: { v: 0, note: '' }, dying: null, dead: false, actions: 2, extraBought: false, evaded: false, inCombat: false,
         untried: [], reminders: [] },
-      updated: { at: nowIso(opts.now), by: 'this device' }
+      updated: { at: nowIso(opts.now), by: 'this device' },
+      kit: { items: [], spells: [], gold: 0, junk: 0 } // gear (spec K): what sanitize makes of no kit, so a record loads unchanged
     };
   }
 
@@ -249,12 +254,13 @@ var DCCPlay = (function () {
     var slotsNow = 10 - st.slotsLost, pct = slotsNow * 10;
     var dodge = R.dodgeRank(rec.skills);
     var pens = (st.reminders || []).filter(function (r) { return r.on && r.pen; });
-    var standing = st.standing.v + pens.reduce(function (a, r) { return a + r.pen; }, 0);
+    var fx = FX().penalty(st.effects || []);
+    var standing = st.standing.v + pens.reduce(function (a, r) { return a + r.pen; }, 0) + fx.v;
     return {
       mods: mods, slotValue: sv, health: 10 * sv, slotsNow: slotsNow, healthNow: slotsNow * sv, pct: pct,
       band: st.dead ? 'dead' : pct >= 70 ? 'green' : pct >= 40 ? 'yellow' : 'red',
       maxMana: rec.stats.INT.enh, dexMod: mods.DEX, dodge: dodge, evadeBonus: mods.DEX + dodge + st.evadeBuff,
-      standing: standing, standingParts: (st.standing.v ? [{ v: st.standing.v, t: st.standing.note || 'hand-set' }] : []).concat(pens.map(function (r) { return { v: r.pen, t: r.t }; }))
+      standing: standing, standingParts: (st.standing.v ? [{ v: st.standing.v, t: st.standing.note || 'hand-set' }] : []).concat(pens.map(function (r) { return { v: r.pen, t: r.t }; })).concat(fx.parts)
     };
   }
 
@@ -369,7 +375,10 @@ var DCCPlay = (function () {
       return o;
     });
     r.state.reminders = r.state.reminders.map(function (x) { return x.on ? { t: x.t, on: true } : { t: x.t }; });
-    return 'DCT1.' + b64enc(JSON.stringify(r));
+    // Never a code no import takes (lead decision, review-K1 (1))
+    var code = 'DCT1.' + b64enc(JSON.stringify(r));
+    if (code.length > MAX_DCT1) throw new Error('too_big');
+    return code;
   }
 
   function obj(v) { return v && typeof v === 'object' && !Array.isArray(v) ? v : null; }
@@ -465,10 +474,14 @@ var DCCPlay = (function () {
       actions: c.int(st.actions, 0, 9, 2, 'actions'), extraBought: c.bool(st.extraBought, 'extra action'), evaded: c.bool(st.evaded, 'evaded'), inCombat: c.bool(st.inCombat, 'in combat'),
       untried: untried, reminders: rem
     };
+    // Debuffs and Popularity awards (workstream P): optional, missing means empty, so older records stay byte-identical
+    var fx = FX().clean(st.effects, strict), pop = FX().cleanPop(st.pop, strict);
+    if (fx.length) state.effects = fx;
+    if (pop.awards.length || pop.losses.length) state.pop = pop;
     var up = c.obj(o.updated, 'updated');
     var origin = c.str(o.origin, 8000, 'origin');
     if (origin && !/^DCC5\.[A-Za-z0-9+/=]*$/.test(origin)) origin = c.fail('origin code damaged (cleared)', '');
-    return {
+    var out = {
       schema: SCHEMA, id: id, owner: c.str(o.owner, 80, 'owner'), origin: origin,
       identity: { name: c.str(idn.name, 40, 'name') || 'Unnamed', no: c.str(idn.no, 40, 'number'), species: c.str(idn.species, 40, 'species'), size: c.str(idn.size, 20, 'size'), pronouns: c.str(idn.pronouns, 40, 'pronouns'), animal: c.bool(idn.animal, 'animal'),
         baggage: { trauma: c.str(bg.trauma, 400, 'trauma'), looseEnds: c.str(bg.looseEnds, 400, 'loose ends'), regrets: c.str(bg.regrets, 400, 'regrets') },
@@ -476,6 +489,9 @@ var DCCPlay = (function () {
       stats: stats, skills: skills, attacks: attacks, state: state,
       updated: { at: c.str(up.at, 40, 'updated'), by: c.str(up.by, 40, 'updated by') }
     };
+    // Gear (spec K1-AC2): DCCKit checks the kit field with this checker; no kit gives an empty one
+    out.kit = (typeof DCCKit !== 'undefined' ? DCCKit : require('./kit.js')).sanitizeKit(o.kit, out, c);
+    return out;
   }
   // Keep at most LIMITS.reminders: drop the oldest reminders that carry no penalty first, then the oldest of the rest
   function capReminders(list) {

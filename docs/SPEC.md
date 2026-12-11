@@ -276,7 +276,7 @@ All D0 results go in `reports/agent-sec/phase0.md`, with what was tried, what ha
 | --- | --- | --- | --- |
 | Test writer | Read, search, write, edit, shell | `tests/**` | Test commands |
 | Builder | Read, search, write, edit, shell | `src/**`, `build.mjs`, `scripts/**` | Build and test commands |
-| Designer | Read, search, write | `design/**` | None |
+| Designer | Read, search, write, edit, shell | `design/**` | Screenshot commands: Playwright against `design/**` (GM, 11 Dec 2026, so the designer can check its own mockups) |
 | Verifier | Read, search, write, shell | `reports/verify-*.md` | Build and test commands |
 | Reviewer | Read, search, write, shell | `reports/review-*.md` | Read-only git: `diff`, `log`, `show`, `status` |
 
@@ -1112,6 +1112,221 @@ All under `/api/library/`, Access-checked, `Origin` exactly `ORIGIN` on every no
 
 | Code | Runner | Minimum |
 |---|---|---|
-| `src/library/library.js` | `scripts/coverage.mjs` (`npm run test:unit:library`) | 95% lines and branches |
+| `src/library/library.js` | `scripts/coverage-all.mjs` (`coverageGates` in `package.json`) | 95% lines and branches |
 | `src/library/store.js` | Vitest, project `library` (local D1 with `migrations/` applied) | 90% |
 | `src/library/page.js`, `stores.js` | Chromium V8 coverage from `tests/e2e/library/` | 80% |
+
+## Workstream P: Debuffs, roll feed and Popularity (plan Phase 4a)
+
+Source: the plan's section 5 ("Debuffs from Table 8 with effects, ongoing damage and timers; live roll feed marked app or typed"; "Popularity (Floor 2 on)"), project docs 04 (debuffs, in our own words), 06 (Table 10), 11 (Popularity gains and losses) and 12 (Popularity floor 0; AI Favor only when the GM decides; mockups approved as drawn). A parallel workstream (GM, 11 Dec 2026). It changes the shared reducer and the tracker only; it adds no Worker route, no Durable Object table and no Cloudflare resource. Crawler records gain two optional fields that default to empty, so the record `schema` stays 1.
+
+### Decisions (lead, under the GM's standing authority; the GM may overrule)
+
+- **One new rules module, `src/rules/effects.js` (`DCCEffects`)**, plain script like the others, joined into the rules bundle right after `play.js` (`RULES_MODULES`), with the same 95% lines and branches gate. It holds the debuff catalogue, the Clean Up tick, Table 10, the Popularity awards and losses, and the roll feed merge. It uses no other module, so the mob board (Phase 4b) can call it for mobs.
+- **Fatigued and the four injuries stay reminders** (stage 1, `state.reminders` with their penalty). Adding them from the debuff picker adds the reminder. Every other Table 8 debuff is an effect in `state.effects`. Dying stays as it is (`state.dying`).
+- **What the app enforces:** ongoing damage in Clean Up (ignores DR; doc 04), saved from the brink (free CON stat check against 10 + Floor, app dice), round timers, stacks, check penalties, Disadvantage forced on the rolls the debuff names, The Taint stopping slot healing, and the debuff ending on the event that ends it (Clean Up count, combat off, the next roll, a rest, a slot lost, a slot healed). Everything else (no Move, can't speak, attacks against you have Advantage, no DEX mod) is shown as text and never blocks a roll (B18-AC3).
+- **Damage types on ongoing damage** are shown (Burned is Fire; Poisoned and Sepsis are Poison) but applied as `normal`; the crawler record has no resistances yet. The GM can undo and enter the damage by hand.
+- **Show checks (Table 10)** are skill and stat checks rolled with `show: true` (show mode, offered from Floor 2). Popularity changes when the degree is called with `degree`, once per roll; to change it again, undo. On a Critical Hit or Amazing Success the roller picks +2 for themself (the host likes them) or +1 for every crawler in the party; on a Major or Critical Fail the pick is −2, or −1 with the host annoyed. Popularity never goes below 0 (doc 12).
+- **The party +1** from a show check changes every other crawler in the party in the same op, each as its own undo step labelled `Show: +1 for the party`.
+- **Awards and losses are GM only** (doc 11, approved mockups). The two awards tied to a fact (an unusual weapon; Charisma 10 or more) are given once per crawler; the other two (an entertaining solution; another bold or wild moment) once per activity, so they can repeat. The five end-of-Floor-2 losses are each taken once per crawler. "Charisma 5 or less" is checked against the enhanced CHA score on the sheet.
+- **The roll feed** is the Log view's "All" list made live and complete: every entry kind (rolls, damage, Clean Up damage, Popularity changes), each marked `app` or `typed`, with who acted. It is also a panel (`DCCPanels.feed`) for the Phase 3 DM board.
+- **Panels.** The tracker's scripts are classic scripts, so panels register on `window.DCCPanels` (`DCCPanels.feed`, `DCCPanels.popularity`), each `{ mount(container, ctx) → unmount }` with the lead's ctx (`role`, `getState()`, `subscribe(cb) → unsubscribe`, `send(op) → Promise`, `dom`). `getState()` returns `{ crawlers: [{ rec, ver, claimed? }], logs: { cid: [entry] } }`. Until the DM board lands, the tracker mounts them itself.
+
+### Interfaces
+
+`DCCEffects` (pure, no DOM, dice only from the `rng` passed in):
+
+- `CATALOGUE`: array of `{ id, name, text, dmg (e.g. '1d8' or ''), type ('' or a damage type), stack (bool), until, rounds (default count or null), pen (check penalty, 0 or negative), dis ('' | 'all' | 'attack' | 'next'), noHeal (bool), reminder (bool), also (id or '') }`. `until` is one of `cure` (removed by hand), `rounds` (counted down in Clean Up), `combat` (ends when combat is switched off, or at any rest), `roll` (ends after the crawler's next d20 roll), `check` (one stack ends per d20 roll), `hour` (ends at any rest), `hit` (as `rounds`, and also ends when the crawler loses a slot), `heal` (ends when the crawler is healed at least one slot). The entries, ids and rules:
+
+  | id | name | dmg | type | stack | until | rounds | pen | dis | other |
+  |---|---|---|---|---|---|---|---|---|---|
+  | `bleed` | Blood Trail | 1d6 | | yes | cure | | | | |
+  | `burned` | Burned | 1d10 | Fire | | combat | | | | |
+  | `drowning` | Drowning | 1d6 | | | cure | | | | |
+  | `enraged` | Enraged | | | | rounds | 2 | | | |
+  | `fatigued` | Fatigued | | | yes | (reminder) | | −1 | | `reminder` |
+  | `held` | Held | | | | cure | | | | |
+  | `injMinor` `injMajor` `injLongMinor` `injLongMajor` | Minor Injury, Major Injury, Long-Term Minor Injury, Long-Term Major Injury | | | | (reminder) | | −2 / −5 | | `reminder` |
+  | `muted` | Muted | | | | combat | | | | |
+  | `poisoned` | Poisoned | 1d8 | Poison | yes | cure | | | | |
+  | `paralyzed` | Paralyzed | | | | rounds | 2 | | | |
+  | `queasy` | Queasy | | | | roll | | | next | |
+  | `sepsis` | Sepsis | 1d10 | Poison | | heal | | | | `also: 'staggered'` |
+  | `shitfaced` | Shit-Faced | | | | hour | | | all | |
+  | `shocked` | Shocked | | | | roll | | | | |
+  | `sore` | Sore as Shit | | | | hour | | −1 | | |
+  | `staggered` | Staggered | | | | roll | | | attack | |
+  | `stifflegs` | Stiff Legs | | | | combat | | | | |
+  | `stunned` | Stunned | | | yes | check | | | next | |
+  | `takedown` | Take Down | | | | cure | | | | |
+  | `terrified` | Terrified | | | | hit | 2 | | attack | |
+  | `taint` | The Taint | | | | combat | | | | `noHeal` |
+  | `woozy` | Woozy | | | | rounds | 2 | | | |
+
+  `text` is one short line in our own words (what it does and what ends it). Ongoing damage is the die + Floor, per stack. `dis: 'next'` forces Disadvantage on the next d20 roll of any kind, `'all'` on every d20 roll, `'attack'` on attack and spell rolls.
+- `find(id)` → the catalogue entry or `undefined`.
+- `add(list, id, opts)` → a new list. `opts`: `{ rounds?: 1..99, text?: string (custom only, 1..40 chars, trimmed) }`. `id` is a catalogue id (not a `reminder` one) or `'custom'`. A non-stackable debuff already on the list has its timer reset and no second entry; a stackable one gains a stack (at most 20). A custom entry is `{ id: 'custom', text, stacks: 1, rounds }` and lasts until removed, or for `rounds` Clean Ups if given. At most 30 entries. Throws `Error('invalid')` on anything else.
+- `remove(list, index)` → a new list without that entry (throws `invalid` for a bad index).
+- `tick(list, { floor, rng })` → `{ list, hits: [{ index, id, name, die, rolls, floor, stacks, total, type }], ended: [names] }`. One Clean Up: for each entry with `dmg`, rolls the die once per stack and adds Floor once per stack; then every `rounds`/`hit` entry (and a custom entry with `rounds`) counts down by 1 and ends at 0. `hits` are in list order. Pure on the list; it applies no damage.
+- `endOn(list, event)` → `{ list, ended: [names] }` for `event` ∈ `combat`, `rest`, `roll`, `rollAttack` (same as `roll`), `slot` (a slot lost), `healed`. `roll` removes `roll` entries and one stack of each `check` entry; `rest` removes `hour` and `combat` entries; `slot` removes `hit` entries; `healed` removes `heal` entries.
+- `penalty(list)` → `{ v, parts: [{ v, t }] }`: the sum of `pen` × stacks for effects in the list (Sore as Shit −1).
+- `forcesDis(list, attack)` → array of names whose `dis` applies to this d20 roll (`attack` true for attack and spell rolls).
+- `noHeal(list)` → true when an entry has `noHeal`.
+- `mobPenalty(list)` → `{ dis: bool, minus: n }` for the mob board: Disadvantage from any `dis` entry, `minus` = −penalty.
+- `clean(list, strict)` → the list checked field by field (unknown id, bad stacks, rounds or text: dropped, or `Error('bad')` when strict), capped at 30. Used by `DCCPlay.sanitize`.
+- `TABLE10`: `{ crit, amazing, success, near, fail, major, critfail }` → `{ delta, picks? }`; `showDelta(degree, pick)` → `{ delta, party, note }` (`pick` required and checked for `crit`, `amazing` (`self` | `party`), `major`, `critfail` (`two` | `one`); refused otherwise).
+- `AWARDS`: `[{ id: 'weapon', once: true }, { id: 'charisma', once: true, needs: CHA ≥ 10 }, { id: 'entertaining' }, { id: 'event' }]`, each with a `label` in our own words. `LOSSES`: `[{ id: 'plainWeapon' }, { id: 'lowCharisma', needs: CHA ≤ 5 }, { id: 'boring' }, { id: 'earlyStairs' }, { id: 'grinding' }]`, each with a `label`.
+- `cleanPop(o, strict)` → `{ awards: [ids], losses: [ids] }`, checked like `clean`.
+- `feed(logs, crawlers, opts)` → entries from every crawler's log, newest first (by `t`, then by position), at most `opts.n` (default 50), only crawler `opts.cid` when given; each a copy with `source: 'typed' | 'app'` (`typed` when the entry's `typed` is true) and `name` (the crawler's current name).
+
+Record additions (`DCCPlay.sanitize` keeps them; missing means empty): `state.effects: [{ id, stacks, rounds, text? }]`, `state.pop: { awards: [ids], losses: [ids] }`. The DCT1 export code carries both. `DCCPlay.derive(rec).standing` adds `DCCEffects.penalty(state.effects).v`, and `standingParts` lists it by name.
+
+New log entry kinds (besides `d20` and `damage`): `effect` (Clean Up damage: `what` `<name> damage`, `dice` the rolls, `terms` e.g. `d8 [5] + 1 Floor`, `total`, `slots` lost, optional `brink: { dice, total, target, saved }`), and `pop` (`what` e.g. `Popularity +1: entertaining solution`, `total` the new Popularity, `delta`). A show-check `d20` entry carries `roll.show: true` and, once called, `pop: { delta, party, note }`.
+
+Ops (added to the op table; all crawler ops carry `cid` and `base`):
+
+| Type | Who | Fields |
+|---|---|---|
+| `effectAdd` | owner, GM | `effect` (a catalogue id, `reminder` ones included, or `custom`), `rounds?` 1..99, `text?` (≤ 40, custom only) |
+| `effectRemove` | owner, GM | `index` 0..29 |
+| `cleanUp` | owner, GM | none |
+| `popAward` | GM | `reason` (an `AWARDS` id), `note?` (≤ 60) |
+| `popLoss` | GM | `reasons` (1..5 distinct `LOSSES` ids) |
+| `roll` (amended) | owner, GM | adds `show?: boolean` |
+| `degree` (amended) | owner, GM | adds `pick?` ∈ `self`, `party`, `two`, `one` |
+
+### P1. Debuffs on a crawler
+
+- AC1. `effectAdd` adds a catalogue debuff or a custom one as `DCCEffects.add` says; a `reminder` id adds the matching stage 1 reminder with its penalty on (Fatigued stacks as before). Sepsis also adds Staggered. Undoable. Refused `invalid` for an unknown id, `text` on a non-custom id, or a full list.
+- AC2. `effectRemove` removes one entry by index (undoable).
+- AC3. Every d20 roll (`roll` and `reroll` keep the roll's mode) is made with Disadvantage when `forcesDis` names a debuff; the log entry lists them in `fx` (names) and its `terms` show the debuff penalty as part of `standing`. After the roll, `endOn(roll)` runs (Queasy, Staggered, Shocked end; Stunned loses a stack). A forced Disadvantage with Advantage chosen cancels out (B5-AC1).
+- AC4. `cleanUp` runs one crawler's Clean Up, in this order: Dying −1 (if Dying); each debuff hit from `tick`, applied as damage that ignores DR (`DCCPlay.applyDamage`, mode `normal`, DR 0), with saved from the brink: when a hit would take the crawler's last slot and the crawler is not already Dying, the app rolls a CON stat check (d20 + CON mod, no other modifier) against 10 + Floor; a success ends that debuff and skips its damage, a natural 1 always fails and a natural 20 always succeeds; then the timers count down; then, in combat, actions back to 2 and the Evade and extra-action marks clear (as `round newRound`). One `effect` log entry per hit. While Dying, a hit lowers the countdown by 1 instead (B3-AC4). One undo step, labelled `Clean Up`.
+- AC5. Ending events: `round combatOff` ends `combat` debuffs; any `rest` ends `hour` and `combat` debuffs; losing at least one slot (any op) ends Terrified; healing at least one slot ends Sepsis. The Taint: `heal`, casting Heal and `rest` leave slots lost unchanged (mana still restored, Dying not ended), with `result.note` saying The Taint stopped the healing.
+- AC6. The stored list always passes `DCCEffects.clean(list, true)`; a party record with a hand-made bad list is refused by `DCCPlay.sanitize` strictly.
+
+### P2. Debuff screens
+
+- AC1. Status shows each debuff as a chip with its name, stacks (`×2`), rounds left (`2 rounds`), its one-line text and a remove button; the picker lists every catalogue debuff by name plus `Custom…` with an optional round count. A damage debuff shows its die + Floor (e.g. `1d8 + 1 Poison each round`).
+- AC2. A `Clean Up` button (`clean-up`) on Status sends `cleanUp`; its toast says what happened (e.g. `Poisoned 7 → 3 slots`, `Saved from the brink: Poisoned ends`, `Burned ends`). The stage 1 `dying-tick` stays.
+- AC3. The Roll view shows `Disadvantage from <names>` before rolling when debuffs force it.
+- AC4. Hostile text: a custom debuff named `<img src=x onerror=alert(1)>` shows as text everywhere.
+
+### P3. Roll feed
+
+- AC1. The Log view's All list (`log-filter-all`) uses `DCCEffects.feed`: every entry kind, newest first, at most 50, each row marked `app` or `typed` (`log-source`) and showing who acted (`log-by`) when `by` is set. In party mode it updates live as events arrive.
+- AC2. `effect` and `pop` rows show their `what`, terms and total; a show check shows its Popularity change.
+- AC3. `DCCPanels.feed.mount(container, ctx)` renders the same list from `ctx.getState()` and re-renders on `ctx.subscribe`; it returns `unmount`, which stops listening and empties the container. Optional crawler filter inside the panel.
+
+### P4. Show checks (Table 10)
+
+- AC1. From Floor 2 the Roll view has a `Show check` toggle (`show-toggle`, `aria-pressed`) that stays on until switched off; while on, skill and stat rolls are sent with `show: true` and attacks, spells and Evade are not show checks. The reducer refuses `show` on any other kind (`invalid`).
+- AC2. `degree` on a show entry applies Table 10 once: Success +1, Near Miss 0, Fail −1; Critical Hit or Amazing Success needs `pick` `self` (+2) or `party` (+1 to every crawler in the party); Major or Critical Fail needs `pick` `two` (−2) or `one` (−1, host annoyed). A missing or wrong `pick` is `invalid`; a second `degree` on the same entry is `invalid`. Popularity never below 0. The entry records `pop`.
+- AC3. Undo of the roller's step restores the roller's Popularity and the entry; each other crawler's +1 has its own undo step.
+- AC4. The degree chips for a show roll offer the picks as separate buttons where a pick is needed (`show-pick`, `data-pick`).
+
+### P5. Popularity board
+
+- AC1. `popAward`: +1 Popularity with a `pop` log entry. `weapon` and `charisma` once per crawler (`state.pop.awards`); `charisma` needs enhanced CHA ≥ 10; others repeat. GM only (`forbidden` for a player, from `authorize` and again in the reducer).
+- AC2. `popLoss`: −1 per reason, each reason once per crawler (`state.pop.losses`), floor 0; `lowCharisma` needs enhanced CHA ≤ 5. GM only.
+- AC3. `DCCPanels.popularity.mount(container, ctx)`: crawlers ranked by Popularity (highest first, ties by name), each with its value; for the GM, award buttons per crawler (once-only awards disabled when given or not met), an `Award to everyone` for the repeatable awards, and an end-of-Floor-2 losses form per crawler with `lowCharisma` ticked from the sheet. Players see the ranking only. Shown in the tracker's Party view from Floor 2 (any crawler on Floor 2 or more).
+- AC4. Hostile crawler names show as text in the ranking.
+
+### P coverage and tests
+
+- Unit (node:test): `DCCEffects` at 95% lines and branches; every new reducer path in `DCCActions` keeps its 95% gate; the property test over random op sequences (F2-AC7) includes the new ops; `schema.js` and `authz.js` keep their gates (new ops parsed strictly; `popAward` and `popLoss` GM only).
+- Browser (tracker, this-device mode): add, tick and remove a debuff; Clean Up with a seeded rng; forced Disadvantage; show check with each pick; awards and losses; feed rows marked app and typed; axe-core at 390 px and 1200 px light and dark on the new screens; hostile text.
+- Content: `check-content` passes; the catalogue text is our own words.
+
+## Workstream K: Gear, advancement and loot in play (plan Phase 4c)
+
+Source: the plan, Phase 4 ("session-end advancement; inventory, own items and loot"); doc 07 section 5 ("give to a crawler's Inventory, Hotlist or equipped slot, with the sheet changes shown first"; "session-end advancement and +1 level, untrained Rank 1 gains"); doc 02 section 8 (how crawlers grow); doc 05 sections 5 and 6 (Inventory, Hotlist, gear slots, wealth, scrolls); doc 06 section 8 and doc 02 (levels from bosses); doc 12; workstream L (the item and loot-table records). Built as a parallel workstream (Joseph, 11 Dec 2026). Two slices: **K1** (rules module, ops, Worker validation and authorisation) and **K2** (tracker screens and the GM loot panel).
+
+### Decisions (lead of K, under the GM's standing authority; the GM may overrule any of these)
+
+- **Nothing from the books.** No item, loot or monster names ship; tests invent their own ("Brass Ladle", "Tin Visor"). The content check passes on `src/`, `tests/` and `dist/`.
+- **Items are workstream L item records.** An item on a crawler embeds a copy of a `DCCLibrary` item record (validated by `validateItem`, `id`/`owner` dropped). A typed-in item is just a minimal item record (`name`, `kind`, `tier`). The party server has no D1: the item or loot table travels inside the op and is validated there.
+- **Only equipped gear changes numbers** (doc 05: "Only equipped gear gives bonuses"). Equipping applies, and unequipping takes back exactly: each `stat` benefit with `when: 'equipped'` and an integer `x` (to that stat's enhanced score); the item's `dr` plus each `dr` benefit (integer `x`, or 1 when `x` is not an integer) to the crawler's DR; and for a weapon whose `weapon.skill` names an Attack skill on the sheet and whose `weapon.die` is one of `DCCPlay.DICE_CHOICES`, that skill's custom weapon (die, damage stat, Melee or Ranged). Every other benefit (skill ranks, buffs, passives, spells, resistances, recovery, `carried` and `used` benefits, weapon reminders) is shown as a gear note and changes no number. The app reminds; it doesn't enforce.
+- **Gear slots** use workstream L's slot ids. `head`, `torso`, `hands`, `held1`, `held2`, `legs`, `feet` hold one item each; `face`, `neck`, `waist`, `ring` and `other` are accessories, at most 10 together and at most one `waist` (doc 05: one belt). An item goes in the slot its record names; `held1` and `held2` take any held item; slot `none` can't be equipped. Equipping into a full single slot moves the old item to the pack.
+- **Hotlist:** 10 entries, items and spells together (doc 05). A spell on the Hotlist is a Spell skill on the sheet.
+- **Players manage their own crawler's gear** (add, edit, drop, equip, use, give away), as with every other self-edit; the GM can do all of it. **Loot rolls and levels are GM-only**, like AI Favor.
+- **Advancement (doc 02 section 8):** a *session check* (end of every 2 hours of play) rolls 1d20 for each ticked, non-Passive skill at rank 4 or lower; a *floor check* rolls every ticked, non-Passive skill. A roll equal to or higher than the rank adds 1 rank, to at most 15. Every skill rolled loses its tick; a ticked skill already at 15 loses its tick without a roll. On Floors 1 and 2 the session check may also *learn* one skill from Tried untrained at rank 1, which then clears that list. A skill reaching rank 5 (any Floor) or 10 or 15 (Floor 3 and up) gets a reminder to choose its upgrade. A typed d20 per skill may replace the app's die (B8).
+- **Levels (doc 02, doc 06 section 8):** `hours` +1; `quest` +N (1–15); `boss` +tier (Neighborhood 1 … Floor 6); `kill` 1d6 plus the GM's adjustment for the level difference, kept to 0–15; `grind` +1, or 1d2 for the party's lowest level when the GM ticks it; `other` +N. Level stays at most 99. No stat points (they start on Floor 3, with race and class, which the tools don't cover yet).
+- **Loot:** the GM rolls one of their loot tables on the server (fair dice) and the result goes straight to one crawler's pack. An entry linked to an item (`itemId`) gives that item; a text-only entry gives a plain `gear` item named by the text, at the table's tier (bronze when the table has none).
+- **Panels** follow the lead's Phase 4 contract: `mount(container, ctx)` returning `unmount()`, with `ctx = { role, getState(), subscribe(cb), send(op), dom }`. The tracker's pages load classic scripts, so the panel is the global `DCCKitPanel`. Until the DM board lands, the tracker mounts it for the GM (party mode) and on this device.
+
+- **Lead decisions from the K1 build (11 Dec 2026):** (1) `itemGive` gives each crawler an undo step carrying the pair; undoing from either side reverts both, but only while the other crawler's top step is still that pair (else `stale`); a removed partner reverts just the one. The steps carry the giver's seat. (2) `applied.mana` records mana cut when equipping lowered INT, and unequipping gives it back. (3) A `dr` benefit with no integer `x` (or 0) adds 1. (4) An equipped weapon sets the custom weapon of its skill only if no other equipped weapon already does; book weapon skills keep rolling their book die (the change is shown, not rolled). (5) Equipping one of a stack splits it. (6) An op that would change nothing (same slot, same place, delta 0, no fields) is `invalid`. (7) Boss tiers: Neighborhood, Borough, City, Province, Country, Floor (doc 06 section 8). (8) `grind` with `d2` rolls 1d2 for the crawlers at the party's lowest level and +1 for the rest.
+
+### Interfaces
+
+- `src/rules/kit.js` (`DCCKit`): plain script like `src/rules/*.js` (global plus `module.exports`); `node build.mjs` joins it after `src/library/library.js` and `dist/lib/dcc-rules.mjs` exports `DCCKit`. Uses `DCCRules`, `DCCPlay` and `DCCLibrary`, each found at call time (global first, then `require`), so load order inside the bundle doesn't matter. Pure: dice only from the injected `rng`.
+  - Constants: `SINGLE_SLOTS` (`head torso hands held1 held2 legs feet`), `ACCESSORY_SLOTS` (`face neck waist ring other`), `LIMITS` `{ items: 100, hotlist: 10, accessories: 10, qty: 999, note: 120, gold: 999999999, junk: 99999 }`, `BOSS_TIERS` (`[{ n: 1, name: 'Neighborhood' }, … { n: 6, name: 'Floor' }]`), `LEVEL_REASONS` (`hours quest boss kill grind other`), `OPS` (the op types below).
+  - `empty()` → `{ items: [], spells: [], gold: 0, junk: 0 }`.
+  - `sanitizeKit(raw, rec, c)` → a clean `kit` for `DCCPlay.sanitize` (called from it with its checker `c`; strict mode throws `Error('bad')` on any broken entry, trusted mode drops it with a note). Absent `kit` → `empty()`.
+  - `effects(rec, itemId, slot)` → the sheet changes equipping would make, as plain strings (`STR enhanced 4 → 6`, `DR 0 → 1`, `Club: die 1d6 → 1d8, damage stat STR`, and `Moves Tin Visor to the pack` when it displaces an item); `[]` when nothing changes.
+  - `notes(rec)` → gear notes for the sheet: one plain string per non-number benefit or reminder of each equipped item, and each `carried` benefit of every item, prefixed by the item name.
+  - `hotlist(rec)` → `[{ type: 'item'|'spell', id?, name }]`, at most 10.
+  - `apply(x, op, helpers)`: the reducer half, called by `DCCActions.applyOp` for the K op types (below), with the same working object and helpers (`fail`, `addEntry`, …) so undo, `ver`, the log and the stamp work exactly as for the stage 1 ops.
+- Record: a new top-level field on the crawler record, no schema bump (agreed with workstreams 4a and 4b, 11 Dec 2026):
+
+```
+kit: { items: [ { id /* 'k' + [a-z0-9-]{1,30}, made by the reducer */, item /* DCCLibrary item record v1 */, qty /* 1..999 */,
+                  at /* 'pack' | 'hot' | a slot id */, note /* ≤ 120 */, left /* uses left, only for items with uses > 0 that aren't consumables or scrolls */,
+                  applied /* only while equipped: { stats: { STR: n, … }, dr: n, attack: { skill, prev: { die, stat, range? } | null } } */ } ],
+       spells: [ names ] /* Spell skills on the Hotlist */, gold /* 0..999999999 */, junk /* 0..99999 */ }
+```
+
+  The `DCT1.` export carries `kit`. `applied` holds what equipping actually changed (after clamping), so unequipping takes back exactly that.
+- `DCCActions`: appends the K op types to `OPS`, routes them to `DCCKit.apply`, and adds `levelUp` to the party ops.
+- `src/worker/schema.js`: zod shapes for the K ops (strict objects; item and table records checked as objects of at most 16 KiB of JSON here, then by `DCCLibrary` in the reducer). `src/worker/party/authz.js`: the "Who" column below.
+- `src/kit/panel.js` (`DCCKitPanel`, served as `/kit/panel.js`, K2): the GM loot panel.
+
+- **Lead decisions from review-K1 (11 Dec 2026):** (1) A crawler record's JSON may be at most 42,000 characters (so its `DCT1.` code stays under 60,000): `itemAdd`, `itemEdit`, `lootRoll`, `itemGive` (checked on the receiver) and an `equip` that splits a stack are refused `cap` past it; `sanitizeKit` refuses (strict) or trims the newest items (trusted) past it; `DCCPlay.exportCode` never yields a code over 60,000 characters (it throws `Error('too_big')`). (2) An imported equipped item's `applied` must be what equipping that item could produce: each stat value has the sign of, and no more than, the sum of that item's integer `equipped` stat benefits; `dr` likewise from its DR; `mana` between −(any INT bonus) and 0; `attack.skill` the item's own `weapon.skill`, matching a skill on the sheet and not a reserved key. Otherwise strict refuses and trusted moves the item to the pack with `applied` dropped. (3) Players can't raise their own level: a player's `edit` of `level` upward is `forbidden`, as for AI Favor. (4) A player's `undo` of an `advance`, `lootRoll` or `levelUp` step is `invalid` (no rerolling the server's dice); the GM may undo them. (5) Gifts: only the giver gets an undo step (with `pair: { cid, itemId, qty }`); the receiver gets `ver` and a log line but no undo step, so the receiver's own undo is untouched. Undoing the gift (the giver's seat or the GM) restores the giver's record and takes `qty` of `itemId` back out of the receiver's kit; if the receiver no longer holds that many it is `stale`; a removed receiver is skipped. Known limit, accepted: undo restores a snapshot, so a receiver who undoes a change made before a gift also loses the gifted item, and the giver's undo is then `stale`; the GM re-adds it by hand. (6) `skillRemove` and `customWeapon` on a skill an equipped weapon sets clear that item's `applied.attack`, so unequipping doesn't write it back. (7) Advancement respects a skill's own maximum rank (`Heal` 1); `learn` matches book skills case-insensitively, keeps a spell's Spell kind, and refuses reserved names.
+
+### Op types (added to the F op table)
+
+All crawler ops carry `cid` and `base`. Refusals use the existing `rejected` codes.
+
+| Type | Who | Fields | Does |
+|---|---|---|---|
+| `itemAdd` | owner, GM | `item` (item record) or `code` (`DIT1.` share code), `qty` 1–999 (default 1), `note` | Adds to the pack. `invalid` for a bad record or code; `cap` past 100 entries. Result `{ itemId }` |
+| `itemEdit` | owner, GM | `itemId`, `qty?`, `note?` | |
+| `itemRemove` | owner, GM | `itemId`, `qty?` (all if absent) | Drops some or all; an equipped item is unequipped first |
+| `itemGive` | owner, GM | `itemId`, `to` (another crawler's id), `qty?` | Moves it (unequipped, to the receiver's pack). Changes both crawlers: both get `ver`, an undo step and a log line. `not_found` for an unknown receiver, `cap` if the receiver is full |
+| `equip` | owner, GM | `itemId`, `slot` | Applies the equipped benefits (decisions). `invalid` if the slot doesn't fit the item; `cap` past 10 accessories or a second waist item |
+| `stow` | owner, GM | `itemId`, `to` (`pack` or `hot`) | Unequips first if equipped. `cap` when the Hotlist is full |
+| `hotSpell` | owner, GM | `name`, `on` | `invalid` unless `name` is a Spell skill on the sheet; `cap` when full |
+| `itemUse` | owner, GM | `itemId` | A consumable or scroll loses 1 from `qty` (the entry goes at 0); any other item with `uses` > 0 loses 1 from `left` (back to `uses` and 1 off `qty` at 0); anything else is `invalid`. In combat it spends an action (`invalid` with none left). Logs a `use` entry: `Used <name>`, or `Cast <name> from a scroll (no mana)`, with the item's `used` benefits as `notes` |
+| `wealth` | owner, GM | `field` (`gold` or `junk`), `delta` (integer, −999999999…999999999) | `invalid` if the result would go below 0 or past the cap |
+| `advance` | owner, GM | `when` (`session` or `floor`), `learn?` (a name from Tried untrained; session checks on Floors 1–2 only), `typed?` (`{ <skill name>: 1..20 }`) | Advancement as in the decisions. Logs one `advance` entry with `rolls: [{ n, rk, roll, up, typed }]` and `learned`. `invalid` when nothing is ticked and nothing is learned. Result `{ rolls, learned }` |
+| `lootRoll` | GM | `table` (loot table record), `items?` (≤ 50 item records with their library `id`) | Rolls `DCCLibrary.rollLoot` with the server's dice and puts the result in this crawler's pack. Logs a `loot` entry `Loot: <text>`. `invalid` for an empty or bad table. Result `{ pick: { text, itemId? }, itemId }` |
+| `levelUp` (party op) | GM | `cids` (1–12 crawler ids), `reason` (LEVEL_REASONS), `n?` (quest, other: 1–15; boss: tier 1–6), `adjust?` (kill: −15…15), `d2?` (grind) | Adds levels to each named crawler (dice rolled per crawler), up to 99. Each changed crawler gets `ver`, an undo step and a `level` log entry. Result `{ levels: { cid: n }, level: { cid: level } }` |
+
+### K1. Rules, ops and server checks (slice 1)
+
+- AC1. `DCCKit` loads under Node `require` and as the sixth file of `dist/site/js/dcc-rules.js`; `dist/lib/dcc-rules.mjs` exports it; the existing globals are unchanged.
+- AC2. `DCCPlay.sanitize` keeps `kit`: an absent `kit` becomes `empty()`; every item is checked with `DCCLibrary.validateItem`; caps (100 items, 10 Hotlist entries, 10 accessories, one item per single slot, quantities, gold and junk) hold; strict mode refuses a broken kit, trusted mode trims it with a load note. Old records (no `kit`) load unchanged otherwise, and the three samples and golden crawlers still decode to the same crawlers.
+- AC3. Every K op behaves as in the op table and the decisions, including each refusal; a refused op leaves state unchanged (the F2 property test extended with K ops).
+- AC4. Equip then unequip (or remove, or give) returns stats, DR, mana and custom weapons exactly to where they were, including when clamping cut a bonus short; a displaced item is unequipped the same way. `effects` lists exactly the changes `equip` then makes.
+- AC5. Undo reverts each K op in one step (both crawlers for `itemGive`, each crawler for `levelUp`); a player may undo only their own seat's change, as for F ops.
+- AC6. Dice: `advance`, `lootRoll` and `levelUp` (`kill`, `grind` with `d2`) use only `ctx.rng`; the same seed gives the same result; typed advancement dice are range-checked and logged `typed: true`.
+- AC7. Worker: `parseOp` accepts each K op shape and refuses unknown keys, wrong types and records over 16 KiB; `authorize` gives every role × every K op type its "Who" (100% branches); a party server test applies `itemAdd`, `equip`, `itemGive` and `levelUp` over a WebSocket and the snapshot after reconnect carries the kit.
+- AC8. Coverage: `src/rules/kit.js` 95% lines and branches (`scripts/coverage.mjs`); `actions.js`, `authz.js` and `schema.js` keep their gates.
+- AC9. Content: the content check passes; no item, loot or monster from the books ships in `src/` or `tests/`.
+
+### K2. Screens (slice 2)
+
+The tracker gains a **Gear** tab, an **Advance** section on the edit view and a GM **Loot** panel, as `docs/KIT-UI.md` describes.
+
+- AC1. Gear tab: gold and junk with −/+; the Hotlist (`N/10`, items and spells); the gear slots with what is in each; the pack with each item's name, tier, quantity and note, and Equip, Hotlist, Pack, Use, Give and Drop; add an item by name and kind, or by pasting a `DIT1.` code; the gear notes. Equip and Give show the sheet changes (`DCCKit.effects`) and wait for OK.
+- AC2. Advance: Session check and Floor check buttons, the Learn picker (Floors 1–2, from Tried untrained), and the result rows (`Dodge 3 → 4 (rolled 12)`). GM only: Level up, with the reason, its number, the kill adjustment, the d2 tick and "whole party".
+- AC3. Loot panel (GM): pick one of the GM's loot tables (the library store the page already uses: this-device on the demo, the API on the table), pick the crawler, Roll; or give one library item, or a pasted `DIT1.` code. With no tables, a prompt links to `/library/`. The result shows the picked entry.
+- AC4. Both modes: this-device (every change through `LocalStore.apply`) and party (through the party store; players see their own crawler's gear and can't see the loot panel or Level up).
+- AC5. F1-AC2/AC3 hold (no inline code, markup only through `DCCDom`); names and notes with markup show as text; N1, N2, N3 and N8 hold (390 px and 1200 px, light and dark, axe-core clean, 44 px targets, no sideways scroll); zero console errors and CSP violations.
+- AC6. Page-script coverage of the new code ≥ 80% from the browser suites.
+
+### K coverage and tests
+
+| Code | Runner | Minimum |
+|---|---|---|
+| `src/rules/kit.js` | `scripts/coverage.mjs` (`npm run test:unit:kit`) | 95% lines and branches |
+| `src/kit/panel.js` and the new tracker code | Chromium V8 coverage from the tracker and party suites | 80% |
