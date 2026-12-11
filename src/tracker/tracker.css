@@ -1263,6 +1263,22 @@ hr.sp {
   min-height: 44px;
   align-self: center;
 }
+/* Join screen (spec H5): one button per unclaimed crawler, wrapping on a phone */
+.join-picks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 8px 0 12px;
+}
+.join-picks .btn {
+  min-height: 44px;
+  flex: 1 1 160px;
+  overflow-wrap: anywhere;
+}
+.join .pri {
+  width: 100%;
+  margin-top: 8px;
+}
 .lnk {
   display: block;
   font:
