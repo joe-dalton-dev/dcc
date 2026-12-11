@@ -16,6 +16,7 @@ test('D1-AC3 deploy.yml smoke-tests https://dm.dcc.joedalton.us/ with smoke-acce
 });
 
 test('D1-AC3 deploy.yml checks the old table host is not served unsigned', () => {
-  const l = lines.find((x) => x.includes('https://table.dcc.joedalton.us/'));
+  // A regex, not .includes(), so CodeQL doesn't read it as URL sanitizing (js/incomplete-url-substring-sanitization)
+  const l = lines.find((x) => /https:\/\/table\.dcc\.joedalton\.us\//.test(x));
   assert.ok(l, 'a step that requests https://table.dcc.joedalton.us/');
 });
