@@ -17,7 +17,8 @@ VB2 Table setup (as test_board_table.py BT1, BT2): each context sends Cf-Access-
     "New party" on the table home and lands on /b/<id>.
 VB3 (V3-AC3, GM 11 Dec) On the table nothing is kept: after "New party" no dccParty.v1.invite.* key exists and the strip offers
     board-invite-new; pressing it (or invite-reset) shows the link from memory, stored nowhere; a reload loses it.
-VB4 Strip and members panel show the same link, whichever made it (demo: the kept one, after a reload).
+VB4 Strip and members panel show the same link, whichever made it (held in memory, on the demo too: the board never writes
+    dccParty.v1.invite.<id>, and removes the old kept one).
 VB5 Old links stop working after a reset: POST /api/parties/<id>/session with the old secret answers 401, 403 or 404.
 """
 import sys, os, re, atexit
@@ -99,30 +100,28 @@ def t_demo_board(b):
           V.shown(T(p, 'board-invite')) and V.shown(T(p, 'board-invite-new')) and not V.link_in(p, 'board-invite-link')
           and re.search(r'new invite link', V.txt(T(p, 'board-invite-new')), re.I), V.txt(T(p, 'board-invite')))
     if V.shown(T(p, 'board-invite-new')):
-        keys0 = set(V.storage(p))
         T(p, 'board-invite-new').first.click()
         new = V.wait_for(lambda: (lambda x: x if x and x['secret'] != inv['secret'] else None)(V.link_in(p, 'board-invite-link')), 10, page=p)
         p.wait_for_timeout(300)
-        check('V3-AC3 demo: board-invite-new adds no localStorage or sessionStorage key beyond what the demo tracker keeps (dccParty.v1.invite.<id>)',
-              set(V.storage(p)) - keys0 <= {f'local:dccParty.v1.invite.{pid}'}, sorted(set(V.storage(p)) - keys0))
+        check('V3-AC3 demo: after board-invite-new the key dccParty.v1.invite.<id> is absent (the old kept link is removed; nothing is stored)',
+              not V.invite_keys(p) and V.kept_invite(p, pid) is None, V.invite_keys(p))
         check('V3-AC2 "New invite link" on the board shows a new link in the strip', new and new['id'] == pid, new)
         if new:
-            kept = V.kept_invite(p, pid)
-            check('V3-AC3 the new link replaces the kept one (dccParty.v1.invite.<id>)', kept and new['secret'] in kept and inv['secret'] not in kept, kept)
+            check('V3-AC3 demo: no other storage key holds the new secret', new['secret'] not in ' '.join(str(v) for v in V.storage(p).values()), sorted(V.storage(p)))
+            mem = V.link_in(p, 'invite-link')
+            check('V3-AC3 the members panel shows the same new link from memory', mem is not None and mem['secret'] == new['secret'], mem)
             p.reload()
             board_ready(p)
-            check('V3-AC2 after a reload the strip still shows the kept link', (V.link_in(p, 'board-invite-link') or {}).get('secret') == new['secret'], V.link_in(p, 'board-invite-link'))
-            mem = V.link_in(p, 'invite-link')
-            check('V3-AC3 the members panel shows the same kept link (H4-AC7 amended)', mem is None or mem['secret'] == new['secret'], mem)
-            # the members panel's reset replaces the kept one
+            check('V3-AC3 demo: after a reload the strip offers board-invite-new and shows no link',
+                  V.shown(T(p, 'board-invite-new')) and not V.link_in(p, 'board-invite-link') and not V.invite_keys(p), V.txt(T(p, 'board-invite')))
+            # the members panel's reset also keeps nothing
             p.locator('[data-testid="invite-reset"]').first.click()
             newer = V.wait_for(lambda: (lambda x: x if x and x['secret'] != new['secret'] else None)(V.link_in(p, 'invite-link')), 10, page=p)
             check('V3-AC3 VB4 a reset in the members panel makes another link', newer and newer['id'] == pid, newer)
             if newer:
-                p.reload()
-                board_ready(p)
-                check('V3-AC3 VB4 ... which replaces the kept link; the strip shows it after a reload',
-                      (V.link_in(p, 'board-invite-link') or {}).get('secret') == newer['secret'] and newer['secret'] in (V.kept_invite(p, pid) or ''), V.kept_invite(p, pid))
+                st = V.wait_for(lambda: (lambda x: x if x and x['secret'] == newer['secret'] else None)(V.link_in(p, 'board-invite-link')), 5, page=p)
+                check('V3-AC3 VB4 ... the strip shows it too, and nothing is stored (no invite key, no secret in any value)',
+                      st is not None and not V.invite_keys(p) and newer['secret'] not in ' '.join(str(v) for v in V.storage(p).values()), V.invite_keys(p))
                 S['dinv'] = newer
     p.close()
     # a player never sees the strip
