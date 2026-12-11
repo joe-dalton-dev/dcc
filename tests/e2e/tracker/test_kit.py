@@ -748,6 +748,7 @@ def t_advance(page):
     check('K2-AC2 the learned skill is on the sheet at rank 1 and Tried untrained is cleared',
           skill(r, 'Lockpicking') is not None and skill(r, 'Lockpicking')['rk'] == 1 and r['state']['untried'] == [], (skill(r, 'Lockpicking'), r['state']['untried']))
     other = untrained_roll(page, 'Climbing')  # a Utility skill: Passive skills can't be tried untrained (B7-AC3)
+    tab(page, 'edit')
     fill(T(page, 'edit-floor'), 3)
     check('K2-AC2 adv-learn is not shown on Floor 3', T(page, 'adv-learn').count() == 0 or not T(page, 'adv-learn').first.is_visible(), other)
     fill(T(page, 'edit-floor'), 2)
