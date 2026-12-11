@@ -10,7 +10,7 @@
 // Dice come only from crypto.getRandomValues. No per-connection state is kept in memory: a socket's role, seat,
 // epoch and rate counters live in its attachment, so a socket keeps working after the object hibernates.
 /* global WebSocketPair, WebSocketRequestResponsePair */
-import { authorize } from './authz.js';
+import { FIGHT_OPS, authorize } from './authz.js';
 import { MAX_MESSAGE_BYTES, parseClientMessage } from '../schema.js';
 import { hashSecret, newSecret, safeEqual } from '../tokens.js';
 import { createPartyMeter, secondsToMidnight } from '../usage.js';
@@ -33,6 +33,9 @@ export const CAPS = Object.freeze({
   failedExchangesPerHour: 20,
 });
 const SCHEMA_VERSION = 1;
+// The fight (spec M2) is one meta row of JSON text. A Durable Object SQLite value holds at most 2 MB; an op that would
+// make the fight bigger than this (40 mobs and 20 undo copies of large monsters) is refused `cap` with no change.
+const MAX_FIGHT_BYTES = 1536 * 1024;
 const DEFAULT_NAME = 'New party';
 const HOUR = 3600 * 1000;
 const MINUTE = 60 * 1000;
@@ -112,6 +115,17 @@ const roleEpoch = (meta, role) => (role === 'gm' ? meta.gmEpoch : meta.inviteEpo
 const isOpen = (ws) => ws.readyState === WebSocket.OPEN;
 const seatTag = (seat) => `seat:${seat}`;
 const view = (c) => ({ rec: c.rec, ver: c.ver, claimed: c.owner !== '' });
+/** The party's fight from the meta row `fight` (absent: no fight). */
+const fightOf = (meta) => (meta.fight ? JSON.parse(meta.fight) : null);
+/**
+ * The fight as a role may see it (spec M decisions): the GM the whole fight, a player only DCCCombat.playerView
+ * (no slots, DR, Evade, stats or dice). The rules are always loaded before a frame is built (route and
+ * webSocketMessage load them first); without them a player sees no fight rather than the whole one.
+ */
+function fightFor(role, fight) {
+  if (role === 'gm' || fight === null) return fight;
+  return rules ? rules.DCCCombat.playerView(fight) : null;
+}
 
 export class Party {
   constructor(ctx, env) {
@@ -447,6 +461,7 @@ export class Party {
       logs,
       you: { role, crawlerId: role === 'player' && own ? own.rec.id : null },
       caps: CAPS,
+      fight: fightFor(role, fightOf(meta)),
     };
   }
 
@@ -604,7 +619,14 @@ export class Party {
     }
 
     const next = out.state;
+    const fightChanged = next.fight !== state.fight;
+    const fightText = fightChanged && next.fight ? JSON.stringify(next.fight) : null;
+    if (fightText && new TextEncoder().encode(fightText).length > MAX_FIGHT_BYTES) return reject('cap');
     this.ctx.storage.transactionSync(() => {
+      if (fightChanged) {
+        if (fightText) this.setMeta('fight', fightText);
+        else this.sql.exec("DELETE FROM meta WHERE k = 'fight'");
+      }
       this.persist(state, next, now);
       this.setMeta('opsToday', `${dayOf(now)}|${applied + 1}`);
       this.sql.exec(
@@ -631,19 +653,31 @@ export class Party {
     };
     if (out.result.dropped) event.dropped = out.result.dropped;
     if (next.name !== state.name) event.party = { id: meta.partyId, name: next.name };
-    this.broadcast(event);
+    if (!fightChanged) return this.broadcast(event);
+    // The fight changed: each role gets its own view of it (sockets are tagged with their role on connect).
+    for (const role of ['gm', 'player']) {
+      const text = JSON.stringify({ ...event, fight: fightFor(role, next.fight) });
+      for (const s of this.ctx.getWebSockets(role)) {
+        try {
+          s.send(text);
+        } catch {}
+      }
+    }
   }
 
   /**
    * The party state in DCCActions' shape. Logs and undo steps are loaded only for the crawler the op changes (the
    * reducer touches no other); seq/id bookkeeping is kept beside the entries so persist() writes only what changed.
+   * A fight op may change every crawler (combat on and off, Clean Up) and read any crawler's damage entry, so for a
+   * fight op every crawler's logs and undo steps are loaded.
    */
   loadState(meta, op) {
     const crawlers = this.crawlers();
     const logs = Object.create(null);
     const undo = Object.create(null);
     this.seqs = new Map();
-    for (const cid of [op.cid, op.replace]) {
+    const cids = FIGHT_OPS.has(op.type) ? crawlers.map((c) => c.rec.id) : [op.cid, op.replace];
+    for (const cid of cids) {
       if (!crawlers.some((c) => c.rec.id === cid)) continue;
       logs[cid] = this.sql
         .exec('SELECT entry FROM logs WHERE cid = ? ORDER BY rowid', cid)
@@ -658,7 +692,7 @@ export class Party {
           return step;
         });
     }
-    return { version: meta.version, name: meta.name, crawlers, logs, undo };
+    return { version: meta.version, name: meta.name, crawlers, logs, undo, fight: fightOf(meta) };
   }
 
   /** Write the difference between two states (entries the reducer kept are the same objects). */
