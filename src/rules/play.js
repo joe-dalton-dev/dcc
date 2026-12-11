@@ -1,3 +1,4 @@
+/* global DCCEffects */
 /* DCC Crawler Tools: play rules (DCCPlay), workstream B.
    Plain ES2019 script, no imports. Pure functions: no DOM, no storage; dice only through an injected rng.
    Builds on DCCRules (creation rules). Sources: DCC RPG project docs 01-12 via docs/RULES.md,
@@ -23,6 +24,8 @@ var DCCPlay = (function () {
   }
   function s(v, cap) { return (v === null || v === undefined ? '' : String(v)).slice(0, cap || 400); }
   function pickRng(rng) { return typeof rng === 'function' ? rng : Math.random; }
+  // DCCEffects (debuffs, Popularity) loads after this module, so it is looked up when needed (workstream P)
+  function FX() { return typeof DCCEffects !== 'undefined' ? DCCEffects : require('./effects.js'); }
 
   // ---------------------------------------------------------------- dice [01 §2]
 
@@ -249,12 +252,13 @@ var DCCPlay = (function () {
     var slotsNow = 10 - st.slotsLost, pct = slotsNow * 10;
     var dodge = R.dodgeRank(rec.skills);
     var pens = (st.reminders || []).filter(function (r) { return r.on && r.pen; });
-    var standing = st.standing.v + pens.reduce(function (a, r) { return a + r.pen; }, 0);
+    var fx = FX().penalty(st.effects || []);
+    var standing = st.standing.v + pens.reduce(function (a, r) { return a + r.pen; }, 0) + fx.v;
     return {
       mods: mods, slotValue: sv, health: 10 * sv, slotsNow: slotsNow, healthNow: slotsNow * sv, pct: pct,
       band: st.dead ? 'dead' : pct >= 70 ? 'green' : pct >= 40 ? 'yellow' : 'red',
       maxMana: rec.stats.INT.enh, dexMod: mods.DEX, dodge: dodge, evadeBonus: mods.DEX + dodge + st.evadeBuff,
-      standing: standing, standingParts: (st.standing.v ? [{ v: st.standing.v, t: st.standing.note || 'hand-set' }] : []).concat(pens.map(function (r) { return { v: r.pen, t: r.t }; }))
+      standing: standing, standingParts: (st.standing.v ? [{ v: st.standing.v, t: st.standing.note || 'hand-set' }] : []).concat(pens.map(function (r) { return { v: r.pen, t: r.t }; })).concat(fx.parts)
     };
   }
 
@@ -465,6 +469,10 @@ var DCCPlay = (function () {
       actions: c.int(st.actions, 0, 9, 2, 'actions'), extraBought: c.bool(st.extraBought, 'extra action'), evaded: c.bool(st.evaded, 'evaded'), inCombat: c.bool(st.inCombat, 'in combat'),
       untried: untried, reminders: rem
     };
+    // Debuffs and Popularity awards (workstream P): optional, missing means empty, so older records stay byte-identical
+    var fx = FX().clean(st.effects, strict), pop = FX().cleanPop(st.pop, strict);
+    if (fx.length) state.effects = fx;
+    if (pop.awards.length || pop.losses.length) state.pop = pop;
     var up = c.obj(o.updated, 'updated');
     var origin = c.str(o.origin, 8000, 'origin');
     if (origin && !/^DCC5\.[A-Za-z0-9+/=]*$/.test(origin)) origin = c.fail('origin code damaged (cleared)', '');
