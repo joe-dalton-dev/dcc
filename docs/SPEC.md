@@ -824,7 +824,7 @@ Source: the plan, Phase 4 (4b "bestiary and encounter builder … the GM's own m
 - **Owner scope.** On the table and staging, library rows belong to the signed-in GM (the Access email the Worker passes in). Every store query carries the owner; one GM never reads or changes another's rows. Encounters may name a `party_id` but are still owned by the GM.
 - **The demo has no D1** (E4-AC3). The editors page works with a this-device store (`localStorage`), so the demo tour can create a monster; table and staging use the API store once the lead wires the routes.
 - **Share codes:** `DMN1.` (monster), `DIT1.` (item), `DEN1.` (encounter) + base64url of the record's JSON, max 8 KiB, decoded through the same validator.
-- **Migrations** live in `migrations/` (Wrangler D1 format). `0001_baseline.sql` is the hand-made schema v2 already in `dcc-table` and `dcc-staging`, written with `IF NOT EXISTS` so applying it there changes nothing. `0002_library.sql` replaces the empty `monsters`, `items` and `encounters` tables and adds `loot_tables`. Phase 3 numbers its own migrations from `0003`.
+- **Migrations** live in `migrations/` (Wrangler D1 format). `0001_baseline.sql` is the hand-made schema v2 already in `dcc-table` and `dcc-staging`, written with `IF NOT EXISTS` so applying it there changes nothing. `0002_library.sql` replaces the empty `monsters`, `items` and `encounters` tables and adds `loot_tables`. Phase 3 numbers its own migrations from `0003`. The staging deploy job applies them to `dcc-staging` (`wrangler d1 migrations apply --remote`, `migrations_dir` in `wrangler/staging.json`) before deploying the Worker; the table gets them with Phase 3. The content check scans `migrations/` and `.sql` files.
 
 ### Interfaces
 
