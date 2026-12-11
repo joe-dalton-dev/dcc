@@ -21,13 +21,14 @@ sys.path.insert(0, HERE)
 from v8cov import OUT_DIR, ROOT, SERVED, SITE, executable_lines  # noqa: E402
 
 THRESHOLD = 80.0
-SUITES = ['test_builder', 'test_tracker', 'test_tracker_p', 'test_party', 'test_library', 'test_kit']
+SUITES = ['test_builder', 'test_tracker', 'test_tracker_p', 'test_party', 'test_library', 'test_kit', 'test_combat']
 REPORT = os.path.join(ROOT, 'reports', 'page-coverage.json')
 
 
 def gated():
     return sorted({os.path.relpath(f, ROOT) for f in glob.glob(os.path.join(ROOT, 'src', 'tracker', '*.js'))}
-                  | {'src/builder/builder.js', 'src/library/page.js', 'src/library/stores.js', 'src/kit/panel.js'})
+                  | {'src/builder/builder.js', 'src/library/page.js', 'src/library/stores.js',
+                      'src/combat/board.js', 'src/combat/strip.js', 'src/kit/panel.js'})
 
 
 def main(argv):

@@ -7,6 +7,8 @@
 #      tests/support/serve.py with the demo E1 headers, each suite given --base-url http://localhost:<port>/<page>/
 #   5. the live party suite (spec F4): tests/e2e/party/test_party.py starts and stops `wrangler dev` with the demo
 #      config itself (a free port, a temporary state folder and session key outside the repository)
+#   The combat suite (spec M3, tests/e2e/combat/test_combat.py) runs against the tracker page in all three: file mode,
+#   served mode (--base-url .../tracker/) and party mode (--party, its own wrangler dev)
 set -u
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
@@ -40,12 +42,17 @@ fi
 for t in "${e2e[@]}"; do
   page="$(basename "$(dirname "$t")")"
   [ "$page" = party ] && continue # runs against wrangler dev, below
+  [ "$page" = combat ] && continue # runs against dist/tracker.html, below
   target="$ROOT/dist/$page.html"
   [ "$page" = site ] && target="$ROOT/dist/site"
   echo "-- $t  ($target)"
   if [ ! -e "$target" ]; then echo "missing $target"; record "$t" FAIL; continue; fi
   if python3 "$t" "$target"; then record "$t" PASS; else record "$t" FAIL; fi
 done
+# Spec M3: the combat board and the mob strip live on the tracker page
+t=tests/e2e/combat/test_combat.py
+echo "-- $t  ($ROOT/dist/tracker.html)"
+if python3 "$t" "$ROOT/dist/tracker.html"; then record "$t" PASS; else record "$t" FAIL; fi
 
 echo "== e2e tests, served mode"
 SERVE=tests/support/serve.py
@@ -81,6 +88,9 @@ else
         if python3 "$t" --base-url "$url"; then record "$t (served)" PASS; else record "$t (served)" FAIL; fi
       done
     done
+    # Spec M3: the combat suite in served mode (this-device), on the tracker page
+    t=tests/e2e/combat/test_combat.py; url="http://localhost:$port/tracker/"; echo "-- $t  ($url)"
+    if python3 "$t" --base-url "$url"; then record "$t (served)" PASS; else record "$t (served)" FAIL; fi
   fi
   kill "$serve_pid" 2>/dev/null
   wait "$serve_pid" 2>/dev/null
@@ -93,6 +103,9 @@ if [ ! -f "$PARTY" ]; then
   echo "missing $PARTY"
   record "$PARTY" FAIL
 elif python3 "$PARTY"; then record "$PARTY" PASS; else record "$PARTY" FAIL; fi
+# Spec M3: the combat suite in party mode (it starts its own wrangler dev, like the party suite)
+t=tests/e2e/combat/test_combat.py; echo "-- $t  (--party)"
+if python3 "$t" --party; then record "$t (party)" PASS; else record "$t (party)" FAIL; fi
 
 echo "== page-script coverage (review-F4 decision 7: 80% of lines per tracker and builder file)"
 if python3 tests/support/page_coverage.py; then record "page-script coverage" PASS; else record "page-script coverage" FAIL; fi

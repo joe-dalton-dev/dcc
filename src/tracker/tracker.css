@@ -1293,6 +1293,52 @@ hr.sp {
   align-items: center;
 }
 
+/* combat (spec M3): the header's Combat button, the GM's board panel and the player's mob strip */
+.hb {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.top .btn.cbo {
+  min-height: 44px;
+  padding: 6px 12px;
+}
+.top .btn.cbo[aria-expanded='true'] {
+  background: var(--blk);
+  color: var(--gold);
+  border-color: var(--gold);
+}
+.cpanel {
+  max-width: 1180px;
+  margin: 14px auto 0;
+  width: calc(100% - 2 * max(3vw, 14px));
+  border: 3px solid var(--blk);
+  border-color: light-dark(var(--blk), var(--gold));
+  border-radius: 16px;
+  background: var(--bg);
+  padding: 12px;
+  display: grid;
+  gap: 12px;
+  box-shadow: 0 6px 0 var(--red);
+}
+.cph {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  border-bottom: 3px solid var(--red);
+  padding-bottom: 8px;
+}
+.cph h2 {
+  font-size: 22px;
+}
+#mobstrip:not(:empty) {
+  max-width: 1180px;
+  margin: 12px auto 0;
+  width: calc(100% - 2 * max(3vw, 14px));
+}
+
 /* Workstream P: debuffs, the roll feed and Popularity (docs/TRACKER-UI.md "Workstream P") */
 .fx-card .li b .ch {
   margin-left: 4px;
