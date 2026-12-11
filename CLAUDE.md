@@ -100,7 +100,7 @@ tests/golden/           golden crawlers, hand-checked against the rules docs
 scripts/test.sh         build plus every suite; exit 0 only if all pass
 scripts/check-content.mjs  the content denylist check (spec C2)
 content/denylist.json   the game's names that must not appear; lead-owned, terms from project docs 06, 08-11
-vendor/                 test-only libraries: fonts, PDF libs, axe-core (npm ci in vendor/)
+vendor/                 pinned libraries (npm ci in vendor/): fonts and the PDF libraries, copied into dist/site and served to users; axe-core for tests only
 .github/workflows/ci.yml   the pipeline
 .github/settings/       prepared GitHub settings (rulesets, Renovate), applied by the GM by hand
 docs/                   spec, architecture, process, rules summary, release notes

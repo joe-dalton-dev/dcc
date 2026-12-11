@@ -9,10 +9,6 @@
       "why": "a skill from the book's skill list; skills are mechanics and stay (GM, 10 Dec 2026)"
     },
     {
-      "phrase": "Dungeon Crawler Carl",
-      "why": "the game's title in page metadata; whether it stays is open with the GM. Allowed until decided, so that the character name stays denied everywhere else"
-    },
-    {
       "phrase": "Lee Driscoll",
       "why": "a real contributor credited in jsPDF's licence header (dist/site/vendor/jspdf.umd.min.js, byte-identical); not the game's character (lead, 11 Dec 2026)"
     }
@@ -29,6 +25,10 @@
     {
       "term": "spell names (Dirt Clod, Fire Fingers, Frost Scar, Shock Treatment, Soul Collector)",
       "why": "open with the GM whether starting spells count as items; today they are treated as mechanics"
+    },
+    {
+      "term": "the game's full title (no longer allowed)",
+      "why": "F1 removed it from every page; with the allow entry gone, its last word is denied everywhere, which enforces F1-AC9 (lead, 11 Dec 2026, from review-F1 M3). Re-add an allow only if the GM decides the title may appear."
     }
   ],
   "entries": [

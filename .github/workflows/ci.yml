@@ -58,7 +58,13 @@ jobs:
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            vendor/package-lock.json
       - run: npm ci --no-audit --no-fund --ignore-scripts
+      # The F1 build and vendor tests read vendor/node_modules (fonts, PDF libraries).
+      - run: npm ci --no-audit --no-fund --ignore-scripts
+        working-directory: vendor
       # Fails below 95% of lines or branches on either rules module (thresholds in package.json).
       - run: npm run test:unit
 

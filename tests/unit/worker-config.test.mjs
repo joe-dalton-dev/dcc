@@ -154,3 +154,15 @@ test('E4-AC1: the three configs are the only Worker names and hosts, in order de
   const hosts = ['demo', 'table', 'staging'].map((s) => conf(s).routes?.[0]?.pattern);
   assert.deepEqual(hosts, ['dcc.joedalton.us', 'table.dcc.joedalton.us', 'staging.dcc.joedalton.us']);
 });
+
+// F1-AC11 (lead, from review-F1 M1): only staging serves the tools; demo and table stay on the holding page
+// until the morning release switches the demo. A change here must be deliberate and reviewed.
+for (const [site, app] of [
+  ['demo', 'holding'],
+  ['table', 'holding'],
+  ['staging', 'demo'],
+]) {
+  test(`F1-AC11: wrangler/${site}.json sets vars.APP to "${app}"`, () => {
+    assert.equal(conf(site).vars?.APP, app);
+  });
+}
