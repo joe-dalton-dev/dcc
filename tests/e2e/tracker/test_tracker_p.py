@@ -564,8 +564,9 @@ def t_p2_hostile(page):
 
 
 # ------------------------------------------------------------------ P3: roll feed
+# The hook gives each log newest first; the store (and so the page) keeps it oldest first, which feed() ties on.
 FEED_JS = """() => { const H = window.__dccTracker, rs = H.records(), logs = {};
-  rs.forEach(r => { logs[r.id] = H.log(r.id); });
+  rs.forEach(r => { logs[r.id] = H.log(r.id).slice().reverse(); });
   return window.DCCEffects.feed(logs, rs.map(r => ({ rec: r, ver: 0 })), { n: 50 })
     .map(e => ({ kind: e.kind, total: e.total, source: e.source, by: e.by || '', name: e.name, pop: e.pop || null,
                  brink: e.brink || null, what: e.what, terms: e.terms })); }"""
@@ -662,7 +663,7 @@ def t_p3_panel(page):
       const H = window.__dccTracker;
       window.__feedSubs = []; window.__feedUnsubs = 0;
       const ctx = { role: 'gm',
-        getState() { const rs = H.records(), logs = {}; rs.forEach(r => { logs[r.id] = H.log(r.id); });
+        getState() { const rs = H.records(), logs = {}; rs.forEach(r => { logs[r.id] = H.log(r.id).slice().reverse(); });
                      return { crawlers: rs.map(r => ({ rec: r, ver: 0 })), logs }; },
         subscribe(cb) { window.__feedSubs.push(cb); return () => { window.__feedUnsubs++; window.__feedSubs = window.__feedSubs.filter(f => f !== cb); }; },
         send() { return Promise.resolve({ ok: true }); },
@@ -978,7 +979,7 @@ def t_p5_board(page):
         page.evaluate("""() => { const H = window.__dccTracker;
           const box = document.createElement('div'); box.id = 'test-pop-box'; document.body.appendChild(box);
           window.__popUnmount = window.DCCPanels.popularity.mount(box, { role: 'player',
-            getState() { const rs = H.records(), logs = {}; rs.forEach(r => { logs[r.id] = H.log(r.id); });
+            getState() { const rs = H.records(), logs = {}; rs.forEach(r => { logs[r.id] = H.log(r.id).slice().reverse(); });
                          return { crawlers: rs.map(r => ({ rec: r, ver: 0 })), logs }; },
             subscribe: () => () => {}, send: () => Promise.resolve(), dom: window.DCCDom }); }""")
         rk = ranks(page, '#test-pop-box ')

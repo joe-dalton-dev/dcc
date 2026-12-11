@@ -2,7 +2,8 @@
 // the Worker-checked session, never from the op) and the party state (DCCActions' shape: crawlers [{ rec, ver,
 // owner }], owner = the claiming seat or ''), and changes nothing.
 //   Crawler ops: the GM on any crawler; a player only on the crawler its seat owns.
-//   import, remove, release, rename, lootRoll, levelUp: the GM. claim: a player who owns no crawler, only an unclaimed crawler.
+//   import, remove, release, rename, lootRoll, levelUp and the ten fight ops (spec M2-AC2): the GM.
+//   claim: a player who owns no crawler, only an unclaimed crawler.
 // Rules about what an op does (AI Favor raised only by the GM, a player's undo of its own change only) are the
 // reducer's: DCCActions.applyOp applies them with the same actor.
 
@@ -44,10 +45,23 @@ const CRAWLER_OPS = new Set([
   'wealth',
   'advance',
 ]);
+/** The fight ops (spec M "Fight ops"): party ops, the GM's alone, even mobDamage, which names a crawler. */
+export const FIGHT_OPS = new Set([
+  'fightStart',
+  'fightStep',
+  'fightEnd',
+  'fightUndo',
+  'mobAdd',
+  'mobDamage',
+  'mobHeal',
+  'mobEdit',
+  'mobDeclare',
+  'mobRoll',
+]);
+// lootRoll names a crawler but, like levelUp, is the GM's alone (spec K decisions: loot rolls and levels)
+const GM_OPS = new Set(['import', 'remove', 'release', 'rename', 'lootRoll', 'levelUp', ...FIGHT_OPS]);
 // Crawler ops only the GM may send (Popularity awards and losses, spec P5); the reducer checks the role again
 const GM_CRAWLER_OPS = new Set(['popAward', 'popLoss']);
-// lootRoll names a crawler but, like levelUp, is the GM's alone (spec K decisions: loot rolls and levels)
-const GM_OPS = new Set(['import', 'remove', 'release', 'rename', 'lootRoll', 'levelUp']);
 const ROLES = new Set(['gm', 'player']);
 
 const refuse = (code) => ({ ok: false, code });

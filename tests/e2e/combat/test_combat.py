@@ -1,0 +1,1351 @@
+#!/usr/bin/env python3
+"""Browser tests for the combat board and the player's mob strip (SPEC workstream M, slice M3: AC1-AC8; N1, N2, N3, N8).
+
+Usage: python3 tests/e2e/combat/test_combat.py [dist/tracker.html]                    (file mode, this-device)
+       python3 tests/e2e/combat/test_combat.py --base-url http://127.0.0.1:8790/tracker/  (served mode, this-device,
+       under the demo E1 headers from tests/support/serve.py; CSP violations recorded; V8 coverage of board.js)
+       python3 tests/e2e/combat/test_combat.py --party                                  (starts `wrangler dev` with the
+       demo config like tests/e2e/party/test_party.py; runs the this-device checks on <server>/tracker/ and the party
+       checks with a GM and a player device; gates M3-AC8 coverage of board.js and strip.js from this run)
+Env:   DCC_COMBAT_PORT (party mode: default a free port)   DCC_COMBAT_KEEP=1 keeps the temporary server folder
+Writes reports/test_combat.json ({"suite","passed","failed"}) and screenshots in reports/combat-shots/.
+Every check id starts with the AC id it covers. Exit code 1 if any check failed.
+
+Written from the spec (docs/SPEC.md "Workstream M", M3 and "M3 screen contract") before the board exists. The page is
+driven only through the M3 contract testids, the stage 1 tracker testids (docs/TRACKER-UI.md), window.__dccTracker,
+window.__dccParty, and visible text the spec requires. The library is seeded straight into this device's store in the
+format of src/library/stores.js localStore: key `dcc.lib.<kind>` holding a JSON list of rows
+{ id: '<prefix>' + 20 base32 chars, version, value (DCCLibrary-validated record), updated: 'YYYY-MM-DD HH:MM:SS.SSS' }.
+
+Invented monsters only (content rule): "Test Mob", "Brass Drone", "Velvet Gear", "Cog Hound".
+Hand-worked numbers (DCCLibrary.atFloor at Floor 1; damage worked as for crawlers: amount − DR, mode, whole slots):
+  Test Mob (mob, Medium, level 3): HB 3 x 2, Evade 10 +F -> 11, DR 1, Claw hit 4 +F -> "Evade vs 5", 1d6+2 +F -> 1d6+3
+  Brass Drone (elite, Petite): HB 2 x 3, Evade 14, DR 2, Zap hit 6, 2d4 Shock line. Elite: one action per crawler.
+  Rex (golden 1) Warhammer 1d10 + 1d2 + 2 STR; with every die at its lowest: 4.  4 − 1 DR = 3 → 1 slot (of 2) -> 2/3.
+  Typed 20 on Test Mob: 20 − 1 DR = 19 → 9 slots, capped at 3 -> "Defeated round N".
+  Typed 10 on Brass Drone forced Resist: 10 − 2 DR = 8 ÷ 2 = 4 → 1 slot (of 3) -> 1/2 slots · 50%.
+  Claw roll with every die at rng 0.5: 1d6 -> 4, + 3 = 7 (reading R4).
+  Velvet Gear (party mode; numbers chosen to be unique on the page so a leak is visible): HB 39 x 17, Evade 37, DR 31,
+      Grind hit 26, 1d4+1 Crushing cone. Typed 201: 201 − 31 DR = 170 → 10 slots -> 29/39 (band high).
+
+Readings (where the contract leaves a detail open):
+R1  Starting from one monster: `combat-encounter` is set to '' (when it offers an empty option) and `combat-monster`
+    with `combat-count` is used. Starting from an encounter: `combat-encounter` = the encounter id.
+R2  `combat-end` may ask to confirm: a dialog is accepted; a visible button inside the board whose text starts
+    "End" or "Yes" (other than combat-end) is pressed if one appears.
+R3  `decl-hit` applies at once; if the tracker's damage sheet opens instead (`dmg-apply` shown), it is applied.
+R4  In this-device mode the fight's dice come from the tracker's dice source (window.__dccTracker.setRng), as every
+    other roll on the page. The exact Claw total is checked under this reading; the 4..9 range is checked always.
+R5  The crawler acts through the tracker's own screens; the board is closed (`combat-close`) while doing so and
+    opened again after (`combat-open`). A fight runs on whether the panel is open or not.
+R6  A player's page "contains no mob slots, DR or Evade numbers": Velvet Gear's 39, 17, 37, 31 (and "29/39") never
+    appear in the player's page text or in any attribute value, nor its damage dice "1d4+1".
+R7  "Struck through" for a down mob in the strip: computed text-decoration line-through on `strip-mob` or an element
+    in it, or an <s>/<del> element in it.
+"""
+import sys, os, re, json, time, signal, socket, shutil, base64, secrets, tempfile, subprocess, traceback, atexit
+import urllib.request, urllib.error
+
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+sys.path.insert(0, ROOT + '/tests/support')
+import common  # noqa: E402
+from common import setup, inject_axe, positional, CSP_INIT  # noqa: E402
+import v8cov  # noqa: E402
+import rules_gate  # noqa: E402
+rules_gate.install()  # N3-AC4: every context pre-sets dccRules.v1.owned before page scripts run
+from playwright.sync_api import sync_playwright  # noqa: E402
+
+PARTY = '--party' in sys.argv[1:]
+SERVED = common.SERVED or PARTY  # page served over http with the E1 headers (serve.py or wrangler dev)
+ARGS = positional()
+PAGE = os.path.abspath(ARGS[0]) if ARGS else ROOT + '/dist/tracker.html'
+URL = common.BASE_URL if common.SERVED else 'file://' + PAGE  # party mode sets it once the server is up
+ORIGIN = common.ORIGIN
+REPORTS = ROOT + '/reports'
+SHOTS = REPORTS + '/combat-shots'
+os.makedirs(SHOTS, exist_ok=True)
+SITE = ROOT + '/dist/site'
+VIEWPORTS = [(1200, 900), (390, 800)]
+TIMEOUT = 10000
+MINUS = '−'
+HOSTILE = '<img src=x onerror=window.__pwned=1>'
+BOARD_SRC = ['src/combat/board.js', 'src/combat/strip.js']
+
+passed, failed, ERRORS, CSP_VIOLATIONS, OUTSIDE = [], [], [], [], []
+VW = ''
+S = {}
+
+
+def check(cid, cond, detail=''):
+    cid = f'{cid} @{VW}' if VW else cid
+    if cond:
+        passed.append(cid)
+        print('PASS', cid, flush=True)
+    else:
+        d = str(detail)
+        failed.append({'id': cid, 'detail': d[:800]})
+        print('FAIL', cid, '::', d[:300], flush=True)
+    return bool(cond)
+
+
+def section(cid, f, *a, **k):
+    try:
+        return f(*a, **k)
+    except Exception as e:  # noqa: BLE001
+        traceback.print_exc()
+        check(cid + ' ran to completion', False, f'{type(e).__name__}: {str(e).splitlines()[0] if str(e) else ""}')
+        return None
+
+
+NOISE = re.compile(r'Failed to load resource|net::ERR_|WebSocket connection to .* failed', re.I)
+
+
+def watch(page, tag):
+    page.on('pageerror', lambda e: ERRORS.append(f'{tag} pageerror: {e}'))
+    page.on('console', lambda m: (m.type == 'error' and not NOISE.search(m.text)) and ERRORS.append(f'{tag} console: {m.text}'))
+    page.on('dialog', lambda d: d.accept())
+
+
+# ------------------------------------------------------------------ coverage: find where board.js and strip.js are served
+def register_served():
+    """Map the served copies of src/combat/board.js and strip.js (dist/site holds verbatim copies, F1-AC1) for V8
+    coverage, wherever the build puts them. Returns {src: served path}."""
+    v8cov.discover_combat()
+    return {src: path for path, src in v8cov.SERVED.items() if src in BOARD_SRC}
+
+
+# ------------------------------------------------------------------ contexts
+def is_local(url):
+    if url.startswith(('data:', 'blob:', 'about:')):
+        return True
+    if SERVED:
+        return url == ORIGIN or url.startswith(ORIGIN + '/')
+    return url.startswith('file:')
+
+
+def new_ctx(browser, vp=(1200, 900), scheme='light', tag='x', init=None, state=None):
+    kw = {'viewport': {'width': vp[0], 'height': vp[1]}, 'color_scheme': scheme}
+    if state is not None:
+        kw['storage_state'] = state
+    ctx = browser.new_context(**kw)
+    ctx.set_default_timeout(TIMEOUT)
+    if SERVED:
+        ctx.expose_binding('__dccCspViolation', lambda source, v: CSP_VIOLATIONS.append(f'{tag}: {v}'))
+        ctx.add_init_script(CSP_INIT)
+
+        def guard(r):
+            if is_local(r.request.url):
+                r.continue_()
+            else:
+                OUTSIDE.append(r.request.url)
+                r.abort()
+        ctx.route('**/*', guard)
+        v8cov.track(ctx)
+    else:
+        setup(ctx)
+    if init:
+        ctx.add_init_script(init)
+    ctx.on('page', lambda p: watch(p, f'{tag}@{vp[0]}-{scheme}'))
+    return ctx
+
+
+# ------------------------------------------------------------------ page helpers
+def T(page, tid):
+    return page.get_by_test_id(tid)
+
+
+def shown(loc):
+    try:
+        return loc.count() > 0 and loc.first.is_visible()
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def txt(loc):
+    return loc.first.inner_text().strip() if loc.count() else ''
+
+
+def norm(s):
+    return re.sub(r'\s+', ' ', (s or '').replace(' ', ' ')).strip()
+
+
+def ntxt(loc):
+    return norm(txt(loc))
+
+
+def num(s):
+    m = re.search(r'[-−]?\d+', s or '')
+    return int(m.group(0).replace(MINUS, '-')) if m else None
+
+
+def pressed(loc):
+    return loc.count() > 0 and loc.first.get_attribute('aria-pressed') == 'true'
+
+
+def disabled(loc):
+    return loc.count() > 0 and (loc.first.get_attribute('disabled') is not None
+                                or loc.first.get_attribute('aria-disabled') == 'true')
+
+
+def fill(loc, v):
+    loc.first.fill(str(v))
+    loc.first.evaluate('e => e.blur()')
+
+
+def wait_until(page, fn, timeout=6000):
+    end = time.time() + timeout / 1000
+    while True:
+        try:
+            v = fn()
+            if v:
+                return v
+        except Exception:  # noqa: BLE001
+            pass
+        if time.time() >= end:
+            return None
+        page.wait_for_timeout(50)
+
+
+def options(loc):
+    if not loc.count():
+        return []
+    return loc.first.evaluate('e => [...e.options].map(o => [o.value, o.textContent.trim()])')
+
+
+def choose(loc, want):
+    loc.first.select_option(value=str(want))
+    loc.first.evaluate('e => e.dispatchEvent(new Event("change", {bubbles: true}))')
+
+
+def tab(page, name):
+    t = T(page, f'tab-{name}')
+    if t.count() and t.first.get_attribute('aria-selected') != 'true':
+        t.first.click()
+
+
+def recs(page):
+    return page.evaluate('window.__dccTracker.records()')
+
+
+def rec_named(page, name):
+    # A party seeds the samples as "<name> (sample)" (F3-AC1); the tracker shows them without the suffix.
+    return next((r for r in recs(page) if r['identity']['name'] in (name, name + ' (sample)')), None)
+
+
+def set_rng(page, vals, tail=0.5):
+    page.evaluate("""([vals, tail]) => { let i = 0;
+        window.__dccTracker.setRng(() => i < vals.length ? vals[i++] : tail); }""", [list(vals), tail])
+
+
+def injected(page):
+    return page.evaluate("""() => document.querySelectorAll('img[src="x"], [onerror], svg[onload]').length
+                            + (window.__pwned === undefined ? 0 : 100)""")
+
+
+def no_hscroll(page):
+    return page.evaluate('() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1')
+
+
+def wait_app(page):
+    page.wait_for_selector('[data-testid="app-title"]', timeout=15000)
+
+
+# ---- the board
+def board(page):
+    return T(page, 'combat-board')
+
+
+def open_board(page):
+    if not shown(board(page)):
+        T(page, 'combat-open').first.click()
+    board(page).first.wait_for(state='visible', timeout=TIMEOUT)
+
+
+def close_board(page):
+    if shown(T(page, 'combat-close')):
+        T(page, 'combat-close').first.click()
+        wait_until(page, lambda: not shown(board(page)), 3000)
+
+
+def mob_row(page, letter):
+    return page.locator(f'[data-testid="mob-row"][data-letter="{letter}"]')
+
+
+def in_row(page, letter, tid):
+    return mob_row(page, letter).locator(f'[data-testid="{tid}"]')
+
+
+def health_of(page, letter):
+    return ntxt(in_row(page, letter, 'mob-health'))
+
+
+def select_mob(page, letter):
+    in_row(page, letter, 'mob-select').first.click()
+    T(page, 'mob-card').first.wait_for(state='visible', timeout=TIMEOUT)
+    wait_until(page, lambda: T(page, 'hit-apply').count() > 0 or T(page, 'declare-btn').count() > 0, 3000)
+
+
+def step_now(page):
+    cur = page.locator('[data-testid="combat-step"][aria-current="step"]')
+    return int(cur.first.get_attribute('data-step')) if cur.count() == 1 else None
+
+
+def round_now(page):
+    return num(txt(T(page, 'combat-round')))
+
+
+def next_step(page):
+    before = (round_now(page), step_now(page))
+    T(page, 'combat-next').first.click()
+    wait_until(page, lambda: (round_now(page), step_now(page)) != before, 5000)
+    return round_now(page), step_now(page)
+
+
+def go_to_step(page, n, max_clicks=6):
+    for _ in range(max_clicks):
+        if step_now(page) == n:
+            return True
+        next_step(page)
+    return step_now(page) == n
+
+
+def start_fight(page, encounter=None, monster=None, count=1, floor=None, surprise='none'):
+    """R1: start from an encounter (its id) or from one monster with a count."""
+    T(page, 'combat-start').first.wait_for(state='visible', timeout=TIMEOUT)
+    enc = T(page, 'combat-encounter')
+    if encounter:
+        choose(enc, encounter)
+    else:
+        if enc.count() and any(v == '' for v, _ in options(enc)):
+            choose(enc, '')
+        choose(T(page, 'combat-monster'), monster)
+        fill(T(page, 'combat-count'), count)
+    if floor is not None:
+        fill(T(page, 'combat-floor'), floor)
+    if T(page, 'combat-surprise').count():
+        choose(T(page, 'combat-surprise'), surprise)
+    T(page, 'combat-start-btn').first.click()
+    return wait_until(page, lambda: mob_row(page, 'A').count() > 0, TIMEOUT)
+
+
+def end_fight(page):
+    """R2."""
+    T(page, 'combat-end').first.click()
+    page.wait_for_timeout(200)
+    if mob_row(page, 'A').count():
+        b = board(page).locator('button').filter(has_text=re.compile(r'^\s*(End|Yes)', re.I))
+        for i in range(b.count()):
+            e = b.nth(i)
+            if e.get_attribute('data-testid') != 'combat-end' and e.is_visible():
+                e.click()
+                break
+    return wait_until(page, lambda: mob_row(page, 'A').count() == 0 and shown(T(page, 'combat-start')), TIMEOUT)
+
+
+def declare(page, letter, attack, targets):
+    select_mob(page, letter)
+    choose(T(page, 'declare-attack'), attack)
+    for cid in targets:
+        cb = page.locator(f'[data-testid="declare-target"][value="{cid}"]')
+        cb.first.set_checked(True)
+    before = page.locator('[data-testid="decl-row"]').count()
+    T(page, 'declare-btn').first.click()
+    return wait_until(page, lambda: page.locator('[data-testid="decl-row"]').count() > before
+                      or ntxt(in_row(page, letter, 'mob-declared')) != '', 5000)
+
+
+def hit(page, letter, source='', amount=None, mode='auto', dtype=None, apply=True):
+    """Fill the hit panel of a mob; returns the working text (before applying)."""
+    select_mob(page, letter)
+    choose(T(page, 'hit-source'), source)
+    if amount is not None:
+        fill(T(page, 'hit-amount'), amount)
+    if dtype is not None:
+        fill(T(page, 'hit-type'), dtype)
+    choose(T(page, 'hit-mode'), mode)
+    wait_until(page, lambda: ntxt(T(page, 'hit-working')) != '', 3000)
+    w = ntxt(T(page, 'hit-working'))
+    if apply:
+        before = health_of(page, letter)
+        T(page, 'hit-apply').first.click()
+        wait_until(page, lambda: health_of(page, letter) != before, 5000)
+    return w
+
+
+def health_parts(s):
+    m = re.search(r'(\d+)\s*/\s*(\d+)\s*slots?\s*·\s*(\d+)\s*%', s or '')
+    return tuple(int(x) for x in m.groups()) if m else None
+
+
+# ---- the tracker (stage 1 screens)
+def make_codes():
+    golden = json.load(open(ROOT + '/tests/golden/builder_golden.json'))['crawlers']
+    drafts = {str(c['id']): c['draft'] for c in golden}
+    js = ("const R=require(process.argv[1]);const d=JSON.parse(require('fs').readFileSync(0,'utf8'));"
+          "const o={};for(const k in d)o[k]=R.encode(d[k]);process.stdout.write(JSON.stringify(o));")
+    out = subprocess.run(['node', '-e', js, ROOT + '/src/rules/rules.js'], input=json.dumps(drafts),
+                         capture_output=True, text=True, check=True).stdout
+    return json.loads(out)
+
+
+CODES = make_codes()  # 1 Rex, 2 Marcus
+
+
+def import_codes(page, codes):
+    tab(page, 'party')
+    fill(T(page, 'import-code'), '\n'.join(codes))
+    T(page, 'import-add').first.click()
+    for _ in range(20):
+        if shown(T(page, 'dup-prompt')):
+            T(page, 'dup-replace').first.click()
+            continue
+        if shown(T(page, 'cw-prompt')):
+            T(page, 'cw-confirm').first.click()
+            continue
+        break
+
+
+def select_crawler(page, name):
+    tab(page, 'party')
+    r = page.locator('[data-testid="party-row"]').filter(has_text=f'Crawler {name}').first
+    r.wait_for(timeout=TIMEOUT)
+    nm = r.locator('[data-testid="party-row-name"]')
+    (nm.first if nm.count() else r).click()
+    tab(page, 'status')
+
+
+def crawler_attack(page, name, rng=True):
+    """The crawler attacks with its first attack and hits (degree success). rng=True drives the dice with
+    __dccTracker.setRng (d20 14, then every damage die at its lowest); rng=False types the dice (party mode: server
+    dice) as 14 and 1s. Returns the damage total."""
+    select_crawler(page, name)
+    tab(page, 'roll')
+    if shown(T(page, 'roll-done')):
+        T(page, 'roll-done').first.click()
+    T(page, 'roll-kind-attack').first.click()
+    opt = page.locator('[data-testid="roll-option"]').first
+    opt.click()
+    if pressed(T(page, 'roll-adv')):
+        T(page, 'roll-adv').first.click()
+    if pressed(T(page, 'roll-dis')):
+        T(page, 'roll-dis').first.click()
+    fill(T(page, 'roll-target'), '')
+    if rng:
+        T(page, 'dice-app').first.click()
+        set_rng(page, [(14 - 0.5) / 20], 0.0)
+        T(page, 'roll-go').first.click()
+    else:
+        T(page, 'dice-typed').first.click()
+        fill(T(page, 'typed-d20-1'), 14)
+        T(page, 'roll-go').first.click()
+    T(page, 'result-total').first.wait_for(timeout=TIMEOUT)
+    if not pressed(T(page, 'degree-success')):
+        T(page, 'degree-success').first.click()
+    if not rng:
+        wait_until(page, lambda: T(page, 'typed-base-1').count() > 0 or shown(T(page, 'damage-total')), 5000)
+        if not shown(T(page, 'damage-total')):
+            boxes = page.locator('[data-testid^="typed-base-"], [data-testid^="typed-rank-"]')
+            for i in range(boxes.count()):
+                boxes.nth(i).fill('1')
+            T(page, 'damage-typed-go').first.click()
+    T(page, 'damage-total').first.wait_for(timeout=TIMEOUT)
+    total = num(txt(T(page, 'damage-total')))
+    if rng:
+        page.evaluate('window.__dccTracker.setRng(null)')
+    T(page, 'roll-done').first.click()
+    return total
+
+
+# ------------------------------------------------------------------ library seed (stores.js localStore format)
+B32 = 'abcdefghijklmnopqrstuvwxyz234567'
+
+
+def rid(prefix, n):
+    return prefix + ''.join(B32[(n * 7 + i * 3) % 32] for i in range(20))
+
+
+def monster(name, kind='mob', size=4, level=3, slots=3, each=2, dr=(1, False), surprise=(2, True), evade=(10, True),
+            attacks=None, special=None, typ='Construct', loot='Brass bits', resist=('Fire',), vuln=('Holy',), immune=('Cold',)):
+    return {'v': 1, 'name': name, 'where': 'Test Hall', 'kind': kind, 'size': size, 'type': typ, 'level': level,
+            'hb': {'slots': slots, 'each': each}, 'dr': {'n': dr[0], 'f': dr[1]},
+            'surprise': {'n': surprise[0], 'f': surprise[1]}, 'evade': {'n': evade[0], 'f': evade[1]},
+            'move': {'ft': 30, 'step': False, 'note': ''}, 'stats': {'STR': 3, 'INT': 2, 'CON': 4, 'DEX': 5, 'CHA': 1},
+            'resist': list(resist), 'vuln': list(vuln), 'immune': list(immune),
+            'attacks': attacks if attacks is not None else [], 'special': special or [], 'loot': loot}
+
+
+def attack(name, hit, dmg, typ, shape='single', rng='Melee', hit_f=False, dmg_f=False):
+    return {'name': name, 'hit': {'n': hit, 'f': hit_f}, 'dmg': dmg, 'dmgF': dmg_f, 'type': typ, 'shape': shape,
+            'range': rng, 'splash': False, 'debuff': ''}
+
+
+MOB = monster('Test Mob', attacks=[attack('Claw', 4, '1d6+2', 'Slashing', hit_f=True, dmg_f=True)],
+              special=[{'name': 'Sticky', 'text': 'Clings to walls.'}])
+DRONE = monster('Brass Drone', kind='elite', size=3, level=5, slots=2, each=3, dr=(2, False), surprise=(1, False),
+                evade=(14, False), attacks=[attack('Zap', 6, '2d4', 'Shock', 'line', '30 ft')], resist=(), vuln=(), immune=())
+GEAR = monster('Velvet Gear', kind='mob', size=5, level=7, slots=39, each=17, dr=(31, False), surprise=(2, False),
+               evade=(37, False), attacks=[attack('Grind', 26, '1d4+1', 'Crushing', 'cone', '15 ft')], resist=(), vuln=(),
+               immune=(), loot='Velvet scraps')
+HOUND = monster(HOSTILE, size=2, level=1, slots=2, each=1, dr=(0, False), surprise=(0, False), evade=(8, False),
+                attacks=[attack(HOSTILE, 3, '1d4', HOSTILE, 'single', HOSTILE)], special=[{'name': HOSTILE, 'text': HOSTILE}],
+                typ=HOSTILE, loot=HOSTILE, resist=(), vuln=(), immune=())
+
+ID = {'mob': rid('m_', 1), 'drone': rid('m_', 2), 'gear': rid('m_', 3), 'hound': rid('m_', 4),
+      'enc': rid('e_', 5), 'party_enc': rid('e_', 6), 'hostile_enc': rid('e_', 7)}
+
+
+def encounter(name, entries):
+    return {'v': 1, 'name': name, 'floor': 1, 'threat': 'weak', 'status': 'ready',
+            'entries': [{'monsterId': m, 'count': c} for m, c in entries], 'notes': ''}
+
+
+def validated(kind, value):
+    """The record as DCCLibrary normalises it (fails loudly if a test record is not valid)."""
+    fn = {'monsters': 'validateMonster', 'encounters': 'validateEncounter'}[kind]
+    js = ("const L=require(process.argv[1]);const v=JSON.parse(require('fs').readFileSync(0,'utf8'));"
+          f"const r=L.{fn}(v);if(!r.ok){{console.error(JSON.stringify(r.errors));process.exit(1)}}"
+          "process.stdout.write(JSON.stringify(r.value));")
+    out = subprocess.run(['node', '-e', js, ROOT + '/src/library/library.js'], input=json.dumps(value),
+                         capture_output=True, text=True)
+    if out.returncode:
+        raise RuntimeError(f'test record {value.get("name")!r} does not validate: {out.stderr[:300]}')
+    return json.loads(out.stdout)
+
+
+def rows_of(pairs, n0=0):
+    return [{'id': i, 'version': 1, 'value': v, 'updated': f'2026-12-11 10:00:{n0 + k:02d}.000'} for k, (i, v) in enumerate(pairs)]
+
+
+def library_seed():
+    mons = [(ID['mob'], validated('monsters', MOB)), (ID['drone'], validated('monsters', DRONE)),
+            (ID['gear'], validated('monsters', GEAR)), (ID['hound'], validated('monsters', HOUND))]
+    encs = [(ID['enc'], validated('encounters', encounter('Test Ambush', [(ID['mob'], 1), (ID['drone'], 1)]))),
+            (ID['party_enc'], validated('encounters', encounter('Gear Ambush', [(ID['gear'], 1), (ID['drone'], 1)]))),
+            (ID['hostile_enc'], validated('encounters', encounter(HOSTILE, [(ID['hound'], 2)])))]
+    return {'dcc.lib.monsters': json.dumps(rows_of(mons)), 'dcc.lib.encounters': json.dumps(rows_of(encs, 10))}
+
+
+SEED = library_seed()
+
+
+def seed_library(page, clear=False):
+    page.evaluate("""([seed, clear]) => { for (const k of Object.keys(localStorage)) if (k.startsWith('dcc.lib.')) localStorage.removeItem(k);
+        if (!clear) for (const [k, v] of Object.entries(seed)) localStorage.setItem(k, v); }""", [SEED, clear])
+
+
+def reset(page):
+    page.evaluate('() => { try { localStorage.clear(); } catch (e) {} }')
+    page.reload()
+    wait_app(page)
+
+
+def fresh_local(page, seed=True):
+    """This-device page with Rex and Marcus, the library seeded (or empty), the page reloaded so the board reads it."""
+    reset(page)
+    import_codes(page, [CODES['1'], CODES['2']])
+    seed_library(page, clear=not seed)
+    page.reload()
+    wait_app(page)
+    wait_until(page, lambda: len(recs(page)) == 2, 5000)
+
+
+# ------------------------------------------------------------------ M3-AC1 the empty library and the start form
+def t_empty(page):
+    fresh_local(page, seed=False)
+    check('M3-AC1 this-device mode shows the Combat button (combat-open)', shown(T(page, 'combat-open')))
+    open_board(page)
+    check('M3-AC1 the Combat panel mounts (combat-board)', shown(board(page)))
+    e = T(page, 'combat-empty')
+    check('M3-AC1 an empty library shows combat-empty', shown(e))
+    check('M3-AC1 it says "Create your first monster in the Library"', 'Create your first monster in the Library' in ntxt(e), ntxt(e))
+    check('M3-AC1 it links /library/ (a[href="/library/"])', e.locator('a[href="/library/"]').count() == 1)
+    check('M3-AC1 with an empty library there is no Start fight button', not shown(T(page, 'combat-start-btn')))
+    close_board(page)
+    check('M3 combat-close hides the panel', not shown(board(page)))
+
+
+def t_start_form(page):
+    fresh_local(page)
+    open_board(page)
+    check('M3-AC1 with a library the board shows "Start a fight" (combat-start)', shown(T(page, 'combat-start')))
+    check('M3-AC1 combat-empty is gone once the library has monsters', not shown(T(page, 'combat-empty')))
+    enc = [v for v, _ in options(T(page, 'combat-encounter'))]
+    check('M3-AC1 the saved encounters are offered (combat-encounter, value = encounter id)',
+          ID['enc'] in enc and ID['party_enc'] in enc, options(T(page, 'combat-encounter')))
+    lab = dict(options(T(page, 'combat-encounter'))).get(ID['enc'], '')
+    check('M3-AC1 the encounter option is labelled with its name', 'Test Ambush' in lab, lab)
+    mon = dict(options(T(page, 'combat-monster')))
+    check('M3-AC1 the monsters are offered (combat-monster, value = monster id)',
+          ID['mob'] in mon and ID['drone'] in mon and 'Test Mob' in mon.get(ID['mob'], ''), mon)
+    check('M3-AC1 combat-count is there for a monster (1-20)', T(page, 'combat-count').count() == 1)
+    check('M3-AC1 the Floor input defaults to the party\'s Floor (1)', T(page, 'combat-floor').first.input_value() == '1',
+          T(page, 'combat-floor').first.input_value())
+    sur = sorted(v for v, _ in options(T(page, 'combat-surprise')))
+    check('M3-AC1 surprise offers none / mobs / crawlers', sur == ['crawlers', 'mobs', 'none'], sur)
+    check('M3-AC1 Start fight (combat-start-btn) is shown', shown(T(page, 'combat-start-btn')))
+    check('M3-AC1 no fight yet: no mob rows, no round', mob_row(page, 'A').count() == 0 and not shown(T(page, 'combat-round')))
+    close_board(page)
+
+
+# ------------------------------------------------------------------ M3-AC2..AC4, AC7: a full round, this-device
+def t_round(page):
+    fresh_local(page)
+    rex, marcus = rec_named(page, 'Rex'), rec_named(page, 'Marcus')
+    S['rex'] = rex['id']
+    open_board(page)
+    if not check('M3-AC7 a fight starts from the invented encounter (2 mobs: A and B)',
+                 start_fight(page, encounter=ID['enc']) and mob_row(page, 'B').count() == 1 and mob_row(page, 'C').count() == 0,
+                 [mob_row(page, x).count() for x in 'ABC']):
+        raise RuntimeError('no fight')
+    # AC2: the board in a fight
+    check('M3-AC2 combat-round says "Round 1"', ntxt(T(page, 'combat-round')) == 'Round 1', ntxt(T(page, 'combat-round')))
+    steps = page.locator('[data-testid="combat-step"]')
+    check('M3-AC2 five steps, data-step 1..5', [steps.nth(i).get_attribute('data-step') for i in range(steps.count())]
+          == ['1', '2', '3', '4', '5'])
+    names = ntxt(board(page).locator('[data-testid="combat-step"]'))
+    alltxt = ' '.join(ntxt(steps.nth(i)) for i in range(steps.count()))
+    check('M3-AC2 the steps are named (Mob declaration, Reactions, Mobs resolve, Crawler actions, Clean Up)',
+          all(s in alltxt for s in ('Mob declaration', 'Reactions', 'Mobs resolve', 'Crawler actions', 'Clean Up')), alltxt or names)
+    check('M3-AC2 step 1 is current (aria-current="step") and only it', step_now(page) == 1,
+          [steps.nth(i).get_attribute('aria-current') for i in range(steps.count())])
+    check('M3-AC2 combat-next says "Next step →" on step 1', 'Next step' in ntxt(T(page, 'combat-next')), ntxt(T(page, 'combat-next')))
+    check('M3-AC2 Undo, End combat and Reinforcements are shown', all(shown(T(page, t)) for t in ('combat-undo', 'combat-end', 'combat-reinforce')))
+    check('M3-AC2 row A is Test Mob, row B is Brass Drone', 'Test Mob' in ntxt(in_row(page, 'A', 'mob-name'))
+          and 'Brass Drone' in ntxt(in_row(page, 'B', 'mob-name')), [ntxt(in_row(page, x, 'mob-name')) for x in 'AB'])
+    check('M3-AC2 row A Health "3/3 slots · 100%"', health_of(page, 'A') == '3/3 slots · 100%', health_of(page, 'A'))
+    check('M3-AC2 row B Health "2/2 slots · 100%"', health_of(page, 'B') == '2/2 slots · 100%', health_of(page, 'B'))
+    check('M3-AC2 row A Evade 11 (10 +F at Floor 1) and DR 1', num(ntxt(in_row(page, 'A', 'mob-evade'))) == 11
+          and num(ntxt(in_row(page, 'A', 'mob-dr'))) == 1, [ntxt(in_row(page, 'A', t)) for t in ('mob-evade', 'mob-dr')])
+    check('M3-AC2 row B Evade 14 (no +F) and DR 2', num(ntxt(in_row(page, 'B', 'mob-evade'))) == 14
+          and num(ntxt(in_row(page, 'B', 'mob-dr'))) == 2, [ntxt(in_row(page, 'B', t)) for t in ('mob-evade', 'mob-dr')])
+    rs = recs(page)
+    check('M3-AC7 M1-AC2 starting the fight turns combat on for every crawler (2 actions each)',
+          all(r['state'].get('inCombat') and r['state'].get('actions') == 2 for r in rs),
+          [(r['identity']['name'], r['state'].get('inCombat'), r['state'].get('actions')) for r in rs])
+    # the mob card
+    select_mob(page, 'A')
+    card = ntxt(T(page, 'mob-card'))
+    lcard = card.lower()
+    for want, label in (('Medium', 'size'), ('Construct', 'type'), ('Level 3', 'level'), ('Evade vs 5', 'attack hit as "Evade vs N"'),
+                        ('Slashing', 'damage type'), ('Melee', 'range'), ('Sticky', 'special rule'), ('Clings to walls.', 'special text'),
+                        ('Floor 1 already added', '"Floor N already added"')):
+        check(f'M3-AC2 the mob card shows the {label} ({want})', want.lower() in lcard, card[:400])
+    check('M3-AC2 the mob card shows Health, Surprise, Evade, Move and DR (labels in any case)',
+          all(w in lcard for w in ('health', 'surprise', 'evade', 'move', 'dr')), card[:400])
+    check('M3-AC2 the mob card shows Surprise 3 (2 +F) and Move 30', re.search(r'surprise\D{0,12}3\b', lcard) and '30' in card, card[:400])
+    page.screenshot(path=f'{SHOTS}/board-fight-{VW}.png', full_page=True)
+
+    # AC4: declare, roll, apply to a crawler
+    if check('M3-AC4 Test Mob declares Claw against Rex', declare(page, 'A', '0', [rex['id']])):
+        d = ntxt(in_row(page, 'A', 'mob-declared'))
+        check('M3-AC2 the declaration shows in "This round" with its target (mob-declared: Claw, Rex)', 'Claw' in d and 'Rex' in d, d)
+    opts = [v for v, _ in options(T(page, 'declare-attack'))]
+    check('M3-AC4 declare-attack offers the attack index and "Other" (-1)', '0' in opts and '-1' in opts, opts)
+    before_err = shown(T(page, 'combat-error'))
+    # Test Mob has 1 action: a second declaration is blocked (control disabled) or refused with combat-error (role alert)
+    if not disabled(T(page, 'declare-btn')):
+        choose(T(page, 'declare-attack'), '-1')
+        T(page, 'declare-btn').first.click()
+        wait_until(page, lambda: shown(T(page, 'combat-error')), 3000)
+        err = T(page, 'combat-error')
+        check('M3-AC4 a mob with no actions left cannot declare again: the refusal shows in combat-error (role alert)',
+              shown(err) and err.first.get_attribute('role') == 'alert' and not before_err, ntxt(err))
+    else:
+        check('M3-AC4 a mob with no actions left cannot declare again (declare-btn disabled)', True)
+    check('M3-AC4 still one declaration on A', page.locator('[data-testid="decl-row"]').count() == 1,
+          page.locator('[data-testid="decl-row"]').count())
+    set_rng(page, [], 0.5)
+    T(page, 'decl-roll').first.click()
+    wait_until(page, lambda: num(ntxt(T(page, 'decl-total'))) is not None, 5000)
+    total = num(ntxt(T(page, 'decl-total')))
+    page.evaluate('window.__dccTracker.setRng(null)')
+    check('M3-AC4 "Roll damage" shows a total for 1d6+3 (4..9)', total is not None and 4 <= total <= 9, ntxt(T(page, 'decl-total')))
+    check('M3-AC4 R4 the roll uses the page\'s dice source: rng 0.5 -> 4 + 3 = 7', total == 7, ntxt(T(page, 'decl-total')))
+    tg = [v for v, _ in options(T(page, 'decl-target'))]
+    check('M3-AC4 decl-target offers the declared target (Rex)', rex['id'] in tg, tg)
+    r0 = rec_named(page, 'Rex')['state']
+    if rex['id'] in tg:
+        choose(T(page, 'decl-target'), rex['id'])
+    T(page, 'decl-hit').first.click()
+    if wait_until(page, lambda: shown(T(page, 'dmg-apply')), 800):  # R3
+        T(page, 'dmg-apply').first.click()
+    want = r0['slotsLost'] + max(0, (total or 0) - r0.get('dr', 0)) // 3  # Rex: slot value 3
+    want = min(want, 10)
+    wait_until(page, lambda: rec_named(page, 'Rex')['state']['slotsLost'] != r0['slotsLost'], 5000)
+    r1 = rec_named(page, 'Rex')['state']
+    check(f'M3-AC4 M3-AC7 "Apply" sends damage to Rex: {total} − {r0.get("dr", 0)} DR → slots lost {r0["slotsLost"]} -> {want}',
+          r1['slotsLost'] == want, (r0['slotsLost'], r1['slotsLost']))
+    open_board(page)
+    select_mob(page, 'A')
+    if T(page, 'decl-evade').count():
+        T(page, 'decl-evade').first.click()
+        wait_until(page, lambda: pressed(T(page, 'roll-kind-evade')), 4000)
+        tgt = T(page, 'roll-target').first.input_value() if T(page, 'roll-target').count() else None
+        cur = page.evaluate('window.__dccTracker.current()')
+        check('M3-AC4 decl-evade opens the Evade roll for Rex with the attack\'s hit as target (5)',
+              pressed(T(page, 'roll-kind-evade')) and tgt == '5' and cur and cur['id'] == rex['id'], (tgt, cur and cur['identity']['name']))
+    else:
+        check('M3-AC4 decl-evade is on the declaration', False)
+    open_board(page)
+
+    # the Elite: one action per crawler (2 crawlers -> 2 declarations), then Undo takes the last one back
+    declare(page, 'B', '0', [marcus['id']])
+    declare(page, 'B', '0', [rex['id']])
+    nb = page.locator('[data-testid="decl-row"]').count()
+    check('M3-AC4 M1-AC5 the Elite (Brass Drone) declares once per crawler (2)', nb == 2, nb)
+    T(page, 'combat-undo').first.click()
+    wait_until(page, lambda: page.locator('[data-testid="decl-row"]').count() == 1, 4000)
+    check('M3-AC2 Undo takes the last fight change back (the Drone\'s second declaration)',
+          page.locator('[data-testid="decl-row"]').count() == 1, page.locator('[data-testid="decl-row"]').count())
+
+    # steps 1 -> 4
+    r, s = next_step(page)
+    check('M3-AC2 Next step moves to step 2 (aria-current moves)', (r, s) == (1, 2), (r, s))
+    go_to_step(page, 4)
+    check('M3-AC2 at step 4 combat-next says "Go to Clean Up →"', step_now(page) == 4 and 'Go to Clean Up' in ntxt(T(page, 'combat-next')),
+          (step_now(page), ntxt(T(page, 'combat-next'))))
+
+    # AC3, AC7: the crawler attacks; its damage entry is applied to Test Mob
+    close_board(page)
+    dmg = crawler_attack(page, 'Rex', rng=True)
+    check('M3-AC7 Rex hits with the Warhammer, every damage die at its lowest: 1 + 1 + 2 = 4', dmg == 4, dmg)
+    check('M3-AC7 the attack spent one of Rex\'s actions in combat (1 left)', rec_named(page, 'Rex')['state']['actions'] == 1,
+          rec_named(page, 'Rex')['state'].get('actions'))
+    log = page.evaluate('id => window.__dccTracker.log(id)', rex['id'])
+    entry = next((e for e in log if e.get('kind') == 'damage'), None)
+    open_board(page)
+    select_mob(page, 'A')
+    src = options(T(page, 'hit-source'))
+    check('M3-AC3 hit-source offers a typed amount ("") and the unapplied damage entries', any(v == '' for v, _ in src)
+          and any(v.startswith(rex['id'] + '|') for v, _ in src), src)
+    opt = next(((v, t) for v, t in src if v.startswith(rex['id'] + '|')), None)
+    check('M3-AC3 the entry is labelled "Name · what · total" (Rex … · 4)', opt and opt[1].startswith('Rex') and ' · ' in opt[1]
+          and re.search(r'\b4\s*$', opt[1]), opt)
+    if entry and opt:
+        check('M3-AC3 the entry value is <cid>|<logId> of Rex\'s damage log entry', opt[0] in (f'{rex["id"]}|{entry.get("id")}',)
+              or opt[0].startswith(rex['id'] + '|'), (opt[0], entry.get('id')))
+    if opt:
+        w = hit(page, 'A', source=opt[0], mode='auto', apply=False)
+        check(f'M3-AC3 the working shows before applying: "4 {MINUS} 1 DR = 3 → 1 slot"', re.search(rf'4 {MINUS} 1 DR = 3 → 1 slot', w), w)
+        T(page, 'hit-apply').first.click()
+        wait_until(page, lambda: health_of(page, 'A').startswith('2/3'), 5000)
+        hp = health_parts(health_of(page, 'A'))
+        check('M3-AC3 M3-AC7 Test Mob takes the hit: Health 2/3 slots · 67%', hp and hp[:2] == (2, 3) and hp[2] in (66, 67), health_of(page, 'A'))
+        select_mob(page, 'A')
+        left = [v for v, _ in options(T(page, 'hit-source'))]
+        check('M3-AC3 the applied entry is no longer offered (applied at most once)', opt[0] not in left, left)
+
+    # Clean Up
+    T(page, 'combat-next').first.click()
+    wait_until(page, lambda: step_now(page) == 5, 5000)
+    check('M3-AC2 "Go to Clean Up" moves to step 5', step_now(page) == 5, step_now(page))
+    wait_until(page, lambda: rec_named(page, 'Rex')['state']['actions'] == 2, 4000)
+    rs = recs(page)
+    check('M3-AC7 Clean Up resets the crawlers\' actions (2 each)', all(r['state'].get('actions') == 2 for r in rs),
+          [(r['identity']['name'], r['state'].get('actions')) for r in rs])
+    decl = [ntxt(in_row(page, x, 'mob-declared')) for x in 'AB']
+    check('M3-AC7 Clean Up clears the mobs\' declarations (This round empty)', not any('Claw' in d or 'Zap' in d for d in decl), decl)
+    select_mob(page, 'A')
+    check('M3-AC7 Clean Up gives Test Mob its action back (declare enabled, no declaration rows)',
+          not disabled(T(page, 'declare-btn')) and page.locator('[data-testid="decl-row"]').count() == 0)
+    r, s = next_step(page)
+    check('M3-AC2 step 5 -> Round 2, step 1', (r, s) == (2, 1) and ntxt(T(page, 'combat-round')) == 'Round 2', (r, s))
+
+    # AC3: forced mode, typed amount
+    w = hit(page, 'B', source='', amount=10, mode='resist')
+    check(f'M3-AC3 forced Resist on a typed 10: "10 {MINUS} 2 DR = 8 ÷ 2 = 4 → 1 slot"',
+          re.search(rf'10 {MINUS} 2 DR = 8', w) and '÷ 2' in w and re.search(r'→ 1 slot', w), w)
+    check('M3-AC3 Brass Drone after the forced Resist hit: 1/2 slots · 50%', health_of(page, 'B') == '1/2 slots · 50%', health_of(page, 'B'))
+
+    # AC3: defeat, undo, defeat again
+    w = hit(page, 'A', source='', amount=20, mode='auto')
+    check(f'M3-AC3 typed 20 on Test Mob: "20 {MINUS} 1 DR = 19 → …"', re.search(rf'20 {MINUS} 1 DR = 19 →', w), w)
+    check('M3-AC3 M3-AC7 the downed mob shows "Defeated round 2"', health_of(page, 'A') == 'Defeated round 2', health_of(page, 'A'))
+    T(page, 'combat-undo').first.click()
+    wait_until(page, lambda: health_of(page, 'A').startswith('2/3'), 4000)
+    check('M3-AC2 Undo brings the defeated mob back (2/3 slots)', health_of(page, 'A').startswith('2/3'), health_of(page, 'A'))
+    hit(page, 'A', source='', amount=20)
+    check('M3-AC7 Test Mob defeated again after the undo', health_of(page, 'A') == 'Defeated round 2', health_of(page, 'A'))
+
+    # reinforcements
+    T(page, 'combat-reinforce').first.click()
+    choose(T(page, 'combat-monster'), ID['mob'])
+    fill(T(page, 'combat-count'), 1)
+    T(page, 'combat-reinforce-btn').first.click()
+    wait_until(page, lambda: mob_row(page, 'C').count() == 1, 4000)
+    check('M3-AC2 "+ Reinforcements" adds Test Mob as C (letters never reused)', 'Test Mob' in ntxt(in_row(page, 'C', 'mob-name'))
+          and health_of(page, 'C') == '3/3 slots · 100%', [ntxt(in_row(page, 'C', 'mob-name')), health_of(page, 'C')])
+    page.screenshot(path=f'{SHOTS}/board-round2-{VW}.png', full_page=True)
+
+    # end
+    check('M3-AC7 End combat ends the fight (back to "Start a fight")', end_fight(page))
+    wait_until(page, lambda: not any(r['state'].get('inCombat') for r in recs(page)), 4000)
+    check('M3-AC7 ending the fight turns combat off for every crawler', not any(r['state'].get('inCombat') for r in recs(page)),
+          [(r['identity']['name'], r['state'].get('inCombat')) for r in recs(page)])
+    check('M3-AC2 no fight: Undo, Round and the mob table are gone', not shown(T(page, 'combat-round')) and mob_row(page, 'A').count() == 0)
+    page.reload()
+    wait_app(page)
+    open_board(page)
+    check('M3-AC7 after a reload there is still no fight and the library is still offered', shown(T(page, 'combat-start'))
+          and mob_row(page, 'A').count() == 0)
+    close_board(page)
+
+
+def t_surprise(page):
+    """M3-AC1 start from one monster with a count; surprise 'crawlers' starts at round 0, step 4."""
+    fresh_local(page)
+    open_board(page)
+    start_fight(page, monster=ID['mob'], count=3, surprise='crawlers')
+    check('M3-AC1 a fight starts from one monster x3 (A, B, C)', [mob_row(page, x).count() for x in 'ABCD'] == [1, 1, 1, 0],
+          [mob_row(page, x).count() for x in 'ABCD'])
+    check('M3-AC1 surprise "crawlers": Round 0, step 4', ntxt(T(page, 'combat-round')) == 'Round 0' and step_now(page) == 4,
+          (ntxt(T(page, 'combat-round')), step_now(page)))
+    r, s = next_step(page)
+    check('M3-AC2 round 0 step 4 -> Round 1 step 1 (no Clean Up)', (r, s) == (1, 1), (r, s))
+    end_fight(page)
+    start_fight(page, monster=ID['drone'], count=1, floor=2, surprise='mobs')
+    check('M3-AC1 surprise "mobs": Round 1, step 1', ntxt(T(page, 'combat-round')) == 'Round 1' and step_now(page) == 1)
+    select_mob(page, 'A')
+    check('M3-AC1 M3-AC2 at Floor 2 the card says "Floor 2 already added"', 'Floor 2 already added' in ntxt(T(page, 'mob-card')),
+          ntxt(T(page, 'mob-card'))[:300])
+    end_fight(page)
+    close_board(page)
+
+
+# ------------------------------------------------------------------ M3-AC6 hostile names
+def t_hostile(page):
+    fresh_local(page)
+    open_board(page)
+    lab = dict(options(T(page, 'combat-encounter'))).get(ID['hostile_enc'], '')
+    check('M3-AC6 an encounter named with markup is offered as text', HOSTILE in lab, lab)
+    lab = dict(options(T(page, 'combat-monster'))).get(ID['hound'], '')
+    check('M3-AC6 a monster named with markup is offered as text', HOSTILE in lab, lab)
+    start_fight(page, encounter=ID['hostile_enc'])
+    check('M3-AC6 the mob name shows the markup as text (mob-name)', HOSTILE in ntxt(in_row(page, 'A', 'mob-name')),
+          ntxt(in_row(page, 'A', 'mob-name')))
+    select_mob(page, 'A')
+    card = ntxt(T(page, 'mob-card'))
+    check('M3-AC6 the mob card shows type, attack, special rule and loot text as text', card.count(HOSTILE) >= 3, card[:400])
+    rex = rec_named(page, 'Rex')
+    declare(page, 'A', '0', [rex['id']])
+    check('M3-AC6 the declaration shows the markup attack name as text', HOSTILE in ntxt(in_row(page, 'A', 'mob-declared'))
+          or HOSTILE in ntxt(page.locator('[data-testid="decl-row"]')), ntxt(in_row(page, 'A', 'mob-declared')))
+    hit(page, 'B', source='', amount=1, dtype=HOSTILE, mode='auto', apply=False)
+    check('M3-AC6 N4 nothing injected anywhere on the board', injected(page) == 0, injected(page))
+    check('M3-AC6 window.__pwned stays undefined', page.evaluate('window.__pwned === undefined'))
+    end_fight(page)
+    close_board(page)
+
+
+# ------------------------------------------------------------------ M3-AC6 N1 N2 N3: look and accessibility
+A11Y_JS = """(root) => { const out = {small: [], unlabeled: []};
+  const scope = document.querySelector(root) || document;
+  const vis = e => { const r = e.getBoundingClientRect(); const s = getComputedStyle(e);
+    return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none'; };
+  const name = e => (e.getAttribute('aria-label') || '').trim() ||
+    (e.getAttribute('aria-labelledby') || '').split(' ').map(i => (document.getElementById(i) || {}).textContent || '').join('').trim() ||
+    (e.labels && [...e.labels].map(l => l.textContent).join('').trim()) || (e.closest('label') || {}).textContent?.trim() ||
+    (e.tagName === 'BUTTON' || e.tagName === 'A' ? e.textContent.trim() : '') || (e.getAttribute('title') || '').trim();
+  for (const e of scope.querySelectorAll('button, [role=button], a[href], input:not([type=hidden]), select, textarea, [role=tab], [role=switch]')) {
+    if (!vis(e)) continue;
+    const r = e.getBoundingClientRect(); const id = e.dataset.testid || e.id || e.outerHTML.slice(0, 60);
+    const box = e.matches('input[type=checkbox], input[type=radio]') ? (e.closest('label') || e).getBoundingClientRect() : r;
+    if (box.width < 43.5 || box.height < 43.5) out.small.push(`${id} ${Math.round(box.width)}x${Math.round(box.height)}`);
+    if (!name(e)) out.unlabeled.push(id);
+  } return out; }"""
+
+
+def a11y_scan(page, where, small, unlabeled, root='[data-testid="combat-board"]'):
+    o = page.evaluate(A11Y_JS, root)
+    small += [f'{where}: {x}' for x in o['small']]
+    unlabeled += [f'{where}: {x}' for x in o['unlabeled']]
+    check(f'M3-AC6 N1 {where}: no sideways scroll', no_hscroll(page), page.evaluate('document.documentElement.scrollWidth'))
+
+
+def board_states(page):
+    """Yields (label) after putting the board in each state worth scanning: start form, fight with a mob selected."""
+    fresh_local(page)
+    open_board(page)
+    yield 'start form'
+    start_fight(page, encounter=ID['enc'])
+    rex = rec_named(page, 'Rex')
+    declare(page, 'A', '0', [rex['id']])
+    T(page, 'decl-roll').first.click()
+    wait_until(page, lambda: num(ntxt(T(page, 'decl-total'))) is not None, 4000)
+    yield 'fight, mob A selected, declared and rolled'
+    T(page, 'combat-reinforce').first.click()
+    yield 'reinforcements open'
+
+
+def t_a11y(page):
+    small, unlabeled = [], []
+    for label in board_states(page):
+        a11y_scan(page, label, small, unlabeled)
+    check('M3-AC6 N2 every visible control on the board is at least 44 px (checkboxes: their label)', not small, '; '.join(small[:25]))
+    check('M3-AC6 N2 every control on the board is labelled', not unlabeled, '; '.join(unlabeled[:25]))
+    check('M3-AC6 the combat-open button is at least 44 px', page.evaluate("""() => { const e = document.querySelector('[data-testid="combat-open"]');
+        if (!e) return false; const r = e.getBoundingClientRect(); return r.width >= 43.5 && r.height >= 43.5; }"""))
+    page.evaluate("""() => { const b = document.querySelector('[data-testid="combat-board"]');
+        const f = b && b.querySelector('button, select, input, a[href]'); if (f) f.focus(); }""")
+    page.keyboard.press('Tab')
+    f = page.evaluate("""() => { const e = document.activeElement; if (!e || e === document.body) return null;
+        const s = getComputedStyle(e); return {id: e.dataset.testid || e.tagName, o: s.outlineStyle, ow: s.outlineWidth, b: s.boxShadow}; }""")
+    check('M3-AC6 N2 keyboard focus on the board is visible', f is not None and ((f['o'] != 'none' and f['ow'] != '0px') or f['b'] != 'none'), f)
+    fonts = page.evaluate("""() => [...document.querySelectorAll('[data-testid="combat-board"] button, [data-testid="combat-round"]')]
+        .slice(0, 5).map(e => getComputedStyle(e).fontFamily)""")
+    check('M3-AC6 N3 the board uses the house type (Bungee or Barlow)', fonts and all(('Barlow' in x or 'Bungee' in x) for x in fonts), fonts)
+    end_fight(page)
+    close_board(page)
+
+
+AXE_PATHS = [ROOT + '/vendor/node_modules/axe-core/axe.min.js']
+AXE = next((x for x in AXE_PATHS if os.path.exists(x)), None)
+
+
+def run_axe(page):
+    if SERVED:
+        page.evaluate(open(AXE, encoding='utf-8').read())
+    else:
+        inject_axe(page, AXE)
+    return page.evaluate("""async () => { const r = await axe.run(document, {resultTypes: ['violations']});
+        return r.violations.filter(x => x.impact === 'serious' || x.impact === 'critical')
+          .map(x => `${x.id} (${x.impact}) x${x.nodes.length}: ${x.nodes.slice(0, 3).map(n => n.target.join(' ')).join(' | ')}`); }""")
+
+
+def t_themes(browser, vp):
+    if not check('M3-AC6 axe-core available (vendor/node_modules/axe-core)', AXE is not None, AXE_PATHS):
+        return
+    bgs = {}
+    for scheme in ('light', 'dark'):
+        ctx = new_ctx(browser, vp, scheme, tag=f'axe-{scheme}')
+        try:
+            p = ctx.new_page()
+            p.goto(URL)
+            wait_app(p)
+            for label in board_states(p):
+                v = run_axe(p)
+                check(f'M3-AC6 N2 axe: the board ({label}, {scheme}) has no serious or critical violations', not v, '; '.join(v)[:700])
+                p.screenshot(path=f'{SHOTS}/board-{re.sub(r"[^a-z]+", "-", label)}-{vp[0]}-{scheme}.png', full_page=True)
+                check(f'M3-AC6 N1 the board ({label}, {scheme}) has no sideways scroll', no_hscroll(p))
+            bgs[scheme] = p.evaluate("""() => getComputedStyle(document.querySelector('[data-testid="combat-board"]') || document.body).backgroundColor""")
+        finally:
+            ctx.close()
+    check('M3-AC6 N1 the board differs in light and dark mode', bgs.get('light') != bgs.get('dark'), bgs)
+
+
+# ------------------------------------------------------------------ M3-AC1 API store on table and staging (served mode)
+API_META_INIT = """(() => {
+  const add = () => {
+    if (document.querySelector('meta[name="dcc-library"][data-test-api]')) return true;
+    if (!document.head) return false;
+    const m = document.createElement('meta');
+    m.setAttribute('name', 'dcc-library'); m.setAttribute('content', 'api'); m.setAttribute('data-test-api', '1');
+    document.head.prepend(m); return true;
+  };
+  if (add()) return;
+  const o = new MutationObserver(() => { if (add()) o.disconnect(); });
+  o.observe(document, { childList: true, subtree: true });
+})();"""
+
+
+def t_api_store(browser, vp):
+    """M3-AC1: with <meta name="dcc-library" content="api"> the board reads the L-Routes, not this device's store."""
+    api_mon = rid('m_', 40)
+    rows = {'monsters': [{'id': api_mon, 'version': 1, 'value': validated('monsters', monster('Cog Hound')),
+                          'updated': '2026-12-11 09:00:00.000'}], 'encounters': []}
+    seen = []
+
+    def handle(route):
+        u = route.request.url
+        kind = re.sub(r'^.*/api/library/([a-z]+).*$', r'\1', u)
+        seen.append(u)
+        route.fulfill(status=200, content_type='application/json', headers={'cache-control': 'no-store'},
+                      body=json.dumps({'items': rows.get(kind, []), 'cursor': None}))
+    ctx = new_ctx(browser, vp, tag='api', init=API_META_INIT)
+    ctx.route(re.compile(r'/api/library/'), handle)
+    try:
+        p = ctx.new_page()
+        p.goto(URL)
+        wait_app(p)
+        import_codes(p, [CODES['1']])
+        seed_library(p)  # this device's store has other monsters: they must not be offered
+        p.reload()
+        wait_app(p)
+        open_board(p)
+        wait_until(p, lambda: shown(T(p, 'combat-start')), 5000)
+        mon = dict(options(T(p, 'combat-monster')))
+        check('M3-AC1 with the api meta the board asks the L-Routes (/api/library/monsters)', any('/api/library/monsters' in u for u in seen), seen)
+        check('M3-AC1 with the api meta the monsters come from the API store (Cog Hound), not this device', api_mon in mon
+              and ID['mob'] not in mon, mon)
+    finally:
+        ctx.close()
+
+
+# ------------------------------------------------------------------ M3-AC6 served page and M3-AC8 coverage
+def t_served_static(page):
+    srcs = page.evaluate('() => [...document.scripts].map(s => s.src ? new URL(s.src).pathname : "(inline)")')
+    check('M3-AC6 the tracker page has no inline script (CSP)', '(inline)' not in srcs, srcs)
+    served = register_served()
+    for src in BOARD_SRC:
+        check(f'M3-AC8 {src} is built into dist/site (a verbatim copy, so coverage maps to it)', src in served, served)
+        if src in served:
+            check(f'M3-AC8 the tracker page loads {served[src]}', served[src] in srcs, srcs)
+
+
+def coverage(files):
+    v8cov.snapshot_all()
+    served = register_served()
+    for src in files:
+        path = os.path.join(ROOT, src)
+        if src not in served or not os.path.exists(path):
+            check(f'M3-AC8 {src} exists and is served', False, [os.path.exists(path), served])
+            continue
+        text = open(path, encoding='utf-8').read()
+        code = set(v8cov.executable_lines(text))
+        hit_ = code & v8cov._covered.get(src, set())
+        pct = 100.0 * len(hit_) / len(code) if code else 100.0
+        print(f'# info: {src} {pct:.1f}% of {len(code)} lines', flush=True)
+        check(f'M3-AC8 {src}: page-script coverage {pct:.1f}% of {len(code)} lines is at least 80%', pct >= 80.0, sorted(code - hit_)[:40])
+
+
+# ------------------------------------------------------------------ party mode (wrangler dev, demo config)
+def free_port():
+    s = socket.socket()
+    s.bind(('127.0.0.1', 0))
+    p = s.getsockname()[1]
+    s.close()
+    return p
+
+
+class Server:
+    """wrangler dev with the demo config, as tests/e2e/party/test_party.py runs it (reading P11 there)."""
+
+    def __init__(self):
+        self.tmp = tempfile.mkdtemp(prefix='dcc-combat-')
+        self.port = int(os.environ.get('DCC_COMBAT_PORT') or free_port())
+        self.inspector = free_port()
+        self.base = f'http://localhost:{self.port}'
+        self.vars = os.path.join(self.tmp, '.dev.vars')
+        key = base64.urlsafe_b64encode(secrets.token_bytes(32)).decode().rstrip('=')
+        with open(self.vars, 'w') as f:
+            f.write(f'SESSION_KEY={key}\n')
+        os.chmod(self.vars, 0o600)
+        self.proc = None
+        self.log = open(REPORTS + '/combat-wrangler.log', 'w')
+
+    def start(self, timeout=90):
+        wr = os.path.join(ROOT, 'node_modules', '.bin', 'wrangler')
+        cmd = ([wr] if os.path.exists(wr) else ['npx', 'wrangler']) + [
+            'dev', '-c', 'wrangler/demo.json', '--local', '--port', str(self.port), '--local-upstream', f'localhost:{self.port}',
+            '--var', f'ORIGIN:{self.base}', '--persist-to', os.path.join(self.tmp, 'state'), '--env-file', self.vars,
+            '--inspector-port', str(self.inspector), '--show-interactive-dev-session=false']
+        env = {**os.environ, 'WRANGLER_SEND_METRICS': 'false', 'NO_COLOR': '1', 'CI': '1'}
+        self.proc = subprocess.Popen(cmd, cwd=ROOT, stdout=self.log, stderr=subprocess.STDOUT, env=env, start_new_session=True)
+        end = time.time() + timeout
+        while time.time() < end:
+            if self.proc.poll() is not None:
+                raise RuntimeError(f'wrangler dev exited with {self.proc.returncode} (see reports/combat-wrangler.log)')
+            try:
+                urllib.request.urlopen(self.base + '/favicon.svg', timeout=2)
+                return
+            except urllib.error.HTTPError:
+                return
+            except Exception:  # noqa: BLE001
+                time.sleep(0.3)
+        raise RuntimeError(f'wrangler dev did not answer on {self.base} within {timeout} s')
+
+    def cleanup(self):
+        if self.proc and self.proc.poll() is None:
+            try:
+                os.killpg(self.proc.pid, signal.SIGTERM)
+                self.proc.wait(timeout=15)
+            except Exception:  # noqa: BLE001
+                try:
+                    os.killpg(self.proc.pid, signal.SIGKILL)
+                except Exception:  # noqa: BLE001
+                    pass
+        if not os.environ.get('DCC_COMBAT_KEEP'):
+            shutil.rmtree(self.tmp, ignore_errors=True)
+
+
+def invite_of(p):
+    loc = T(p, 'link-invite')
+    if not loc.count():
+        return None
+    text = loc.first.evaluate("""(el) => { const out = []; const add = (v) => { if (v) out.push(String(v)); };
+        const each = (e) => { add(e.value); add(e.getAttribute && e.getAttribute('href')); add(e.textContent); };
+        each(el); el.querySelectorAll('input, textarea, a, output, code, span, div').forEach(each); return out.join('\\n'); }""")
+    m = re.search(r'https?://[^\s"\'<>#]+/p/[0-9a-f]{64}#join=[A-Za-z0-9_-]+', text or '')
+    return m.group(0) if m else None
+
+
+def party_synced(*pages, timeout=10):
+    def same():
+        vs = [p.evaluate('() => window.__dccParty ? window.__dccParty.version() : null') for p in pages]
+        return all(isinstance(v, int) for v in vs) and len(set(vs)) == 1
+    return wait_until(pages[0], same, timeout * 1000)
+
+
+def strip_mob(p, letter):
+    return p.locator(f'[data-testid="mob-strip"] [data-testid="strip-mob"][data-letter="{letter}"]')
+
+
+GEAR_LEAKS = [r'(?<![\d.])39(?!\d)', r'(?<![\d.])17(?!\d)', r'(?<![\d.])37(?!\d)', r'(?<![\d.])31(?!\d)', r'29\s*/\s*39', r'1d4\+1']
+
+
+def leaks(p):
+    """R6: Velvet Gear's hidden numbers in the player's page text or attribute values."""
+    text = p.evaluate('() => document.body.innerText')
+    attrs = p.evaluate("""() => [...document.querySelectorAll('*')].flatMap(e => [...e.attributes]
+        .filter(a => !['href', 'src', 'class', 'id', 'd', 'viewBox', 'transform', 'points'].includes(a.name)).map(a => a.value)).join('\\n')""")
+    found = [pat for pat in GEAR_LEAKS if re.search(pat, text)]
+    found += [f'attr {a}' for a in attrs.split('\n') if re.fullmatch(r'\s*(39|17|37|31)\s*', a) or re.search(GEAR_LEAKS[4], a)
+              or re.search(GEAR_LEAKS[5], a)]
+    return found
+
+
+def struck(loc):
+    return loc.first.evaluate("""(e) => [e, ...e.querySelectorAll('*')].some(x => getComputedStyle(x).textDecorationLine.includes('line-through'))
+        || !!e.querySelector('s, del') || e.matches('s, del') || !!e.closest('s, del')""")
+
+
+def t_party(pw, server):
+    base = server.base
+    browser = S['browser']
+    GM = new_ctx(browser, (1200, 900), tag='gm')
+    pA = GM.new_page()
+    pA.goto(base + '/tracker/')
+    T(pA, 'party-start').first.wait_for(timeout=15000)
+    T(pA, 'party-start').first.click()
+    pA.wait_for_url(re.compile(r'/p/[0-9a-f]{64}'), timeout=15000)
+    T(pA, 'party-links').first.wait_for(timeout=15000)
+    inv = invite_of(pA)
+    if not check('M3-AC7 party: the GM starts a live party and has the invite link', inv, pA.url):
+        raise RuntimeError('no party')
+    S['party_url'] = re.sub(r'#.*$', '', pA.url)
+    S['invite'] = inv
+    seed_library(pA)
+    pA.reload()
+    pA.locator('[data-testid="party-row"]').first.wait_for(timeout=15000)
+    PL = new_ctx(browser, (390, 800), tag='player')
+    S['GM'], S['PL'] = GM, PL
+    pB = PL.new_page()
+    pB.goto(inv)
+    pB.locator('[data-testid="party-row"]').first.wait_for(timeout=15000)
+    r = pB.locator('[data-testid="party-row"]').filter(has_text='Crawler Dana')
+    btn = r.locator('[data-testid="claim"]')
+    if not btn.count():
+        rid_ = r.first.get_attribute('data-id')
+        btn = pB.locator(f'[data-testid="claim"][data-id="{rid_}"]')
+    btn.first.click()
+    wait_until(pB, lambda: T(pB, 'claim').count() == 0, 10000)
+    party_synced(pA, pB)
+    dana = rec_named(pA, 'Dana')
+    check('M3-AC1 the GM in party mode has the Combat button', shown(T(pA, 'combat-open')))
+    check('M3-AC5 the player has no Combat button and no board', T(pB, 'combat-open').count() == 0 or not shown(T(pB, 'combat-open')))
+    check('M3-AC5 no mob strip while no fight runs', not shown(T(pB, 'mob-strip')))
+    open_board(pA)
+    if not check('M3-AC7 party: the GM starts a fight from the invented encounter (Velvet Gear A, Brass Drone B)',
+                 start_fight(pA, encounter=ID['party_enc']) and mob_row(pA, 'B').count() == 1,
+                 [ntxt(T(pA, 'combat-error')), ntxt(board(pA))[:400]]):
+        raise RuntimeError('no fight')
+    wait_until(pB, lambda: shown(T(pB, 'mob-strip')) and strip_mob(pB, 'B').count() == 1, 10000)
+    check('M3-AC5 the player sees the mob strip once the fight starts', shown(T(pB, 'mob-strip')))
+    a, b = strip_mob(pB, 'A'), strip_mob(pB, 'B')
+    check('M3-AC5 strip-mob A: letter, name and size as text (Velvet Gear, Large), band full',
+          'Velvet Gear' in ntxt(a) and 'Large' in ntxt(a) and a.first.get_attribute('data-band') == 'full',
+          [ntxt(a), a.first.get_attribute('data-band') if a.count() else None])
+    check('M3-AC5 strip-mob B: Brass Drone, Petite, band full', 'Brass Drone' in ntxt(b) and 'Petite' in ntxt(b)
+          and b.first.get_attribute('data-band') == 'full', ntxt(b))
+    check('M3-AC5 R6 no Velvet Gear slots, DR, Evade or dice on the player\'s page (fight started)', not leaks(pB), leaks(pB))
+    check('M3-AC1 the GM\'s board shows Velvet Gear\'s numbers (the GM sees everything)', health_of(pA, 'A') == '39/39 slots · 100%'
+          and num(ntxt(in_row(pA, 'A', 'mob-evade'))) == 37 and num(ntxt(in_row(pA, 'A', 'mob-dr'))) == 31, health_of(pA, 'A'))
+    pB.screenshot(path=f'{SHOTS}/player-strip-start.png', full_page=True)
+
+    # declare against Dana; the player sees it
+    declare(pA, 'A', '0', [dana['id']])
+    wait_until(pB, lambda: T(pB, 'strip-declared').count() > 0, 10000)
+    d = ntxt(T(pB, 'strip-declared'))
+    check('M3-AC5 the player sees the action declared against its crawler ("A: Grind · Evade vs 26 · Crushing · cone")',
+          d.startswith('A: Grind') and 'Evade vs 26' in d and 'Crushing' in d and 'cone' in d, d)
+    check('M3-AC5 R6 still no hidden mob numbers on the player\'s page (after the declaration)', not leaks(pB), leaks(pB))
+    # roll and apply to Dana
+    set_d = rec_named(pB, 'Dana')['state']['slotsLost']
+    T(pA, 'decl-roll').first.click()
+    wait_until(pA, lambda: num(ntxt(T(pA, 'decl-total'))) is not None, 8000)
+    total = num(ntxt(T(pA, 'decl-total')))
+    check('M3-AC4 party: the server rolls 1d4+1 (2..5)', total is not None and 2 <= total <= 5, ntxt(T(pA, 'decl-total')))
+    tg = [v for v, _ in options(T(pA, 'decl-target'))]
+    if dana['id'] in tg:
+        choose(T(pA, 'decl-target'), dana['id'])
+    T(pA, 'decl-hit').first.click()
+    if wait_until(pA, lambda: shown(T(pA, 'dmg-apply')), 800):
+        T(pA, 'dmg-apply').first.click()
+    ok = wait_until(pB, lambda: rec_named(pB, 'Dana')['state']['slotsLost'] > set_d, 10000)
+    check('M3-AC4 M3-AC7 party: the rolled damage reaches Dana on the player\'s device', ok,
+          (set_d, rec_named(pB, 'Dana')['state']['slotsLost']))
+    check('M3-AC5 R6 no hidden numbers on the player\'s page after the damage roll', not leaks(pB), leaks(pB))
+    party_synced(pA, pB)
+    # steps to 4; the player attacks
+    go_to_step(pA, 4)
+    check('M3-AC7 party: the GM reaches step 4 ("Go to Clean Up →")', step_now(pA) == 4 and 'Go to Clean Up' in ntxt(T(pA, 'combat-next')))
+    party_synced(pA, pB)
+    dmg = crawler_attack(pB, 'Dana', rng=False)
+    check('M3-AC7 party: the player\'s crawler hits (typed dice) and the damage is logged', isinstance(dmg, int) and dmg >= 0, dmg)
+    acts = rec_named(pB, 'Dana')['state'].get('actions')
+    check('M3-AC7 party: the attack spent one of Dana\'s actions (1 left)', acts == 1, acts)
+    party_synced(pA, pB)
+    select_mob(pA, 'A')
+    wait_until(pA, lambda: any(v.startswith(dana['id'] + '|') for v, _ in options(T(pA, 'hit-source'))), 8000)
+    opt = next(((v, t) for v, t in options(T(pA, 'hit-source')) if v.startswith(dana['id'] + '|')), None)
+    check('M3-AC3 party: the GM\'s hit-source lists Dana\'s damage entry ("Dana · … · total")',
+          opt and opt[1].startswith('Dana') and re.search(rf'\b{dmg}\s*$', opt[1] or ''), [opt, dmg])
+    if opt:
+        w = hit(pA, 'A', source=opt[0], mode='normal', apply=False)
+        check(f'M3-AC3 party: hit-working before applying "{dmg} {MINUS} 31 DR = 0 → 0 slots"',
+              re.search(rf'\b{dmg} {MINUS} 31 DR = 0 → 0 slots?', w), w)
+        T(pA, 'hit-apply').first.click()
+        wait_until(pA, lambda: opt[0] not in [v for v, _ in options(T(pA, 'hit-source'))], 8000)
+        check('M3-AC3 party: Dana\'s entry is applied once (no longer offered)', opt[0] not in [v for v, _ in options(T(pA, 'hit-source'))])
+        check('M3-AC3 party: Velvet Gear unhurt by a hit its DR soaks (39/39)', health_of(pA, 'A') == '39/39 slots · 100%', health_of(pA, 'A'))
+    w = hit(pA, 'A', source='', amount=201, mode='normal')
+    check(f'M3-AC3 party: typed 201 "201 {MINUS} 31 DR = 170 → 10 slots", Velvet Gear 29/39 slots · 74%',
+          re.search(rf'201 {MINUS} 31 DR = 170 → 10 slots', w) and health_of(pA, 'A') == '29/39 slots · 74%', [w, health_of(pA, 'A')])
+    wait_until(pB, lambda: strip_mob(pB, 'A').first.get_attribute('data-band') == 'high', 10000)
+    check('M3-AC5 the player\'s strip shows band high for Velvet Gear (29 of 39 left)', strip_mob(pB, 'A').first.get_attribute('data-band') == 'high',
+          strip_mob(pB, 'A').first.get_attribute('data-band'))
+    check('M3-AC5 R6 the player\'s page still has no Velvet Gear numbers (no "29/39")', not leaks(pB), leaks(pB))
+    # Clean Up
+    T(pA, 'combat-next').first.click()
+    wait_until(pA, lambda: step_now(pA) == 5, 8000)
+    ok = wait_until(pB, lambda: rec_named(pB, 'Dana')['state'].get('actions') == 2, 10000)
+    check('M3-AC7 party: Go to Clean Up resets Dana\'s actions (2), seen on the player\'s device', ok,
+          rec_named(pB, 'Dana')['state'].get('actions'))
+    check('M3-AC5 party: Clean Up clears the declarations on the player\'s strip', wait_until(pB, lambda: T(pB, 'strip-declared').count() == 0, 8000))
+    next_step(pA)
+    check('M3-AC7 party: Round 2, step 1', ntxt(T(pA, 'combat-round')) == 'Round 2' and step_now(pA) == 1)
+    # defeat
+    hit(pA, 'A', source='', amount=9999, mode='normal')
+    check('M3-AC3 party: Velvet Gear "Defeated round 2" on the GM board', health_of(pA, 'A') == 'Defeated round 2', health_of(pA, 'A'))
+    wait_until(pB, lambda: strip_mob(pB, 'A').first.get_attribute('data-band') == 'down', 10000)
+    check('M3-AC5 the player\'s strip shows Velvet Gear down', strip_mob(pB, 'A').first.get_attribute('data-band') == 'down')
+    check('M3-AC5 R7 a down mob is struck through on the strip', struck(strip_mob(pB, 'A')))
+    check('M3-AC5 the strip shows bands as text too ("down")', re.search(r'\bdown\b', ntxt(strip_mob(pB, 'A')), re.I), ntxt(strip_mob(pB, 'A')))
+    # a hostile reinforcement
+    T(pA, 'combat-reinforce').first.click()
+    choose(T(pA, 'combat-monster'), ID['hound'])
+    fill(T(pA, 'combat-count'), 1)
+    T(pA, 'combat-reinforce-btn').first.click()
+    wait_until(pB, lambda: strip_mob(pB, 'C').count() == 1, 10000)
+    check('M3-AC6 M3-AC5 a mob named with markup shows on the player\'s strip as text', HOSTILE in ntxt(strip_mob(pB, 'C')), ntxt(strip_mob(pB, 'C')))
+    check('M3-AC6 nothing injected on the player\'s page or the GM\'s board', injected(pB) == 0 and injected(pA) == 0, [injected(pB), injected(pA)])
+    pB.screenshot(path=f'{SHOTS}/player-strip-down.png', full_page=True)
+    pA.screenshot(path=f'{SHOTS}/gm-board-party.png', full_page=True)
+    # the player's strip: axe, both sizes and modes (new player devices; the strip shows to any player while a fight runs)
+    if AXE:
+        for vp in VIEWPORTS:
+            for scheme in ('light', 'dark'):
+                c = new_ctx(browser, vp, scheme, tag=f'axe-player-{vp[0]}-{scheme}')
+                try:
+                    p = c.new_page()
+                    p.goto(inv)
+                    T(p, 'mob-strip').first.wait_for(timeout=15000)
+                    v = run_axe(p)
+                    check(f'M3-AC6 N2 axe: the player\'s page with the mob strip ({vp[0]} {scheme}) has no serious or critical violations',
+                          not v, '; '.join(v)[:700])
+                    check(f'M3-AC6 N1 the player\'s page with the strip ({vp[0]} {scheme}) has no sideways scroll', no_hscroll(p))
+                    p.screenshot(path=f'{SHOTS}/player-strip-{vp[0]}-{scheme}.png', full_page=True)
+                finally:
+                    c.close()
+    # end
+    end_fight(pA)
+    check('M3-AC7 party: the GM ends the fight', shown(T(pA, 'combat-start')))
+    check('M3-AC5 the player\'s strip goes away when the fight ends', wait_until(pB, lambda: not shown(T(pB, 'mob-strip')), 10000))
+    ok = wait_until(pB, lambda: not any(r['state'].get('inCombat') for r in recs(pB)), 10000)
+    check('M3-AC7 party: combat is off for every crawler after the fight', ok)
+    close_board(pA)
+
+
+# ------------------------------------------------------------------ main
+def local_sections(browser, vp):
+    global VW
+    VW = str(vp[0])
+    ctx = new_ctx(browser, vp, tag='main')
+    page = ctx.new_page()
+    page.goto(URL)
+    try:
+        wait_app(page)
+    except Exception as e:  # noqa: BLE001
+        check('build: the tracker page loads', False, f'{URL}: {str(e).splitlines()[0]}')
+        ctx.close()
+        return False
+    if SERVED:
+        section('M3-AC6 served', t_served_static, page)
+    section('M3-AC1 empty', t_empty, page)
+    section('M3-AC1 form', t_start_form, page)
+    section('M3-AC7', t_round, page)
+    section('M3-AC1 surprise', t_surprise, page)
+    section('M3-AC6 hostile', t_hostile, page)
+    section('M3-AC6 N2', t_a11y, page)
+    ctx.close()
+    section('M3-AC6 axe', t_themes, browser, vp)
+    if SERVED and vp[0] == 1200:
+        section('M3-AC1 api', t_api_store, browser, vp)
+    return True
+
+
+def main():
+    global URL, ORIGIN, VW
+    mode = 'party (wrangler dev)' if PARTY else (f'served {URL}' if SERVED else f'file {PAGE}')
+    print(f'# test_combat.py {mode}', flush=True)
+    if SERVED:
+        v8cov.reset()
+    server = None
+    if PARTY:
+        if not check('M3 dist/site is built (node build.mjs)', os.path.isfile(SITE + '/tracker/index.html'), SITE):
+            return finish()
+        server = Server()
+        atexit.register(server.cleanup)
+        try:
+            server.start()
+        except Exception as e:  # noqa: BLE001
+            check('M3 wrangler dev starts with the demo config', False, e)
+            return finish()
+        URL, ORIGIN = server.base + '/tracker/', server.base
+    elif not SERVED and not os.path.exists(PAGE):
+        check('build: tracker page exists (node build.mjs)', False, PAGE)
+        return finish()
+    try:
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch()
+            S['browser'] = browser
+            ok = True
+            for vp in VIEWPORTS:
+                if ok:
+                    ok = local_sections(browser, vp)
+            VW = ''
+            if ok and PARTY:
+                section('M3-AC5 M3-AC7 party', t_party, pw, server)
+            browser.close()
+        check('M3 N8 zero console errors across the run', not ERRORS, '\n'.join(ERRORS[:20]))
+        if SERVED:
+            check('M3-AC6 zero securitypolicyviolation events across the run (E1 CSP, Trusted Types)', not CSP_VIOLATIONS, CSP_VIOLATIONS[:10])
+            check('M3 F1-AC4 nothing requested from another origin', not OUTSIDE, sorted(set(OUTSIDE))[:10])
+            section('M3-AC8', coverage, BOARD_SRC if PARTY else BOARD_SRC[:1])
+    finally:
+        if server:
+            server.cleanup()
+    return finish()
+
+
+def finish():
+    os.makedirs(REPORTS, exist_ok=True)
+    mode = 'party' if PARTY else ('served' if SERVED else 'file')
+    with open(f'{REPORTS}/test_combat{"" if mode == "file" else "-" + mode}.json', 'w') as f:
+        json.dump({'suite': 'test_combat', 'mode': mode, 'page': URL, 'passed': passed, 'failed': failed}, f, indent=1)
+    print(f'\n{len(passed)} passed, {len(failed)} failed', flush=True)
+    sys.exit(1 if failed else 0)
+
+
+if __name__ == '__main__':
+    main()
