@@ -61,6 +61,13 @@ jobs:
         working-directory: vendor
       - run: node build.mjs
       - run: node scripts/check-content.mjs dist
+      # Spec workstream L: D1 migrations (migrations/) go to dcc-staging before the Worker that uses them.
+      # Wrangler records applied ones in d1_migrations, so a deploy with nothing new changes nothing.
+      - name: Apply D1 migrations to dcc-staging
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx wrangler d1 migrations apply dcc-staging --remote -c wrangler/staging.json
       - name: Deploy dcc-staging
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}

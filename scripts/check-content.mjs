@@ -15,7 +15,7 @@ const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const TEXT_EXT = new Set(
   (
     '.js .mjs .cjs .jsx .ts .tsx .mts .cts .html .htm .css .json .jsonc .json5 .toml .xml .md .py .sh .txt .csv' +
-    ' .yml .yaml .svg .webmanifest'
+    ' .yml .yaml .svg .webmanifest .sql'
   ).split(' '),
 );
 

@@ -12,14 +12,37 @@
 //            site-wide budgets; the HMAC creation and lockout keys) (tests/workers/budgets/**).
 // - meter:   SITE=demo, APP=demo, low rowsWritten only (review-F4 decisions 3 and 8: what Usage counts; the busy
 //            flag on a daily-limit error and across a Party's eviction) (tests/workers/meter/**).
+// - library: the L1 library store (SPEC "Workstream L", L1-AC10, AC11): no Worker under test, a local D1 binding DB
+//            with migrations/ applied by tests/workers/library/setup.mjs (tests/workers/library/**). The migrations
+//            are read here, in Node, with readD1Migrations and handed to the runtime as the TEST_MIGRATIONS binding.
 // The Access key set is served by a stub of the runtime's fetch inside the tests (tests/workers/access.mjs).
 import { defineConfig } from 'vitest/config';
-import { cloudflareTest } from '@cloudflare/vitest-plugin';
+import { existsSync } from 'node:fs';
+import { cloudflareTest, readD1Migrations } from '@cloudflare/vitest-plugin';
 
 const project = (name, configPath, include) => ({
   plugins: [cloudflareTest({ wrangler: { configPath } })],
   test: { name, include, testTimeout: 30000, hookTimeout: 30000 },
 });
+
+// Until migrations/ exists the library project still starts, with no migrations, and its tests fail on their own.
+const libraryProject = {
+  plugins: [
+    cloudflareTest(async () => ({
+      wrangler: { configPath: './tests/workers/library/wrangler.test.json' },
+      miniflare: {
+        bindings: { TEST_MIGRATIONS: existsSync('./migrations') ? await readD1Migrations('./migrations') : [] },
+      },
+    })),
+  ],
+  test: {
+    name: 'library',
+    include: ['tests/workers/library/**/*.test.mjs'],
+    setupFiles: ['./tests/workers/library/setup.mjs'],
+    testTimeout: 30000,
+    hookTimeout: 30000,
+  },
+};
 
 export default defineConfig({
   test: {
@@ -30,10 +53,11 @@ export default defineConfig({
       project('usage', './tests/workers/usage/wrangler.test.json', ['tests/workers/usage/**/*.test.mjs']),
       project('budgets', './tests/workers/budgets/wrangler.test.json', ['tests/workers/budgets/**/*.test.mjs']),
       project('meter', './tests/workers/meter/wrangler.test.json', ['tests/workers/meter/**/*.test.mjs']),
+      libraryProject,
     ],
     coverage: {
       provider: 'istanbul',
-      include: ['src/worker/**/*.js'],
+      include: ['src/worker/**/*.js', 'src/library/**/*.js'],
       reporter: ['text', 'lcov', 'json-summary'],
       reportsDirectory: 'coverage/workers',
       thresholds: {
@@ -42,6 +66,8 @@ export default defineConfig({
         'src/worker/party/object.js': { lines: 90, branches: 90, functions: 90, statements: 90 },
         'src/worker/index.js': { lines: 95, branches: 95, functions: 95, statements: 95 },
         'src/worker/usage.js': { lines: 90, branches: 90, functions: 90, statements: 90 },
+        // SPEC "L coverage and tests" (L1-AC12): the library store 90%, tested by tests/workers/library/**.
+        'src/library/store.js': { lines: 90, branches: 90, functions: 90, statements: 90 },
       },
     },
   },
