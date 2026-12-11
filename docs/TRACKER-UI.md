@@ -374,6 +374,24 @@ Party view (`view-party`) additions:
 `party-row` keeps its meaning (tap selects the crawler). In party mode each row sits in a `party-item` wrapper with
 the row button and, for a player with no crawler, its `claim` button beside it (a button never contains another).
 
+### Join screen (H5, spec H5 and H2-AC6; demo and table)
+
+Written before the join UI. A player who owns no crawler (after trading an invite link, or on the table after opening
+a party it was added to) sees the join screen at the top of `view-party`, on both apps. It goes away as soon as the
+player owns a crawler (claimed, imported, or assigned by the GM on the table). The GM never sees it.
+
+| testid | What |
+|---|---|
+| `join-screen` | the join card (a `section`, heading `Join the party`). Shown only to a player who owns no crawler, while the party view is open |
+| `join-claim` (many) | one per unclaimed crawler, `data-id` = crawler id, text `This is me: <name>`. Sends `claim`, as `claim` does. None when every crawler is claimed (the card then says so) |
+| `join-import` | textarea for **one** `DCC5.` (builder) or `DCT1.` (tracker export) code: the player's own crawler |
+| `join-import-go` | `Bring my crawler`: checks the code on the page (size, prefix, damage, exactly one code), then sends `import` with that one code. The crawler joins the party as the player's own; the page opens its Status. A builder code whose weapon needs damage shows the `cw-prompt` first, as the GM's import does. `disabled` while an import runs and while not Live |
+| `join-msg` | the result line under the box, `data-kind="error"` (role=alert): an empty box, more than one code, a code that is too long, old, damaged or not a crawler code (nothing is sent), or the server's refusal (`forbidden`: `You already have a crawler in this party`; nothing changed) |
+
+Nothing typed in `join-import` is stored on the device. On the table, a member the GM assigned a crawler to opens
+`/p/<id>` with that crawler selected (its `party-row` has `aria-current="true"`; no link, no code), and a player on
+the join screen whom the GM assigns a crawler has it selected the same way.
+
 ### Test hook (party mode)
 
 `window.__dccParty` (present in party mode only; `window.__dccTracker` keeps working in both modes, `setRng` has no
