@@ -1126,7 +1126,9 @@ export class Party {
     const logs = Object.create(null);
     const undo = Object.create(null);
     this.seqs = new Map();
-    const cids = [op.cid, op.replace, op.to].concat(Array.isArray(op.cids) ? op.cids : []);
+    // floorSet (spec H8) changes every crawler, so it loads every crawler's log and undo
+    const every = op.type === 'floorSet' ? crawlers.map((c) => c.rec.id) : [];
+    const cids = [op.cid, op.replace, op.to].concat(Array.isArray(op.cids) ? op.cids : [], every);
     for (let k = 0; k < cids.length; k++) {
       const cid = cids[k];
       if (cid in logs || !crawlers.some((c) => c.rec.id === cid)) continue;

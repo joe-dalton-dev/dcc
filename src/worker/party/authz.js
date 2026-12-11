@@ -2,7 +2,7 @@
 // the Worker-checked session, never from the op) and the party state (DCCActions' shape: crawlers [{ rec, ver,
 // owner }], owner = the claiming seat or ''), and changes nothing.
 //   Crawler ops: the GM on any crawler; a player only on the crawler its seat owns.
-//   remove, release, rename, lootRoll, levelUp: the GM. claim: a player who owns no crawler, only an unclaimed crawler.
+//   remove, release, rename, lootRoll, levelUp, floorSet (spec H8): the GM. claim: a player who owns no crawler, only an unclaimed crawler.
 //   popAward, popLoss (spec P5): crawler ops, but the GM's alone.
 //   import: the GM; or a player who owns no crawler, with exactly one code and no `replace` (spec H2-AC6, both apps):
 //   that crawler becomes the player's own (the Party object sets its owner).
@@ -55,7 +55,7 @@ const CRAWLER_OPS = new Set([
 const GM_CRAWLER_OPS = new Set(['popAward', 'popLoss']);
 // lootRoll names a crawler but, like levelUp, is the GM's alone (spec K decisions: loot rolls and levels). import is
 // not here: a player may import one crawler of their own (H2-AC6), handled below.
-const GM_OPS = new Set(['remove', 'release', 'rename', 'lootRoll', 'levelUp']);
+const GM_OPS = new Set(['remove', 'release', 'rename', 'lootRoll', 'levelUp', 'floorSet']);
 const ROLES = new Set(['gm', 'player']);
 
 const refuse = (code) => ({ ok: false, code });

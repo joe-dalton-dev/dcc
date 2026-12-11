@@ -126,6 +126,8 @@ const OP = z.discriminatedUnion('type', [
     adjust: int(-15, 15).optional(),
     d2: bool.optional(),
   }),
+  // The party Floor (spec H8-AC1): the GM sets every crawler's Floor, the per-crawler edit's range
+  partyOp('floorSet', { floor: int(1, 99) }),
   partyOp('import', { codes: z.array(code).min(1).max(4), replace: id.optional() }),
   partyOp('remove', { cid: id }),
   partyOp('release', { cid: id }),
