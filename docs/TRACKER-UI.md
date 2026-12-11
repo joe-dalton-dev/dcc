@@ -502,6 +502,25 @@ page asks `GET /api/parties/<id>/me`: 200 opens the board with that role; 401 or
 | `member-msg` | result line for add and remove |
 | `assign` (many) | table only: one `select` per crawler, `data-id` = crawler id, options the members' emails and `Nobody`; changing it sends op `assign` `{ cid, email }` (`''` unassigns) |
 
+### Panel `floor` (GM, both apps; spec H8)
+
+Sets the Floor for the whole party in one step (op `floorSet { floor }`, GM only, 1–99). The per-crawler Floor
+stepper in the tracker's Edit tab stays as it is (H8-AC3).
+
+| testid | What |
+|---|---|
+| `floor` | the panel's container |
+| `floor-now` | the party's current Floor: `Floor N` when every crawler is on N; when they differ, the Floor most crawlers are on (ties: the lower) with `mixed, N–M` (the range); `No crawlers yet` for an empty party |
+| `floor-minus` | lowers `floor-value` by 1 (`disabled` at 1) |
+| `floor-value` | number box (1–99): the Floor to set. Starts at the current Floor and follows it while untouched; a value typed or stepped is kept until Set or until it matches the party again |
+| `floor-plus` | raises `floor-value` by 1 (`disabled` at 99) |
+| `floor-set` | sends `floorSet` with `floor-value`. `disabled` while sending, when the party has no crawlers, when the value is not 1–99, or when every crawler is already on that Floor |
+| `floor-msg` | result line: `Party moved to Floor N` (`data-kind="ok"`) or the refusal's reason (`data-kind="error"`) |
+
+The op sets `state.floor` on every crawler, writes one log entry per crawler (`kind` `edit`, `field` `floor`, `was`,
+`new`; shown in the log and feed as `Floor 1 → 3`) and is one undo step on each crawler. Difficulty, the `pop` panel
+(from Floor 2) and the roster cards follow live on every device, from the same event.
+
 ### Board panels `feed` and `pop` (GM, both apps; Phase 4a on the board, integrator)
 
 Thin adapters (`src/board/panels/feed.js`, `src/board/panels/pop.js`) around 4a's panels `DCCPanels.feed` and

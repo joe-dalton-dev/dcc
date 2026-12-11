@@ -57,6 +57,8 @@ var DCCActions = (function () {
     'advance',
     'lootRoll',
     'levelUp',
+    // The party Floor (SPEC H8): the GM sets every crawler's Floor in one step
+    'floorSet',
   ];
   // Caps (SPEC F "Caps"): crawlers per party, codes per import, log entries and undo steps per crawler
   var CAPS = { crawlers: 12, codes: 4, log: 50, undo: 20 };
@@ -1287,6 +1289,42 @@ var DCCActions = (function () {
     x.s.name = n;
   }
 
+  // The party Floor (SPEC H8-AC1, GM only, checked here as well as by authorize): every crawler's state.floor in one
+  // op, one log entry per crawler (kind 'edit', field 'floor', was and new) and one undo step on each crawler that
+  // moved. A crawler already on that Floor keeps its record, ver and undo stack; it still gets its entry.
+  function floorSet(x, op) {
+    gmOnly(x);
+    var v = op.floor;
+    check(isInt(v, 1, 99));
+    x.result.floor = v;
+    x.s.crawlers.slice().forEach(function (c) {
+      var y = openOther(x, c.rec.id),
+        was = y.r.state.floor;
+      y.r.state.floor = v;
+      y.label = 'Floor ' + was + ' → ' + v;
+      addEntry(y, {
+        who: y.r.identity.name,
+        what: 'Floor',
+        kind: 'edit',
+        field: 'floor',
+        was: was,
+        new: v,
+        mode: '',
+        dice: [],
+        kept: null,
+        first: null,
+        firstKept: null,
+        terms: 'Floor ' + was + ' → ' + v,
+        total: v,
+        degree: '',
+        typed: false,
+        reroll: false,
+        mod: 0,
+      });
+      closeCrawler(y);
+    });
+  }
+
   var CRAWLER = {
     roll: roll,
     degree: degree,
@@ -1358,7 +1396,15 @@ var DCCActions = (function () {
   ].forEach(function (t) {
     CRAWLER[t] = kit;
   });
-  var PARTY = { import: importOp, remove: remove, release: release, claim: claim, rename: rename, levelUp: kit };
+  var PARTY = {
+    import: importOp,
+    remove: remove,
+    release: release,
+    claim: claim,
+    rename: rename,
+    levelUp: kit,
+    floorSet: floorSet,
+  };
 
   /** Apply one op. Returns { state, changed: [cid], log: [entry], result } or throws Error(code) with no change. */
   function applyOp(state, op, ctx) {
