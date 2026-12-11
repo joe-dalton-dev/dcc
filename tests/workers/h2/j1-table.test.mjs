@@ -11,12 +11,12 @@
 import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from 'vitest';
 import { req } from '../access.mjs';
 import { ORIGIN, call, deleteParty, exchange, fresh, jwtFor, me, newParty, partyMe, q, useAccess, env } from './h2.mjs';
-import { CODE_RE, body, captureConsole, codeSuite, compact, unknownCode } from '../j1-shared.mjs';
+import { CODE_RE, body, captureConsole, codeSuite, compact, restoreConsole, unknownCode } from '../j1-shared.mjs';
 
 let n = 0;
 beforeAll(() => useAccess('kid-j1-table'));
 afterAll(() => vi.restoreAllMocks());
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => restoreConsole());
 
 const A = {
   app: 'table',

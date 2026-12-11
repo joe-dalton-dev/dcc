@@ -216,7 +216,7 @@ describe('H1 table.js routes in the runtime', () => {
       headers: { Origin: ORIGIN, 'Content-Type': 'application/json' },
     });
     expect(empty.status, empty.text).toBe(201);
-    expect(Object.keys(empty.json).sort()).toEqual(['inviteSecret', 'partyId']);
+    expect(Object.keys(empty.json).sort()).toEqual(['inviteSecret', 'partyCode', 'partyId']);
   });
 
   test('Table API: wrong methods are 405, a bad create body 400, an unknown /api/ path 404', async () => {

@@ -309,9 +309,12 @@ test('F3-AC16 the runbook documents the admin delete command and how it reaches 
 // holding, no Durable Objects). The H1 configs are checked in tests/unit/h1-config.test.mjs; what F3 needs of them
 // stays: PARTY is class Party on the site's own script, and SESSION_KEY is never a var.
 for (const site of ['staging', 'table']) {
-  test(`F3 H1-AC1 ${site} binds PARTY (class Party, no script_name) and has no SESSION_KEY var`, () => {
+  test(`F3 H1-AC1 ${site} binds PARTY (class Party) and CODES (class Codes), no script_name and has no SESSION_KEY var`, () => {
     const cfg = JSON.parse(readFileSync(path.join(ROOT, `wrangler/${site}.json`), 'utf8'));
-    assert.deepEqual(cfg.durable_objects && cfg.durable_objects.bindings, [{ name: 'PARTY', class_name: 'Party' }]);
+    assert.deepEqual(cfg.durable_objects && cfg.durable_objects.bindings, [
+      { name: 'PARTY', class_name: 'Party' },
+      { name: 'CODES', class_name: 'Codes' },
+    ]);
     assert.equal(cfg.vars.SESSION_KEY, undefined, 'SESSION_KEY is never a var');
   });
 }

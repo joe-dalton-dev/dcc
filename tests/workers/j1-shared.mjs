@@ -40,10 +40,18 @@ export const unknownCode = () => {
 export const body = (code) => JSON.stringify({ code });
 
 /** Console capture for the "never logged" checks. Returns { lines, stop }. */
+const spies = [];
+/** Restores the console spies of captureConsole only (not other mocks, such as an Access key stub of fetch). */
+export function restoreConsole() {
+  for (const s of spies.splice(0)) s.mockRestore();
+}
+
 export function captureConsole(vi) {
   const lines = [];
   for (const m of ['log', 'info', 'warn', 'error', 'debug', 'trace', 'dir', 'table']) {
-    vi.spyOn(console, m).mockImplementation((...args) => {
+    const spy = vi.spyOn(console, m);
+    spies.push(spy);
+    spy.mockImplementation((...args) => {
       lines.push(
         args
           .map((a) => {
@@ -324,7 +332,7 @@ export function codeSuite({ A, describe, test, vi, afterEach }) {
   });
 
   describe(`J1-AC6 the code is never logged or put in a URL (${A.app})`, () => {
-    afterEach(() => vi.restoreAllMocks());
+    afterEach(() => restoreConsole());
 
     test('J1-AC6 no console line from create, read, reset, join, miss and delete holds a code (either form)', async () => {
       const cap = captureConsole(vi);
@@ -357,7 +365,7 @@ export function codeSuite({ A, describe, test, vi, afterEach }) {
         const j = await A.join(null, A.client(), { method: 'GET', path });
         expect([404, 405, 200], path).toContain(j.status);
         if (j.status === 200) expect(j.text).not.toContain(compact(p.partyCode));
-        expect(j.json && j.json.partyId, path).toBeUndefined();
+        expect(j.json?.partyId, path).toBeUndefined();
       }
     });
   });

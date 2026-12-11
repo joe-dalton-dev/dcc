@@ -165,14 +165,18 @@ test('E4-AC3 (F4) the demo binds only its own PARTY (Party) and USAGE (Usage), w
     bindings: [
       { name: 'PARTY', class_name: 'Party' },
       { name: 'USAGE', class_name: 'Usage' },
+      { name: 'CODES', class_name: 'Codes' },
     ],
   });
   const scripts = [...walk(conf('demo'))].filter(([p]) => p[p.length - 1] === 'script_name').map(([p]) => p.join('.'));
   assert.deepEqual(scripts, [], "no script_name anywhere (another Worker's objects)");
 });
 
-test('E4-AC3 (F4) the demo has migration v1 with new_sqlite_classes [Party, Usage]', () => {
-  assert.deepEqual(conf('demo').migrations, [{ tag: 'v1', new_sqlite_classes: ['Party', 'Usage'] }]);
+test('E4-AC3 (F4) the demo has migrations v1 [Party, Usage] then v2 [Codes] (J)', () => {
+  assert.deepEqual(conf('demo').migrations, [
+    { tag: 'v1', new_sqlite_classes: ['Party', 'Usage'] },
+    { tag: 'v2', new_sqlite_classes: ['Codes'] },
+  ]);
 });
 
 // H1-AC1 (Phase 3) supersedes "the table still has none": table and staging now bind their own PARTY (class Party)

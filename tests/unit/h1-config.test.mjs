@@ -59,9 +59,13 @@ const DEMO = {
     bindings: [
       { name: 'PARTY', class_name: 'Party' },
       { name: 'USAGE', class_name: 'Usage' },
+      { name: 'CODES', class_name: 'Codes' },
     ],
   },
-  migrations: [{ tag: 'v1', new_sqlite_classes: ['Party', 'Usage'] }],
+  migrations: [
+    { tag: 'v1', new_sqlite_classes: ['Party', 'Usage'] },
+    { tag: 'v2', new_sqlite_classes: ['Codes'] },
+  ],
   triggers: { crons: ['* * * * *'] },
   observability: { enabled: true, logs: { enabled: true, invocation_logs: false } },
 };
@@ -87,8 +91,13 @@ for (const site of ['table', 'staging']) {
     assert.equal(conf(site).vars?.ORIGIN, ORIGIN[site]);
   });
 
-  test(`H1-AC1 wrangler/${site}.json durable_objects.bindings is exactly [{ PARTY, class Party }]`, () => {
-    assert.deepEqual(conf(site).durable_objects, { bindings: [{ name: 'PARTY', class_name: 'Party' }] });
+  test(`H1-AC1 wrangler/${site}.json durable_objects.bindings is exactly [{ PARTY, class Party }, { CODES, class Codes }]`, () => {
+    assert.deepEqual(conf(site).durable_objects, {
+      bindings: [
+        { name: 'PARTY', class_name: 'Party' },
+        { name: 'CODES', class_name: 'Codes' },
+      ],
+    });
   });
 
   test(`H1-AC1 wrangler/${site}.json binds no other Worker's objects (no script_name anywhere)`, () => {
@@ -135,8 +144,11 @@ for (const site of ['table', 'staging']) {
   });
 }
 
-test('H1-AC1 wrangler/table.json migrations is exactly [{ tag v1, new_sqlite_classes [Party] }]', () => {
-  assert.deepEqual(conf('table').migrations, [{ tag: 'v1', new_sqlite_classes: ['Party'] }]);
+test('H1-AC1 wrangler/table.json migrations is exactly v1 [Party] then v2 [Codes] (J)', () => {
+  assert.deepEqual(conf('table').migrations, [
+    { tag: 'v1', new_sqlite_classes: ['Party'] },
+    { tag: 'v2', new_sqlite_classes: ['Codes'] },
+  ]);
 });
 
 // lead decision 11 Dec: staging drops its USAGE binding WITHOUT a deleted_classes migration. The shared Worker code
