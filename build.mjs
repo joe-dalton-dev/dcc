@@ -4,6 +4,9 @@
 //     index.html, holding.html, maintenance.html, busy.html, site.css, favicon.svg, fonts/   copied from src/site/
 //     builder/  index.html builder.js builder.css pdf.css                          copied from src/builder/
 //     tracker/  index.html local.js party.js tracker.js tracker.css                   copied from src/tracker/
+//     board/    index.html board.js page.js board.css, panels/<id>.js                from src/board/ (spec H4): the
+//               panels listed in src/board/panels.json, in that order, get their <script> tags in index.html at the
+//               <!-- dcc:panels --> marker (the only file the build changes)
 //     js/dcc-rules.js   the shared rules modules joined, unchanged and in order (RULES_MODULES)
 //     js/dom.js         src/shared/dom.js
 //     vendor/           the PDF libraries, byte for byte from vendor/node_modules (pinned by vendor/package-lock.json)
@@ -31,7 +34,10 @@ const RULES_GLOBALS = ['DCCRules', 'DCCPlay', 'DCCSamples', 'DCCActions'];
 const PAGES = {
   builder: ['index.html', 'builder.js', 'builder.css', 'pdf.css'],
   tracker: ['index.html', 'local.js', 'party.js', 'tracker.js', 'tracker.css'],
+  board: ['index.html', 'board.js', 'page.js', 'board.css'],
 };
+// Pages with no single-file test copy (they need the party server)
+const SERVED_ONLY = new Set(['board']);
 
 // Self-hosted PDF libraries: served path -> file in vendor/node_modules (byte-identical copies)
 const VENDOR = {
@@ -125,6 +131,32 @@ for (const [page, files] of Object.entries(PAGES)) {
   }
 }
 
+// board/panels/: the DM board's panels (spec H4, "Interfaces"), in src/board/panels.json's order
+{
+  const PANEL_ID = /^[a-z][a-z0-9-]{1,30}$/;
+  const MARKER = '    <!-- dcc:panels -->\n';
+  let ids;
+  try {
+    ids = JSON.parse(read(join(ROOT, 'src/board/panels.json')));
+  } catch (e) {
+    fail('src/board/panels.json is not JSON');
+  }
+  if (!Array.isArray(ids) || ids.some((id) => typeof id !== 'string' || !PANEL_ID.test(id)))
+    fail('src/board/panels.json must be a list of panel ids (^[a-z][a-z0-9-]{1,30}$)');
+  if (new Set(ids).size !== ids.length) fail('src/board/panels.json lists a panel twice');
+  mkdirSync(join(SITE, 'board/panels'), { recursive: true });
+  for (const id of ids) {
+    const src = join(ROOT, 'src/board/panels', id + '.js');
+    checkInlineable(rel(src), read(src), 'script');
+    copyFileSync(src, join(SITE, 'board/panels', id + '.js'));
+    count++;
+  }
+  const page = join(SITE, 'board/index.html');
+  const parts = readFileSync(page, 'utf8').split(MARKER);
+  if (parts.length !== 2) fail('src/board/index.html must hold the <!-- dcc:panels --> marker line exactly once');
+  writeFileSync(page, parts.join(ids.map((id) => `    <script src="/board/panels/${id}.js"></script>\n`).join('')));
+}
+
 // js/: the rules modules joined unchanged, and the DOM module
 const modules = RULES_MODULES.map((f) => {
   const text = read(join(ROOT, f));
@@ -200,7 +232,7 @@ function inline(html, find, text) {
   return parts.join(text);
 }
 
-for (const page of Object.keys(PAGES)) {
+for (const page of Object.keys(PAGES).filter((p) => !SERVED_ONLY.has(p))) {
   let html = readFileSync(join(SITE, page, 'index.html'), 'utf8');
   html = inline(html, '<link rel="icon" href="/favicon.svg" type="image/svg+xml">\n', '');
   for (const m of [...html.matchAll(/<link rel="stylesheet" href="([^"]+)">/g)]) {

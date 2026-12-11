@@ -1,0 +1,155 @@
+/* The DM board (spec H4; docs/TRACKER-UI.md "DM board"). Loaded after /tracker/tracker.css, whose colours, type,
+   buttons and cards it uses: black, gold and red, Bungee and Barlow, light and dark, 44 px targets. */
+body.board-page {
+  padding-bottom: 40px;
+}
+.board-page main {
+  max-width: 1680px;
+  display: grid;
+  gap: 14px;
+}
+.board-page .top .in {
+  max-width: 1680px;
+}
+.hlink {
+  color: #fff;
+  font-weight: 700;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  text-underline-offset: 3px;
+}
+.bgrid {
+  display: grid;
+  gap: 14px;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+}
+@media (min-width: 900px) {
+  .bgrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 18px;
+  }
+}
+@media (min-width: 1400px) {
+  .bgrid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+.bp {
+  border: 2px solid var(--ink);
+  border-radius: 14px;
+  background: var(--bg);
+  overflow: hidden;
+  display: grid;
+}
+.bp-h {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 6px 8px 6px 12px;
+  background: var(--blk);
+  color: var(--gold);
+  border-bottom: 3px solid var(--gold);
+}
+.bp-h h2 {
+  font-size: 16px;
+  overflow-wrap: anywhere;
+}
+.bp-tools {
+  display: flex;
+  gap: 6px;
+}
+.bp-btn {
+  background: transparent;
+  color: var(--gold);
+  border-color: var(--gold);
+  padding: 6px 10px;
+}
+.bp-b {
+  padding: 12px;
+  display: grid;
+  gap: 12px;
+}
+.bp-b[hidden] {
+  display: none;
+}
+
+/* roster */
+.rgrid {
+  display: grid;
+  gap: 10px;
+}
+.rcard {
+  border: 2px solid var(--line);
+  border-radius: 12px;
+  background: var(--pan);
+  padding: 10px;
+  display: grid;
+  gap: 8px;
+}
+.rcard.dying {
+  border-color: var(--red);
+}
+.rc-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.rc-top b {
+  font-family: Bungee, Impact, sans-serif;
+  font-weight: 400;
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+.rhb {
+  display: grid;
+  grid-template-columns: repeat(10, minmax(0, 1fr));
+  gap: 2px;
+}
+.rhb span {
+  height: 14px;
+  border: 1.5px solid var(--ink);
+  border-radius: 3px;
+}
+.rhb.green span.on {
+  background: var(--grn);
+}
+.rhb.yellow span.on {
+  background: var(--yel);
+}
+.rhb.red span.on {
+  background: var(--hred);
+}
+.rhb span.off {
+  border-style: dashed;
+  border-color: var(--line);
+}
+.rc-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  font-size: 14px;
+}
+.rc-act {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 6px;
+}
+.rc-act .row {
+  grid-column: 1 / -1;
+}
+.rc-act .inp {
+  width: 100%;
+}
+.board-page code.lnk {
+  word-break: break-all;
+}
+.rc-act a.btn {
+  color: inherit;
+  text-decoration: none;
+}

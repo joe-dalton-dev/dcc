@@ -26,6 +26,10 @@ let rng = Math.random;
 // Party mode (spec F4): the page at /p/<partyId> runs on the party server's state; anything else is this-device mode.
 // "Start a live party" switches this page to party mode in place (review-F4 decision 6), so `pm` can be set later.
 const PARTY_PATH = /^\/p\/([0-9a-f]{64})$/.exec(location.pathname);
+function wantedCrawler() {
+  const v = new URLSearchParams(location.search).get('crawler');
+  return v && /^[A-Za-z0-9_-]{1,64}$/.test(v) ? v : null;
+}
 const newPm = (id) => ({
   id,
   store: null,
@@ -39,6 +43,7 @@ const newPm = (id) => ({
   busyLinks: false,
   final: null, // signed-out | missing | busy | error, once a full-page notice shows
   why: '',
+  want: wantedCrawler(), // ?crawler=<cid>: the crawler to open on first (spec H4-AC6)
 });
 let pm = PARTY_PATH ? newPm(PARTY_PATH[1]) : null;
 const INVITE_KEY = 'dccParty.v1.invite.';
@@ -2411,6 +2416,14 @@ function syncParty() {
     ui.cur = null;
     res = null;
     sheet = null;
+  }
+  // /p/<id>?crawler=<cid> (the DM board's roster-open, spec H4-AC6): open on that crawler's Status, once
+  if (pm.want && recs.some((r) => r.id === pm.want)) {
+    ui.cur = pm.want;
+    ui.tab = 'status';
+    res = null;
+    sheet = null;
+    pm.want = null;
   }
   if (!ui.cur && recs.length) ui.cur = myCrawler() || recs[0].id;
 }

@@ -1,0 +1,130 @@
+'use strict';
+/* global DCCBoard, PartyStore, PartyApi */
+// The DM board page at /b/<partyId> (spec H4-AC2; docs/TRACKER-UI.md "DM board"). Loaded last, after board.js and
+// the panel files. It finds the caller's role (GET /api/parties/<id>/me) and the app (GET /api/me answers only on
+// the table), opens the party store and starts the board. Full-page notices are the tracker's.
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const tid = (id) => `data-testid="${id}"`;
+  const esc = (v) =>
+    String(v === null || v === undefined ? '' : v).replace(
+      /[&<>"']/g,
+      (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c],
+    );
+  const html = DCCDom.html;
+  const FINAL = ['signed-out', 'missing', 'busy', 'error'];
+  const CONN = { connecting: 'Connecting…', open: 'Live', reconnecting: 'Reconnecting…', closed: 'Offline' };
+
+  const m = /^\/b\/([0-9a-f]{64})$/.exec(location.pathname);
+  const partyId = m ? m[1] : null;
+  // The board takes no link: any fragment goes at once, so no secret stays in the address bar or history
+  if (location.hash) history.replaceState(null, '', location.pathname + location.search);
+
+  let store = null;
+  let app = 'demo';
+  let final = null;
+  let why = '';
+
+  function header() {
+    const st = store ? store.status() : 'connecting';
+    const conn = FINAL.indexOf(st) >= 0 || final ? 'closed' : st;
+    const s = store && store.state();
+    const name = s && s.party ? s.party.name : 'Live party';
+    html(
+      $('hdr'),
+      `<div class="in"><div class="r1"><h1>DM board</h1><span class="sv conn ${conn}" data-state="${conn}" role="status" ${tid('conn-state')}>${CONN[conn]}</span></div>
+      <div class="r1"><small><b ${tid('party-name')}>${esc(name)}</b></small>${partyId && !final ? `<a class="hlink" href="/p/${partyId}" ${tid('board-tracker')}>Open the tracker</a>` : ''}</div></div>`,
+    );
+  }
+
+  const NOTICES = {
+    'signed-out': [
+      'signed-out',
+      'This link no longer works',
+      'This device has no seat in this party. Ask the GM for the current link and open it here.',
+    ],
+    missing: [
+      'party-missing',
+      'This party is gone',
+      'The GM deleted it, or the link is wrong. Nothing about it is kept.',
+    ],
+    busy: [
+      'party-busy',
+      'The live parties are busy today',
+      'The free demo used up its daily share. Your party is kept: come back tomorrow (after midnight UTC).',
+    ],
+    error: ['party-error', 'Something went wrong', ''],
+  };
+  function showFinal(kind, text) {
+    final = kind;
+    if (text) why = text;
+    DCCBoard.stop();
+    if (store) store.stop();
+    const [id, title, body] = NOTICES[kind];
+    const t =
+      kind === 'signed-out' && app === 'table'
+        ? "You aren't a member of this party, or it no longer exists. Ask the GM to add you."
+        : body || why || 'Try again later.';
+    html(
+      $('board'),
+      `<div class="card warn notice" role="alert" ${tid(id)}><h2>${title}</h2><p>${esc(t)}</p><a class="btn pri" href="/tracker/" ${tid('party-home')}>Open the tracker on this device</a></div>`,
+    );
+    header();
+  }
+
+  async function detectApp() {
+    const r = await PartyApi.call('GET', '/api/me');
+    return r.status === 200 && r.json && typeof r.json.email === 'string' ? 'table' : 'demo';
+  }
+
+  async function boot() {
+    header();
+    if (!partyId) return showFinal('missing');
+    const [a, me] = await Promise.all([detectApp(), PartyApi.me(partyId)]);
+    app = a;
+    const s = me.status;
+    if (s !== 200 || !me.json) {
+      if (s === 401 || s === 403) return showFinal('signed-out');
+      if (s === 404) return showFinal(app === 'table' ? 'signed-out' : 'missing');
+      if (s === 503) return showFinal('busy');
+      return showFinal(
+        'error',
+        s === 0
+          ? "The party server can't be reached right now. Check the connection and reload."
+          : 'The party server had a problem. Try again later.',
+      );
+    }
+    const role = me.json.role === 'gm' ? 'gm' : 'player';
+    const root = $('board');
+    let h = '';
+    if (role !== 'gm')
+      h += `<div class="card gold" ${tid('board-gm-only')}><h2>The DM board is for the GM</h2><p>Your crawler is on the tracker.</p><a class="btn pri" href="/p/${partyId}" ${tid('board-player-link')}>Open the party tracker</a></div>`;
+    const forMe = DCCBoard.panels().some((p) => p.roles.indexOf(role) >= 0 && p.apps.indexOf(app) >= 0);
+    if (role !== 'gm' && !forMe) {
+      html(root, h);
+      return;
+    }
+    html(root, `${h}<div id="board-root"></div>`);
+    store = PartyStore.create({ partyId });
+    store.subscribe((ev) => {
+      if (final) return;
+      const st = store.status();
+      if (FINAL.indexOf(st) >= 0) return showFinal(st);
+      header();
+    });
+    DCCBoard.start($('board-root'), store, { role, app, partyId });
+    store.start();
+  }
+
+  // Leaving the page unmounts every panel and closes the socket (H4-AC4)
+  window.addEventListener('pagehide', () => {
+    DCCBoard.stop();
+    if (store) store.stop();
+  });
+  // Back from the browser's page cache: the board was stopped on pagehide, so load it again
+  window.addEventListener('pageshow', (e) => {
+    if (e.persisted) location.reload();
+  });
+
+  boot();
+})();
