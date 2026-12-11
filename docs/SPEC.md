@@ -1519,7 +1519,7 @@ The GM asked (11 Dec 2026, after Phase 3 went live) for the crawler codes and th
 ### Decisions (lead, under the GM's standing authority; the GM may overrule)
 
 - "Party code" means the party's **invite link**: it is what a player needs to join. No new short code is made (a short guessable code would weaken the 16-byte invite secret).
-- On the table, the GM's own device keeps the invite link in `localStorage` (`dccParty.v1.invite.<partyId>`), as the demo already does (F4-AC2). The table is behind Access and the link only adds a signed-in email as a player, so the risk is the same as the demo's. The GM link is still never stored. Players never see the invite link.
+- The invite link is not kept on the table (GM, 11 Dec 2026: "The link is less necessary than the code"). On the table the strip shows a link only right after it is made on this page, and otherwise offers "New invite link". The demo keeps its existing F4-AC2 behaviour. No new code-scanning suppressions.
 - A crawler code carries no secret, so it may be shown to anyone who can see that crawler.
 - Every code and link is shown as text in a read-only, selectable field with a Copy button next to it; copy falls back to selecting the text when the clipboard is blocked (as today).
 
@@ -1539,7 +1539,7 @@ The GM asked (11 Dec 2026, after Phase 3 went live) for the crawler codes and th
 
 - AC1. On `/p/<id>`, a GM sees an "Invite players" strip (`invite-strip`) at the top of every tab, not only the Party tab: the invite link as text (`invite-strip-link`), a Copy button (`invite-strip-copy`) and one line: "Players open this link to join." When this device has no invite link, the strip says so and offers "New invite link" (`invite-strip-new`), which resets the invite as today. Players never see the strip.
 - AC2. On the DM board `/b/<id>`, the same strip sits in the board header above the panels (`board-invite`, `board-invite-link`, `board-invite-copy`, `board-invite-new`), on both apps. The `members` panel keeps its own invite controls.
-- AC3. On the table, "New party" on the home page keeps the returned invite link on this device (`dccParty.v1.invite.<partyId>`) before opening the board, so the strip shows it at once. A new invite link made from any of these places replaces the kept one; the members panel and the party page show the kept link on the table too (H4-AC7 is amended: "never stored" now applies to the GM link only).
+- AC3. Nothing new is stored on any device: the board strip and the `/p/<id>` strip read the invite link this device already keeps on the demo (F4-AC2) and otherwise show a link only from the response that made it. On the table, "New party" keeps nothing; H4-AC7 stands unchanged. The board strip and the members panel show the same link when one is made in either.
 - AC4. The invite secret still appears only in a fragment: never in a path, query, log, D1 row or request body other than the exchange.
 
 ### V4. Style and checks
