@@ -38,6 +38,23 @@ SERVED = {
     '/library/page.js': 'src/library/page.js',
     '/library/stores.js': 'src/library/stores.js',
 }
+COMBAT_SOURCES = ['src/combat/board.js', 'src/combat/strip.js']  # spec M3-AC8 (wherever the build serves them)
+
+
+def discover_combat():
+    """Map the served copies of the M3 page scripts by content: any .js under dist/site identical to the source."""
+    for src in COMBAT_SOURCES:
+        f = os.path.join(ROOT, src)
+        if src in SERVED.values() or not os.path.exists(f):
+            continue
+        text = open(f, encoding='utf-8').read()
+        for copy in sorted(glob.glob(os.path.join(SITE, '**', os.path.basename(src)), recursive=True)):
+            if open(copy, encoding='utf-8').read() == text:
+                SERVED['/' + os.path.relpath(copy, SITE).replace(os.sep, '/')] = src
+                break
+
+
+discover_combat()
 SUITE = os.path.splitext(os.path.basename(sys.argv[0] or 'suite'))[0]
 
 _covered = {}  # src path -> set of covered line numbers (1-based)

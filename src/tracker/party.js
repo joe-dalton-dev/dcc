@@ -61,7 +61,7 @@ const PartyStore = (() => {
 
   function create(opts) {
     const id = opts.partyId;
-    let state = null; // { version, party: { id, name }, crawlers: [{ rec, ver, claimed }], logs: { cid: [entry] }, you }
+    let state = null; // { version, party: { id, name }, crawlers: [{ rec, ver, claimed }], logs: { cid: [entry] }, you, fight }
     let ws = null;
     let status = 'connecting';
     let opened = false; // the current socket got its snapshot
@@ -100,6 +100,8 @@ const PartyStore = (() => {
         logMap: logs,
         logs: Object.fromEntries(logs),
         you: m.you || { role: 'player', crawlerId: null },
+        // The fight (spec M): the whole fight for the GM, DCCCombat.playerView for a player; null when none
+        fight: has(m, 'fight') ? m.fight || null : null,
       };
     }
     function applyEvent(m) {
@@ -146,6 +148,8 @@ const PartyStore = (() => {
         logMap: logs,
         logs: Object.fromEntries(logs),
         you,
+        // An event carries `fight` only when the op changed it (spec M Interfaces, object.js)
+        fight: has(m, 'fight') ? m.fight || null : state.fight || null,
       };
       if (gap) send({ type: 'resync' });
     }

@@ -5,6 +5,8 @@
 //     builder/  index.html builder.js builder.css pdf.css                          copied from src/builder/
 //     tracker/  index.html local.js party.js tracker.js tracker.css                   copied from src/tracker/
 //     library/  index.html stores.js page.js library.css                              copied from src/library/ (spec L2)
+//     combat/   board.js strip.js board.css   the combat board and the mob strip (spec M3), copied from src/combat/;
+//               the tracker page loads them (and /library/stores.js) and its single-file page inlines them
 //     js/dcc-rules.js   the shared rules modules joined, unchanged and in order (RULES_MODULES): DCCRules, DCCPlay,
 //                       DCCSamples, DCCActions, the GM library DCCLibrary (src/library/library.js, spec L1-AC1)
 //                       and the fight rules DCCCombat (src/combat/combat.js, spec M1-AC1)
@@ -47,6 +49,9 @@ const PAGES = {
   tracker: ['index.html', 'local.js', 'party.js', 'tracker.js', 'tracker.css'],
   library: ['index.html', 'stores.js', 'page.js', 'library.css'],
 };
+
+// Panels that pages load from their own folder (no page of their own): served path folder -> files (spec M3)
+const PANELS = { combat: ['board.js', 'strip.js', 'board.css'] };
 
 // Self-hosted PDF libraries: served path -> file in vendor/node_modules (byte-identical copies)
 const VENDOR = {
@@ -136,6 +141,17 @@ for (const [page, files] of Object.entries(PAGES)) {
     const src = join(ROOT, 'src', page, f);
     if (!existsSync(src)) fail(`missing ${rel(src)}`);
     copyFileSync(src, join(SITE, page, f));
+    count++;
+  }
+}
+
+// the panels
+for (const [dir, files] of Object.entries(PANELS)) {
+  mkdirSync(join(SITE, dir), { recursive: true });
+  for (const f of files) {
+    const src = join(ROOT, 'src', dir, f);
+    if (!existsSync(src)) fail(`missing ${rel(src)}`);
+    copyFileSync(src, join(SITE, dir, f));
     count++;
   }
 }
