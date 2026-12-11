@@ -24,8 +24,14 @@ const DIST = join(ROOT, 'dist');
 const SITE = join(DIST, 'site');
 
 // The shared modules, in load order. Each is a plain script defining one global (and module.exports under Node).
-const RULES_MODULES = ['src/rules/rules.js', 'src/rules/play.js', 'src/rules/samples.js', 'src/rules/actions.js'];
-const RULES_GLOBALS = ['DCCRules', 'DCCPlay', 'DCCSamples', 'DCCActions'];
+const RULES_MODULES = [
+  'src/rules/rules.js',
+  'src/rules/play.js',
+  'src/rules/effects.js',
+  'src/rules/samples.js',
+  'src/rules/actions.js',
+];
+const RULES_GLOBALS = ['DCCRules', 'DCCPlay', 'DCCEffects', 'DCCSamples', 'DCCActions'];
 
 // The served pages and their files (spec F1-AC1, Interfaces)
 const PAGES = {
