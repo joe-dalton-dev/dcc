@@ -3,7 +3,7 @@
 // "Table API", to cover in the runtime what tests/unit/h1-accounts.test.mjs and tests/unit/h1-table.test.mjs check
 // under Node. Runs in the `h1` project (SITE=table, APP=table, a local D1 with migrations/ applied, PARTY).
 // Every test name starts with the AC id it checks. Run: npx vitest run --project h1 (after node build.mjs)
-import { createExecutionContext, runInDurableObject, waitOnExecutionContext } from 'cloudflare:test';
+import { createExecutionContext, waitOnExecutionContext } from 'cloudflare:test';
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
 import worker from '../entry.mjs';
 import { ORIGIN_OF, env, genKey, req, stubCerts, token } from '../access.mjs';
@@ -208,8 +208,13 @@ describe('H1 table.js routes in the runtime', () => {
     ).toBe(415);
     const big = JSON.stringify({ name: 'x'.repeat(5000) });
     expect((await call('POST', '/api/parties', { headers: JSON_POST, body: big })).json).toEqual({ error: 'too_big' });
-    const empty = await call('POST', '/api/parties', { email: GM, headers: { Origin: ORIGIN } });
-    expect(empty.json).toEqual({ error: 'not_ready' }); // passes every check; creation is H2
+    // An empty POST passes every check and counts as {} (H2: creation answers 201; was 501 not_ready in H1).
+    const empty = await call('POST', '/api/parties', {
+      email: GM,
+      headers: { Origin: ORIGIN, 'Content-Type': 'application/json' },
+    });
+    expect(empty.status, empty.text).toBe(201);
+    expect(Object.keys(empty.json).sort()).toEqual(['inviteSecret', 'partyId']);
   });
 
   test('Table API: wrong methods are 405, a bad create body 400, an unknown /api/ path 404', async () => {
@@ -244,22 +249,20 @@ describe('H1 table.js routes in the runtime', () => {
     expect(s.status).toBe(404);
   });
 
-  test('H1-AC7 an object that holds a table party is opened by the table app (H2 then answers; 501 until then)', async () => {
-    const oid = env.PARTY.newUniqueId();
-    const id = oid.toString();
-    await runInDurableObject(env.PARTY.get(oid), (_i, state) => {
-      state.storage.sql.exec('CREATE TABLE meta (k TEXT PRIMARY KEY, v)');
-      state.storage.sql.exec("INSERT INTO meta (k, v) VALUES ('partyId', ?), ('app', 'table')", id);
-    });
-    await createParty(env.DB, { id, name: 'Table party', owner: GM }, Date.UTC(2031, 0, 8));
+  test('H1-AC7 a table party (made by POST /api/parties, H2) is opened by the table app: /me 200, a wrong invite 403', async () => {
+    // Was "501 not_ready until H2" in H1 (a hand-made object with an `app` meta row); H2 makes real table parties.
+    const made = await call('POST', '/api/parties', { email: GM, headers: JSON_POST, body: '{}' });
+    expect(made.status, made.text).toBe(201);
+    const id = made.json.partyId;
     const r = await call('GET', `/api/parties/${id}/me`);
-    expect([r.status, r.json]).toEqual([501, { error: 'not_ready' }]);
-    // A known party on the open route (the invite exchange) reaches the same check.
+    expect(r.status, r.text).toBe(200);
+    expect(r.json.role).toBe('gm');
+    // A known party on the open route (the invite exchange) reaches the object's check.
     const s = await call('POST', `/api/parties/${id}/session`, {
       email: fresh('joiner'),
       headers: JSON_POST,
       body: JSON.stringify({ kind: 'join', secret: 'AAAAAAAAAAAAAAAAAAAAAA' }),
     });
-    expect(s.status).toBe(501);
+    expect(s.status).toBe(403);
   });
 });
