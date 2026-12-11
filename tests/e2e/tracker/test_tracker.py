@@ -23,6 +23,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.a
 sys.path.insert(0, ROOT + '/tests/support')
 from common import setup, inject_axe, served_checks, positional, mode_label, is_local, SERVED, BASE_URL  # noqa: E402
 import v8cov  # noqa: E402
+import rules_gate  # noqa: E402
+rules_gate.install()  # N3-AC4: every context pre-sets dccRules.v1.owned before page scripts run
 from playwright.sync_api import sync_playwright  # noqa: E402
 
 ARGS = positional()
@@ -1198,7 +1200,7 @@ def t_a11y(page):
       const name = e => (e.getAttribute('aria-label') || '').trim() ||
         (e.getAttribute('aria-labelledby') || '').split(' ').map(i => (document.getElementById(i) || {}).textContent || '').join('').trim() ||
         (e.labels && [...e.labels].map(l => l.textContent).join('').trim()) || (e.closest('label') || {}).textContent?.trim() ||
-        (e.tagName === 'BUTTON' ? e.textContent.trim() : '') || (e.getAttribute('title') || '').trim() || (e.getAttribute('placeholder') || '').trim();
+        (e.tagName === 'BUTTON' || e.tagName === 'A' ? e.textContent.trim() : '') || (e.getAttribute('title') || '').trim() || (e.getAttribute('placeholder') || '').trim();
       for (const e of document.querySelectorAll('button, [role=button], a[href], input:not([type=hidden]), select, textarea, [role=tab], [role=switch]')) {
         if (!vis(e)) continue;
         const r = e.getBoundingClientRect(); const id = e.dataset.testid || e.id || e.outerHTML.slice(0, 60);
@@ -1295,6 +1297,7 @@ def seeded_page(browser, vp, mutate_js, tag):
     tmp.close()
     ctx.add_init_script("""(() => { try { if (localStorage.getItem('test.seeded')) return;
         localStorage.clear();
+        localStorage.setItem('dccRules.v1.owned', '1');  // N3-AC4: the clear above removed the harness's gate key
         localStorage.setItem('dccTracker.v1.crawler.cseed01', %s);
         localStorage.setItem('dccTracker.v1.log.cseed01', %s);
         localStorage.setItem('test.seeded', '1'); } catch (e) {} })();""" % (json.dumps(json.dumps(data['rec'])), json.dumps(json.dumps(data['log']))))
@@ -1406,6 +1409,8 @@ def t_r2_blocked_at_load(browser, vp):
         ctx, p = new_page(browser, vp, init, 'r2-blocked')
         p.goto(URL)
         p.wait_for_selector('[data-testid="app-title"]')
+        if name == 'localStorage denied':
+            rules_gate.pass_gate(p)  # N3-AC2/AC4: with no storage the gate opens on every view; tick and continue
         check(f'N5 R-B7 storage blocked at load ({name}): banner shown before any change', shown(T(p, 'save-banner'))
               and 'Saved ✓' not in txt(T(p, 'save-state')), f'banner {shown(T(p, "save-banner"))}, header {txt(T(p, "save-state"))!r}')
         ctx.close()

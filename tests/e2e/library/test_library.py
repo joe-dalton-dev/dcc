@@ -35,6 +35,8 @@ sys.path.insert(0, ROOT + '/tests/support')
 import common  # noqa: E402
 from common import setup, inject_axe, served_checks, positional, mode_label, is_local, SERVED, BASE_URL  # noqa: E402
 import v8cov  # noqa: E402
+import rules_gate  # noqa: E402
+rules_gate.install()  # N3-AC4: every context pre-sets dccRules.v1.owned before page scripts run
 from playwright.sync_api import sync_playwright  # noqa: E402
 
 # Page scripts of the served library page (spec L2-AC10: page.js and stores.js, served under /library/).
@@ -973,7 +975,8 @@ def t_local_store(page):
     create_item(page, LAMP)
     build_loot(page)
     save(page, 'loot')
-    keys = page.evaluate('() => Object.keys(localStorage)')
+    # the harness's own rules-gate key (N3-AC4, set before page scripts run) is not the library's
+    keys = [k for k in page.evaluate('() => Object.keys(localStorage)') if k != rules_gate.KEY]
     check('L2-AC8 the local store writes under the dcc.lib. prefix only', keys and all(k.startswith('dcc.lib.') for k in keys), keys)
     before = dump(page)
     page.reload()
@@ -1307,7 +1310,7 @@ A11Y_JS = """() => { const out = {small: [], unlabeled: []};
   const name = e => (e.getAttribute('aria-label') || '').trim() ||
     (e.getAttribute('aria-labelledby') || '').split(' ').map(i => (document.getElementById(i) || {}).textContent || '').join('').trim() ||
     (e.labels && [...e.labels].map(l => l.textContent).join('').trim()) || (e.closest('label') || {}).textContent?.trim() ||
-    (e.tagName === 'BUTTON' ? e.textContent.trim() : '') || (e.getAttribute('title') || '').trim() || (e.getAttribute('placeholder') || '').trim();
+    (e.tagName === 'BUTTON' || e.tagName === 'A' ? e.textContent.trim() : '') || (e.getAttribute('title') || '').trim() || (e.getAttribute('placeholder') || '').trim();
   for (const e of document.querySelectorAll('button, [role=button], a[href], input:not([type=hidden]), select, textarea, [role=tab], [role=switch]')) {
     if (!vis(e)) continue;
     const r = e.getBoundingClientRect(); const id = e.dataset.testid || e.id || e.outerHTML.slice(0, 60);

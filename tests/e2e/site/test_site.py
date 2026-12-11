@@ -17,6 +17,8 @@ from html.parser import HTMLParser
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 sys.path.insert(0, ROOT + '/tests/support')
 import serve  # noqa: E402
+import rules_gate  # noqa: E402
+rules_gate.install()  # N3-AC4: every context pre-sets dccRules.v1.owned before page scripts run
 from playwright.sync_api import sync_playwright  # noqa: E402
 
 ARGS = [a for a in sys.argv[1:] if not a.startswith('--')]
@@ -81,6 +83,10 @@ def start_server():
 
 
 # ------------------------------------------------------------------ static checks (E5-AC2)
+# N2-AC1: the fan-project notice and the rules gate link to the official rules (plain navigation, never loaded by the
+# page; N2-AC2 keeps the no-request checks). These two URLs, on <a href> only, are the one exception to "no URL to
+# another origin".
+OFFICIAL_LINKS = (rules_gate.CORE_URL, rules_gate.STARTER_URL)
 URL_ATTRS = {'href', 'src', 'srcset', 'action', 'formaction', 'poster', 'data', 'background', 'cite', 'manifest', 'ping',
              'xlink:href', 'imagesrcset', 'longdesc', 'codebase', 'archive', 'profile', 'icon'}
 ABS = re.compile(r'(^|[\s,])(?:[a-z][a-z0-9+.-]*:)?//', re.I)
@@ -117,7 +123,7 @@ class Scan(HTMLParser):
             if lk.startswith('on'):
                 self.issues.append(f'event-handler attribute {k}= on <{tag}>')
             v = v or ''
-            if lk in URL_ATTRS and ABS.search(v.strip()):
+            if lk in URL_ATTRS and ABS.search(v.strip()) and not (tag == 'a' and lk == 'href' and v.strip() in OFFICIAL_LINKS):
                 self.issues.append(f'absolute URL {k}="{v}" on <{tag}>')
             if lk in URL_ATTRS and re.match(r'\s*(javascript|data|blob|vbscript):', v, re.I) and not (tag == 'img' and v.strip().lower().startswith('data:')):
                 self.issues.append(f'{k}="{v[:40]}" on <{tag}>')
@@ -276,7 +282,7 @@ IDS = {'E5': {'load': 'E5-AC1', 'csp': 'E5-AC2', 'style': 'E5-AC1', 'csp0': 'E5-
 # The rendered DOM after load (F1-AC2): no inline <script> or <style>, no on*= attribute, no URL to another origin.
 # (style= is not checked here: el.style.setProperty, which F1-AC2 asks for, also shows as a style attribute; a style=
 # in markup is caught by the CSP instead, as a style-src violation.)
-DOM_SCAN = r"""() => {
+DOM_SCAN = r"""(official) => {
   const out = [];
   for (const el of document.querySelectorAll('*')) {
     const tag = el.tagName.toLowerCase();
@@ -288,7 +294,7 @@ DOM_SCAN = r"""() => {
       if (['href', 'src', 'action', 'formaction', 'poster', 'data', 'srcset', 'xlink:href'].includes(n)) {
         const v = a.value.trim();
         if (/^(javascript|vbscript):/i.test(v)) out.push(`${n}="${v.slice(0, 40)}" on <${tag}>`);
-        if (/^(?:[a-z][a-z0-9+.-]*:)?\/\//i.test(v)) {
+        if (/^(?:[a-z][a-z0-9+.-]*:)?\/\//i.test(v) && !(tag === 'a' && n === 'href' && official.includes(v))) {
           try { if (new URL(v, location.href).origin !== location.origin) out.push(`${n}="${v}" on <${tag}>`); }
           catch (e) { out.push(`${n}="${v}" on <${tag}> (bad URL)`); }
         }
@@ -327,7 +333,7 @@ def t_page(browser, base, name, fn, vp, scheme, results, kind='E5', ready=None):
     check(f'{ids["style"]} {tag}: Barlow loads (document.fonts)', 'Barlow' in loaded, f)
     check(f'{ids["style"]} {tag}: Bungee and Barlow are used on the page', 'Bungee' in f['used'] and 'Barlow' in f['used'], f['used'])
     if kind == 'F1':
-        dom = p.evaluate(DOM_SCAN)
+        dom = p.evaluate(DOM_SCAN, list(OFFICIAL_LINKS))
         check(f'{ids["dom"]} {tag}: the rendered DOM has no inline script or style, no on*= attribute, no URL to another origin',
               not dom, dom[:10])
     csp = p.evaluate('window.__csp')
