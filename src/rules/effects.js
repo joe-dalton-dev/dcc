@@ -258,7 +258,7 @@ var DCCEffects = (function () {
       dis: list.some(function (e) {
         return !!def(e).dis;
       }),
-      minus: -penalty(list).v,
+      minus: 0 - penalty(list).v, // never -0
     };
   }
 
