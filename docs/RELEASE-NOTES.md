@@ -39,9 +39,9 @@ Every acceptance criterion A1-AC1 … A8-AC2 and B1-AC1 … B20-AC4, plus N1–N
 - Tracker: past 40 reminders the oldest drop without a notice; the can't-save banner offers the export code of the crawler on screen, not the one whose save failed; custom weapons take one damage die; the DR field has no −/+; two moderate axe findings (tab bar landmark, heading order in import prompts).
 - Builder: smallest PDF book text is 8 px (Throwing check type), readable but fine print.
 
-### Open GM rulings
-1. Does spell damage add the rank die? Builder: Fire Fingers `1d4 + 3`; tracker: `1d4 + 1d2 + 3`. One page changes after the ruling.
-2. Can Popularity go below 0? (Tracker clamps at 0.)
-3. Untrained note wording ("1 + STR mod on a hit, whatever the weapon, no die rolled"; "a scroll still works").
-4. Table 14 above rank 11 (ranks 12–15 currently 1d10).
-5. What "AI Favor 1/2" on an attack means (not blocking).
+### GM rulings (all settled by 11 Dec 2026; see docs/SPEC.md "Settled for the GM")
+1. Spell damage: base die + INT mod at ranks 1–4; from rank 5 the spell's own upgrade die; no Table 14 die (GM, 10 Dec).
+2. Popularity never goes below 0 (GM, 10 Dec).
+3. Untrained note wording: kept as written (lead, 11 Dec; GM may override).
+4. Table 14 above rank 11: ranks 12–15 use 1d10, the table's highest die, until a later book gives more (lead, 11 Dec; GM may override).
+5. "AI Favor 1/2" on an attack or spell is awarded when the GM decides (GM, 10 Dec).
