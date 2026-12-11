@@ -964,6 +964,15 @@ Objective: the GM's view of a party, on both apps, that Phase 4 extends with pan
 - AC3. The link's fragment is removed with `history.replaceState` whatever the outcome; no secret reaches a path, query, `Referer`, log, D1 row or `localStorage` (except the demo's invite link, as F4-AC2).
 - AC4. On the table, a member the GM assigned a crawler to opens the party and lands on that crawler with no code and no link.
 
+### H8. Party floor (GM, 11 Dec 2026)
+
+The GM asked for a way to set the Floor for the whole party; today it is set per crawler in the tracker's Edit tab.
+
+- AC1. A new GM-only party op `floorSet { floor }` (integer 1–18, zod) sets `state.floor` on every crawler in the party in one step, records one roll-log entry per crawler (`kind: 'edit'`, field `floor`, `was` and new value), and is one undo step. On the demo the GM sends it too; players get `forbidden`.
+- AC2. The DM board gets a built-in GM panel `floor` (registered like `roster`): it shows the party's current Floor (the floor most crawlers are on, or "mixed" with the range), a stepper (`floor-minus`, `floor-value`, `floor-plus`) and `floor-set` to apply it. Difficulty, the Popularity panel (from Floor 2) and roster cards update live on every device.
+- AC3. The per-crawler Floor stepper in the tracker's Edit tab stays as it is.
+- AC4. Accessibility and style as H4-AC8; 44 px targets; axe clean light and dark at 390 and 1200 px.
+
 ### H6. Demo idle deletion
 
 - AC1. Every applied op and link exchange moves the demo object's idle job to `lastActive + 90 days`; when it runs and the party has been idle that long, the party is deleted as F3-AC15 (sockets closed 4004); otherwise it is moved forward.
