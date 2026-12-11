@@ -9,6 +9,8 @@
 // handled synchronously (ctx.storage.sql, no await), so ops apply one at a time in arrival order.
 // Dice come only from crypto.getRandomValues. No per-connection state is kept in memory: a socket's role, seat,
 // epoch and rate counters live in its attachment, so a socket keeps working after the object hibernates.
+// The object's one alarm is shared by its jobs through a small scheduler (spec H "One alarm per object"): the usage
+// meter's flush and, on the demo only, idle deletion after 90 days (H6).
 /* global WebSocketPair, WebSocketRequestResponsePair */
 import { authorize } from './authz.js';
 import { MAX_MESSAGE_BYTES, parseClientMessage } from '../schema.js';
@@ -36,6 +38,9 @@ const SCHEMA_VERSION = 1;
 const DEFAULT_NAME = 'New party';
 const HOUR = 3600 * 1000;
 const MINUTE = 60 * 1000;
+const DAY = 24 * HOUR;
+// H6: a demo party idle this long is deleted. IDLE_MS overrides it only in test configs (never in wrangler/*.json).
+const IDLE_DEFAULT_MS = 90 * DAY;
 const OP_ID = /^[A-Za-z0-9_-]{8,40}$/;
 // Failed link exchanges are kept for an hour, at most this many rows per party (oldest dropped first): 20 per client
 // for 100 clients. The count is per client (review-F3 decision 1), so a full table only loosens old clients' counts.
@@ -109,6 +114,11 @@ function opIdOf(message) {
 }
 
 const roleEpoch = (meta, role) => (role === 'gm' ? meta.gmEpoch : meta.inviteEpoch);
+/** The idle window in ms: a positive whole number from IDLE_MS (test configs only), otherwise 90 days. */
+function idleWindow(value) {
+  const ms = Number(value);
+  return Number.isSafeInteger(ms) && ms > 0 ? ms : IDLE_DEFAULT_MS;
+}
 const isOpen = (ws) => ws.readyState === WebSocket.OPEN;
 const seatTag = (seat) => `seat:${seat}`;
 const view = (c) => ({ rec: c.rec, ver: c.ver, claimed: c.owner !== '' });
@@ -126,7 +136,11 @@ export class Party {
       onBusy: () => this.closeAll(CLOSE.busy, 'busy'),
       carrier: { save: (u) => this.saveUsage(u), load: () => this.loadUsage() },
       busyStore: { save: (b) => this.saveBusy(b), load: () => this.loadBusy() },
+      wake: (at) => this.wake(at),
     });
+    // H6: only demo parties are deleted when idle; table and staging parties are kept (spec H Decisions).
+    this.idleMs = env.SITE === 'demo' && env.APP === 'demo' ? idleWindow(env.IDLE_MS) : null;
+    this.waking = Promise.resolve();
     // 'ping' is answered without waking the object (spec F "Message protocol").
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'));
   }
@@ -183,9 +197,67 @@ export class Party {
     }
   }
 
-  // The usage meter's alarm: counts itself and sends what is still counted (F4-AC9). Touches no party storage.
+  // ---------------------------------------------------------------- the alarm scheduler (spec H "One alarm per object")
+  // A Durable Object has one alarm. Each job below knows its own due time, read from storage where it has one: the
+  // idle check's is the meta row `lastActive` plus the idle window. The usage meter's flush needs no storage: the
+  // meter keeps its counts in socket attachments, and it runs on every alarm, since the runtime bills every alarm
+  // (F4-AC9, review-F4 M2). The alarm is kept no later than the earliest due job; alarm() runs every job that is due,
+  // then sets the alarm to the earliest one left. A job's time only moves later as the party is used, so the alarm
+  // may fire early: the job is then simply not due, and the alarm is moved on. Later jobs add an entry to jobs().
+
+  /** The scheduled jobs: { due() → ms or null, run(now) → Promise }. The usage flush is not here: it runs on every alarm. */
+  jobs() {
+    return [{ due: () => this.idleDue(), run: () => this.idleCheck() }];
+  }
+
+  /**
+   * Make sure the alarm fires no later than `at`. Calls are chained, so two jobs asking at once can't overwrite each
+   * other's time (a get and a set from each would otherwise interleave).
+   */
+  wake(at) {
+    const run = this.waking.then(async () => {
+      const alarm = await this.ctx.storage.getAlarm();
+      if (alarm === null || alarm > at) await this.ctx.storage.setAlarm(at);
+    });
+    this.waking = run.catch(() => {}); // one failed call must not stop the ones after it
+    return run;
+  }
+
   async alarm() {
+    // The usage meter's job: counts this alarm and sends what is still counted (F4-AC9). Touches no party storage.
     await this.usage.alarm();
+    const now = Date.now();
+    for (const job of this.jobs()) {
+      const due = job.due();
+      if (due !== null && due <= now) await job.run(now);
+    }
+    // The alarm that fired is cleared, so the earliest job left (if any) sets the next one.
+    const next = Math.min(...this.jobs().map((job) => job.due() ?? Infinity));
+    if (next !== Infinity) await this.wake(next);
+  }
+
+  // H6: the demo's idle deletion. Due at lastActive + the idle window; null on table and staging, and for a party
+  // that does not exist (never created, or deleted).
+  idleDue() {
+    if (this.idleMs === null) return null;
+    const meta = this.meta();
+    return meta ? Number(meta.lastActive) + this.idleMs : null;
+  }
+
+  /** The idle job, run only when due: unused for the whole window, the party is deleted as F3-AC15 (4004, all storage). */
+  async idleCheck() {
+    await this.destroy();
+  }
+
+  /** The party was used at `now` (an applied op, a link exchange or reset): move the idle job. */
+  active(now) {
+    this.setMeta('lastActive', now);
+    this.scheduleIdle(now);
+  }
+
+  /** Make sure the alarm fires by `lastActive` + the idle window (demo only). Writes no party storage. */
+  scheduleIdle(lastActive) {
+    if (this.idleMs !== null) this.ctx.waitUntil(this.wake(lastActive + this.idleMs));
   }
 
   async route(request) {
@@ -256,6 +328,7 @@ export class Party {
       );
       this.sql.exec("INSERT INTO seats (seat, role, epoch, crawler, created) VALUES (?, 'gm', 1, '', ?)", seat, now);
     });
+    this.scheduleIdle(now);
     return json(201, { partyId, gmSecret, inviteSecret }, { 'X-DCC-Session': `gm.${seat}.1` });
   }
 
@@ -285,7 +358,7 @@ export class Party {
     const epoch = roleEpoch(meta, role);
     const seat = this.reusableSeat(request, role) || this.newSeat(role, epoch, now);
     if (!seat) return error(409, 'full');
-    this.setMeta('lastActive', now);
+    this.active(now);
     return json(200, { role }, { 'X-DCC-Session': `${role}.${seat}.${epoch}` });
   }
 
@@ -352,7 +425,7 @@ export class Party {
     this.ctx.storage.transactionSync(() => {
       this.setMeta(role === 'gm' ? 'gmHash' : 'inviteHash', hash);
       this.setMeta(role === 'gm' ? 'gmEpoch' : 'inviteEpoch', epoch);
-      this.setMeta('lastActive', Date.now());
+      this.active(Date.now());
       if (role === 'gm') {
         // Other GM devices are signed out; the caller keeps its seat on the new epoch.
         this.sql.exec("DELETE FROM seats WHERE role = 'gm' AND seat != ?", s.seat);
@@ -423,6 +496,9 @@ export class Party {
     }
     const open = this.ctx.getWebSockets().filter(isOpen).length;
     if (open >= CAPS.connections) return error(429, 'full');
+    // Opening a party is not use (it does not move lastActive), but it makes sure the idle job is scheduled, also for
+    // a party made before H6 that has had no op since.
+    this.scheduleIdle(Number(s.meta.lastActive));
     const [client, server] = Object.values(new WebSocketPair());
     this.ctx.acceptWebSocket(server, [s.role, `${s.role}:${s.epoch}`, seatTag(s.seat)]);
     const att = {
@@ -702,7 +778,7 @@ export class Party {
     for (const cid of Object.keys(next.undo)) this.persistUndo(cid, state.undo[cid] || [], next.undo[cid]);
     this.setMeta('version', next.version);
     if (next.name !== state.name) this.setMeta('name', next.name);
-    this.setMeta('lastActive', now);
+    this.active(now);
   }
 
   persistLog(cid, before, after) {
