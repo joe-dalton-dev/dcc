@@ -52,6 +52,11 @@ NOT_FOUND = 'No party has that code. Check it with your DM.'
 RATE = 'Too many tries. Wait a bit and try again.'
 
 
+def final_msg(t):
+    """True once the message is a final one: not empty and not the in-progress 'Joining…' status."""
+    return bool(t) and not t.strip().startswith('Joining')
+
+
 def board_ready(p):
     T(p, 'board').first.wait_for(timeout=15000)
     V.wait_for(lambda: p.locator('[data-testid="roster-card"]').count() >= 3, 15, page=p)
@@ -153,7 +158,7 @@ def join_screen_checks(b, base, label, code, token=None, who=None):
     # a wrong code: the not-found message, the page stays
     inp.first.fill('zzzz-zzzz')
     T(p, 'join-code-go').first.click()
-    V.wait_for(lambda: V.txt(T(p, 'join-code-msg')), 10, page=p)
+    V.wait_for(lambda: final_msg(V.txt(T(p, 'join-code-msg'))), 10, page=p)
     check(f'J2-AC2 {label}: an unknown code shows "{NOT_FOUND}"', V.txt(T(p, 'join-code-msg')) == NOT_FOUND, V.txt(T(p, 'join-code-msg')))
     check(f'J2-AC2 {label} JB7: the page stays on /join/ and the field keeps the text', '/join/' in p.url and inp.first.input_value() != '', (p.url, inp.first.input_value()))
     # the good code, typed in lower case without the hyphen
@@ -190,7 +195,7 @@ def join_limits(b, base, label, token=None):
     for i in range(12):
         T(p, 'join-code-input').first.fill(f'{"23456789"[i % 8]}BCD-{"BCDFGHJK"[i % 8]}2{i % 10}{(i + 3) % 10}')
         T(p, 'join-code-go').first.click()
-        V.wait_for(lambda: V.txt(T(p, 'join-code-msg')) not in ('', msg) or V.txt(T(p, 'join-code-msg')) == RATE, 8, page=p)
+        V.wait_for(lambda: final_msg(V.txt(T(p, 'join-code-msg'))) and (V.txt(T(p, 'join-code-msg')) != msg or V.txt(T(p, 'join-code-msg')) == RATE), 8, page=p)
         msg = V.txt(T(p, 'join-code-msg'))
         if msg == RATE:
             break
@@ -306,7 +311,7 @@ def t_demo_quality(b):
             check(f'J2-AC4 axe clean on demo /join/ ({tag})', not v, '; '.join(v)[:500])
             T(j, 'join-code-input').first.fill('zzzz-zzzz')
             T(j, 'join-code-go').first.click()
-            V.wait_for(lambda: V.txt(T(j, 'join-code-msg')), 10, page=j)
+            V.wait_for(lambda: final_msg(V.txt(T(j, 'join-code-msg'))), 10, page=j)
             v = V.axe(j)
             check(f'J2-AC4 axe clean on demo /join/ with an error shown ({tag})', not v, '; '.join(v)[:500])
             for path, tid, name in ((f'/p/{pid}', 'party-code', 'party page'), (f'/b/{pid}', 'board-party-code', 'board')):
