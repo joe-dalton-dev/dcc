@@ -18,5 +18,6 @@ function missing(name) {
 
 export const MISSING = ['Party', 'Usage'].filter((n) => typeof worker[n] !== 'function');
 export const Party = typeof worker.Party === 'function' ? worker.Party : missing('Party');
+export const Codes = typeof worker.Codes === 'function' ? worker.Codes : missing('Codes');
 export const Usage = typeof worker.Usage === 'function' ? worker.Usage : missing('Usage');
 export default worker.default;

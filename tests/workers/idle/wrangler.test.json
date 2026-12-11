@@ -20,9 +20,28 @@
   },
   "durable_objects": {
     "bindings": [
-      { "name": "PARTY", "class_name": "Party" },
-      { "name": "USAGE", "class_name": "Usage" }
+      {
+        "name": "PARTY",
+        "class_name": "Party"
+      },
+      {
+        "name": "USAGE",
+        "class_name": "Usage"
+      },
+      {
+        "name": "CODES",
+        "class_name": "Codes"
+      }
     ]
   },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Party", "Usage"] }]
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": ["Party", "Usage"]
+    },
+    {
+      "tag": "v2",
+      "new_sqlite_classes": ["Codes"]
+    }
+  ]
 }

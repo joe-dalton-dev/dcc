@@ -69,7 +69,8 @@ test('F3 the Worker exports Party and Usage (SPEC F "Interfaces")', () => {
 describe('F3-AC1 create a party', () => {
   test('F3-AC1 POST /api/parties: 201 { partyId, gmSecret, inviteSecret }, a 64-hex id and two 16-byte secrets', async () => {
     const { r, partyId, gmSecret, inviteSecret } = await createParty();
-    expect(Object.keys(r.json).sort()).toEqual(['gmSecret', 'inviteSecret', 'partyId']);
+    // J1-AC1: the answer gains partyCode
+    expect(Object.keys(r.json).sort()).toEqual(['gmSecret', 'inviteSecret', 'partyCode', 'partyId']);
     expect(partyId).toMatch(ID_RE);
     expect(gmSecret).toMatch(SECRET_RE);
     expect(inviteSecret).toMatch(SECRET_RE);
