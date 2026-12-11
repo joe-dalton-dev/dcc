@@ -667,7 +667,7 @@ Client → server: `op` (`opId` 8–40 chars `[A-Za-z0-9_-]`, `type`, `cid` and 
 
 Server → client: `snapshot` (`version`, `party { id, name }`, `crawlers [{ rec, ver, claimed }]`, `logs { cid: [entry] }`, `you { role, crawlerId }`, `caps`); `event` (`version`, `by`, `crawlers [{ rec, ver, claimed }]`, `removed [cid]`, `log [entry]`, `party?`); `ack` (`opId`, `version`, `result`, `dup?`); `rejected` (`opId`, `code` ∈ `stale`, `forbidden`, `invalid`, `too_big`, `rate`, `cap`, `taken`, `mana`, `dying`, `not_found`, `busy`).
 
-Close codes: 4001 signed out (link reset), 4004 party deleted, 4008 rate, 4009 party full, 1009 too big, 4029 busy.
+Close codes: 4001 signed out (link reset), 4004 party deleted, 1008 rate (review-F4 decision 2), 4002 replaced (review-F3 decision 4), 4009 party full, 1009 too big, 4029 busy.
 
 Op types (the contract; adding one needs the lead to amend this table):
 
@@ -702,7 +702,7 @@ No op carries dice values, a total, a kept die, a natural or a degree for an app
 | Seats | 40: at most 4 GM seats and 36 player seats | Exchange answers 409 `full` only when no idle player seat can be freed (see review-F3 decisions) |
 | Open connections | 20 | Upgrade answers 429 `full` |
 | Client message size | 128 KiB, checked before parsing | `rejected too_big`; a second within 60 s closes 1009 |
-| Messages per connection | 30 per 10 s (token bucket in the socket attachment) | `rejected rate`; three within 60 s closes 4008 |
+| Messages per connection | 5 per second, burst 20 (token bucket in the socket attachment; review-F4 decision 2) | `rejected rate`; the third strike closes 1008 |
 | Codes per import | 4; `DCC5.` ≤ 20,000 chars, `DCT1.` ≤ 60,000 | `rejected invalid` |
 | Failed link exchanges | 20 per hour | 429 `rate` |
 | Roll log, undo, remembered opIds | 50 per crawler, 20 per crawler, 1,000 | Oldest dropped |
