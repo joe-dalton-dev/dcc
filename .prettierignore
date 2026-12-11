@@ -3,6 +3,7 @@ node_modules/
 vendor/
 dist/
 reports/
+.claude/worktrees/
 coverage/
 package-lock.json
 
