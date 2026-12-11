@@ -820,6 +820,32 @@ The GM asked the lead to settle the remaining open rules questions and the produ
 - **Table 14 above rank 11:** ranks 12 to 15 use 1d10, the table's highest die, until a later book gives more. This matches how spell ranks stop at the books in hand.
 - **The game's title in page metadata:** left out of every served page, and the content check refuses it, until the GM hears from the publisher. The pages describe the tools in their own words.
 
+## Workstream G: Showcase and guided tour (plan Phase 5)
+
+Source: the plan, "Phase 5: Showcase and launch" and "Showcase". G1 is a parallel workstream (GM, 11 Dec 2026: independent parts run alongside the main build; low-risk slices skip the independent review but keep their tests). It touches no Worker code, no Durable Object and no Cloudflare setting.
+
+### Decisions (lead, under the GM's standing authority; the GM may overrule)
+
+- **The tour covers what ships today:** build a crawler, track it, start a live party, join from a second device, run one combat round. The plan's "create a monster" and "open the DM board" steps are added when Phases 3 and 4 ship them.
+- **One static page at `/tour/`, no script.** Plain HTML and CSS under the E1 policy, so it adds nothing to the CSP or Trusted Types surface. The demo app already serves every file in `dist/site`, so no routing change; the holding app keeps refusing it.
+- **Screenshots** are PNG files committed under `src/site/tour/img/`, made by `scripts/tour-shots.py` from the local build (served by `tests/support/serve.py`, and `wrangler dev` for the live party) with a seeded random source and only the three original sample crawlers. Re-run the script when the screens change. They are taken locally, not from production: the code is the same, and the cloud proxy blocks the live hosts.
+- **Product name: "Crawler Tools"** (the builder is "Crawler intake", the tracker "Party tracker"), as the home page already says. Settled by the lead under the GM's 11 Dec speed-up authority; listed for the GM to override.
+- **The showcase lives in the public repository:** `README.md` at the root and `docs/SHOWCASE.md` (how it's built, the threat model in brief, test evidence). The plan's separate showcase web pages can follow; the repository is already public, so a reviewer reads them there.
+- **No private address in public material:** the tour, the home page, `README.md` and `docs/SHOWCASE.md` never name the table or staging hosts (plan: "Keep the private table's address out of every public page").
+- **Deferred:** `/.well-known/security.txt` (needs the GM's choice of contact), the separate showcase web pages, and the "new visitor finishes in under 5 minutes" check (a person, at launch).
+
+### G1. Guided tour and showcase
+
+- AC1. `node build.mjs` writes `dist/site/tour/index.html`, `dist/site/tour/tour.css` and every image the page uses under `dist/site/tour/img/`. The page follows F1-AC2 (no inline script or style, no `style=` or event-handler attribute, no URL to another origin) and loads no script at all.
+- AC2. Page structure: `lang="en"`, one `h1`, the shared `/site.css` and `/tour/tour.css`, `/favicon.svg`; a line saying the tour takes about 5 minutes; an ordered list `ol[data-testid="tour-steps"]` of 6 to 8 steps, each `li[data-testid="tour-step"]` with an `h2`, a short text, at least one `img` and one "Try it" link `a[data-testid="tour-try"]` whose `href` is `/builder/` or `/tracker/`. A link back to `/`.
+- AC3. Images: every `img` has non-empty `alt`, numeric `width` and `height` matching the file's pixel size, and a `src` under `/tour/img/`; every image after the first step's has `loading="lazy"`. Each file is PNG or WebP, at most 1600 px wide and 250 KB, all together at most 2 MB; every file in `src/site/tour/img/` is used by the page.
+- AC4. The home page links to the tour: `a[data-testid="home-tour"][href="/tour/"]`.
+- AC5. Served under the demo E1 headers (`tests/support/serve.py`): `/tour/` answers 200; every image loads (`naturalWidth` > 0); every same-origin link on the page answers 200; no axe-core violations at 390 px and 1200 px wide, light and dark; no sideways scroll at 390 px; zero console errors; zero `securitypolicyviolation` events; no request to another origin; link-buttons are at least 44 px tall.
+- AC6. Routing (`createHandler`, fake ASSETS): with `APP=demo`, `/tour/` and `/tour/tour.css` are served through ASSETS with the E1 headers; with `APP=holding`, `/tour/` answers 404.
+- AC7. Content: `check-content` passes on `dist/`, `README.md` and `docs/SHOWCASE.md`; none of `src/site/**`, `README.md`, `docs/SHOWCASE.md` contains `table.dcc.` or `staging.dcc.`.
+- AC8. `README.md` has the sections (as `##` headings) "Try it", "How it's built", "Security", "Tests" and "Licence"; it links `https://dcc.joedalton.us/`, `https://dcc.joedalton.us/tour/` and `docs/SHOWCASE.md`, and shows at least one tour image by relative path. `docs/SHOWCASE.md` has "How it's built", "Threat model" and "Test evidence". Every relative link and image in both files resolves to a file in the repository.
+- AC9. G1 deploys to staging with the next merge to `main`; production goes out with the GM's next release.
+
 ## Workstream L: Monster, item and loot library (plan Phase 4a/4b data)
 
 Source: the plan, Phase 4 (4b "bestiary and encounter builder … the GM's own monsters, with share codes"; 4c "the GM's own items and equipment"); doc 07 section 5; doc 12 (content exclusion, sample monsters and potions, mockups approved as drawn); the approved mockups "New monster form", "Encounter builder and bestiary" and "Items and equipment". Built as a parallel workstream to Phase 3 (Joseph, 11 Dec 2026). Two slices: **L1** (data: the shared library module, the D1 migrations and the D1 store) and **L2** (the GM editors page). The Worker routes, Access wiring and the combat board are the lead's (Phase 3/4b) and are not in this workstream; L lists the routes to wire (L-Routes).
