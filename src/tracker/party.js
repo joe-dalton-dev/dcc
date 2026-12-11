@@ -43,6 +43,9 @@ const PartyApi = (() => {
     session: (id, kind, secret) => call('POST', `/api/parties/${id}/session`, { kind, secret }),
     reset: (id, which) => call('POST', `/api/parties/${id}/links/${which}`),
     remove: (id) => call('DELETE', `/api/parties/${id}`),
+    // Spec J: the party code (GM only), fetched each time and never stored on the device
+    code: (id) => call('GET', `/api/parties/${id}/code`),
+    codeReset: (id) => call('POST', `/api/parties/${id}/code/reset`),
   };
 })();
 

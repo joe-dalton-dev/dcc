@@ -1,0 +1,52 @@
+/* The Join screen (spec J2-AC2): one field for the party code, on site.css's look. */
+.join-form {
+  display: grid;
+  gap: 10px;
+}
+.lbl {
+  font:
+    700 13px/1 Barlow,
+    sans-serif;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.code-in {
+  min-height: 56px;
+  width: 100%;
+  max-width: 360px;
+  padding: 8px 14px;
+  border: 2px solid var(--line);
+  border-radius: 10px;
+  background: var(--bg);
+  color: var(--ink);
+  font:
+    400 28px/1.1 Bungee,
+    Impact,
+    sans-serif;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.code-in::placeholder {
+  color: var(--mut);
+}
+.code-in:focus-visible {
+  border-color: var(--gold);
+}
+button.go {
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+button.go:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+.go.alt {
+  background: transparent;
+  color: var(--ink);
+  border-color: var(--line);
+}
+.err {
+  color: light-dark(#a3102e, #ff8aa0);
+  font-weight: 600;
+}

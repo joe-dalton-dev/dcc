@@ -27,7 +27,10 @@ import {
   touchParty,
   touchUser,
 } from './accounts.js';
-import { MAX_BODY_BYTES, parseCreateBody, parseMemberBody, parseSessionBody } from './schema.js';
+import { MAX_BODY_BYTES, parseCreateBody, parseJoinBody, parseMemberBody, parseSessionBody } from './schema.js';
+import { hashSecret } from './tokens.js';
+import { codeKey } from './join.js';
+import { lookupCode } from './codes.js';
 import { isLibraryPath, libraryApi } from './library-routes.js';
 
 const HOUR = 3600 * 1000;
@@ -44,6 +47,8 @@ const PARTY_ROUTES = [
   { re: new RegExp(`^/api/parties/${PARTY_ID}/members$`), method: 'POST', gm: true, action: 'memberAdd' },
   { re: new RegExp(`^/api/parties/${PARTY_ID}/members$`), method: 'DELETE', gm: true, action: 'memberRemove' },
   { re: new RegExp(`^/api/parties/${PARTY_ID}$`), method: 'DELETE', gm: true, action: 'delete' },
+  { re: new RegExp(`^/api/parties/${PARTY_ID}/code$`), method: 'GET', gm: true, action: 'code' },
+  { re: new RegExp(`^/api/parties/${PARTY_ID}/code/reset$`), method: 'POST', gm: true, action: 'codeReset' },
   { re: new RegExp(`^/api/parties/${PARTY_ID}/ws$`), method: 'GET', upgrade: true, action: 'ws' },
 ];
 
@@ -53,6 +58,7 @@ const PARTY_ROUTES = [
 const PAGES = new Map([
   ['/', '/table/'],
   ['/tracker/', '/tracker/table'],
+  ['/join/', '/join/'], // spec J2-AC2: the Join screen, behind Access like every page
 ]);
 const PAGE_ROUTES = [
   [new RegExp(`^/p/${PARTY_ID.slice(1, -1)}$`), '/tracker/table'],
@@ -70,6 +76,7 @@ const FILE_PREFIXES = [
   '/table/',
   '/combat/',
   '/kit/',
+  '/join/',
   '/js/',
   '/css/',
   '/vendor/',
@@ -151,6 +158,12 @@ async function api(request, env, pathname, who, readBody) {
     // The owned-party limit (409 `limit`) is createParty's check, made before any row is written.
     return create(env, email, parsed.value.name || DEFAULT_NAME, now);
   }
+  if (pathname === '/api/join') {
+    if (request.method !== 'POST') return error(405, 'method');
+    const parsed = parseJoinBody(body);
+    if (!parsed.ok) return refused(parsed);
+    return joinByCode(env, { email, now, exp: who.exp, request }, parsed.value.code);
+  }
   const route = PARTY_ROUTES.find(
     (r) => r.method === request.method && r.re.test(pathname) && (!r.upgrade || isUpgrade(request)),
   );
@@ -197,6 +210,12 @@ const ROUTE_ACTIONS = {
     return res;
   },
   session: join,
+  code: (c) => call(c, 'code'),
+  codeReset: async (c) => {
+    const res = await call(c, 'code/reset', { method: 'POST' });
+    if (res.status === 200) await audit(c.env.DB, c.email, 'code_reset', c.partyId, undefined, c.now);
+    return res;
+  },
   members: listMembers,
   memberAdd: addOne,
   memberRemove: removeOne,
@@ -259,9 +278,9 @@ async function create(env, email, name, now) {
     await deleteParty(env.DB, partyId);
     return error(500, 'create_failed');
   }
-  const { inviteSecret } = await res.json();
+  const { inviteSecret, partyCode } = await res.json();
   await audit(env.DB, email, 'party_create', partyId, undefined, now);
-  return json(201, { partyId, inviteSecret });
+  return json(201, { partyId, inviteSecret, partyCode });
 }
 
 // POST /api/parties/<id>/session (H2-AC4): the object compares the secret (and counts misses per email); a right one
@@ -273,6 +292,30 @@ async function join(c, input) {
   await audit(c.env.DB, c.email, 'join', c.partyId, undefined, c.now);
   if (!c.role) await syncMembers({ ...c, role });
   return json(200, { role });
+}
+
+// POST /api/join { code } (spec J1-AC4): the Codes index names the party (misses counted per email and in all; 429
+// `rate` past the limits), the party must be a table party D1 knows, and the object checks the code is its current one.
+// Then the same as an invite exchange: the email becomes a player (an existing member keeps its role) and audit_log
+// gets a `join_code` row (never the code itself). Anything that doesn't name a party answers 404, as a miss.
+async function joinByCode(env, who, text) {
+  const { email, now } = who;
+  const { code, hash } = await codeKey(text);
+  const found = await lookupCode(env, hash, await hashSecret(`dcc-join|${email}`));
+  if (found.status === 429) return error(429, 'rate');
+  if (found.status !== 200) return error(404, 'not_found');
+  const partyId = found.partyId;
+  const known = await env.DB.prepare('SELECT 1 AS one FROM parties WHERE id = ?').bind(partyId).first();
+  const stub = known ? partyStub(env, partyId) : null;
+  if (!stub || !(await isTableParty(stub))) return error(404, 'not_found');
+  const was = await roleIn(env.DB, partyId, email);
+  const c = { env, stub, partyId, email, role: was, now, exp: who.exp, request: who.request };
+  const res = await call(c, 'code-join', { method: 'POST', body: { code } });
+  if (res.status !== 200) return error(404, 'not_found');
+  const role = await addMember(env.DB, partyId, email, now);
+  await audit(env.DB, email, 'join_code', partyId, undefined, now);
+  if (!was) await syncMembers({ ...c, role });
+  return json(200, { partyId, role });
 }
 
 // GET /api/parties/<id>/members (GM): [{ email, role, crawlers: [crawler id] }].

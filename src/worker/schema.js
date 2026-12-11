@@ -241,6 +241,8 @@ const FRAME = z.discriminatedUnion('type', [
 const SESSION = z.strictObject({ kind: z.enum(['gm', 'join']), secret: z.string().min(1).max(128) });
 // Table bodies (spec H "Interfaces"): a member's email (checked again by accounts.identity) and a new party's name.
 const MEMBER = z.strictObject({ email });
+// The party code join (spec J1-AC4): the code as typed, normalised by the Worker (src/worker/party-code.js).
+const JOIN = z.strictObject({ code: z.string().max(20) });
 const CREATE = z.strictObject({ name: z.string().trim().min(1).max(40).optional() });
 // The library's PUT envelope (spec H3, H7-AC3: strict); `value` itself is checked by the store's DCCLibrary validator.
 export const MAX_LIBRARY_BODY_BYTES = 16 * 1024;
@@ -288,6 +290,11 @@ export function parseSessionBody(body) {
 /** A table members body as text: { email }. */
 export function parseMemberBody(body) {
   return parseText(body, MAX_BODY_BYTES, MEMBER);
+}
+
+/** A join-by-code body as text: { code } (a string of at most 20 characters). */
+export function parseJoinBody(body) {
+  return parseText(body, MAX_BODY_BYTES, JOIN);
 }
 
 /** A table party-creation body as text: { name? } (1 to 40 characters once trimmed). */

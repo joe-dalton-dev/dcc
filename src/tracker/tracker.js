@@ -3389,6 +3389,7 @@ async function partyBoot() {
   }
   pm.role = r.json.role;
   if (pm.role === 'gm') await onTable();
+  if (pm.role === 'gm') loadCode();
   // A player on the table lands on the crawler the GM assigned (H5-AC4); GET /api/me answers only on the table
   if (pm.role === 'player') pm.table = await onTable();
   if (m && m[1] === 'gm') pm.gmLink = location.origin + location.pathname + '#gm=' + m[2];
@@ -3459,6 +3460,40 @@ async function resetLink(which) {
   } else if (r.status === 401) partyFinal('signed-out');
   else if (r.status === 404) partyFinal('missing');
   else pm.linkMsg = { kind: 'error', t: "Couldn't make a new link. Try again." };
+  render();
+}
+// Spec J2-AC1: the party code, fetched from the server each time the page opens the party; held in memory only
+const PARTY_CODE = /^[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}$/;
+async function loadCode() {
+  const id = pm.id;
+  const r = await PartyApi.code(id);
+  if (!pm || pm.id !== id) return;
+  if (r.status === 200 && r.json && PARTY_CODE.test(String(r.json.partyCode))) pm.code = r.json.partyCode;
+  else pm.codeMsg = { kind: 'error', t: "Couldn't load the party code. Reload to try again." };
+  render();
+}
+async function resetCode() {
+  pm.codeAsk = false;
+  pm.codeMsg = null;
+  const r = await PartyApi.codeReset(pm.id);
+  if (r.status === 200 && r.json && PARTY_CODE.test(String(r.json.partyCode))) {
+    pm.code = r.json.partyCode;
+    pm.codeMsg = { kind: 'ok', t: 'New party code made. The old code no longer works.' };
+  } else if (r.status === 401) partyFinal('signed-out');
+  else if (r.status === 404) partyFinal('missing');
+  else pm.codeMsg = { kind: 'error', t: "Couldn't make a new code. Try again." };
+  render();
+}
+async function copyCode() {
+  if (!pm.code) return;
+  try {
+    await navigator.clipboard.writeText(pm.code);
+    pm.codeMsg = { kind: 'ok', t: 'Party code copied.' };
+  } catch (e) {
+    const el = document.querySelector('[data-testid="party-code"]');
+    if (el) window.getSelection().selectAllChildren(el);
+    pm.codeMsg = { kind: 'ok', t: 'Copying was blocked here. The code is selected: copy it yourself.' };
+  }
   render();
 }
 async function deleteParty() {
@@ -3580,6 +3615,18 @@ function partyAct(a, ds) {
     case 'party-delete':
       pm.deleteAsk = true;
       break;
+    case 'code-copy':
+      copyCode();
+      return true;
+    case 'code-reset':
+      pm.codeAsk = true;
+      break;
+    case 'code-reset-cancel':
+      pm.codeAsk = false;
+      break;
+    case 'code-reset-confirm':
+      resetCode();
+      return true;
     case 'party-delete-cancel':
       pm.deleteAsk = false;
       break;
@@ -3648,11 +3695,17 @@ function noticeHtml() {
 function inviteStripHtml() {
   if (!pm || pm.final || !isGm()) return '';
   const lm = ui.tab === 'party' ? null : pm.linkMsg;
-  return `<div class="card gold" ${tid('invite-strip')}><div class="h4"><b class="lbl">Invite players</b></div>${
+  const cm = pm.codeMsg;
+  const code = `<div class="pcode"><span class="lbl">Party code</span><b class="pcode-v" ${tid('party-code')} aria-live="polite">${pm.code ? esc(pm.code) : '····-····'}</b><p class="sm">Read it out: players type it at <b>${esc(location.host)}/join/</b>.</p>${
+    pm.codeAsk
+      ? `<p class="sm">The old code stops working. Players already in stay in.</p><div class="row"><button class="btn red" data-act="code-reset-confirm" ${tid('party-code-reset-confirm')}>Make a new code</button><button class="btn" data-act="code-reset-cancel" ${tid('party-code-reset-cancel')}>Keep this code</button></div>`
+      : `<div class="row"><button class="btn" data-act="code-copy" ${tid('party-code-copy')} ${pm.code ? '' : 'disabled'}>Copy code</button><button class="btn" data-act="code-reset" ${tid('party-code-reset')}>New code</button></div>`
+  }${cm ? `<div class="msg${cm.kind === 'ok' ? ' okm' : ''}" data-kind="${cm.kind}" role="status" ${tid('party-code-msg')}>${esc(cm.t)}</div>` : ''}</div>`;
+  return `<div class="card gold" ${tid('invite-strip')}><div class="h4"><b class="lbl">Invite players</b></div>${code}<div class="pinv">${
     pm.invite
-      ? `<code class="lnk" ${tid('invite-strip-link')}>${esc(pm.invite)}</code><p class="sm">Players open this link to join.</p><div class="row"><button class="btn" data-act="link-copy" data-v="invite" ${tid('invite-strip-copy')}>Copy invite link</button></div>`
+      ? `<span class="lbl">Or share the invite link</span><code class="lnk" ${tid('invite-strip-link')}>${esc(pm.invite)}</code><p class="sm">Players open this link to join.</p><div class="row"><button class="btn" data-act="link-copy" data-v="invite" ${tid('invite-strip-copy')}>Copy invite link</button></div>`
       : `<p class="sm">This device has no invite link. Make a new one to share it (players then open the new one).</p><div class="row"><button class="btn" data-act="link-reset" data-v="invite" ${tid('invite-strip-new')}>New invite link</button></div>`
-  }${lm ? `<div class="msg${lm.kind === 'ok' ? ' okm' : ''}" data-kind="${lm.kind}" role="status">${esc(lm.t)}</div>` : ''}</div>`;
+  }</div>${lm ? `<div class="msg${lm.kind === 'ok' ? ' okm' : ''}" data-kind="${lm.kind}" role="status">${esc(lm.t)}</div>` : ''}</div>`;
 }
 function partyBannerHtml() {
   let h = '';
@@ -3668,7 +3721,7 @@ function partyBannerHtml() {
 function startHtml() {
   if (ui.startBusy)
     return `<div class="card warn" ${tid('party-busy')} role="status"><div class="h4"><h3>The live parties are busy today</h3></div><p class="sm">The free demo used up its daily share. Live parties open again after midnight UTC: come back tomorrow. This device's tracker still works.</p></div>`;
-  return `<div class="card gold"><div class="h4"><h3>Play together, live</h3></div><p class="sm">Start a live party and every phone at the table shows the same crawlers; a change on one appears on all. You get a private GM link and an invite link for the players. Crawlers on this device stay here.</p><button class="btn pri" data-act="party-start" ${tid('party-start')} ${ui.starting ? 'disabled' : ''}>${ui.starting ? 'Starting…' : 'Start a live party'}</button>${ui.startMsg ? `<div class="msg" data-kind="error" role="alert" ${tid('party-start-msg')}>${esc(ui.startMsg)}</div>` : ''}</div>`;
+  return `<div class="card gold"><div class="h4"><h3>Play together, live</h3></div><p class="sm">Start a live party and every phone at the table shows the same crawlers; a change on one appears on all. You get a private GM link, a short party code players type at /join/, and an invite link for the players. Crawlers on this device stay here.</p><button class="btn pri" data-act="party-start" ${tid('party-start')} ${ui.starting ? 'disabled' : ''}>${ui.starting ? 'Starting…' : 'Start a live party'}</button>${ui.startMsg ? `<div class="msg" data-kind="error" role="alert" ${tid('party-start-msg')}>${esc(ui.startMsg)}</div>` : ''}</div>`;
 }
 function linksHtml() {
   const lm = pm.linkMsg;
@@ -3703,6 +3756,10 @@ const FREE_ACTS = new Set([
   'link-reset',
   'party-delete',
   'party-delete-confirm',
+  'code-copy',
+  'code-reset',
+  'code-reset-cancel',
+  'code-reset-confirm',
   'party-delete-cancel',
   'stale-ok',
   'rate-ok',

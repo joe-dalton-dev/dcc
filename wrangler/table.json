@@ -32,6 +32,10 @@
       {
         "name": "PARTY",
         "class_name": "Party"
+      },
+      {
+        "name": "CODES",
+        "class_name": "Codes"
       }
     ]
   },
@@ -39,6 +43,10 @@
     {
       "tag": "v1",
       "new_sqlite_classes": ["Party"]
+    },
+    {
+      "tag": "v2",
+      "new_sqlite_classes": ["Codes"]
     }
   ],
   "d1_databases": [

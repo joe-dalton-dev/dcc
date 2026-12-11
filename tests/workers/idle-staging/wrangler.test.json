@@ -19,9 +19,27 @@
     "IDLE_MS": "3600000"
   },
   "durable_objects": {
-    "bindings": [{ "name": "PARTY", "class_name": "Party" }]
+    "bindings": [
+      {
+        "name": "PARTY",
+        "class_name": "Party"
+      },
+      {
+        "name": "CODES",
+        "class_name": "Codes"
+      }
+    ]
   },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Party"] }],
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": ["Party"]
+    },
+    {
+      "tag": "v2",
+      "new_sqlite_classes": ["Codes"]
+    }
+  ],
   "d1_databases": [
     {
       "binding": "DB",
