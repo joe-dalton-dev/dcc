@@ -643,6 +643,7 @@ function attackText(c, sk) {
 // ---------------------------------------------------------------- render
 function render() {
   const fk = focusKey();
+  combatPending();
   if (pm && pm.final) {
     combatSync();
     html($('hdr'), headerHtml(null));
@@ -3320,6 +3321,7 @@ async function startParty() {
     const invite = base + '#join=' + r.json.inviteSecret;
     storeInvite(id, invite);
     history.pushState(null, '', '/p/' + id);
+    rememberTracker();
     pm = newPm(id);
     pm.gmLink = base + '#gm=' + r.json.gmSecret;
     pm.invite = invite;
@@ -3562,7 +3564,42 @@ function lockControls() {
 // The board and the strip (src/combat/) mount with the panel contract: { role, getState, subscribe, send, dom, library }.
 // This-device mode: the LocalStore state (DCCActions, fight included), ops applied and saved as every other change.
 // Party mode: the party store's state (the server sends `fight` in snapshots and events), ops sent over the socket.
-const combat = { open: false, board: null, strip: null, subs: [], library: undefined };
+const combat = {
+  open: false,
+  board: null,
+  strip: null,
+  subs: [],
+  library: undefined,
+  preselect: null,
+  pendingChecked: false,
+};
+// "Start fight" from the Library (spec M4-AC5). The Library can't know which party is open, so this page notes its
+// own path on load (only /tracker/ or a party page: the single-file test page notes nothing), and the Library leaves
+// { encounterId, at } under COMBAT_PENDING for the tracker to pick up: the board opens with it selected, nothing more.
+const COMBAT_TRACKER = 'dcc.combat.tracker',
+  COMBAT_PENDING = 'dcc.combat.pending',
+  PENDING_MS = 10 * 60 * 1000;
+function rememberTracker() {
+  if (/^\/(tracker\/|p\/[0-9a-f]{64})$/.test(location.pathname)) lsSet(COMBAT_TRACKER, location.pathname);
+}
+// Once, as the GM (or on this device): a pending entry under 10 minutes old opens the Combat panel with it selected.
+// The entry is removed whatever its age; a player's page leaves it for the GM's.
+function combatPending() {
+  if (combat.pendingChecked || !combatGm() || (pm && (pm.final || !pm.store))) return;
+  combat.pendingChecked = true;
+  const raw = lsGet(COMBAT_PENDING);
+  if (raw === null) return;
+  lsDel(COMBAT_PENDING);
+  let p = null;
+  try {
+    p = JSON.parse(raw);
+  } catch (e) {}
+  const age = p && typeof p.at === 'number' ? Date.now() - p.at : NaN;
+  if (!p || typeof p.encounterId !== 'string' || !p.encounterId || p.encounterId.length > 64) return;
+  if (!(age >= 0 && age < PENDING_MS)) return;
+  combat.preselect = { encounterId: p.encounterId };
+  combat.open = true;
+}
 function combatNotify() {
   combat.subs.slice().forEach((fn) => fn());
 }
@@ -3623,6 +3660,7 @@ function combatCtx(role) {
     dom: DCCDom,
     library: role === 'gm' ? combatLibrary() : null,
     openEvade: openEvadeFor,
+    preselect: role === 'gm' ? combat.preselect : null,
   };
 }
 // "Evade" on a declared attack (M3-AC4): the crawler's Evade roll with the attack's hit as the target; the rolled
@@ -3658,6 +3696,7 @@ function combatAct(a) {
 // Mounts or unmounts the panel and the strip to match the page: the board for the GM (and this-device mode) while
 // open; the strip for a player in party mode (it shows itself whenever a fight runs)
 function combatSync() {
+  combatPending();
   const gone = pm && (pm.final || !pm.store);
   const wantBoard = combat.open && !gone && combatGm();
   const wantStrip = !!pm && !gone && !combatGm();
@@ -3673,6 +3712,7 @@ function combatSync() {
       `<section class="cpanel" aria-labelledby="cph" ${tid('combat-board')}><div class="cph"><h2 id="cph">Combat</h2><button class="btn" data-act="combat-close" ${tid('combat-close')}>Close</button></div><div id="cbm"></div></section>`,
     );
     combat.board = DCCCombatBoard.mount($('cbm'), combatCtx('gm'));
+    combat.preselect = null;
   }
   if (!wantStrip && combat.strip) {
     combat.strip();
@@ -3801,6 +3841,7 @@ window.addEventListener('popstate', () => {
 window.addEventListener('hashchange', () => {
   if (pm && /^#(gm|join)=/.test(location.hash)) location.reload();
 });
+rememberTracker();
 if (pm) {
   partyHook();
   render();

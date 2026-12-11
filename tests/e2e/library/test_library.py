@@ -806,10 +806,10 @@ def t_encounters(page):
           ntxt(T(page, 'enc-summary-mobs')))
     bestiary_add(page, b['id'])
     entry(page, b['id'], 'enc-entry-plus').first.click()
-    # start fight is disabled
-    check('L2-AC4 Start fight is shown and disabled', shown(T(page, 'enc-start')) and disabled(T(page, 'enc-start')))
-    check('L2-AC4 note: Needs the combat board (coming next)', 'Needs the combat board (coming next)' in ntxt(T(page, 'enc-start-note')),
-          ntxt(T(page, 'enc-start-note')))
+    # Start fight: disabled until the encounter is saved (SPEC M4-AC5 replaces L2-AC4's "coming next" note)
+    check('M4-AC5 L2-AC4 Start fight is shown and disabled for an unsaved encounter', shown(T(page, 'enc-start')) and disabled(T(page, 'enc-start')))
+    note = ntxt(T(page, 'enc-start-note')) or ntxt(T(page, 'view-encounters'))
+    check('M4-AC5 an unsaved encounter says "Save the encounter first"', 'Save the encounter first' in note, note[:300])
     # save for later
     fill(T(page, 'enc-name'), 'Test Ambush')
     fill(T(page, 'enc-notes'), 'They come from the vents.')
@@ -822,6 +822,7 @@ def t_encounters(page):
           v.get('floor') == 2 and v.get('threat') == 'moderate' and v.get('name') == 'Test Ambush'
           and v.get('entries') == [{'monsterId': a['id'], 'count': 2}, {'monsterId': b['id'], 'count': 2}]
           and v.get('notes') == 'They come from the vents.', v)
+    check('M4-AC5 Start fight is enabled once the encounter is saved', shown(T(page, 'enc-start')) and not disabled(T(page, 'enc-start')))
     check('L2-AC4 it appears in the saved encounters list', row_named(page, 'enc', 'Test Ambush').count() == 1
           and ntxt(T(page, 'enc-count')) == 'Saved encounters · 1', ntxt(T(page, 'enc-count')))
     page.reload()
@@ -843,6 +844,88 @@ def t_encounters(page):
     check('L2-AC4 enc-missing shows when an entry names a deleted monster', shown(T(page, 'enc-missing')), ntxt(T(page, 'enc-summary')))
     check('L2-AC4 the summary skips the missing monster: 2 mobs, 2 attacks a round', ntxt(T(page, 'enc-summary-mobs')) == '2 mobs, 2 attacks a round.',
           ntxt(T(page, 'enc-summary-mobs')))
+
+
+# ------------------------------------------------------------------ M4-AC5 Start fight hands the encounter to the tracker
+HEX64 = 'ab12' * 16
+EVIL = ['//evil.example', '//evil.example/tracker/', 'https://evil.example/tracker/', '/p/xyz', '/p/' + 'AB12' * 16,
+        '/p/' + HEX64 + '/x', '/tracker/../evil', 'javascript:alert(1)', '/library/', '']
+
+
+def t_start_fight(browser, vp):
+    """M4-AC5 on the library side: enc-start writes dcc.combat.pending and goes to the tracker the GM last opened
+    (dcc.combat.tracker, checked against ^/(tracker/|p/[0-9a-f]{64})$), else /tracker/. The tracker targets are stubbed
+    here (the tracker side is in tests/e2e/combat/test_combat.py); every main-frame navigation is recorded."""
+    ctx, page = new_page(browser, vp, tag='start-fight', ignore=(r'Failed to load resource',))
+    navs, hosts = [], []
+
+    def is_target(url):
+        path = urlsplit(url).path
+        return path == '/tracker/' or path.startswith('/p/') or path.startswith('/tracker/')
+
+    def stub(r):
+        r.fulfill(status=200, content_type='text/html', body='<!doctype html><title>stub</title><p>stub tracker</p>')
+
+    ctx.route(lambda url: is_target(url) and urlsplit(url).netloc in ('', urlsplit(URL).netloc), stub)
+    ctx.route(re.compile(r'.*evil\.example.*'), lambda r: (hosts.append(r.request.url), r.abort()))
+    page.on('request', lambda r: r.is_navigation_request() and r.frame == page.main_frame and navs.append(r.url))
+    try:
+        page.goto(URL)
+        wait_ready(page)
+        reset(page)
+        a = create_monster(page, MOB)
+        b = create_monster(page, DRONE)
+        if not check('M4-AC5 two monsters saved for the encounter', a is not None and b is not None):
+            return
+        build_encounter(page, a['id'], b['id'], name='Vent Ambush')
+        check('M4-AC5 an unsaved new encounter cannot start a fight (enc-start disabled)', disabled(T(page, 'enc-start')))
+        row = save(page, 'enc')
+        if not check('M4-AC5 the encounter is saved', row is not None):
+            return
+        enc_id = row['id']
+
+        def go(tracker):
+            """Open the saved encounter, set dcc.combat.tracker (None removes it), press enc-start; returns the path
+            navigated to and the pending entry as stored."""
+            page.goto(URL)
+            wait_ready(page)
+            page.evaluate("""(t) => { localStorage.removeItem('dcc.combat.pending');
+                if (t === null) localStorage.removeItem('dcc.combat.tracker'); else localStorage.setItem('dcc.combat.tracker', t); }""",
+                          tracker)
+            tab(page, 'encounters')
+            row_named(page, 'enc', 'Vent Ambush').first.click()
+            wait_until(page, lambda: val(T(page, 'enc-name')) == 'Vent Ambush' and not disabled(T(page, 'enc-start')))
+            del navs[:]
+            t0 = page.evaluate('Date.now()')
+            T(page, 'enc-start').first.click()
+            wait_until(page, lambda: any(is_target(u) for u in navs), 5000)
+            page.wait_for_timeout(100)
+            target = next((u for u in navs if is_target(u)), None)
+            pend = None
+            try:
+                page.wait_for_load_state()
+                pend = page.evaluate("() => localStorage.getItem('dcc.combat.pending')")
+            except Exception:  # noqa: BLE001
+                pass
+            return (urlsplit(target).path if target else None), pend, t0
+
+        path, pend, t0 = go(None)
+        check('M4-AC5 with no tracker remembered, enc-start goes to /tracker/', path == '/tracker/', [path, navs])
+        p = json.loads(pend) if pend else {}
+        check('M4-AC5 it writes dcc.combat.pending = { encounterId, at }', isinstance(p, dict) and p.get('encounterId') == enc_id
+              and isinstance(p.get('at'), (int, float)) and abs(p['at'] - t0) < 60000, pend)
+        path, pend, _ = go('/tracker/')
+        check('M4-AC5 a remembered /tracker/ is used', path == '/tracker/', [path, navs])
+        path, pend, _ = go('/p/' + HEX64)
+        check('M4-AC5 a remembered party path /p/<64 hex> is used', path == '/p/' + HEX64, [path, navs])
+        check('M4-AC5 the pending entry is written for a party too', pend and json.loads(pend).get('encounterId') == enc_id, pend)
+        for bad in EVIL:
+            path, _, _ = go(bad)
+            check(f'M4-AC5 a bad dcc.combat.tracker {bad!r} counts as missing: /tracker/ (no open redirect)', path == '/tracker/'
+                  and all(urlsplit(u).netloc in ('', urlsplit(URL).netloc) for u in navs), [path, navs])
+        check('M4-AC5 nothing was ever requested from evil.example', not hosts, hosts)
+    finally:
+        ctx.close()
 
 
 # ------------------------------------------------------------------ L2-AC5 loot
@@ -1487,6 +1570,7 @@ def main():
                           all(h in ('fonts.googleapis.com', 'fonts.gstatic.com') for h in hosts), hosts)
                 ctx.close()
                 section('L2-AC8 blocked', t_blocked, browser, vp)
+                section('M4-AC5', t_start_fight, browser, vp)
                 if SERVED:
                     section('L2-AC8 api', t_api_store, browser, vp)
                 section('N1', t_themes, browser, vp)

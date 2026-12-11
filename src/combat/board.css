@@ -460,6 +460,37 @@
   border-color: var(--cb-gold);
 }
 
+/* mob debuffs and the Boss level-up (spec M4) */
+.cb-rdebuffs {
+  margin-top: 4px;
+}
+.cb-rdebuffs:empty {
+  display: none;
+}
+.cb-chip.cb-debuff {
+  background: var(--cb-redt);
+  color: light-dark(#fff, #1a0006);
+  overflow-wrap: anywhere;
+}
+.cb-fx {
+  display: grid;
+  gap: 6px;
+  border-top: 2px solid var(--cb-line);
+  padding-top: 8px;
+}
+.cb-fxlist li {
+  overflow-wrap: anywhere;
+}
+.cb-pen {
+  border-left: 4px solid var(--cb-red);
+  padding: 2px 10px;
+  font-weight: 700;
+}
+.cb-boss {
+  border-color: var(--cb-gold);
+  box-shadow: inset 6px 0 0 var(--cb-gold);
+}
+
 /* the player's strip */
 .cb-strip {
   border: 2px solid var(--cb-blk);

@@ -114,6 +114,7 @@ const OLD_OPS = [
   'claim',
   'rename',
 ];
+const M4_FIGHT_OPS = ['mobEffectAdd', 'mobEffectRemove', 'bossDone'];
 const ATTACK_KEYS = ['name', 'hit', 'damage', 'type', 'shape', 'range', 'splash', 'debuff'];
 const lastLog = (st) => st.fight.log[st.fight.log.length - 1];
 
@@ -124,7 +125,11 @@ test('M1-AC1 DCCCombat loads under Node require and exports STEPS, LIMITS, OPS a
     assert.equal(typeof m[f], 'function', `DCCCombat.${f} must be a function`);
   assert.deepEqual(m.STEPS, STEPS);
   assert.deepEqual(m.LIMITS, LIMITS);
-  assert.deepEqual([...m.OPS], FIGHT_OPS);
+  // M4 appends mobEffectAdd and mobEffectRemove (and possibly bossDone, reading M4-R1 in combat-m4.test.mjs)
+  assert.deepEqual([...m.OPS].slice(0, FIGHT_OPS.length), FIGHT_OPS);
+  const more = [...m.OPS].slice(FIGHT_OPS.length);
+  for (const o of ['mobEffectAdd', 'mobEffectRemove']) assert.ok(more.includes(o), `DCCCombat.OPS lists ${o}`);
+  for (const o of more) assert.ok(M4_FIGHT_OPS.includes(o), `DCCCombat.OPS lists no other op (${o})`);
 });
 
 test('M1-AC1 combat.js runs as a classic script after DCCLibrary, and DCCActions reaches it in the page', () => {
@@ -189,7 +194,13 @@ test('M1-AC1 M1-AC7 DCCActions.OPS keeps every crawler and party op and gains th
     'levelUp',
   ];
   for (const o of K_OPS) assert.ok(ops.includes(o), `OPS still lists the K op ${o}`);
-  assert.equal(ops.length, OLD_OPS.length + P_OPS.length + K_OPS.length + FIGHT_OPS.length, 'no other op types');
+  // M4 adds three fight ops: mobEffectAdd, mobEffectRemove and bossDone (SPEC M4)
+  for (const o of M4_FIGHT_OPS) assert.ok(ops.includes(o), `OPS lists the M4 op ${o}`);
+  assert.equal(
+    ops.length,
+    OLD_OPS.length + P_OPS.length + K_OPS.length + FIGHT_OPS.length + M4_FIGHT_OPS.length,
+    'no other op types',
+  );
 });
 
 test('M1-AC1 newState(...).fight is null', () => {

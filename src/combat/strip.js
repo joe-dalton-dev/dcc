@@ -2,7 +2,7 @@
 /* global DCCCombat, document, module */
 /* The player's mob strip (spec M3-AC5): DCCMobStrip.mount(container, ctx) -> unmount(), the same ctx as the board.
    Shown whenever a fight runs: each mob's letter, name, size and health band (as text and colour; a down mob struck
-   through), and the actions declared against the viewer's own crawler ("B: Breath · Evade vs 14 · Acid · cone").
+   through), its debuff names (M4), and the actions declared against the viewer's own crawler ("B: Breath · Evade vs 14 · Acid · cone").
    It reads getState().fight as given: the player's redacted DCCCombat.playerView (party mode) or, for a whole fight,
    it makes that view itself, so no slots, DR or Evade of a mob ever reach the page.
    Markup only through ctx.dom.html with every typed value escaped. */
@@ -23,6 +23,19 @@ var DCCMobStrip = (function () {
     if (d.type) parts.push(d.type);
     if (d.shape && d.shape !== 'single') parts.push(d.shape);
     return parts.join(' · ');
+  }
+  // Each mob's debuff names only (spec M4-AC3): never stacks or rounds
+  function debuffsHtml(list) {
+    if (!Array.isArray(list) || !list.length) return '';
+    return (
+      ' <span class="cb-sdebuffs">' +
+      list
+        .map(function (n) {
+          return '<span class="cb-chip cb-debuff" ' + tid('strip-debuff') + '>' + esc(n) + '</span>';
+        })
+        .join(' ') +
+      '</span>'
+    );
   }
   /** The view a player may see, whichever shape the state holds. */
   function viewOf(fight) {
@@ -80,7 +93,9 @@ var DCCMobStrip = (function () {
           esc(m.sizeName) +
           '</span> <span class="cb-band">' +
           BANDS[band] +
-          '</span></li>';
+          '</span>' +
+          debuffsHtml(m.debuffs) +
+          '</li>';
         (m.declared || []).forEach(function (d) {
           if (me && (d.targets || []).indexOf(me) >= 0) mine.push(m.letter + ': ' + declText(d));
         });
