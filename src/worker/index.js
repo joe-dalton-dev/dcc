@@ -11,6 +11,7 @@ import { createKeyStore, verifyAccessJwt } from './access.js';
 import { adminDelete } from './admin.js';
 import { MAX_BODY_BYTES, parseSessionBody } from './schema.js';
 import { clearCookie, cookieName, importSessionKey, setCookie, signSession, verifySession } from './tokens.js';
+import { createMeter } from './usage.js';
 
 // The Durable Object classes the Wrangler configs name (spec F "Interfaces").
 export { Party } from './party/object.js';
@@ -39,6 +40,7 @@ const DCC_HEADER = /^x-dcc-/i;
 // Lead decision, review-F3 3: no /api/ response is ever stored by a cache, on any site (no-transform stays, E1-AC5).
 const API_CACHE = 'no-store, no-transform';
 
+const MAINTENANCE_PAGE = { page: '/maintenance.html', retry: '3600' };
 const HOLDING_PAGES = new Map([
   ['/', '/holding.html'],
   ['/maintenance.html', '/maintenance.html'],
@@ -112,6 +114,8 @@ export function createHandler(deps = {}) {
   const now = deps.now ?? (() => Date.now());
   const keyStores = new Map(); // per team domain, kept for the life of the isolate
   const sessionKeys = new Map(); // per SESSION_KEY value, kept for the life of the isolate
+  // The usage cap (F4-AC9, AC10): this isolate's request count and its cached busy flag. A no-op without USAGE.
+  const meter = createMeter({ now });
 
   // The session CryptoKey, or null when SESSION_KEY is unusable (missing, not base64url, under 32 bytes).
   function sessionKey(b64) {
@@ -131,6 +135,7 @@ export function createHandler(deps = {}) {
   return async function handle(request, env, ctx) {
     let res;
     try {
+      meter.count(env, ctx);
       res = await route(request, env, ctx);
     } catch {
       // A thrown error would let Cloudflare answer with no E1 headers; answer a generic 500 instead.
@@ -141,7 +146,7 @@ export function createHandler(deps = {}) {
     return res;
   };
 
-  async function route(request, env) {
+  async function route(request, env, ctx) {
     const site = env.SITE;
     if (!SITES.has(site)) return text(site, 'Server error', 500); // E2-AC4: fails closed
 
@@ -167,9 +172,14 @@ export function createHandler(deps = {}) {
         : text(site, 'Method not allowed', 405, { Allow: 'GET, HEAD' });
     }
 
-    if (env.MAINTENANCE === 'on' && !MAINTENANCE_FILES.test(pathname)) {
-      const page = await env.ASSETS.fetch(new Request(new URL('/maintenance.html', request.url)));
-      return finish(site, new Response(page.body, { status: 503, headers: page.headers }), { 'Retry-After': '3600' });
+    // E2-AC3 maintenance, or (F4-AC10) the usage cap: pages answer 503 with the maintenance or busy page, whose own
+    // files are still served. While busy the API decides for itself (only new parties and sockets are refused).
+    const hold = env.MAINTENANCE === 'on' ? MAINTENANCE_PAGE : await meter.hold(env, api);
+    if (hold && !MAINTENANCE_FILES.test(pathname)) {
+      const page = await env.ASSETS.fetch(new Request(new URL(hold.page, request.url)));
+      return finish(site, new Response(page.body, { status: 503, headers: page.headers }), {
+        'Retry-After': hold.retry,
+      });
     }
 
     if (env.APP !== 'demo') {
@@ -185,7 +195,7 @@ export function createHandler(deps = {}) {
       if (!MAINTENANCE_FILES.test(pathname)) return text(site, 'Not found', 404);
     }
 
-    if (api) return party(request, env, site, pathname);
+    if (api) return party(request, env, site, pathname, ctx);
     if (PARTY_PAGE.test(pathname)) {
       // GET /p/<id>: the tracker page, with no party lookup (the page opens the party itself).
       return finish(
@@ -200,7 +210,7 @@ export function createHandler(deps = {}) {
   // every POST, DELETE and upgrade (403), the content type (415), the body size (413), the id's shape (404) and the
   // session cookie (401; 403 for a GM-only route). The Party object then gets the checked identity in X-DCC-*
   // headers and never sees the cookie.
-  async function party(request, env, site, pathname) {
+  async function party(request, env, site, pathname, ctx) {
     // Lead decision, review-F3 6: a SESSION_KEY that is missing or shorter than 32 bytes stops the whole API before
     // any route, cookie or party lookup.
     const key = await sessionKey(env.SESSION_KEY);
@@ -253,7 +263,11 @@ export function createHandler(deps = {}) {
       return json(site, 404, { error: 'not_found' }); // a well-shaped id this namespace never issued
     }
     // A 101 keeps its WebSocket through finish() (the Response copy carries `webSocket`).
-    const res = await env.PARTY.get(id).fetch(`https://party/${action}`, init);
+    // The usage cap (F4-AC9, AC10) answers for the object when the site is busy (503 `busy` for a new party or a
+    // socket), when this address made 10 parties in the hour (429 `rate`), or when the call hits a daily limit.
+    const res = await meter.callParty(env, ctx, request, action, (name, over) =>
+      env.PARTY.get(id).fetch(`https://party/${name}`, over || init),
+    );
 
     // The object may ask for a session cookie (signed here) or for the cookie to be cleared.
     const name = cookieName(id.toString());

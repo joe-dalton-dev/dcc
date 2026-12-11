@@ -7,6 +7,7 @@
 // - demo:    SITE=demo, APP=demo, the party Durable Objects (tests/workers/*.test.mjs, the F3 suite).
 // - table:   SITE=table, APP=holding, behind Access, no Durable Objects (tests/workers/table/**).
 // - staging: SITE=staging, APP=demo, behind Access, with the party Durable Objects (tests/workers/staging/**).
+// - usage:   SITE=demo, APP=demo, low USAGE_LIMITS (F4-AC9, AC10: counting, flushes, busy) (tests/workers/usage/**).
 // The Access key set is served by a stub of the runtime's fetch inside the tests (tests/workers/access.mjs).
 import { defineConfig } from 'vitest/config';
 import { cloudflareTest } from '@cloudflare/vitest-plugin';
@@ -22,6 +23,7 @@ export default defineConfig({
       project('demo', './tests/workers/wrangler.test.json', ['tests/workers/*.test.mjs']),
       project('table', './tests/workers/table/wrangler.test.json', ['tests/workers/table/**/*.test.mjs']),
       project('staging', './tests/workers/staging/wrangler.test.json', ['tests/workers/staging/**/*.test.mjs']),
+      project('usage', './tests/workers/usage/wrangler.test.json', ['tests/workers/usage/**/*.test.mjs']),
     ],
     coverage: {
       provider: 'istanbul',
@@ -29,11 +31,11 @@ export default defineConfig({
       reporter: ['text', 'lcov', 'json-summary'],
       reportsDirectory: 'coverage/workers',
       thresholds: {
-        // SPEC "F coverage and tests": object.js 90%, index.js 95% (also gated by scripts/coverage.mjs in Node).
+        // SPEC "F coverage and tests": object.js and usage.js 90%, index.js 95% (also gated by scripts/coverage.mjs
+        // in Node). usage.js joins in F4 (lead decisions for F4), tested by tests/workers/usage/**.
         'src/worker/party/object.js': { lines: 90, branches: 90, functions: 90, statements: 90 },
         'src/worker/index.js': { lines: 95, branches: 95, functions: 95, statements: 95 },
-        // usage.js (90%) joins in F4, when its behaviour (F4-AC9, AC10) is specified and tested:
-        // 'src/worker/usage.js': { lines: 90, branches: 90, functions: 90, statements: 90 },
+        'src/worker/usage.js': { lines: 90, branches: 90, functions: 90, statements: 90 },
       },
     },
   },

@@ -48,6 +48,20 @@ Shapes the spec leaves open (client frames, role names, `authorize`'s view, the 
 one place, `tests/support/f3-readings.mjs`. `DCC_F3_WORKER_DIR=<dir>` points the F3 unit tests at another copy of
 `src/worker/`. The test Wrangler config uses compatibility date 2026-08-22, the newest the pool's workerd supports.
 
+Live party and usage cap (F4). Unit checks, the Workers usage project (low limits, `Date` faked through the
+30 s flush, the 60 s busy cache, the hour and UTC midnight), and the Playwright party suite against `wrangler dev`
+with the demo config (it starts and stops the server itself, with a session key made for the run in a temporary
+`.dev.vars` outside the repository):
+
+```sh
+node --test tests/unit/f4-*.test.mjs tests/unit/worker-config.test.mjs
+node build.mjs && npx vitest run --project usage
+node build.mjs && python3 tests/e2e/party/test_party.py      # writes reports/test_party.json (with AC4 p95/max)
+```
+
+Readings where the spec leaves a shape open: `tests/support/f4-readings.mjs` (U1..U10, usage and check-headers) and
+the docstring of `tests/e2e/party/test_party.py` (P1..P11, the party UI and the server command).
+
 Party Tracker (workstream B) only:
 
 ```sh
@@ -73,7 +87,7 @@ Node 22 note: `node --test tests/unit/` (a bare directory) is treated as a modul
 | `unit/worker-headers.test.mjs` | E1-AC1 to AC3: `securityHeaders(site)` (src/worker/headers.js) is exactly the spec's eight headers, plus `Cache-Control: no-store` and `X-Robots-Tag: noindex, nofollow` on table and staging; through `createHandler` every status (200, 304, 403, 404, 405, 500, 503) carries them, values from the assets binding are replaced, and no `Access-Control-*` header appears, even with `Origin` |
 | `unit/worker-handler.test.mjs` | E2-AC1 to AC5 and the handler side of E3 through `createHandler(deps)` and the default export (src/worker/index.js): order of checks (Access, method, maintenance, asset), 405 with `Allow`, maintenance 503 with `Retry-After` and the `/maintenance.html` body (only the exact value `on`), unknown `SITE` 500 with no asset fetched, generic bodies that echo nothing, token only from `Cf-Access-Jwt-Assertion`, missing Access config 403, demo ignores Access. `env.ASSETS` is a recording fake |
 | `unit/worker-access.test.mjs` | E3-AC1 to AC6: `verifyAccessJwt` and `createKeyStore` (src/worker/access.js) with real RSA keys made by `crypto.subtle` and tokens signed in the test: every AC2 condition and each refusal on its own (alg, kid, signature, impostor key, iss, aud string/array, exp, nbf/iat 60 s, malformed base64url/JSON, part count, non-strings), key-set caching (10 min, unknown kid at most once per 60 s, failed or malformed fetch fails closed), through the handler too, and a console spy for AC6. `now()` is injected (fixed in 2031) |
-| `unit/worker-config.test.mjs` | E4-AC1 to AC5: `wrangler/{demo,table,staging}.json` read as JSON: names, `main`, `vars.SITE`, `workers_dev`/`preview_urls` off, one custom-domain route each, `assets` (directory resolved from the config's folder to `dist/site`, `ASSETS`, `run_worker_first`), no table binding or id in the demo, the right D1 per site, the Access vars. AC6 (dry-run deploy in CI) is not covered here |
+| `unit/worker-config.test.mjs` | E4-AC1 to AC5: `wrangler/{demo,table,staging}.json` read as JSON: names, `main`, `vars.SITE`, `workers_dev`/`preview_urls` off, one custom-domain route each, `assets` (directory resolved from the config's folder to `dist/site`, `ASSETS`, `run_worker_first`), no table binding or id in the demo, the right D1 per site, the Access vars; E4-AC3 as amended for F4 (the demo's own PARTY/USAGE and migration v1 only) and the F4 demo vars (APP demo, ORIGIN, USAGE_LIMITS, BUSY_SHARE 0.8, the admin cron). AC6 (dry-run deploy in CI) is not covered here |
 | `unit/check-headers.test.mjs` | E1-AC4: runs `node scripts/check-headers.mjs <url> <site>` against a local `node:http` server on 127.0.0.1: exit 0 with the right headers, 1 naming each missing or wrong header (and an `Access-Control-Allow-Origin`), 2 on bad arguments, unknown site or connection refused. Expected headers come from `securityHeaders` (imported). `DCC_CHECK_HEADERS_SCRIPT` points it at another implementation |
 | `unit/f1-build.test.mjs` | F1-AC1: `node build.mjs` (in a temp copy) writes every file AC1 lists, the six fonts byte-identical to `@fontsource`, `js/dcc-rules.js` joining rules, play and samples verbatim and in order (and running as a classic script), `dist/lib/dcc-rules.mjs` importing as an ES module with `DCCRules`, `DCCPlay`, `DCCSamples`; A8-AC1 on the single-file `dist/builder.html` |
 | `unit/actions.test.mjs` | F2-AC1 to AC7 (and the B ACs the op table names): `src/rules/actions.js` (`DCCActions`) `applyOp`, `newState`, `OPS`. Every op type, happy path and each refusal code, compared with `DCCPlay` (stage 1 behaviour); input never mutated; `version` +1 and `ver` per applied op, `stale` for every crawler op; log 50 / undo 20 per crawler, `by`; a player's undo; caps (12 crawlers, 4 codes); AI Favor never awarded automatically, Popularity never below 0; a seeded property test (mulberry32, seeds printed) over random op sequences; determinism with `Math.random` and `Date.now` replaced. Readings where the spec is open are named at the top of the file (`CONTRACT`, `TYPED_DMG`). `DCC_ACTIONS_PATH` points it at another implementation |
@@ -88,6 +102,11 @@ Node 22 note: `node --test tests/unit/` (a bare directory) is treated as a modul
 | `unit/f3-routes.test.mjs` | F3-AC2/AC3/AC5/AC10 through `createHandler` with a recording fake `env.PARTY`: Origin, Content-Type, 4 KiB, id shape, all before any lookup; cookie checks; X-DCC-* from the cookie only, never the client's; `/p/<id>`; E1 |
 | `unit/f3-static.test.mjs` | F3-AC17 (console calls with fixed messages only), AC11 (no `Math.random`/seed in `src/worker/`), AC16 (admin script refuses bad ids with nothing called; runbook), staging and table Wrangler bindings |
 | `workers/*.test.mjs` | F3-AC1..AC17 end to end in the Workers runtime through `SELF` and the Party object: create, exchange, link reset, cookies, delete, WebSocket snapshot/ack/event, stale, dedupe and replay, authorize, server dice, schema on every frame, crafted codes, every cap, restart (`evictDurableObject`), hibernation (a fresh `Party` instance on the same state), console capture. Helpers in `workers/helpers.mjs`; `workers/entry.mjs` re-exports the Worker |
+| `unit/f4-static.test.mjs` | F4-AC1 (the "Party mode" section of docs/TRACKER-UI.md: every party testid and `window.__dccParty`), F4-AC10 (`src/site/busy.html`: busy, back tomorrow, E5-AC2 rules), F4-AC11 (the runbook items) |
+| `unit/f4-check-headers.test.mjs` | F4-AC11: `check-headers.mjs` passes on an `/api` error response (Cache-Control no-store, no-transform) and still checks pages as before; also on the Worker's own `/api` 401 headers |
+| `workers/usage/*.test.mjs` | F4-AC9, AC10 in the Workers runtime with low limits: flush every 50 requests or 30 s, Party message and row counting, one Usage row per metric per UTC day, the busy flag cache, busy at BUSY_SHARE x a limit and on a daily-limit error, 503 `busy.html` with Retry-After to 00:00 UTC and its own files served, `busy` on creation and upgrades, sockets closed 4029, 10 creations per address per hour (hashed) |
+| `e2e/party/test_party.py` | F4-AC2..AC8 (and AC1's hook, AC11 on the live server): two or more browser contexts against `wrangler dev -c wrangler/demo.json --local`: start, links, fragment, join, claim, read-only, latency (p95/max), stale, reconnect and resend, browser and server restart, GM link, link resets, delete, markup names, CSP, console, axe at 390/1200 light and dark |
+| `support/f4-readings.mjs` | F4: readings for the usage tests and check-headers (U1..U10) |
 | `support/f3-readings.mjs` | F3: the readings where the spec leaves a shape open, the op table, one example per op type |
 | `support/serve.py` | F1-AC7: the served-mode static server (stdlib), with the demo E1 headers from `src/worker/headers.js` |
 | `support/build-temp.mjs` | Runs `node build.mjs` in a temporary copy of the repository for the unit tests |

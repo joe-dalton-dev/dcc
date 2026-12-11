@@ -1,9 +1,9 @@
 // node build.mjs: builds everything the sites and the tests use (spec F1-AC1). No dependencies, no network.
 //
 //   dist/site/                 the Workers' static assets (spec E5, F1)
-//     index.html, holding.html, maintenance.html, site.css, favicon.svg, fonts/   copied from src/site/
+//     index.html, holding.html, maintenance.html, busy.html, site.css, favicon.svg, fonts/   copied from src/site/
 //     builder/  index.html builder.js builder.css pdf.css                          copied from src/builder/
-//     tracker/  index.html local.js tracker.js tracker.css                            copied from src/tracker/
+//     tracker/  index.html local.js party.js tracker.js tracker.css                   copied from src/tracker/
 //     js/dcc-rules.js   the shared rules modules joined, unchanged and in order (RULES_MODULES)
 //     js/dom.js         src/shared/dom.js
 //     vendor/           the PDF libraries, byte for byte from vendor/node_modules (pinned by vendor/package-lock.json)
@@ -30,7 +30,7 @@ const RULES_GLOBALS = ['DCCRules', 'DCCPlay', 'DCCSamples', 'DCCActions'];
 // The served pages and their files (spec F1-AC1, Interfaces)
 const PAGES = {
   builder: ['index.html', 'builder.js', 'builder.css', 'pdf.css'],
-  tracker: ['index.html', 'local.js', 'tracker.js', 'tracker.css'],
+  tracker: ['index.html', 'local.js', 'party.js', 'tracker.js', 'tracker.css'],
 };
 
 // Self-hosted PDF libraries: served path -> file in vendor/node_modules (byte-identical copies)
@@ -41,7 +41,7 @@ const VENDOR = {
 // The single-file page of each listed page loads these (from site/vendor/) ahead of its own script
 const INLINE_VENDOR = { builder: Object.keys(VENDOR) };
 
-const SITE_REQUIRED = ['index.html', 'holding.html', 'maintenance.html', 'site.css', 'favicon.svg'];
+const SITE_REQUIRED = ['index.html', 'holding.html', 'maintenance.html', 'busy.html', 'site.css', 'favicon.svg'];
 const FONTS = [
   'bungee-latin-400-normal.woff2',
   'barlow-latin-400-normal.woff2',

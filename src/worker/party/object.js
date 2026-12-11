@@ -13,6 +13,7 @@
 import { authorize } from './authz.js';
 import { MAX_MESSAGE_BYTES, parseClientMessage } from '../schema.js';
 import { hashSecret, newSecret, safeEqual } from '../tokens.js';
+import { createPartyMeter } from '../usage.js';
 
 export const CAPS = Object.freeze({
   crawlers: 12,
@@ -51,7 +52,7 @@ const REJECTED = new Set([
   'not_found',
   'busy',
 ]);
-const CLOSE = { signedOut: 4001, replaced: 4002, deleted: 4004, rate: 4008, tooBig: 1009 };
+const CLOSE = { signedOut: 4001, replaced: 4002, deleted: 4004, rate: 4008, tooBig: 1009, busy: 4029 };
 
 // One row per failed link exchange: key = SHA-256 of the client's address and the party id. IF NOT EXISTS, so a party
 // created before this table existed gets it on its next exchange or link reset.
@@ -107,7 +108,14 @@ export class Party {
   constructor(ctx, env) {
     this.ctx = ctx;
     this.env = env;
-    this.sql = ctx.storage.sql;
+    // The usage cap (F4-AC9): every statement's rows read and written, and every message, are counted and flushed to
+    // the Usage object at most every 30 s (src/worker/usage.js).
+    this.usage = createPartyMeter(ctx, env, {
+      onBusy: () => this.closeAll(CLOSE.busy, 'busy'),
+      carrier: { save: (u) => this.saveUsage(u), load: () => this.loadUsage() },
+    });
+    const sql = ctx.storage.sql;
+    this.sql = { exec: (...args) => this.usage.track(sql.exec(...args)) };
     // 'ping' is answered without waking the object (spec F "Message protocol").
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'));
   }
@@ -148,6 +156,19 @@ export class Party {
 
   // ---------------------------------------------------------------- HTTP (from the Worker only)
   async fetch(request) {
+    try {
+      return await this.route(request);
+    } finally {
+      this.usage.settle();
+    }
+  }
+
+  // The usage meter's alarm: sends what is still counted (F4-AC9). Touches no party storage.
+  async alarm() {
+    await this.usage.flush();
+  }
+
+  async route(request) {
     const action = new URL(request.url).pathname.slice(1);
     const R = await loadRules();
     switch (action) {
@@ -162,6 +183,11 @@ export class Party {
         return this.resetLink(request, action.slice(6));
       case 'delete':
         return this.remove(request);
+      case 'busy':
+        // The Worker refused a socket because the site is busy (F4-AC10): every open socket closes 4029 too. No HTTP
+        // route produces this action.
+        this.closeAll(CLOSE.busy, 'busy');
+        return json(204, null);
       case 'admin-delete':
         return this.meta() ? this.destroy() : error(404, 'not_found');
       case 'ws':
@@ -409,8 +435,16 @@ export class Party {
 
   // ---------------------------------------------------------------- WebSocket (Hibernation API)
   async webSocketMessage(ws, message) {
+    this.usage.message();
     const R = await loadRules();
-    this.onMessage(ws, message, R);
+    // F4-AC10: while the site is busy every open socket closes 4029. The flag is the one last known (refreshed in the
+    // background every 60 s, and with every flush), so no await comes between messages and their order holds.
+    if (this.usage.busyNow()) return this.closeAll(CLOSE.busy, 'busy');
+    try {
+      this.onMessage(ws, message, R);
+    } finally {
+      this.usage.settle();
+    }
   }
 
   webSocketClose(ws) {
@@ -419,6 +453,33 @@ export class Party {
 
   webSocketError(ws) {
     this.close(ws, 1011, 'error');
+  }
+
+  // The usage meter's counts not yet sent ride in every open socket's attachment, so they outlive hibernation
+  // without a storage write; the newest copy wins.
+  saveUsage(u) {
+    const usage = { ...u, at: Date.now() };
+    for (const ws of this.ctx.getWebSockets()) {
+      try {
+        const att = ws.deserializeAttachment();
+        if (att) ws.serializeAttachment({ ...att, usage });
+      } catch {}
+    }
+  }
+
+  loadUsage() {
+    let best = null;
+    for (const ws of this.ctx.getWebSockets()) {
+      try {
+        const u = ws.deserializeAttachment()?.usage;
+        if (u && (!best || u.at > best.at)) best = u;
+      } catch {}
+    }
+    return best;
+  }
+
+  closeAll(code, reason) {
+    for (const ws of this.ctx.getWebSockets()) this.close(ws, code, reason);
   }
 
   close(ws, code, reason) {

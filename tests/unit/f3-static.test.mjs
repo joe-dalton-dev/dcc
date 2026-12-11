@@ -5,8 +5,8 @@
 //   F3-AC16: scripts/admin-delete-party.sh <env> <partyId> checks the id shape before doing anything; the runbook
 //     documents it.
 //   SPEC F "Interfaces" (Wrangler): staging binds PARTY and USAGE with the v1 SQLite migration.
-//     Reading: demo.json is not checked here, because E4-AC3 (no durable_objects in the demo config) still holds and
-//     the demo keeps APP=holding until the GM's release; the lead amends E4-AC3 when the demo gets its bindings.
+//     demo.json is not checked here: its F4 bindings (E4-AC3 as amended for F4) are checked in
+//     tests/unit/worker-config.test.mjs.
 // Every test name starts with its AC id. Run: node --test tests/unit/f3-static.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

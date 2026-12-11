@@ -58,8 +58,9 @@ CONFIRM_PRODUCTION=yes bash scripts/admin-delete-party.sh demo <partyId>    # pr
 
 The script refuses anything but `staging` or `demo` and an id of exactly 64 lowercase hex characters, before it
 calls anything. `demo` is production: setting and deleting a secret there makes two production deployments, so the
-script refuses it (exit 3) unless `CONFIRM_PRODUCTION=yes` is set, and that is the GM's call. Until F4 gives the demo
-its party bindings and cron, there is nothing on the demo for it to delete. How it reaches the party's Durable Object:
+script refuses it (exit 3) unless `CONFIRM_PRODUCTION=yes` is set, and that is the GM's call. Since F4 the demo has
+the party bindings and the cron, so the command works there too. The party id is the 64-character part of the party's
+`/p/<partyId>` address. How it reaches the party's Durable Object:
 
 1. It sets the Worker secret `ADMIN_DELETE_PARTY` to the party id (`wrangler secret put`).
 2. The Worker's cron trigger (`triggers.crons`, every minute) reads that secret and asks the party's object to delete
@@ -81,16 +82,87 @@ and a secret need neither. Setting or deleting a secret makes a new deployment o
 ## Session key (party cookies)
 
 `SESSION_KEY` (32 random bytes, base64url) signs the party session cookies. It is a Worker secret, never in a config
-file. Set it before the first deploy that has the party server (staging from F3, the demo from F4):
+file. Set it before the first deploy that has the party server (staging from F3, the demo from F4). On the demo, set it
+only with the GM's go-ahead, before the release deploy; until it is set the demo's pages work and its API answers
+`500 {"error":"config"}`.
 
 ```bash
+# staging
 node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))" | npx wrangler secret put SESSION_KEY -c wrangler/staging.json
+# demo (production: the GM's go-ahead first)
+node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))" | npx wrangler secret put SESSION_KEY -c wrangler/demo.json
+npx wrangler secret list -c wrangler/demo.json      # shows the name only, never the value
 ```
 
-Rotating it signs every device out of every party (their cookies no longer verify); each device opens its link again.
+The key never touches a file or the clipboard: it goes straight from `node` into `wrangler`. Setting a secret makes a
+new deployment of the code that is already live.
+
+**Rotate** with the same command (a new random value replaces the old one). Rotating signs every device out of every
+party on that site at once (their cookies no longer verify): each device shows "This link no longer works" and opens
+its GM or invite link again. Parties, crawlers and links are not changed. Rotate when the key may have leaked, and
+otherwise at most once a season, before a game night rather than during one.
 
 The key must decode to at least 32 bytes. If it is missing, isn't base64url, or is shorter, every `/api/` route
 answers `500 {"error":"config"}` and no cookie is set or read (review-F3 decision 6); pages still load.
+
+## Usage cap (demo and staging)
+
+The demo runs on the Workers Free plan. Spec F4-AC9 and AC10: the site counts what it uses and turns **busy** before a
+daily Free limit runs out, instead of failing at random.
+
+| Metric (per UTC day) | Free limit | Busy at (`BUSY_SHARE` 0.8) | Counted by |
+| --- | --- | --- | --- |
+| Worker requests | 100,000 | 80,000 | each isolate, flushed every 50 requests or 30 s |
+| Durable Object requests | 100,000 | 80,000 | the Worker's calls to Party and Usage objects, plus WebSocket messages at 20 per request |
+| SQLite rows read | 5,000,000 | 4,000,000 | each Party object, flushed at most every 30 s |
+| SQLite rows written | 100,000 | 80,000 | each Party object, flushed at most every 30 s |
+
+- The limits and the share are vars in the Wrangler configs: `USAGE_LIMITS` (JSON with the four limits above) and
+  `BUSY_SHARE`. A missing or unreadable value falls back to the Free limits and 0.8, so a config mistake never turns
+  the cap off. Change them in `wrangler/<site>.json` and deploy.
+- The site is also busy for the rest of the UTC day as soon as a call to a Durable Object fails with a Free plan daily
+  limit error.
+- While busy: every page answers 503 with the busy page ("busy, back tomorrow") and `Retry-After` set to the seconds
+  until 00:00 UTC (the page's stylesheet, icon and fonts still load); `POST /api/parties` and new sockets answer
+  `503 {"error":"busy"}`; open sockets are closed with code 4029 (the page shows "The live parties are busy today").
+  Opening a link, `/me`, link resets and deletes still work. Busy ends by itself at 00:00 UTC, when the day's counts
+  start again. Nothing is deleted.
+- Each isolate keeps the busy flag for up to 60 s, so busy can take a minute to reach every visitor.
+- New parties: at most 10 per hour from one address (`CF-Connecting-IP`, kept only as a SHA-256 hash in the `Usage`
+  object for an hour); the 11th answers `429 {"error":"rate"}`.
+- The counts are an estimate that errs low (a count not yet flushed when an isolate stops is lost). The share of 0.8
+  leaves the margin. The platform's own figures are authoritative: Cloudflare dashboard → **Workers & Pages** →
+  `dcc-demo` → **Metrics** (requests), and **Storage & Databases** → **Durable Objects** → `dcc-demo_Party` (requests,
+  rows read and written).
+- **Rehearse on staging** with low limits, without changing the file: deploy staging with, for example,
+  `npx wrangler deploy -c wrangler/staging.json --var 'USAGE_LIMITS:{"workerRequests":200,"doRequests":100000,"rowsRead":5000000,"rowsWritten":100000}'`,
+  make about 300 requests through Access (signed in with `cloudflared access login https://staging.dcc.joedalton.us`,
+  then `for i in $(seq 300); do cloudflared access curl https://staging.dcc.joedalton.us/site.css -s -o /dev/null; done`), and check that `/` answers 503 with the busy page. Staging stays busy until 00:00 UTC; deploy it
+  again from `main` (or run the deploy workflow) to put the normal limits back for the next day.
+
+**CPU time per message** (measured on staging after deploy, lead): _to be recorded here_ (median and 99th percentile
+of the Party object's CPU time per WebSocket message, from Workers Logs or `wrangler tail`, with the date and the
+version measured).
+
+## Reading party counts
+
+How many parties exist, and how busy they are:
+
+- Dashboard: **Storage & Databases** → **Durable Objects** → `dcc-demo_Party` (or `dcc-staging_Party`): the number of
+  objects with stored data is the number of parties (a deleted party has none), plus requests and storage per day.
+- API, with a token that can read Workers (`Account → Workers Scripts → Read`):
+
+  ```bash
+  ACCOUNT=81ff8c8efc1ced957f98fb7ceb108891
+  curl -s -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+    "https://api.cloudflare.com/client/v4/accounts/$ACCOUNT/workers/durable_objects/namespaces" | jq '.result[] | {id, name}'
+  # then, with the id of dcc-demo_Party (repeat with ?cursor=… while result_info.cursor is not empty)
+  curl -s -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+    "https://api.cloudflare.com/client/v4/accounts/$ACCOUNT/workers/durable_objects/namespaces/<id>/objects?limit=10000" \
+    | jq '[.result[] | select(.hasStoredData)] | length'
+  ```
+
+  The list holds only object ids: no party names, crawlers or links. The `Usage` namespace always has one object.
 
 ## Uptime
 

@@ -25,9 +25,10 @@ const AUD = {
   table: 'e5561b155be14e542934c6de159821740365bd762f4ca140c6fca54c7a3808df',
   staging: '9e38f543c8e77683c37e3954e0f608fbf449ea4376e85e9dcf914f4a96ec7070',
 };
+// E4-AC3 as amended for F4 (11 Dec 2026): durable_objects is no longer forbidden outright on the demo; it may hold
+// only the demo's own PARTY and USAGE (checked below). Everything else stays forbidden.
 const FORBIDDEN_BINDINGS = [
   'd1_databases',
-  'durable_objects',
   'kv_namespaces',
   'r2_buckets',
   'services',
@@ -155,14 +156,58 @@ test('E4-AC1: the three configs are the only Worker names and hosts, in order de
   assert.deepEqual(hosts, ['dcc.joedalton.us', 'table.dcc.joedalton.us', 'staging.dcc.joedalton.us']);
 });
 
-// F1-AC11 (lead, from review-F1 M1): only staging serves the tools; demo and table stay on the holding page
-// until the morning release switches the demo. A change here must be deliberate and reviewed.
+// E4-AC3 (amended for F4, 11 Dec 2026): the demo's only Durable Objects are its own PARTY (class Party) and USAGE
+// (class Usage), on its own script (no script_name), with migration v1; no other binding kind, no table or staging id.
+test('E4-AC3 (F4) the demo binds only its own PARTY (Party) and USAGE (Usage), with no script_name', () => {
+  assert.deepEqual(conf('demo').durable_objects, {
+    bindings: [
+      { name: 'PARTY', class_name: 'Party' },
+      { name: 'USAGE', class_name: 'Usage' },
+    ],
+  });
+  const scripts = [...walk(conf('demo'))].filter(([p]) => p[p.length - 1] === 'script_name').map(([p]) => p.join('.'));
+  assert.deepEqual(scripts, [], "no script_name anywhere (another Worker's objects)");
+});
+
+test('E4-AC3 (F4) the demo has migration v1 with new_sqlite_classes [Party, Usage]', () => {
+  assert.deepEqual(conf('demo').migrations, [{ tag: 'v1', new_sqlite_classes: ['Party', 'Usage'] }]);
+});
+
+test('E4-AC3 (F4) only the demo config has its Durable Objects: the table still has none', () => {
+  assert.equal(conf('table').durable_objects, undefined);
+  assert.equal(conf('table').migrations, undefined);
+});
+
+// F4 lead decisions (11 Dec 2026), replacing F1-AC11's holding demo: the demo serves the app with its own origin,
+// usage limits and the admin cron; the table stays on the holding page with no Durable Objects until Phase 3;
+// staging runs the demo app (F1-AC11).
 for (const [site, app] of [
-  ['demo', 'holding'],
+  ['demo', 'demo'],
   ['table', 'holding'],
   ['staging', 'demo'],
 ]) {
-  test(`F1-AC11: wrangler/${site}.json sets vars.APP to "${app}"`, () => {
+  test(`F4 F1-AC11: wrangler/${site}.json sets vars.APP to "${app}"`, () => {
     assert.equal(conf(site).vars?.APP, app);
   });
 }
+
+test('F4 the demo sets ORIGIN to https://dcc.joedalton.us', () => {
+  assert.equal(conf('demo').vars?.ORIGIN, 'https://dcc.joedalton.us');
+});
+
+test('F4 the demo sets SESSION_KEY only as a secret, never as a var', () => {
+  assert.equal(conf('demo').vars?.SESSION_KEY, undefined);
+  assert.ok(!/SESSION_KEY"\s*:/.test(text('demo')), 'no SESSION_KEY value in the file');
+});
+
+test('F4 the demo sets USAGE_LIMITS to the Workers Free daily limits and BUSY_SHARE to 0.8', () => {
+  const v = conf('demo').vars || {};
+  const limits = typeof v.USAGE_LIMITS === 'string' ? JSON.parse(v.USAGE_LIMITS) : v.USAGE_LIMITS;
+  assert.deepEqual(limits, { workerRequests: 100000, doRequests: 100000, rowsWritten: 100000, rowsRead: 5000000 });
+  assert.equal(Number(v.BUSY_SHARE), 0.8);
+});
+
+test('F4 the demo runs the admin delete cron every minute, as staging does', () => {
+  assert.deepEqual(conf('demo').triggers?.crons, ['* * * * *']);
+  assert.deepEqual(conf('demo').triggers?.crons, conf('staging').triggers?.crons);
+});

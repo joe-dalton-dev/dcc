@@ -49,9 +49,17 @@ export const cookieValue = (cookie) => cookie.slice(cookie.indexOf('=') + 1);
 /** The seat id inside a cookie value 1.<g|p>.<seat>.<epoch>.<sig>. */
 export const seatOf = (cookie) => cookieValue(cookie).split('.')[2];
 
+/**
+ * A different client address for every party creation (`CF-Connecting-IP`, as Cloudflare sets it), so the F4-AC9
+ * limit of 10 creations per address per hour never refuses the suites' own setup.
+ */
+let addr = 0;
+export const nextAddress = () =>
+  `2001:db8::${(++addr).toString(16)}:${Math.floor(Math.random() * 0xffff).toString(16)}`;
+
 /** POST /api/parties; returns the answer, the ids and secrets, and the GM cookie. */
 export async function createParty() {
-  const r = await api('POST', '/api/parties');
+  const r = await api('POST', '/api/parties', { headers: { 'CF-Connecting-IP': nextAddress() } });
   expect(r.status, `create party: ${r.text}`).toBe(201);
   const { partyId, gmSecret, inviteSecret } = r.json || {};
   expect(partyId).toMatch(ID_RE);

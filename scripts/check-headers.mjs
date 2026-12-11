@@ -2,7 +2,8 @@
 // Response-header check (spec E1-AC4): node scripts/check-headers.mjs <url> <site>
 //
 // Fetches <url> once (redirects are not followed) and compares the response with securityHeaders(<site>):
-// header names case-insensitively, values exactly. Any Access-Control-* header is also a problem (E1-AC3).
+// header names case-insensitively, values exactly. Any Access-Control-* header is also a problem (E1-AC3). An /api/
+// URL must carry `Cache-Control: no-store, no-transform` instead of the pages' value (review-F3 decision 3, F4-AC11).
 // Prints one line per problem on stdout (a summary goes to stderr).
 // Exit 0: every header present and exact. Exit 1: at least one problem. Exit 2: bad arguments or network failure.
 import { securityHeaders } from '../src/worker/headers.js';
@@ -35,8 +36,12 @@ try {
   process.exit(2);
 }
 
+const API_CACHE = 'no-store, no-transform';
+const want = securityHeaders(site);
+if (/^\/api\//.test(parsed.pathname)) want['Cache-Control'] = API_CACHE;
+
 const problems = [];
-for (const [name, expected] of Object.entries(securityHeaders(site))) {
+for (const [name, expected] of Object.entries(want)) {
   const actual = response.headers.get(name);
   if (actual === null) problems.push(`missing ${name}`);
   else if (actual !== expected)
