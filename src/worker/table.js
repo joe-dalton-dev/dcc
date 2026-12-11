@@ -62,7 +62,18 @@ const PAGE_ROUTES = [
 // above (the table home only at /, the library's API-store page only at /library/, the table tracker only at /tracker/
 // and /p/<id>), so /library/index.html (the demo's this-device page), /table/index.html and /tracker/table.html answer
 // 404.
-const FILE_PREFIXES = ['/builder/', '/tracker/', '/board/', '/library/', '/table/', '/js/', '/vendor/', '/fonts/'];
+const FILE_PREFIXES = [
+  '/builder/',
+  '/tracker/',
+  '/board/',
+  '/library/',
+  '/table/',
+  '/combat/',
+  '/kit/',
+  '/js/',
+  '/vendor/',
+  '/fonts/',
+];
 const FILES = new Set(['/builder/', '/site.css', '/favicon.svg']);
 const NO_DIRECT = /^\/(?:library|table)\/(?:index(?:\.html)?)?$|^\/(?:library|tracker)\/table(?:\.html)?$/;
 

@@ -20,11 +20,14 @@
 //   });
 //
 // ctx is frozen, with exactly: role ('gm' | 'player'); getState() (the party snapshot { version, party, crawlers,
-// logs, you }, a deep-frozen copy, or null before the first snapshot); subscribe(cb) → unsubscribe (cb(state) after
+// logs, you, fight } (fight: the role's view of the running fight, spec M, or null), a deep-frozen copy, or null before the first snapshot); subscribe(cb) → unsubscribe (cb(state) after
 // every snapshot and event); send(op) → Promise (the store's apply: resolves with the ack result, rejects
 // Error(code)); dom (DCCDom: the only way to set markup, under Trusted Types). Escape every value put in markup.
 // A panel whose mount or subscribe callback throws is unmounted and shows an error in its own section only.
 // DCCBoard.context() gives { app, role, partyId } for panels that call the HTTP API themselves.
+// DCCBoard.library() gives the GM library store for panels that read it (combat, kit; integrator, final wave): the API
+// store (DCCLibraryStores.apiStore on /api/library, the D1 library) on the table, this device's store on the demo; one
+// per running board, null with no board or when /library/stores.js is not loaded.
 const DCCBoard = (() => {
   const ID = /^[a-z][a-z0-9-]{1,30}$/;
   const ROLES = ['gm', 'player'];
@@ -132,7 +135,14 @@ const DCCBoard = (() => {
         cached = s
           ? deepFreeze(
               JSON.parse(
-                JSON.stringify({ version: s.version, party: s.party, crawlers: s.crawlers, logs: s.logs, you: s.you }),
+                JSON.stringify({
+                  version: s.version,
+                  party: s.party,
+                  crawlers: s.crawlers,
+                  logs: s.logs,
+                  you: s.you,
+                  fight: s.fight || null,
+                }),
               ),
             )
           : null;
@@ -305,6 +315,17 @@ const DCCBoard = (() => {
     return { stop };
   }
 
+  function libraryFor(app) {
+    const S = window.DCCLibraryStores;
+    if (!S) return null;
+    if (app === 'table') return S.apiStore(window.fetch.bind(window), '/api/library');
+    let storage = null;
+    try {
+      storage = window.localStorage;
+    } catch (e) {}
+    return S.localStore(storage);
+  }
+
   const api = {
     register,
     panels: () => registry.slice(),
@@ -313,6 +334,11 @@ const DCCBoard = (() => {
       if (active) active.stop();
     },
     context: () => (active ? active.info : null),
+    library: () => {
+      if (!active) return null;
+      if (active.library === undefined) active.library = libraryFor(active.info.app);
+      return active.library;
+    },
     LAYOUT_KEY,
   };
 

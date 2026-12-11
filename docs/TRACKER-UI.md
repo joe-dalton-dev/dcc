@@ -540,6 +540,17 @@ The op sets `state.floor` on every crawler, writes one log entry per crawler (`k
 not one party-wide undo). A crawler already on that Floor gets no log entry and no undo step (lead decision). Difficulty, the `pop` panel
 (from Floor 2) and the roster cards follow live on every device, from the same event.
 
+### Board panels `combat` and `kit` (GM, both apps; Phase 4b and 4c on the board, integrator)
+
+Thin adapters (`src/board/panels/combat.js`, `src/board/panels/kit.js`) around the combat board
+`DCCCombatBoard` (`src/combat/board.js`, spec M3) and the GM loot panel `DCCKitPanel` (`src/kit/panel.js`, spec K2),
+which the board page loads (with `/library/stores.js` and `/combat/board.css`) before the panel files. Each passes the
+board's `ctx` on with `library` added: `DCCBoard.library()`, the API store on `/api/library` (the GM's D1 library) on
+the table and this device's store on the demo, one per running board. The combat adapter gives no `openEvade` (the
+board then sends the Evade itself) and `preselect: null`. The board's `getState()` carries the party store's `fight`
+(the role's view, or null). Titles: `Combat` (order 25) and `Give loot` (order 50; the loot panel's own region is
+`Loot`). The tracker's own Combat button and loot panel stay as they are. The table serves `/combat/` and `/kit/`.
+
 ### Board panels `feed` and `pop` (GM, both apps; Phase 4a on the board, integrator)
 
 Thin adapters (`src/board/panels/feed.js`, `src/board/panels/pop.js`) around 4a's panels `DCCPanels.feed` and
