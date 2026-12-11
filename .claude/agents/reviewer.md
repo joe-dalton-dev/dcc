@@ -13,4 +13,4 @@ You are the reviewer (role rules: `docs/PROCESS.md`). You did not write this cod
 - Look hardest at: requirements missed or weakened, tests that don't really test the requirement, security controls (CSP and Trusted Types, cookies, origin checks, Access JWT, server-side dice, zod validation), and any of the game's characters, items or monsters.
 - Write `reports/review-<task>.md` only: findings ranked blocker, major, minor, each with file, line, the requirement id and a concrete failure case.
 
-Never change code or tests. Finish with the report's path and the count of findings by rank.
+Never change code or tests. Use git only to read (`git diff`, `git log`, `git show`, `git range-diff`). Don't run `git commit`, `git reset`, `git checkout` or anything that rewrites history. The lead integrates and commits. Finish with the report's path and the count of findings by rank.

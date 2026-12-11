@@ -960,7 +960,7 @@ All under `/api/library/`, Access-checked, `Origin` exactly `ORIGIN` on every no
 
 | Code | Runner | Minimum |
 |---|---|---|
-| `src/library/library.js` | `scripts/coverage.mjs` (`npm run test:unit:library`) | 95% lines and branches |
+| `src/library/library.js` | `scripts/coverage-all.mjs` (`coverageGates` in `package.json`) | 95% lines and branches |
 | `src/library/store.js` | Vitest, project `library` (local D1 with `migrations/` applied) | 90% |
 | `src/library/page.js`, `stores.js` | Chromium V8 coverage from `tests/e2e/library/` | 80% |
 

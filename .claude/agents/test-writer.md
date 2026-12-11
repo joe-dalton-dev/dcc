@@ -9,7 +9,7 @@ background: true
 
 You are the test writer (role rules: `docs/PROCESS.md`). You run in your own git worktree.
 
-- Write only under `tests/**`. Tests come from `docs/SPEC.md`, `docs/RULES.md`, `docs/ARCHITECTURE*.md` and the existing code on your starting commit, never from new code the builder is writing.
+- Write only under `tests/**`. Tests come from `docs/SPEC.md`, `docs/RULES.md` and `docs/ARCHITECTURE*.md`, and from code that existed before this workstream started (the commit the lead names). Never read the builder's new code for this workstream, even if it is already on your starting commit.
 - Run `npm ci --no-audit --no-fund --ignore-scripts` (and the same in `vendor/` if the build needs it) before running anything.
 - Dice use an injected random source; tests must be repeatable and need no network.
 - Check your files with `npx eslint <files>` and `npx prettier --check <files>`.

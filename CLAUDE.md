@@ -66,6 +66,7 @@ Project docs 08, 10 and 11 (and the mockup canvas) still show the game's monster
   | Designer    | `design/**`                         | Write production code                   |
   | Verifier    | `reports/verify-*.md`               | Change code or tests                    |
   | Reviewer    | `reports/review-*.md`               | Change code or tests                    |
+  | Planner     | `docs/plans/**`                     | Write code, tests or other docs         |
 
   The lead (the main session) plans, integrates, commits and talks to the GM.
 
@@ -105,7 +106,7 @@ vendor/                 pinned libraries (npm ci in vendor/): fonts and the PDF 
 .github/workflows/ci.yml   the pipeline
 .github/settings/       prepared GitHub settings (rulesets, Renovate), applied by the GM by hand
 docs/                   spec, architecture, process, rules summary, release notes
-reports/                test output (git-ignored); verify-*.md and review-*.md are committed with git add -f
+reports/                test output (git-ignored), except verify-*.md and review-*.md, which are committed
 ```
 
 ## Commands
@@ -123,7 +124,7 @@ bash scripts/test.sh               # build, unit tests and both browser suites (
 Job names carry the plan's step numbers. Jobs run as soon as their inputs exist (GM, 11 Dec 2026): steps 1, 2, 3 and CodeQL and the dependency audit start together; integration, the browser suites and the header scan wait only for the build.
 
 1. `1 Lint, format and content`: ESLint, Prettier, ruff and the content denylist check (spec C2). The build job also runs the content check on `dist/`.
-2. `2 Unit tests and coverage`: one run of the unit suite, then each file checked against its own thresholds (`scripts/coverage-all.mjs`, with the gates in `coverageGates` in `package.json`). `npm run test:unit:each` is the old one-run-per-file gate.
+2. `2 Unit tests and coverage`: one run of the unit suite, then each file checked against its own thresholds (`scripts/coverage-all.mjs`, with the gates in `coverageGates` in `package.json`, the only list of thresholds).
 3. `3 Build`.
 4. (Integration tests in Cloudflare's local runtime: from Phase 2, once Workers exist.)
 5. `5 Browser and accessibility (builder)` and `5 Browser and accessibility (tracker)`: Playwright and axe-core against the built pages.

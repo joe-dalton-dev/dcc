@@ -98,24 +98,52 @@ if (run.error) fail(run.error.message);
 
 // lcov records: SF:<path> ... LF/LH (lines found/hit), BRF/BRH (branches found/hit) ... end_of_record.
 // SF paths are relative to the cwd in some Node versions and absolute in others.
+// One file can have several records: Node writes one per module URL, so a test that imports a file again
+// with a query string (`./x.js?fresh`) adds a second record. They are added together, as Node's own
+// threshold check does; one record never replaces another (review of PR #28, M1).
+// A record without all four counts fails the run: a missing count never reads as 100%.
+const COUNTS = ['LF', 'LH', 'BRF', 'BRH'];
 const records = new Map();
 let current = null;
+let incomplete = false;
+const close = () => {
+  if (!current) return;
+  if (COUNTS.some((k) => current.seen[k] !== true)) {
+    console.error(`coverage gate: incomplete lcov record for ${current.path}`);
+    incomplete = true;
+  }
+  const total = records.get(current.path) ?? { LF: 0, LH: 0, BRF: 0, BRH: 0 };
+  for (const k of COUNTS) total[k] += current.counts[k] ?? 0;
+  records.set(current.path, total);
+  current = null;
+};
 for (const line of report.split(/\r?\n/)) {
   if (line.startsWith('SF:')) {
-    current = { LF: 0, LH: 0, BRF: 0, BRH: 0 };
-    records.set(resolve(line.slice(3)), current);
+    close();
+    current = { path: resolve(line.slice(3)), counts: {}, seen: {} };
   } else if (current && /^(LF|LH|BRF|BRH):\d+$/.test(line)) {
     const [k, v] = line.split(':');
-    current[k] = Number(v);
+    current.counts[k] = Number(v);
+    current.seen[k] = true;
   } else if (line === 'end_of_record') {
-    current = null;
+    close();
   }
+}
+close();
+
+// The gate file may appear under its plain path, its real path (symbolic links), or both.
+function recordFor(file) {
+  const keys = [...new Set([resolve(file), realpathSync(file)])].filter((k) => records.has(k));
+  if (keys.length === 0) return null;
+  const total = { LF: 0, LH: 0, BRF: 0, BRH: 0 };
+  for (const key of keys) for (const k of COUNTS) total[k] += records.get(key)[k];
+  return total;
 }
 
 const pct = (hit, found) => (found === 0 ? 100 : (hit / found) * 100);
-let ok = true;
+let ok = !incomplete;
 for (const g of gates) {
-  const rec = records.get(resolve(g.file)) ?? records.get(realpathSync(g.file));
+  const rec = recordFor(g.file);
   if (!rec) {
     console.error(`coverage gate: ${g.file} was not loaded by any test`);
     ok = false;

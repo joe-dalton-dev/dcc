@@ -67,7 +67,7 @@ jobs:
       # The F1 build and vendor tests read vendor/node_modules (fonts, PDF libraries).
       - run: npm ci --no-audit --no-fund --ignore-scripts
         working-directory: vendor
-      # Fails below 95% of lines or branches on either rules module (thresholds in package.json).
+      # One run of the unit suite; fails if any file in coverageGates (package.json) is below its lines or branches threshold.
       - run: npm run test:unit
 
   build:

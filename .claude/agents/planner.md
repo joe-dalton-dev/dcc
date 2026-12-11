@@ -18,4 +18,4 @@ The plan must contain:
 4. **Conflicts.** Any two tasks that write the same file go in different groups, or are merged into one task.
 5. **Open questions** for the GM. Never guess where the spec is unclear.
 
-Keep it short. The lead launches each group in one message, so the groups are the schedule.
+Use no shell and no git. Keep it short. The lead launches each group in one message, so the groups are the schedule.

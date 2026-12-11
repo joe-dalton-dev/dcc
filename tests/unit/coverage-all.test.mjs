@@ -250,3 +250,32 @@ test('CA8 coverage-all: package.json has a non-empty coverageGates array of vali
   const files = pkg.coverageGates.map((e) => path.normalize(e.file));
   assert.equal(new Set(files).size, files.length, 'no file listed twice');
 });
+
+// ---------------------------------------------------------------- CA9 same file, several lcov records
+// dup.fixture.mjs imports dup.mjs under two module URLs: the plain one calls partA, the ?second one calls nothing.
+// Node reports two records for the file: lines 5/10 and 3/10. Combined (found and hit added) that is 8/20 = 40%.
+test('CA9 coverage-all: several lcov records for one file are added together, so a low combined number fails every time', () => {
+  const tests = ['--tests', fx('dup.fixture.mjs')];
+  for (let i = 0; i < 3; i++) {
+    const r = run([g(fx('dup.mjs'), 95, 0)], tests);
+    assert.notEqual(r.code, 0, `run ${i + 1}\n${show(r)}`);
+    // 45 sits above the combined 40 but below the 50 of the first record, so taking one record alone would pass it
+    const mid = run([g(fx('dup.mjs'), 45, 0)], tests);
+    assert.notEqual(mid.code, 0, `run ${i + 1} at 45\n${show(mid)}`);
+  }
+});
+
+test('CA9 coverage-all: a threshold the combined records meet passes every time', () => {
+  for (let i = 0; i < 3; i++) {
+    const r = run([g(fx('dup.mjs'), 40, 0)], ['--tests', fx('dup.fixture.mjs')]);
+    assert.equal(r.code, 0, `run ${i + 1}\n${show(r)}`);
+  }
+});
+
+// ---------------------------------------------------------------- CA10 no branches
+test('CA10 coverage-all: a gated file with no branches counts as 100% branches', () => {
+  const r = run([g(fx('nobranch.mjs'), 100, 100)], ['--tests', fx('nobranch.fixture.mjs')]);
+  assert.equal(r.code, 0, show(r));
+  const line = r.out.split('\n').find((l) => l.startsWith(`coverage gate: ${fx('nobranch.mjs')} lines `));
+  assert.ok(line && line.endsWith(' PASS'), show(r));
+});
