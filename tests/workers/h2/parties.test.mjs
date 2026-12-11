@@ -38,7 +38,8 @@ describe('H2-AC1 POST /api/parties (GM)', () => {
   test('H2-AC1 201 with exactly { partyId, inviteSecret } (R1), no cookie, no GM secret, no-store', async () => {
     const r = await call('POST', '/api/parties', { email: GM, body: '{}' });
     expect(r.status, r.text).toBe(201);
-    expect(Object.keys(r.json).sort()).toEqual(['inviteSecret', 'partyId']);
+    // J1-AC1: the answer gains partyCode
+    expect(Object.keys(r.json).sort()).toEqual(['inviteSecret', 'partyCode', 'partyId']);
     expect(r.json.partyId).toMatch(ID_RE);
     expect(r.json.inviteSecret).toMatch(SECRET_RE);
     expect(r.res.headers.get('Set-Cookie')).toBeNull();
