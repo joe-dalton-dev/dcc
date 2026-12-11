@@ -1,6 +1,9 @@
 # CI pipeline, steps 1–6 of "Testing in the pipeline" in the plan.
 # Runs on every pull request and every push to main.
-# Each step needs the one before it, so a failure stops everything after it.
+# Jobs start as soon as their inputs exist (GM, 11 Dec 2026): lint, unit tests, build, CodeQL and the
+# dependency audit start together; integration, the browser suites and the header scan start once the build
+# is done. Public-repository minutes are free, so running side by side costs nothing extra.
+# "CI passed" still fails if any job failed, was cancelled or was skipped.
 # Step 4 (integration tests in Cloudflare's local runtime) joins in Phase 2, with the party objects.
 # Steps 7 and 8 (deploys) are in deploy.yml, which runs only after this workflow passes on main.
 name: CI
@@ -47,7 +50,6 @@ jobs:
 
   unit:
     name: 2 Unit tests and coverage
-    needs: lint
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     steps:
@@ -65,12 +67,11 @@ jobs:
       # The F1 build and vendor tests read vendor/node_modules (fonts, PDF libraries).
       - run: npm ci --no-audit --no-fund --ignore-scripts
         working-directory: vendor
-      # Fails below 95% of lines or branches on either rules module (thresholds in package.json).
+      # One run of the unit suite; fails if any file in coverageGates (package.json) is below its lines or branches threshold.
       - run: npm run test:unit
 
   build:
     name: 3 Build
-    needs: unit
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     steps:
@@ -128,7 +129,7 @@ jobs:
 
   browser:
     name: 5 Browser and accessibility (${{ matrix.page }})
-    needs: [build, integration]
+    needs: build
     runs-on: ubuntu-26.04
     timeout-minutes: 30
     strategy:
@@ -201,7 +202,7 @@ jobs:
 
   party:
     name: 5 Browser (party)
-    needs: [build, integration]
+    needs: build
     runs-on: ubuntu-26.04
     timeout-minutes: 30
     steps:
@@ -272,7 +273,6 @@ jobs:
 
   codeql:
     name: 6 CodeQL (${{ matrix.language }})
-    needs: [browser, party]
     runs-on: ubuntu-26.04
     timeout-minutes: 20
     permissions:
@@ -343,7 +343,6 @@ jobs:
 
   audit:
     name: 6 Dependency audit
-    needs: [browser, party]
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     steps:
@@ -371,7 +370,7 @@ jobs:
   # and on the table (whose unsigned request must be refused, with the same headers).
   headers:
     name: 6 Response headers
-    needs: [browser, party]
+    needs: build
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     steps:

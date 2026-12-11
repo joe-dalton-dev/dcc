@@ -44,6 +44,7 @@ export default [
       'coverage/**',
       'prior-art/**',
       'design/**',
+      '.claude/worktrees/**',
     ],
   },
   js.configs.recommended,
