@@ -150,6 +150,9 @@ def t_demo_quality(b):
             p = G.new_page()
             p.goto(f'{base}/b/{pid}')
             board_ready(p)
+            if T(p, 'board-invite-new').count() and not V.link_in(p, 'board-invite-link'):
+                T(p, 'board-invite-new').first.click()  # nothing is kept, so make a link to measure
+                V.wait_for(lambda: V.link_in(p, 'board-invite-link'), 10, page=p)
             ok, sw = V.no_sideways(p)
             check(f'V4-AC1 demo board with the strip has no horizontal scroll ({tag})', ok, sw)
             lk = T(p, 'board-invite-link')
