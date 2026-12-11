@@ -3,7 +3,8 @@
 //   dist/site/                 the Workers' static assets (spec E5, F1)
 //     index.html, holding.html, maintenance.html, busy.html, site.css, favicon.svg, fonts/   copied from src/site/
 //     builder/  index.html builder.js builder.css pdf.css                          copied from src/builder/
-//     tracker/  index.html local.js party.js panels.js tracker.js tracker.css         copied from src/tracker/
+//     tracker/  index.html local.js party.js panels.js tracker.js tracker.css         copied from src/tracker/;
+//               table.html, the table's tracker (index.html plus <meta name="dcc-library" content="api">)
 //     library/  index.html stores.js page.js library.css                              copied from src/library/ (spec L2)
 //     board/    index.html board.js page.js board.css, panels/<id>.js                from src/board/ (spec H4): the
 //               panels listed in src/board/panels.json, in that order, get their <script> tags in index.html at the
@@ -156,6 +157,17 @@ for (const [page, files] of Object.entries(PAGES)) {
     join(SITE, 'library/table.html'),
     parts.join(VIEWPORT + '    <meta name="dcc-library" content="api" />\n'),
   );
+  count++;
+}
+
+// tracker/table.html: the table's tracker page (Phase 4c request, integrator): the same page with
+// <meta name="dcc-library" content="api">, so the loot panel reads the GM's D1 loot tables through the L-Routes.
+// Only the table serves it (/tracker/ and /p/<id>); the demo's tracker/index.html is unchanged.
+{
+  const VIEWPORT = '<meta name="viewport" content="width=device-width, initial-scale=1">\n';
+  const parts = readFileSync(join(SITE, 'tracker/index.html'), 'utf8').split(VIEWPORT);
+  if (parts.length !== 2) fail('src/tracker/index.html must hold the viewport meta line exactly once');
+  writeFileSync(join(SITE, 'tracker/table.html'), parts.join(VIEWPORT + '<meta name="dcc-library" content="api">\n'));
   count++;
 }
 

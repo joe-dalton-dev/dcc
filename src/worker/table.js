@@ -48,17 +48,23 @@ const PARTY_ROUTES = [
 ];
 
 // Pages (H1-AC6), each read from its file with a bare request (method only), as the holding pages are.
-const PAGES = new Map([['/', '/table/']]);
+// The tracker on the table is tracker/table.html: the demo's page plus <meta name="dcc-library" content="api">, so the
+// loot panel reads the GM's D1 loot tables (Phase 4c request).
+const PAGES = new Map([
+  ['/', '/table/'],
+  ['/tracker/', '/tracker/table'],
+]);
 const PAGE_ROUTES = [
-  [new RegExp(`^/p/${PARTY_ID.slice(1, -1)}$`), '/tracker/'],
+  [new RegExp(`^/p/${PARTY_ID.slice(1, -1)}$`), '/tracker/table'],
   [new RegExp(`^/b/${PARTY_ID.slice(1, -1)}$`), '/board/'],
 ];
-// The builder and tracker pages and the pages' own files: served as they are. Index files are reached only through the page routes above (the table
-// home only at /, the library's API-store page only at /library/), so /library/index.html (the demo's
-// this-device page) and /table/index.html answer 404.
+// The builder page and the pages' own files: served as they are. Index files are reached only through the page routes
+// above (the table home only at /, the library's API-store page only at /library/, the table tracker only at /tracker/
+// and /p/<id>), so /library/index.html (the demo's this-device page), /table/index.html and /tracker/table.html answer
+// 404.
 const FILE_PREFIXES = ['/builder/', '/tracker/', '/board/', '/library/', '/table/', '/js/', '/vendor/', '/fonts/'];
-const FILES = new Set(['/builder/', '/tracker/', '/site.css', '/favicon.svg']);
-const NO_DIRECT = /^\/(?:library|table)\/(?:index(?:\.html)?)?$|^\/(?:library\/table(?:\.html)?)$/;
+const FILES = new Set(['/builder/', '/site.css', '/favicon.svg']);
+const NO_DIRECT = /^\/(?:library|table)\/(?:index(?:\.html)?)?$|^\/(?:library|tracker)\/table(?:\.html)?$/;
 
 const isUpgrade = (request) => String(request.headers.get('Upgrade')).toLowerCase() === 'websocket';
 const isJson = (request) =>

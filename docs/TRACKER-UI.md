@@ -502,6 +502,22 @@ page asks `GET /api/parties/<id>/me`: 200 opens the board with that role; 401 or
 | `member-msg` | result line for add and remove |
 | `assign` (many) | table only: one `select` per crawler, `data-id` = crawler id, options the members' emails and `Nobody`; changing it sends op `assign` `{ cid, email }` (`''` unassigns) |
 
+### Board panels `feed` and `pop` (GM, both apps; Phase 4a on the board, integrator)
+
+Thin adapters (`src/board/panels/feed.js`, `src/board/panels/pop.js`) around 4a's panels `DCCPanels.feed` and
+`DCCPanels.popularity` (`src/tracker/panels.js`, loaded by the board page before the panel files). The board's `ctx`
+is passed through unchanged: its `getState()` already has the shape those panels read (`crawlers: [{ rec, ver,
+claimed, player? }]`, `logs: { cid: [entry] }`). Inside each board panel the testids are those of "Feed panel" and
+"Popularity panel" below.
+
+| Board panel | Title | What |
+|---|---|---|
+| `feed` | `Party rolls` | `DCCPanels.feed`: the roll feed over every crawler, filterable (`feed-panel`, `feed-filter`, `feed-row`, `feed-empty`) |
+| `pop` | `Popularity ranks` | `DCCPanels.popularity` while any crawler is on Floor 2 or deeper (`pop-panel` …); before that `board-pop-off`: `Popularity starts on Floor 2…`. Going back to Floor 1 unmounts the inner panel |
+
+The ids are `feed` and `pop` (not `popularity`): panel ids go into the UI-only layout key, which holds no game field
+name. The board titles differ from the panels' own region labels, so no two landmarks share a name.
+
 ## Workstream P: debuffs, roll feed and Popularity (spec P)
 
 Written by the lead before the UI. Same conventions as above. Both modes (this-device and party).

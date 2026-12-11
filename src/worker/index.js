@@ -47,7 +47,7 @@ const API = [
 const PARTY_PAGE = /^\/([pb])\/[0-9a-f]{64}$/;
 const PARTY_PAGES = { p: '/tracker/', b: '/board/' };
 // Files only the table serves (spec H "Interfaces"): the demo answers 404 for them.
-const TABLE_ONLY = /^\/(?:table\/|library\/table(?:\.html)?$)/;
+const TABLE_ONLY = /^\/(?:table\/|(?:library|tracker)\/table(?:\.html)?$)/;
 const DCC_HEADER = /^x-dcc-/i;
 // Lead decision, review-F3 3: no /api/ response is ever stored by a cache, on any site (no-transform stays, E1-AC5).
 const API_CACHE = 'no-store, no-transform';
