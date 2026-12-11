@@ -173,20 +173,24 @@ test('E4-AC3 (F4) the demo has migration v1 with new_sqlite_classes [Party, Usag
   assert.deepEqual(conf('demo').migrations, [{ tag: 'v1', new_sqlite_classes: ['Party', 'Usage'] }]);
 });
 
-test('E4-AC3 (F4) only the demo config has its Durable Objects: the table still has none', () => {
-  assert.equal(conf('table').durable_objects, undefined);
-  assert.equal(conf('table').migrations, undefined);
+// H1-AC1 (Phase 3) supersedes "the table still has none": table and staging now bind their own PARTY (class Party)
+// and nothing else; tests/unit/h1-config.test.mjs checks them. What stays here: no other config holds USAGE.
+test('E4-AC3 (H1) only the demo binds USAGE: table and staging have no USAGE binding', () => {
+  for (const site of ['table', 'staging']) {
+    const names = (conf(site).durable_objects?.bindings || []).map((b) => b.name);
+    assert.ok(!names.includes('USAGE'), `${site}: ${names}`);
+  }
 });
 
 // F4 lead decisions (11 Dec 2026), replacing F1-AC11's holding demo: the demo serves the app with its own origin,
-// usage limits and the admin cron; the table stays on the holding page with no Durable Objects until Phase 3;
-// staging runs the demo app (F1-AC11).
+// usage limits and the admin cron. H1-AC1 (Phase 3) moves the table off the holding page and staging off the demo
+// app: both run APP=table (the F4 rows "table holding" and "staging demo" are superseded by the spec).
 for (const [site, app] of [
   ['demo', 'demo'],
-  ['table', 'holding'],
-  ['staging', 'demo'],
+  ['table', 'table'],
+  ['staging', 'table'],
 ]) {
-  test(`F4 F1-AC11: wrangler/${site}.json sets vars.APP to "${app}"`, () => {
+  test(`F4 F1-AC11 H1-AC1: wrangler/${site}.json sets vars.APP to "${app}"`, () => {
     assert.equal(conf(site).vars?.APP, app);
   });
 }

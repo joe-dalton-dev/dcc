@@ -15,10 +15,18 @@
 // - library: the L1 library store (SPEC "Workstream L", L1-AC10, AC11): no Worker under test, a local D1 binding DB
 //            with migrations/ applied by tests/workers/library/setup.mjs (tests/workers/library/**). The migrations
 //            are read here, in Node, with readD1Migrations and handed to the runtime as the TEST_MIGRATIONS binding.
+// - h1:      SITE=table, APP=table (SPEC H1), behind Access, PARTY (class Party) and a local D1 `DB` with the
+//            repository's migrations applied by tests/workers/h1/apply-migrations.mjs; GM_EMAILS set in the test
+//            config only (tests/workers/h1/**).
 // The Access key set is served by a stub of the runtime's fetch inside the tests (tests/workers/access.mjs).
-import { defineConfig } from 'vitest/config';
 import { existsSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { defineConfig } from 'vitest/config';
 import { cloudflareTest, readD1Migrations } from '@cloudflare/vitest-plugin';
+
+const MIGRATIONS = fileURLToPath(new URL('./migrations', import.meta.url));
+// Missing migrations/ gives an empty list here; the h1 setup file then fails every h1 test with a clear message.
+const migrations = async () => (existsSync(MIGRATIONS) ? readD1Migrations(MIGRATIONS) : []);
 
 const project = (name, configPath, include) => ({
   plugins: [cloudflareTest({ wrangler: { configPath } })],
@@ -31,7 +39,7 @@ const libraryProject = {
     cloudflareTest(async () => ({
       wrangler: { configPath: './tests/workers/library/wrangler.test.json' },
       miniflare: {
-        bindings: { TEST_MIGRATIONS: existsSync('./migrations') ? await readD1Migrations('./migrations') : [] },
+        bindings: { TEST_MIGRATIONS: await migrations() },
       },
     })),
   ],
@@ -54,6 +62,21 @@ export default defineConfig({
       project('budgets', './tests/workers/budgets/wrangler.test.json', ['tests/workers/budgets/**/*.test.mjs']),
       project('meter', './tests/workers/meter/wrangler.test.json', ['tests/workers/meter/**/*.test.mjs']),
       libraryProject,
+      {
+        plugins: [
+          cloudflareTest(async () => ({
+            wrangler: { configPath: './tests/workers/h1/wrangler.test.json' },
+            miniflare: { bindings: { TEST_MIGRATIONS: await migrations() } },
+          })),
+        ],
+        test: {
+          name: 'h1',
+          include: ['tests/workers/h1/**/*.test.mjs'],
+          setupFiles: ['./tests/workers/h1/apply-migrations.mjs'],
+          testTimeout: 30000,
+          hookTimeout: 30000,
+        },
+      },
     ],
     coverage: {
       provider: 'istanbul',
@@ -68,6 +91,9 @@ export default defineConfig({
         'src/worker/usage.js': { lines: 90, branches: 90, functions: 90, statements: 90 },
         // SPEC "L coverage and tests" (L1-AC12): the library store 90%, tested by tests/workers/library/**.
         'src/library/store.js': { lines: 90, branches: 90, functions: 90, statements: 90 },
+        // SPEC "H coverage and tests": accounts.js (Vitest with a local D1) and table.js 95%.
+        'src/worker/accounts.js': { lines: 95, branches: 95, functions: 95, statements: 95 },
+        'src/worker/table.js': { lines: 95, branches: 95, functions: 95, statements: 95 },
       },
     },
   },
