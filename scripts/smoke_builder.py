@@ -7,6 +7,9 @@ import sys, os, base64, random
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, 'tests', 'support'))
 from common import setup  # read-only use of the shared Playwright setup
+import rules_gate  # noqa: E402
+
+rules_gate.install()  # N3-AC4: every context pre-sets dccRules.v1.owned (file mode: page.evaluate, then reload)
 from playwright.sync_api import sync_playwright
 
 PAGE = os.path.abspath(sys.argv[1] if len(sys.argv) > 1 else os.path.join(ROOT, 'dist', 'builder.html'))

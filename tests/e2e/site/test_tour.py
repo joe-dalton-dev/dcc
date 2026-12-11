@@ -14,7 +14,8 @@ same-origin link on the page answers 200 (the direct answer, redirects not follo
 1200 px, light and dark; no sideways scroll at 390 px; zero console errors; zero securitypolicyviolation events; no
 request to another origin; link-buttons at least 44 px tall. Test writer's reading (R6): the link-buttons are the
 `a.go` links and the `a[data-testid="tour-try"]` links on the tour page.
-Also G1-AC1 (no <script> in the rendered page) and G1-AC4 (the home page's tour link opens /tour/).
+Also G1-AC1 (the rendered page loads exactly one script, /js/notice.js, and no inline script: lead decision
+11 Dec, Workstream N) and G1-AC4 (the home page's tour link opens /tour/).
 """
 import sys, os, json, traceback
 from urllib.parse import urlsplit, urldefrag
@@ -122,8 +123,10 @@ def t_page(browser, base, vp, scheme):
     csp_hdr = resp.headers.get('content-security-policy') if resp else None
     check(f'G1-AC5 {tag}: served under the demo E1 Content-Security-Policy',
           csp_hdr == serve.demo_headers().get('Content-Security-Policy'), csp_hdr)
-    scripts = p.evaluate('() => document.scripts.length')
-    check(f'G1-AC1 {tag}: the rendered page has no <script> element', scripts == 0, scripts)
+    # lead decision 11 Dec, Workstream N: exactly one script, /js/notice.js, and no inline script.
+    scripts = p.evaluate("() => [...document.scripts].map(s => [s.getAttribute('src'), s.textContent.trim()])")
+    check(f'G1-AC1 {tag}: the rendered page loads exactly one script, /js/notice.js, and no inline script',
+          scripts == [['/js/notice.js', '']], scripts)
     imgs = load_all_images(p)
     p.wait_for_load_state('networkidle')
     check(f'G1-AC5 {tag}: the page has images', len(imgs) > 0, imgs)
