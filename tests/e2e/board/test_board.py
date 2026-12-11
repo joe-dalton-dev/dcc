@@ -792,6 +792,112 @@ def t_p4():
     check('INT-2 pop: unmounting the inner panel drops its subscription', hook(p, 'subscribers') == subs - 1, (subs, hook(p, 'subscribers')))
 
 
+# ------------------------------------------------------------------ INT-4 combat and kit on the board (integrator, final wave)
+# The lead's final-wave decision: the combat board (DCCCombatBoard, spec M3) and the GM loot panel (DCCKitPanel, spec
+# K2) mount on the DM board through the registry as thin adapters (src/board/panels/combat.js, kit.js), GM-only, on
+# both apps, with ctx.library the device store on the demo (the API store on the table: test_board_table.py). The
+# board's getState() carries the party store's `fight`. The tracker's own Combat button and loot panel are unchanged
+# (test_combat.py, test_kit.py).
+FINAL_MON = {'v': 1, 'name': 'Brass Drone', 'where': 'Test Hall', 'kind': 'mob', 'size': 3, 'type': 'Construct',
+             'level': 2, 'hb': {'slots': 2, 'each': 2}, 'dr': {'n': 0, 'f': False}, 'surprise': {'n': 1, 'f': False},
+             'evade': {'n': 9, 'f': False}, 'move': {'ft': 30, 'step': False, 'note': ''},
+             'stats': {'STR': 2, 'INT': 1, 'CON': 2, 'DEX': 3, 'CHA': 1}, 'resist': [], 'vuln': [], 'immune': [],
+             'attacks': [{'name': 'Zap', 'hit': {'n': 4, 'f': False}, 'dmg': '1d4', 'dmgF': False, 'type': 'Shock',
+                          'shape': 'single', 'range': 'Melee', 'splash': False, 'debuff': ''}],
+             'special': [], 'loot': 'Brass bits'}
+FINAL_ITEM = {'v': 1, 'name': 'Copper Kettle', 'kind': 'gear', 'tier': 'silver'}
+
+
+def kit_names(p, name):
+    c = crawler(p, name) or {}
+    return [((x or {}).get('item') or {}).get('name') for x in (((c.get('rec') or {}).get('kit') or {}).get('items') or [])]
+
+
+def t_final():
+    p, A, pid = need('pb', 'the GM board'), need('A', 'the GM context'), need('pid', 'a party')
+    m = hook(p, 'mounted') or []
+    check('INT-4 the GM board mounts the combat and kit panels', 'combat' in m and 'kit' in m, m)
+    meta = {x['id']: x for x in (panels_meta(p) or [])}
+    check('INT-4 combat and kit are registered with titles', meta.get('combat', {}).get('title') == 'Combat'
+          and meta.get('kit', {}).get('title') == 'Give loot', meta)
+    check('INT-4 the board page loads DCCCombatBoard, DCCKitPanel and DCCLibraryStores',
+          p.evaluate("() => typeof DCCCombatBoard === 'object' && typeof DCCKitPanel === 'object' && typeof DCCLibraryStores === 'object'"))
+    st = state_of(p) or {}
+    check('INT-4 getState() carries the fight (null before any fight)', 'fight' in st and st['fight'] is None, sorted(st))
+    check('INT-4 the combat panel shows the start card (no fight yet)',
+          box(p, 'combat').locator('.cb-start').count() == 1, txt(box(p, 'combat'))[:200])
+    check('INT-4 the kit panel holds the loot panel (kit-panel)', box(p, 'kit').locator('[data-testid="kit-panel"]').count() == 1)
+    # The demo's library is this device's store: rows land in localStorage (dcc.lib.*), nothing goes to /api/library
+    api_calls = []
+    p.on('request', lambda r: '/api/library' in r.url and api_calls.append(r.url))
+    made = p.evaluate("""async ([mon, item]) => { const L = DCCBoard.library(); if (!L) return null;
+        const a = await L.monsters.create(mon); const b = await L.items.create(item);
+        return { same: DCCBoard.library() === L, a: !!(a && a.ok), b: !!(b && b.ok),
+                 keys: Object.keys(localStorage).filter((k) => k.startsWith('dcc.lib.')).sort() }; }""", [FINAL_MON, FINAL_ITEM])
+    check('INT-4 demo: DCCBoard.library() is this device\'s store (one per board; rows in localStorage dcc.lib.*)',
+          made and made['same'] and made['a'] and made['b'] and 'dcc.lib.monsters' in made['keys']
+          and 'dcc.lib.items' in made['keys'] and not api_calls, (made, api_calls))
+    # A GM board as users get it (no test panels), opened after the rows were made, so the panels list them
+    G = new_ctx('final', state=A.storage_state(), probe=False)
+    g = watch_ws(G.new_page())
+    g.goto(f'{S["base"]}/b/{pid}')
+    T(g, 'board').first.wait_for(timeout=15000)
+    wait_for(lambda: g.locator('[data-testid="roster-card"]').count() >= 3, 15, page=g)
+    cb = box(g, 'combat')
+    ok = wait_for(lambda: cb.locator('[data-testid="combat-monster"] option').filter(has_text='Brass Drone').count() == 1, 10, page=g)
+    check('INT-4 combat: the start form lists the device library\'s monster', ok, txt(cb)[:300])
+    n = len(g.frames_out)
+    T(g, 'combat-start-btn').first.click()
+    ok = wait_for(lambda: shown(cb.locator('[data-testid="combat-round"]')), 10, page=g)
+    ops = [f['op'] for f in g.frames_out[n:] if isinstance(f, dict) and f.get('type') == 'op']
+    check('INT-4 combat: Start fight sends fightStart over the board\'s socket and the fight shows (combat-round)',
+          ok and any(o.get('type') == 'fightStart' for o in ops), (ops[:3], txt(cb)[:300]))
+    ok = wait_for(lambda: ((state_of(p) or {}).get('fight') or {}).get('mobs'), 5, page=p)
+    check('INT-4 the fight reaches the other GM board live (getState().fight has the mob)', bool(ok),
+          (state_of(p) or {}).get('fight'))
+    check('INT-4 combat: no combat-error and no panel-error', cb.locator('[data-testid="combat-error"]').count() == 0
+          and g.locator('[data-testid="panel-error"]').count() == 0, txt(cb)[:300])
+    # Kit: give the device library's item to Dana
+    kb = box(g, 'kit')
+    ok = wait_for(lambda: kb.locator('[data-testid="loot-item"] option').filter(has_text='Copper Kettle').count() == 1, 10, page=g)
+    check('INT-4 kit: loot-item lists the device library\'s item', ok, txt(kb)[:300])
+    dana = crawler(p, 'Dana')
+    had = kit_names(p, 'Dana').count('Copper Kettle')
+    kb.locator('[data-testid="loot-item"]').first.select_option(label=kb.locator('[data-testid="loot-item"] option').filter(
+        has_text='Copper Kettle').first.inner_text())
+    kb.locator('[data-testid="loot-to"]').first.select_option(dana['rec']['id'])
+    n = len(g.frames_out)
+    T(g, 'loot-give').first.click()
+    ok = wait_for(lambda: kit_names(p, 'Dana').count('Copper Kettle') == had + 1, 5, page=p)
+    ops = [f['op'] for f in g.frames_out[n:] if isinstance(f, dict) and f.get('type') == 'op']
+    check('INT-4 kit: loot-give sends itemAdd for Dana (cid, base) and Dana gets the item',
+          ok and any(o.get('type') == 'itemAdd' and o.get('cid') == dana['rec']['id'] and isinstance(o.get('base'), int)
+                     for o in ops), (ops[:3], kit_names(p, 'Dana')))
+    if AXE:
+        for scheme in ('light', 'dark'):
+            g.emulate_media(color_scheme=scheme)
+            v = axe(g)
+            check(f'INT-4 axe: the GM board with a fight running and the loot panel has no violations ({scheme})', not v,
+                  '; '.join(v)[:700])
+        small = small_targets(g)
+        check('INT-4 B10 44 px targets in the combat and kit panels', not small, small[:10])
+        g.set_viewport_size({'width': 390, 'height': 800})
+        g.wait_for_timeout(200)
+        v = axe(g)
+        check('INT-4 axe at 390 px with a fight running', not v, '; '.join(v)[:700])
+        ok_w, sw = no_sideways(g)
+        check('INT-4 no sideways scroll at 390 px with a fight running', ok_w, sw)
+        g.screenshot(path=f'{SHOTS}/final-combat-kit.png', full_page=True)
+    # End the fight from the board
+    n = len(g.frames_out)
+    T(g, 'combat-end').first.click()
+    ok = wait_for(lambda: (state_of(p) or {}).get('fight') is None, 5, page=p)
+    ops = [f['op'] for f in g.frames_out[n:] if isinstance(f, dict) and f.get('type') == 'op']
+    check('INT-4 combat: End fight sends fightEnd and every board goes back to no fight',
+          ok and any(o.get('type') == 'fightEnd' for o in ops), (ops[:3], (state_of(p) or {}).get('fight')))
+    G.close()
+
+
 # ------------------------------------------------------------------ H8 party floor (GM, 11 Dec 2026)
 # SPEC H8-AC2 and AC4: the built-in GM panel `floor` (floor-minus, floor-value, floor-plus, floor-set). Readings
 # (listed in the H8 test report):
@@ -813,8 +919,11 @@ RANGE_RE = re.compile(r'\b1\s*(?:–|—|-|to)\s*3\b')
 
 
 def floor_map(p):
+    # Keyed by first name (integrator, final wave): the samples are named 'Dana (sample)' etc., and the checks below
+    # compare with {'Dana': n, ...}; matching the full name never matched (a test bug, not a weakening).
     s = state_of(p) or {}
-    return {((c.get('rec') or {}).get('identity') or {}).get('name', ''): (c.get('rec') or {}).get('state', {}).get('floor')
+    return {((c.get('rec') or {}).get('identity') or {}).get('name', '').split(' (')[0]:
+            (c.get('rec') or {}).get('state', {}).get('floor')
             for c in s.get('crawlers') or []}
 
 
@@ -1267,6 +1376,7 @@ def main():
                     section('H4-AC7 members', t_members)
                     section('INT-2 Phase 4 panels', t_p4)
                     section('H8 party floor', t_floor)
+                    section('INT-4 combat and kit on the board', t_final)
                     section('H4-AC8 markup', t_markup)
                 section('H4-AC2 player', t_player)
                 section('H4-AC3 layout', t_layout)

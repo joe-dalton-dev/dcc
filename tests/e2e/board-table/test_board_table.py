@@ -400,6 +400,66 @@ def api_status(p, method, path, body=None):
                       [method, path, body])
 
 
+# ------------------------------------------------------------------ INT-4 combat and kit on the table board (integrator, final wave)
+# The lead's final-wave decision: the combat board and the GM loot panel mount on the DM board (GM-only, both apps);
+# on the table ctx.library is the API store, so they read the GM's D1 library through /api/library (L-Routes), and
+# nothing is kept in this device's localStorage.
+FINAL_MON = {'v': 1, 'name': 'Brass Drone', 'where': 'Test Hall', 'kind': 'mob', 'size': 3, 'type': 'Construct',
+             'level': 2, 'hb': {'slots': 2, 'each': 2}, 'dr': {'n': 0, 'f': False}, 'surprise': {'n': 1, 'f': False},
+             'evade': {'n': 9, 'f': False}, 'move': {'ft': 30, 'step': False, 'note': ''},
+             'stats': {'STR': 2, 'INT': 1, 'CON': 2, 'DEX': 3, 'CHA': 1}, 'resist': [], 'vuln': [], 'immune': [],
+             'attacks': [{'name': 'Zap', 'hit': {'n': 4, 'f': False}, 'dmg': '1d4', 'dmgF': False, 'type': 'Shock',
+                          'shape': 'single', 'range': 'Melee', 'splash': False, 'debuff': ''}],
+             'special': [], 'loot': 'Brass bits'}
+FINAL_ITEM = {'v': 1, 'name': 'Copper Kettle', 'kind': 'gear', 'tier': 'silver'}
+
+
+def t_final():
+    G, pid = need('G', 'the GM context'), need('pid', 'a party')
+    p = need('pg', 'the GM board')
+    mounted = hook(p, 'mounted') or []
+    check('INT-4 the table GM board mounts the combat and kit panels', 'combat' in mounted and 'kit' in mounted, mounted)
+    lib_reqs = []
+    q = open_board(G, pid, ready=False)
+    q.on('request', lambda r: '/api/library/' in r.url and lib_reqs.append((r.method, r.url.split('/api/library/')[1])))
+    made = p.evaluate("""async ([mon, item]) => { const L = DCCBoard.library(); if (!L) return null;
+        const a = await L.monsters.create(mon); const b = await L.items.create(item);
+        return { a: !!(a && a.ok), b: !!(b && b.ok), aCode: a && a.code, bCode: b && b.code,
+                 keys: Object.keys(localStorage).filter((k) => k.startsWith('dcc.lib.')) }; }""", [FINAL_MON, FINAL_ITEM])
+    check('INT-4 table: DCCBoard.library() is the API store (rows saved to D1; no dcc.lib.* key on this device)',
+          made and made['a'] and made['b'] and not made['keys'], made)
+    q.goto(f'{S["base"]}/b/{pid}')
+    T(q, 'board').first.wait_for(timeout=15000)
+    wait_for(lambda: q.locator('[data-testid="roster-card"]').count() >= 3, 15, page=q)
+    cb = box(q, 'combat')
+    ok = wait_for(lambda: cb.locator('[data-testid="combat-monster"] option').filter(has_text='Brass Drone').count() == 1, 10, page=q)
+    check('INT-4 table combat: the start form lists the D1 library\'s monster', ok, txt(cb)[:300])
+    kinds = sorted({u.split('?')[0].split('/')[0] for m, u in lib_reqs if m == 'GET'})
+    check('INT-4 table: the combat and kit panels read /api/library (monsters, encounters, items, loot)',
+          all(k in kinds for k in ('monsters', 'encounters', 'items', 'loot')), kinds)
+    n = len(q.frames_out)
+    T(q, 'combat-start-btn').first.click()
+    ok = wait_for(lambda: shown(cb.locator('[data-testid="combat-round"]')), 10, page=q)
+    check('INT-4 table combat: Start fight sends fightStart and the fight shows',
+          ok and ops_sent(q, n, 'fightStart'), (ops_sent(q, n), txt(cb)[:300]))
+    kb = box(q, 'kit')
+    ok = wait_for(lambda: kb.locator('[data-testid="loot-item"] option').filter(has_text='Copper Kettle').count() == 1, 10, page=q)
+    check('INT-4 table kit: loot-item lists the D1 library\'s item', ok, txt(kb)[:300])
+    if AXE:
+        v = axe(q)
+        check('INT-4 table axe: the GM board with a fight running and the loot panel has no violations', not v, '; '.join(v)[:700])
+        small = small_targets(q)
+        check('INT-4 table 44 px targets in the combat and kit panels', not small, small[:10])
+    n = len(q.frames_out)
+    T(q, 'combat-end').first.click()
+    ok = wait_for(lambda: not shown(cb.locator('[data-testid="combat-round"]')), 10, page=q)
+    check('INT-4 table combat: End fight sends fightEnd and the start card returns',
+          ok and ops_sent(q, n, 'fightEnd'), ops_sent(q, n))
+    check('INT-4 table: no panel-error or combat-error', q.locator('[data-testid="panel-error"]').count() == 0
+          and q.locator('[data-testid="combat-error"]').count() == 0)
+    q.close()
+
+
 # ------------------------------------------------------------------ AC1 a GM starts a table party (BT2)
 def t_setup():
     base = need('base', 'the server')
@@ -916,6 +976,7 @@ def main():
             S['browser'] = pw.chromium.launch()
             section('H2-AC1 setup', t_setup)
             section('H4-AC7 GM board', t_gm_board)
+            section('INT-4 combat and kit (table)', t_final)
             section('H2-AC4 invite', t_invite)
             section('H2-AC5 add', t_add)
             section('H2-AC6 assign', t_assign)
