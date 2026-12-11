@@ -845,3 +845,13 @@ Source: the plan, "Phase 5: Showcase and launch" and "Showcase". G1 is a paralle
 - AC7. Content: `check-content` passes on `dist/`, `README.md` and `docs/SHOWCASE.md`; none of `src/site/**`, `README.md`, `docs/SHOWCASE.md` contains `table.dcc.` or `staging.dcc.`.
 - AC8. `README.md` has the sections (as `##` headings) "Try it", "How it's built", "Security", "Tests" and "Licence"; it links `https://dcc.joedalton.us/`, `https://dcc.joedalton.us/tour/` and `docs/SHOWCASE.md`, and shows at least one tour image by relative path. `docs/SHOWCASE.md` has "How it's built", "Threat model" and "Test evidence". Every relative link and image in both files resolves to a file in the repository.
 - AC9. G1 deploys to staging with the next merge to `main`; production goes out with the GM's next release.
+
+## Backlog
+
+Items the GM has asked for that are not yet specified. Each is folded into the phase named.
+
+- **BL-1 Party codes and joining (GM, 11 Dec 2026; Phase 3, DM board).** Today a player has to find their crawler's code in the builder and the DM has no easy way to see or share the party. Either:
+  - make each crawler's code (DCC5 for a builder crawler, DCT1 for a tracked one) visible to its player in the tracker, with a copy button, and make the party code visible to the DM; or
+  - improve how players join a party, so that copying codes by hand is no longer needed.
+
+  The Phase 3 spec decides which, with acceptance criteria. The GM secret and the invite secrets still never appear in a URL path or query, only in the fragment.
