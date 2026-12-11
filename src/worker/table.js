@@ -71,6 +71,7 @@ const FILE_PREFIXES = [
   '/combat/',
   '/kit/',
   '/js/',
+  '/css/',
   '/vendor/',
   '/fonts/',
 ];

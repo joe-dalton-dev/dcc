@@ -134,8 +134,8 @@ scripts run (N3-AC4) through `tests/support/rules_gate.py`. Over http, `install(
 init script. In file mode (lead decision 11 Dec, Workstream N) no init script touches file:// storage, since Chromium
 sometimes drops it on reload then: `install()` sets the key with `page.evaluate` on a throwaway file:// page when the
 context is made, and a `goto()` or `reload()` that finds it missing (a suite cleared storage) sets it and reloads once.
-`pass_gate(page)` ticks and continues where storage is unavailable. The board and table home pages are skipped
-(reported under `skipped`) until Phase 3 builds them.
+`pass_gate(page)` ticks and continues where storage is unavailable. The board and the table home are checked too
+(Phase 3); the table home's GET /api/me is answered from a fixture (reading R12), since the static server has no API.
 
 ## What is here
 

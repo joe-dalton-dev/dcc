@@ -49,6 +49,8 @@ sys.path.insert(0, ROOT + '/tests/support')
 from common import CSP_INIT  # noqa: E402
 import v8cov  # noqa: E402
 import h5_join as H5  # noqa: E402
+import rules_gate  # noqa: E402
+rules_gate.install()  # N3-AC4: every context pre-sets dccRules.v1.owned before page scripts run
 from playwright.sync_api import sync_playwright  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))

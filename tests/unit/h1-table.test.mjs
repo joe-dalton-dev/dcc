@@ -63,6 +63,8 @@ const TABLE_FILES = [
   '/library/table.html',
   '/library/index.html',
   '/tracker/table.html',
+  '/js/notice.js', // Workstream N: dist/site holds the notice module and its stylesheet
+  '/css/notice.css',
 ];
 function tableAssets() {
   const calls = [];
@@ -445,6 +447,9 @@ const PAGES = {
   '/tracker/tracker.css': '/tracker/tracker.css',
   '/js/dcc-rules.js': '/js/dcc-rules.js',
   '/js/dom.js': '/js/dom.js',
+  // Workstream N (N2-AC1): every page loads the fan notice and the rules gate, so the table serves them too
+  '/js/notice.js': '/js/notice.js',
+  '/css/notice.css': '/css/notice.css',
   '/vendor/html2canvas.min.js': '/vendor/html2canvas.min.js',
   '/vendor/jspdf.umd.min.js': '/vendor/jspdf.umd.min.js',
   '/site.css': '/site.css',
