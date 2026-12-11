@@ -26,7 +26,7 @@ Project docs 08, 10 and 11 (and the mockup canvas) still show the game's monster
   - 4a, 4b, 4c: the rest of the DM tooling.
   - 5: showcase and launch.
   - Stop at the end of each phase for the GM's sign-off. Independent workstreams run in parallel (GM, 11 Dec 2026); see "Running in parallel" below.
-- **Status (11 Dec 2026, from `main`'s history; check `git log` and the open PRs for anything newer):** merged to `main`: Phase 0 (#1, #4), Phase 1 (#7, #8, #9), Phase 2 F1–F4 (#10–#13), Phase 5 G1 guided tour (#20) and the GM library L1 (#22, includes #21). On branches: `phase3/spec`, `library/l2-editors`, `combat/k1-fight`, `phase4c/k1-kit`, `ci/auto-production`. From 10 Dec, still to confirm: the `main` ruleset, secret scanning with push protection, and the Renovate config in `.github/settings/`.
+- **Status (11 Dec 2026, from `main`'s history; check `git log` and the open PRs for anything newer):** merged to `main`: Phase 0 (#1, #4), Phase 1 (#7, #8, #9), Phase 2 F1–F4 (#10–#13), Phase 5 G1 guided tour (#20) the GM library L1 (#22, includes #21) and Phase 4a debuffs, roll feed and Popularity (#29). On branches: `phase3/spec`, `library/l2-editors`, `combat/k1-fight`, `phase4c/k1-kit`, `ci/auto-production`. From 10 Dec, still to confirm: the `main` ruleset, secret scanning with push protection, and the Renovate config in `.github/settings/`.
 - **Security design:** the plan's threat and control table is the contract. Key points:
   - strict CSP with Trusted Types, and no CORS;
   - `__Host-` cookies, exact-origin checks on every state-changing request and WebSocket upgrade;

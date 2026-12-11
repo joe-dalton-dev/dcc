@@ -43,12 +43,13 @@ const run = (value, extra = []) => gate(['--config', cfg(value), ...extra]);
 const FULL = ['--tests', fx('full.fixture.mjs')];
 
 // ---------------------------------------------------------------- CA1 gate source
-test('CA1 coverage-all: package.json coverageGates holds the 11 gates at no lower than the agreed thresholds', () => {
+test('CA1 coverage-all: package.json coverageGates holds the agreed gates at no lower than the agreed thresholds', () => {
   const pkg = JSON.parse(readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
   assert.ok(Array.isArray(pkg.coverageGates) && pkg.coverageGates.length > 0, 'coverageGates is a non-empty array');
   const want = {
     'src/rules/rules.js': [95, 95],
     'src/rules/play.js': [95, 95],
+    'src/rules/effects.js': [95, 95],
     'src/rules/samples.js': [95, 95],
     'src/rules/actions.js': [95, 95],
     'src/worker/access.js': [100, 100],
@@ -59,7 +60,7 @@ test('CA1 coverage-all: package.json coverageGates holds the 11 gates at no lowe
     'src/worker/schema.js': [95, 95],
     'src/library/library.js': [95, 95],
   };
-  assert.equal(Object.keys(want).length, 11);
+  assert.equal(Object.keys(want).length, 12);
   for (const [file, [lines, branches]] of Object.entries(want)) {
     const e = pkg.coverageGates.find((x) => x.file === file);
     assert.ok(e, `${file} has a gate`);
