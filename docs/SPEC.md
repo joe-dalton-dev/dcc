@@ -1575,3 +1575,32 @@ The GM asked for a log out option on the private table. Sign-in on the table is 
 - AC2. The demo (`dcc.joedalton.us`) shows no `logout` control anywhere (it has no sign-in).
 - AC3. Before navigating, the page removes this app's own keys for the signed-in person from `localStorage` and `sessionStorage` (keys starting `dcc`), so the next person on the same device starts clean. Builder and tracker crawlers kept for this-device use (outside a party) are not party data and are listed by the builder in its report; the lead decides whether they are cleared (default: clear only `dccParty.*` keys).
 - AC4. Style as V4-AC1; 44 px target; axe clean light and dark at 390 and 1200 px; zero CSP violations; markup only through `DCCDom`.
+
+## Workstream J: Join with a short party code (GM, 11 Dec 2026)
+
+The GM chose a short party code (decision card, 11 Dec 2026: "Add a short party code"): the DM sees it in big letters and reads it out; players type it on a Join screen. The invite link keeps working.
+
+### Decisions (lead, under the GM's standing authority; the GM may overrule)
+
+- **Format:** 8 characters from the Crockford base32 alphabet without I, L, O, U (`0123456789ABCDEFGHJKMNPQRSTVWXYZ`), shown as `XXXX-XXXX`; 40 bits from `crypto.getRandomValues`. Input is case-insensitive, ignores spaces and hyphens, and reads `I`/`L` as `1` and `O` as `0`.
+- **What it does:** it is a second join credential beside the invite link, with the same effect as trading the invite link (demo: a player cookie; table: the signed-in email becomes a player; an existing GM stays GM).
+- **Storage (a deliberate exception to "secrets stored hashed", for the GM to override):** the Party object keeps the code itself so the GM can see it at any time on any device (the GM said the code matters more than the link). Only the GM can read it. The lookup index keeps only `SHA-256(code)` → party id. Rationale: the code only grants a player seat, the GM can reset it, guesses are rate-limited (below), and on the table the joiner must also pass Access.
+- **Lookup index:** a new Durable Object class `Codes` (one instance by name `codes`, SQLite) on demo, table and staging (wrangler migration tag `v2`, `new_sqlite_classes: ["Codes"]`). A party's code is registered at creation and on reset, and removed when the party is deleted or idles out.
+- **Guess limits:** at most 10 failed code lookups per hour per client (demo: per `CF-Connecting-IP`; table: per Access email), then `429 rate` for the rest of the hour; plus a global cap of 1000 failed lookups per hour per Worker, after which code joins answer `429 rate` (the invite link still works). With 40 bits and these limits, guessing a live code is not practical.
+- Existing parties get a code the first time the GM opens them after this ships (lazy, on the GM's `GET .../code`).
+
+### J1. Server
+
+- AC1. `POST /api/parties` (both apps) also makes a code; the response gains `partyCode` (formatted `XXXX-XXXX`).
+- AC2. `GET /api/parties/<id>/code` (GM only; players and others 403/404 as other GM routes): 200 `{ partyCode }`; makes and registers one if the party has none.
+- AC3. `POST /api/parties/<id>/code/reset` (GM only): new code, old one unregistered and refused from then on; 200 `{ partyCode }`.
+- AC4. `POST /api/join` body `{ code }` (zod; string ≤ 20): normalise; unknown → 404 `{error:"not_found"}` counted as a miss; known → the same exchange as an invite link trade for that party, 200 `{ partyId, role }` (+ the player cookie on the demo; the membership + audit row on the table). Exact-origin check and `Content-Type: application/json` as every state-changing route. Rate limits as Decisions → 429 `{error:"rate"}`.
+- AC5. Deleting a party or its idle expiry unregisters its code.
+- AC6. The code never appears in a URL path or query, a log line or the audit log; the audit row says `join_code`.
+
+### J2. Screens
+
+- AC1. GM: the invite strip on `/p/<id>` (`invite-strip`) and on the board (`board-invite`) leads with "Party code" in large Bungee type (`party-code`, `board-party-code`), with Copy (`party-code-copy`, `board-party-code-copy`) and "New code" (`party-code-reset`, `board-party-code-reset`; asks to confirm, since the old code stops working). The invite link controls stay below it, smaller. The code is fetched from `GET .../code` each time, never stored on the device.
+- AC2. Join screen at `/join/` on both sites (`join-code-input`, `join-code-go`, `join-code-msg`): one field, placeholder `XXXX-XXXX`, auto-formats as typed, 44 px; on success goes to `/p/<id>` (the existing join screen there lets the player claim a crawler or paste a DCC5/DCT1 code). Errors: not found ("No party has that code. Check it with your DM."), rate ("Too many tries. Wait a bit and try again."). On the table the page is behind Access like every page.
+- AC3. Links to `/join/`: the demo home ("Join a party" next to Open the tracker) and the table home (next to New party). The tracker's start card mentions the code.
+- AC4. Style and checks as V4: Bungee/Barlow, black/gold/red, light and dark, 44 px, axe clean at 390 and 1200, zero CSP violations, markup only through `DCCDom`.
