@@ -2,6 +2,7 @@
 """Browser tests for the DM board (SPEC H4: shell, panel registry, the panel contract and the built-in panels),
 against `wrangler dev` running the demo config locally, like tests/e2e/party/test_party.py (whose server setup this
 copies). The board is `/b/<partyId>` (SPEC H "Interfaces", Pages), served on both apps; this suite covers the demo.
+Section t_floor covers SPEC H8 (the GM panel `floor` and the party op floorSet; readings F9-F12 above it).
 
 Usage: node build.mjs && python3 tests/e2e/board/test_board.py
        (needs `npm ci`, `(cd vendor && npm ci)`, Playwright and Chromium; no network)
@@ -791,6 +792,255 @@ def t_p4():
     check('INT-2 pop: unmounting the inner panel drops its subscription', hook(p, 'subscribers') == subs - 1, (subs, hook(p, 'subscribers')))
 
 
+# ------------------------------------------------------------------ H8 party floor (GM, 11 Dec 2026)
+# SPEC H8-AC2 and AC4: the built-in GM panel `floor` (floor-minus, floor-value, floor-plus, floor-set). Readings
+# (listed in the H8 test report):
+#   F9  "shows the party's current Floor (the floor most crawlers are on, or 'mixed' with the range)": with every
+#       crawler on one Floor the panel shows that number and not "mixed"; with three crawlers on Floors 1, 2 and 3
+#       (no floor shared by most) it shows "mixed" (any case) and the range written "1–3" (en dash, hyphen, em dash
+#       or "to"). Which floor it shows when most but not all crawlers share one is not checked.
+#   F10 floor-value is an input or a text element; its number is its value (input) or its text. The stepper changes
+#       only the shown number; floor-set sends op floorSet { floor } (no cid, no base). The stepper never goes below
+#       1 (floor-minus at 1 is disabled or leaves 1).
+#   F11 "update live on every device": without a reload, within 2 s of the GM's ack, device B's board (state, roster
+#       cards: roster-pop from Floor 2; the pop panel) and device B's tracker (difficulty chips on the Roll tab:
+#       Stat 10+F, Unopposed 10+2F, Opposed 10+F + mod) follow, and a player's socket gets the event. If the tracker's
+#       Roll tab drops the picked stat when the event re-renders it, the suite picks STR again (still no reload).
+#   F12 A player sends floorSet over their own socket (opened from the tracker page with the session cookie):
+#       refused `forbidden`.
+FLOOR_TIDS = ['floor-minus', 'floor-value', 'floor-plus', 'floor-set']
+RANGE_RE = re.compile(r'\b1\s*(?:–|—|-|to)\s*3\b')
+
+
+def floor_map(p):
+    s = state_of(p) or {}
+    return {((c.get('rec') or {}).get('identity') or {}).get('name', ''): (c.get('rec') or {}).get('state', {}).get('floor')
+            for c in s.get('crawlers') or []}
+
+
+def floor_value(p):
+    loc = box(p, 'floor').locator('[data-testid="floor-value"]')
+    if loc.count() == 0:
+        return None
+    raw = loc.first.evaluate("(el) => (typeof el.value === 'string' && el.value !== '' ? el.value : el.textContent)")
+    m = re.search(r'\d+', raw or '')
+    return int(m.group(0)) if m else None
+
+
+def floor_step_to(p, n):
+    fb = box(p, 'floor')
+    for _ in range(120):
+        v = floor_value(p)
+        if v is None or v == n:
+            return v
+        b = fb.locator('[data-testid="floor-plus"]' if v < n else '[data-testid="floor-minus"]').first
+        if b.is_disabled():
+            return v
+        b.click()
+        p.wait_for_timeout(30)
+    return floor_value(p)
+
+
+def floor_set_all(p, names_floors):
+    for name, fl in names_floors:
+        d = crawler(p, name)
+        if d['rec']['state']['floor'] != fl:
+            send(p, {'type': 'edit', 'cid': d['rec']['id'], 'base': d['ver'], 'field': 'floor', 'value': fl})
+
+
+def diff_chips(t):
+    return [txt(T(t, x)) for x in ('diff-stat', 'diff-unopposed', 'diff-opposed')]
+
+
+def pick_str(t):
+    rt = T(t, 'tab-roll').first
+    if rt.get_attribute('aria-selected') != 'true':
+        rt.click()
+    if shown(T(t, 'roll-done')):
+        T(t, 'roll-done').first.click()
+    T(t, 'roll-kind-stat').first.click()
+    t.locator('[data-testid="roll-option"][data-name="STR"]').first.click()
+
+
+def chips_for(t, f):
+    c = diff_chips(t)
+    return (f'Stat {10 + f}' in c[0] and f'Unopposed {10 + 2 * f}' in c[1] and f'Opposed {10 + f} + mod' in c[2]), c
+
+
+def t_floor():
+    p, q, pid = need('pb', 'the GM board'), need('qb', 'device B board'), need('pid', 'a party')
+    fb = box(p, 'floor')
+    check('H8-AC2 panels() lists the floor panel and the GM board mounts it',
+          'floor' in (hook(p, 'panels') or []) and 'floor' in (hook(p, 'mounted') or []), hook(p, 'mounted'))
+    if not check('H8-AC2 the floor panel has its own section (board-panel data-panel=floor)', fb.count() == 1):
+        return
+    for tid in FLOOR_TIDS:
+        check(f'H8-AC2 the floor panel has {tid}', fb.locator(f'[data-testid="{tid}"]').count() == 1)
+    check('H8-AC2 no panel-error in the floor panel', fb.locator('[data-testid="panel-error"]').count() == 0)
+
+    # every crawler on Floor 1 (after INT-2): the panel shows 1, not "mixed"
+    floor_set_all(p, [('Dana', 1), ('Marcus', 1), ('Sam', 1)])
+    wait_for(lambda: set(floor_map(p).values()) == {1}, 5, page=p)
+    ok = wait_for(lambda: floor_value(p) == 1 and not re.search(r'mixed', txt(fb), re.I), 5, page=p)
+    check('H8-AC2 F9 every crawler on Floor 1: the panel shows 1 and not "mixed"', ok, (floor_value(p), txt(fb)[:200]))
+
+    # mixed: Dana 1, Marcus 2, Sam 3, sent from device B
+    floor_set_all(q, [('Marcus', 2), ('Sam', 3)])
+    mixed = {'Dana': 1, 'Marcus': 2, 'Sam': 3}
+    ok = wait_for(lambda: floor_map(p) == mixed, 5, page=p)
+    check('H8 setup: Dana on Floor 1, Marcus 2, Sam 3 (edits from device B)', ok, floor_map(p))
+    for who, pg in (('A', p), ('B', q)):
+        ok = wait_for(lambda: re.search(r'mixed', txt(box(pg, 'floor')), re.I) and RANGE_RE.search(txt(box(pg, 'floor'))), 5, page=pg)
+        check(f'H8-AC2 F9 floors 1, 2 and 3: the panel shows "mixed" with the range 1–3 (device {who})', ok, txt(box(pg, 'floor'))[:200])
+
+    # AC4 in the mixed state: axe light and dark at 390 and 1200 px; 44 px targets in the panel
+    if AXE:
+        gm = need('A', 'the GM context').storage_state()
+        for vp in ((1200, 900), (390, 800)):
+            for scheme in ('light', 'dark'):
+                tag = f'{vp[0]}-{scheme}'
+                G = new_ctx(f'floor-axe-{tag}', vp=vp, scheme=scheme, state=gm, probe=False)
+                g = G.new_page()
+                g.goto(f'{S["base"]}/b/{pid}')
+                wait_for(lambda: box(g, 'floor').locator('[data-testid="floor-set"]').count() == 1
+                         and g.locator('[data-testid="roster-card"]').count() >= 3, 15, page=g)
+                g.wait_for_timeout(300)
+                v = axe(g)
+                check(f'H8-AC4 axe: the GM board with the floor panel ("mixed") has no violations ({tag})', not v, '; '.join(v)[:700])
+                fsmall = box(g, 'floor').evaluate("""(el) => [...el.querySelectorAll('button, [role="button"], select, input:not([type="hidden"])')]
+                    .filter((e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && (r.width < 44 || r.height < 44); })
+                    .map((e) => `${e.getAttribute('data-testid') || e.tagName} ${Math.round(e.getBoundingClientRect().width)}x${Math.round(e.getBoundingClientRect().height)}`)""") \
+                    if box(g, 'floor').count() else ['no floor panel']
+                check(f'H8-AC4 44 px targets in the floor panel ({tag})', not fsmall, fsmall[:10])
+                ok, sw = no_sideways(g)
+                check(f'H8-AC4 no sideways scroll with the floor panel ({tag})', ok, sw)
+                g.screenshot(path=f'{SHOTS}/floor-{tag}.png', full_page=True)
+                G.close()
+
+    # the stepper changes only the shown number
+    v0 = floor_value(p)
+    check('H8-AC2 F10 floor-value shows a number 1..99', isinstance(v0, int) and 1 <= v0 <= 99, v0)
+    n = len(p.frames_out)
+    fb.locator('[data-testid="floor-plus"]').first.click()
+    p.wait_for_timeout(200)
+    up = floor_value(p)
+    fb.locator('[data-testid="floor-minus"]').first.click()
+    p.wait_for_timeout(200)
+    down = floor_value(p)
+    check('H8-AC2 F10 floor-plus adds 1 and floor-minus takes 1 from floor-value', v0 is not None and up == v0 + 1 and down == v0,
+          (v0, up, down))
+    check('H8-AC2 F10 the stepper sends nothing (only floor-set applies)',
+          not any(isinstance(f, dict) and f.get('type') == 'op' for f in p.frames_out[n:]), p.frames_out[n:])
+    floor_step_to(p, 1)
+    mb = fb.locator('[data-testid="floor-minus"]').first
+    if not mb.is_disabled():
+        mb.click()
+        p.wait_for_timeout(200)
+    check('H8-AC2 F10 the stepper never goes below Floor 1', floor_value(p) == 1, floor_value(p))
+
+    # device B's tracker on Dana's Roll tab (Floor 1), and a player's own socket, both open before the set
+    B = need('B', 'device B context')
+    tr = B.new_page()
+    dana = crawler(p, 'Dana')
+    tr.goto(f'{S["base"]}/p/{pid}?crawler={dana["rec"]["id"]}')
+    wait_for(lambda: T(tr, 'tab-roll').count() > 0 and not T(tr, 'tab-roll').first.is_disabled(), 15, page=tr)
+    try:
+        pick_str(tr)
+    except Exception:  # noqa: BLE001
+        pass
+    ok, c = chips_for(tr, 1)
+    check('H8 setup: device B tracker, Dana on Floor 1: Stat 11, Unopposed 12, Opposed 11 + mod', ok, c)
+    PL = new_ctx('H8-player', vp=(390, 800), probe=False)
+    pl = PL.new_page()
+    inv = need('invite', 'the invite link')
+    pl.goto(inv['url'])
+    wait_for(lambda: T(pl, 'claim').count() > 0, 15, page=pl)
+    opened = pl.evaluate("""async (pid) => { const H = (window.__h8 = { frames: [] });
+        const ws = new WebSocket(location.origin.replace(/^http/, 'ws') + '/api/parties/' + pid + '/ws'); H.ws = ws;
+        ws.onmessage = (e) => { try { H.frames.push(JSON.parse(e.data)); } catch (err) { H.frames.push(String(e.data)); } };
+        return await new Promise((r) => { ws.onopen = () => r(true); ws.onerror = () => r(false); setTimeout(() => r(false), 5000); }); }""", pid)
+    check('H8 setup: a player joined by the invite link has their own socket open', opened)
+
+    # set Floor 4 for the whole party from the panel
+    floor_step_to(p, 4)
+    check('H8-AC2 F10 the stepper reaches 4', floor_value(p) == 4, floor_value(p))
+    n = len(p.frames_out)
+    t0 = time.time()
+    fb.locator('[data-testid="floor-set"]').first.click()
+    wait_for(lambda: any(isinstance(f, dict) and f.get('type') == 'op' for f in p.frames_out[n:]), 5, page=p)
+    ops = [f['op'] for f in p.frames_out[n:] if isinstance(f, dict) and f.get('type') == 'op']
+    check('H8-AC1 H8-AC2 floor-set sends one floorSet { floor: 4 } with no cid and no base',
+          len(ops) == 1 and ops[0].get('type') == 'floorSet' and ops[0].get('floor') == 4
+          and 'cid' not in ops[0] and 'base' not in ops[0] and OPID_RE.match(str(ops[0].get('opId'))), ops)
+    want = {k: 4 for k in ('Dana', 'Marcus', 'Sam')}
+    ok_a = wait_for(lambda: {k: v for k, v in floor_map(p).items() if k in want} == want, 5, page=p)
+    check('H8-AC1 every crawler is on Floor 4 (device A state)', ok_a, floor_map(p))
+    ok_b = wait_for(lambda: {k: v for k, v in floor_map(q).items() if k in want} == want, 5, page=q)
+    METRICS['floor_set_device_b_ms'] = round((time.time() - t0) * 1000)
+    check('H8-AC2 F11 device B\'s board has every crawler on Floor 4 within 2 s, no reload', ok_b and METRICS['floor_set_device_b_ms'] <= 2000,
+          (floor_map(q), METRICS['floor_set_device_b_ms']))
+    for who, pg in (('A', p), ('B', q)):
+        ok = wait_for(lambda: floor_value(pg) == 4 and not re.search(r'mixed', txt(box(pg, 'floor')), re.I), 5, page=pg)
+        check(f'H8-AC2 F9 the panel now shows 4 and not "mixed" (device {who})', ok, (floor_value(pg), txt(box(pg, 'floor'))[:200]))
+        ok = wait_for(lambda: all(card(pg, nm).locator('[data-testid="roster-pop"]').count() == 1
+                                  and card(pg, nm).locator('[data-testid="roster-pop"]').first.is_visible() for nm in want), 5, page=pg)
+        check(f'H8-AC2 roster cards show Popularity (roster-pop) from Floor 2 (device {who})', ok)
+        ok = wait_for(lambda: box(pg, 'pop').locator('[data-testid="pop-panel"]').count() == 1
+                      and box(pg, 'pop').locator('[data-testid="board-pop-off"]').count() == 0, 5, page=pg)
+        check(f'H8-AC2 the Popularity panel is shown on Floor 4 (device {who})', ok, txt(box(pg, 'pop'))[:200])
+    ok = wait_for(lambda: chips_for(tr, 4)[0], 3, page=tr)
+    if not ok:
+        try:
+            pick_str(tr)
+        except Exception:  # noqa: BLE001
+            pass
+        ok = wait_for(lambda: chips_for(tr, 4)[0], 3, page=tr)
+    check('H8-AC2 F11 device B tracker (no reload): Floor 4 difficulty chips Stat 14, Unopposed 18, Opposed 14 + mod',
+          ok, chips_for(tr, 4)[1])
+    got = wait_for(lambda: pl.evaluate("""() => window.__h8.frames.some((f) => f && f.type === 'event'
+        && Array.isArray(f.crawlers) && f.crawlers.length >= 3 && f.crawlers.every((c) => c.rec.state.floor === 4))"""), 5, page=pl)
+    check('H8-AC2 F11 the player\'s socket got the event with every crawler on Floor 4', got)
+
+    # a player's floorSet is refused forbidden
+    pl.evaluate("""() => window.__h8.ws.send(JSON.stringify({ type: 'op', op: { opId: 'h8player-0001', type: 'floorSet', floor: 2 } }))""")
+    rej = wait_for(lambda: pl.evaluate("""() => window.__h8.frames.find((f) => f && f.opId === 'h8player-0001') || null"""), 5, page=pl)
+    check('H8-AC1 F12 a player\'s floorSet is refused forbidden', rej and rej.get('type') == 'rejected' and rej.get('code') == 'forbidden', rej)
+    p.wait_for_timeout(300)
+    check('H8-AC1 ... and nothing changed (still Floor 4)', {k: v for k, v in floor_map(p).items() if k in want} == want, floor_map(p))
+    b = PL.new_page()
+    b.goto(f'{S["base"]}/b/{pid}')
+    wait_for(lambda: shown(T(b, 'board-gm-only')), 15, page=b)
+    check('H8-AC2 the player\'s board shows no floor panel and no floor-set',
+          box(b, 'floor').count() == 0 and T(b, 'floor-set').count() == 0 and 'floor' not in (hook(b, 'mounted') or []))
+    pl.evaluate('() => window.__h8.ws.close()')
+    PL.close()
+    p.screenshot(path=f'{SHOTS}/floor-set-4.png', full_page=True)
+
+    # back to Floor 1 from the panel: Popularity is hidden again everywhere
+    floor_step_to(p, 1)
+    fb.locator('[data-testid="floor-set"]').first.click()
+    want1 = {k: 1 for k in want}
+    ok = wait_for(lambda: {k: v for k, v in floor_map(q).items() if k in want1} == want1, 5, page=q)
+    check('H8-AC2 floor-set back to 1 reaches device B', ok, floor_map(q))
+    for who, pg in (('A', p), ('B', q)):
+        ok = wait_for(lambda: shown(box(pg, 'pop').locator('[data-testid="board-pop-off"]'))
+                      and all(card(pg, nm).locator('[data-testid="roster-pop"]').count() == 0
+                              or not card(pg, nm).locator('[data-testid="roster-pop"]').first.is_visible() for nm in want), 5, page=pg)
+        check(f'H8-AC2 back on Floor 1: board-pop-off and no roster-pop (device {who})', ok)
+    ok = wait_for(lambda: chips_for(tr, 1)[0], 3, page=tr)
+    if not ok:
+        try:
+            pick_str(tr)
+        except Exception:  # noqa: BLE001
+            pass
+        ok = wait_for(lambda: chips_for(tr, 1)[0], 3, page=tr)
+    check('H8-AC2 F11 device B tracker follows back to Floor 1 (Stat 11, Unopposed 12)', ok, chips_for(tr, 1)[1])
+    T(tr, 'tab-edit').first.click()
+    ok = wait_for(lambda: all(T(tr, x).count() > 0 for x in ('edit-floor', 'edit-floor-minus', 'edit-floor-plus')), 5, page=tr)
+    check('H8-AC3 the tracker\'s Edit tab still has the per-crawler Floor stepper (edit-floor, -minus, -plus)', ok)
+    tr.close()
+
+
 # ------------------------------------------------------------------ AC7 members (demo)
 def t_members():
     p, pid = need('pb', 'the GM board'), need('pid', 'a party')
@@ -1016,6 +1266,7 @@ def main():
                     section('H4-AC6 roster', t_roster)
                     section('H4-AC7 members', t_members)
                     section('INT-2 Phase 4 panels', t_p4)
+                    section('H8 party floor', t_floor)
                     section('H4-AC8 markup', t_markup)
                 section('H4-AC2 player', t_player)
                 section('H4-AC3 layout', t_layout)

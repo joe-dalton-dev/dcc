@@ -147,8 +147,11 @@ function boardWith(files, extra) {
   return { c, B: vm.runInContext('DCCBoard', c) };
 }
 
-test('INT-2 panels.json lists roster, members, feed and pop, in that order', () => {
-  assert.deepEqual(JSON.parse(read('src/board/panels.json')), ['roster', 'members', 'feed', 'pop']);
+// Changed for SPEC H8-AC2 (not a weakening): the board gains the built-in panel `floor`, whose place in the list the
+// spec leaves open, so it is taken out before comparing; the four Phase 3 + 4 panels keep their order.
+test('INT-2 panels.json lists roster, members, feed and pop, in that order (plus H8 floor anywhere)', () => {
+  const list = JSON.parse(read('src/board/panels.json')).filter((x) => x !== 'floor');
+  assert.deepEqual(list, ['roster', 'members', 'feed', 'pop']);
 });
 
 test('INT-2 feed and pop register GM panels on both apps, after roster and members', () => {
