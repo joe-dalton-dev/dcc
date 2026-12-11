@@ -621,7 +621,10 @@
     ed.id = r.value.id;
     ed.version = r.value.version;
     ed.del = false;
-    load(kind, ed, r.value.value === undefined ? v.value : r.value.value);
+    // Edits typed while the save was on its way stay in the form; otherwise the form shows the stored record.
+    const now = check(kind, ed);
+    const edited = !now.ok || JSON.stringify(now.value) !== JSON.stringify(v.value);
+    if (!edited) load(kind, ed, r.value.value === undefined ? v.value : r.value.value);
     S.lists[kind] = [r.value].concat(S.lists[kind].filter((x) => x.id !== r.value.id));
     S.error = '';
     toast('Saved');
