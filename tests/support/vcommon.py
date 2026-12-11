@@ -15,7 +15,8 @@ V-R3 The invite strip text: the link is the text, value or href of `invite-strip
      `dccParty.v1.invite.<partyId>`; then `invite-strip-link` is absent or empty and `invite-strip-new` is shown.
 V-R4 The kept invite (`dccParty.v1.invite.<partyId>`) holds the link or its secret (F4 reading P2).
 V-R5 "Near the top" of the Status tab: the code card's top is within 700 px of the page top at 1200 px wide.
-V-R6 A GM link (`#gm=`) is in no storage value, on the table too (H4-AC7 as amended by V3-AC3).
+V-R6 A GM link (`#gm=`) is in no storage value, on the table too (H4-AC7 unchanged). V-R7 On the table no
+     `dccParty.v1.invite.*` key is ever stored (V3-AC3, GM 11 Dec): see invite_keys().
 """
 import os
 import re
@@ -295,6 +296,11 @@ def link_in(p, tid, kind='join'):
 def kept_invite(p, pid):
     """V-R4: the value kept in localStorage for this party's invite, or None."""
     return p.evaluate('(id) => localStorage.getItem("dccParty.v1.invite." + id)', pid)
+
+
+def invite_keys(p):
+    """V-R7: the dccParty.v1.invite.* keys in localStorage or sessionStorage (empty on the table, always)."""
+    return [k for k in storage(p) if 'dccParty.v1.invite.' in k]
 
 
 def axe(p):
