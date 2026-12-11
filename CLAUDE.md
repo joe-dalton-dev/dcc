@@ -15,7 +15,7 @@ Project docs 08, 10 and 11 (and the mockup canvas) still show the game's monster
 
 - **Goal:** two sites built from one codebase on Cloudflare Workers.
   - `dcc.joedalton.us` is the public demo: no sign-in, a private GM link and a player invite link per party, and parties kept until 90 days idle.
-  - `table.dcc.joedalton.us` is the private table for the group, behind Cloudflare Access.
+  - `dm.dcc.joedalton.us` is the private table for the group, behind Cloudflare Access. The old name `table.dcc.joedalton.us` stays as a redirect to it.
   - `staging.dcc.joedalton.us` is a staging copy of the table, behind Access.
 - **Architecture:** one Durable Object per party holds live game state, with updates sent over WebSockets. D1 holds accounts and the monster, item and encounter libraries. R2 holds backups. The demo Worker has no binding to any table resource.
 - **Phases.** Each phase is done only when every check under it passes:
@@ -43,7 +43,7 @@ Project docs 08, 10 and 11 (and the mockup canvas) still show the game's monster
 - Rules material stays. Skills, backgrounds, debuffs and Popularity are mechanics, written in our own words, not the book's table text.
 - The sample crawlers stay and must be original. The builder ships three today (Dana, Marcus, Sam); the plan says four (open, see below).
 - Live shared game state is part of the first release. Parties are kept.
-- Sites: `dcc.joedalton.us`, `table.dcc.joedalton.us`, `staging.dcc.joedalton.us`.
+- Sites: `dcc.joedalton.us`, `dm.dcc.joedalton.us` (the table; `table.dcc.joedalton.us` redirects to it), `staging.dcc.joedalton.us`.
 - Repository: github.com/joe-dalton-dev/dcc. It was planned private; on 10 Dec 2026 the GM made it **public**. That makes branch protection, CodeQL and secret scanning available free. The full git history is public too.
 - Coverage (GM, 10 Dec 2026): 95% of lines and branches is enforced on the rules modules (`src/rules/rules.js`, `src/rules/play.js`) from Phase 0. The 80% "screens" threshold is enforced from Phase 2, once page code moves out of inline `<script>` into files.
 
