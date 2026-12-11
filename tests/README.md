@@ -195,3 +195,19 @@ node build.mjs && python3 tests/e2e/table/test_table_home.py     # writes report
 - PDF values are read from the page's own HTML at the moment `html2canvas` draws it (the PDF itself is an image). Page counts and sizes come from the PDF file (pypdf).
 - "Cut off" (A6-AC2) means a text cell whose content is wider or taller than its box, or any element outside the page box.
 - The tracker half of A8-AC2 is a TODO until workstream B exists.
+
+Table parties, H2 (with the table half of H4-AC7 and the H7 checks on the H2 routes). Unit checks for `assign` and the
+amended player `import` in `authorize`, and the `assign` op and table bodies in `schema.js`
+(`tests/unit/h2-authz-schema.test.mjs`; `tests/unit/f3-authz.test.mjs` amended for H2-AC6); the Workers project `h2`
+(APP=table, local D1, its own GM_EMAILS; readings R1..R12 in `tests/workers/h2/h2.mjs`) plus the demo half of H2-AC6
+in the `demo` project (`tests/workers/h2-demo.test.mjs`); and the table browser suite against `wrangler dev` with a
+test-only Access setup (`tests/e2e/board-table/`: `wrangler.test.json`, `access-entry.mjs` and `access-fetch.mjs` serve
+a key set made for the run by `access-keys.mjs`; readings BT1..BT9 in the suite's docstring). It starts and stops the
+server itself and writes V8 coverage for `page_coverage.py` (suite `test_board_table`):
+
+```sh
+node --test tests/unit/h2-authz-schema.test.mjs tests/unit/f3-authz.test.mjs
+node build.mjs && npx vitest run --project h2
+node build.mjs && npx vitest run --project demo tests/workers/h2-demo.test.mjs
+node build.mjs && python3 tests/e2e/board-table/test_board_table.py   # writes reports/test_board_table.json
+```

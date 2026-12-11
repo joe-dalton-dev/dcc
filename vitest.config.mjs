@@ -18,6 +18,8 @@
 // - h1:      SITE=table, APP=table (SPEC H1), behind Access, PARTY (class Party) and a local D1 `DB` with the
 //            repository's migrations applied by tests/workers/h1/apply-migrations.mjs; GM_EMAILS set in the test
 //            config only (tests/workers/h1/**).
+// - h2:      SITE=table, APP=table (SPEC H2, table parties; the H2 parts of H4-AC7 and H7), like h1 with its own
+//            GM_EMAILS list and D1; helpers and readings in tests/workers/h2/h2.mjs (tests/workers/h2/**).
 // - idle:    SITE=demo, APP=demo, IDLE_MS one hour (H6: demo idle deletion, the shared alarm) (tests/workers/idle/**).
 // - idle-table, idle-staging: APP=table on each site with IDLE_MS set and a local D1 binding DB (H6-AC2: table
 //            objects never schedule the idle job) (tests/workers/idle-table/**, tests/workers/idle-staging/**). The
@@ -69,6 +71,12 @@ export default defineConfig({
         'h1',
         './tests/workers/h1/wrangler.test.json',
         ['tests/workers/h1/**/*.test.mjs'],
+        './tests/workers/h1/apply-migrations.mjs',
+      ),
+      d1Project(
+        'h2',
+        './tests/workers/h2/wrangler.test.json',
+        ['tests/workers/h2/**/*.test.mjs'],
         './tests/workers/h1/apply-migrations.mjs',
       ),
       project('idle', './tests/workers/idle/wrangler.test.json', ['tests/workers/idle/**/*.test.mjs']),
