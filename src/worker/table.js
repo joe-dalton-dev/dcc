@@ -6,7 +6,7 @@
 // H1 serves the pages, GET /api/me and the GM check on POST /api/parties. The party routes look up membership in D1
 // first, so a non-member (and every id, since no table party exists yet) gets 404 and no Party object is ever called
 // (H1-AC7). Creating, joining and running table parties arrive with H2; until then a request that passes every check
-// gets 501 `not_ready`. The library routes (H3) answer 404.
+// gets 501 `not_ready`. The library routes (H3) are in library-routes.js.
 import {
   identity as checkIdentity,
   isGm,
@@ -17,6 +17,7 @@ import {
   touchUser,
 } from './accounts.js';
 import { MAX_BODY_BYTES, parseCreateBody } from './schema.js';
+import { isLibraryPath, libraryApi } from './library-routes.js';
 
 const PARTY_ID = '([0-9a-f]{64})';
 // The table party routes (spec H "Table API"): path, method, and whether it is the WebSocket upgrade.
@@ -90,6 +91,8 @@ async function api(request, env, pathname, email, now, readBody) {
   // H7-AC1: every non-GET and every upgrade needs Origin exactly ORIGIN, before any D1 or object call.
   const changes = request.method !== 'GET' || isUpgrade(request);
   if (changes && !(env.ORIGIN && request.headers.get('Origin') === env.ORIGIN)) return error(403, 'origin');
+  // H3: the library routes (src/worker/library-routes.js) read their own bodies, up to 16 KiB.
+  if (isLibraryPath(pathname)) return libraryApi(request, env, { pathname, email, now, readBody });
   let body = '';
   if (request.method !== 'GET') {
     const hasBody = request.body !== null && request.headers.get('Content-Length') !== '0';
