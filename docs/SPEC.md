@@ -810,3 +810,13 @@ Objective: the builder and tracker are served as files under the E1 policy with 
 | Page scripts (`builder.js`, `tracker.js`, `local.js`, `party.js`, `dom.js`) | Chromium V8 coverage from the served suites | 80% from F4 |
 
 CI step 4 `4 Integration (Workers)` runs Vitest in the Workers runtime after step 3 (no network). Step 5 gains `5 Browser (party)` against `wrangler dev --local` on `localhost`. Unit tests stay under a minute with no network.
+
+## Settled for the GM (lead, 11 Dec 2026; the GM may override any of these)
+
+The GM asked the lead to settle the remaining open rules questions and the product name, and to list them here.
+
+- **Product name:** "Crawler Tools". The suite is Crawler Tools; its pages keep their names, Crawler Intake (builder) and Party Tracker. The home page title already reads "Crawler tools".
+- **Untrained note wording:** kept as shipped: "1 + STR mod on a hit, whatever the weapon, no die rolled" and "a scroll still works".
+- **Table 14 above rank 11:** ranks 12 to 15 use 1d10, the table's highest die, until a later book gives more. This matches how spell ranks stop at the books in hand.
+- **The game's title in page metadata:** left out of every served page, and the content check refuses it, until the GM hears from the publisher. The pages describe the tools in their own words.
+
