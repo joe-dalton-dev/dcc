@@ -4,10 +4,12 @@
 //     index.html, holding.html, maintenance.html, busy.html, site.css, favicon.svg, fonts/   copied from src/site/
 //     builder/  index.html builder.js builder.css pdf.css                          copied from src/builder/
 //     tracker/  index.html local.js party.js tracker.js tracker.css                   copied from src/tracker/
-//     js/dcc-rules.js   the shared rules modules joined, unchanged and in order (RULES_MODULES)
+//     js/dcc-rules.js   the shared rules modules joined, unchanged and in order (RULES_MODULES): DCCRules, DCCPlay,
+//                       DCCSamples, DCCActions and the GM library DCCLibrary (src/library/library.js, spec L1-AC1)
 //     js/dom.js         src/shared/dom.js
 //     vendor/           the PDF libraries, byte for byte from vendor/node_modules (pinned by vendor/package-lock.json)
 //   dist/lib/dcc-rules.mjs     the same text as js/dcc-rules.js plus a `require` binding and one export line, for the Worker
+//                              (src/worker/** and src/library/store.js import it)
 //   dist/builder.html, dist/tracker.html
 //                              single-file pages for the regression suites (file mode): the served page with its
 //                              stylesheets and scripts inlined; fonts and PDF libraries from site/ beside them
@@ -24,8 +26,15 @@ const DIST = join(ROOT, 'dist');
 const SITE = join(DIST, 'site');
 
 // The shared modules, in load order. Each is a plain script defining one global (and module.exports under Node).
-const RULES_MODULES = ['src/rules/rules.js', 'src/rules/play.js', 'src/rules/samples.js', 'src/rules/actions.js'];
-const RULES_GLOBALS = ['DCCRules', 'DCCPlay', 'DCCSamples', 'DCCActions'];
+// The library (spec L1-AC1) is fifth: it reads the DCCRules and DCCPlay globals defined before it.
+const RULES_MODULES = [
+  'src/rules/rules.js',
+  'src/rules/play.js',
+  'src/rules/samples.js',
+  'src/rules/actions.js',
+  'src/library/library.js',
+];
+const RULES_GLOBALS = ['DCCRules', 'DCCPlay', 'DCCSamples', 'DCCActions', 'DCCLibrary'];
 
 // The served pages and their files (spec F1-AC1, Interfaces)
 const PAGES = {
