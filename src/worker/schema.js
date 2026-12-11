@@ -83,6 +83,9 @@ const FRAME = z.discriminatedUnion('type', [
 ]);
 
 const SESSION = z.strictObject({ kind: z.enum(['gm', 'join']), secret: z.string().min(1).max(128) });
+// Table bodies (spec H "Interfaces"): a member's email (checked again by accounts.identity) and a new party's name.
+const MEMBER = z.strictObject({ email: z.string().min(3).max(254) });
+const CREATE = z.strictObject({ name: z.string().trim().min(1).max(40).optional() });
 
 // ---------------------------------------------------------------- parsing
 // JSON.parse keeps a "__proto__" key as an own property; any such key, at any depth, refuses the whole text.
@@ -121,6 +124,16 @@ export function parseClientMessage(text) {
 /** The session exchange body as text: { kind: 'gm' | 'join', secret }. */
 export function parseSessionBody(body) {
   return parseText(body, MAX_BODY_BYTES, SESSION);
+}
+
+/** A table members body as text: { email }. */
+export function parseMemberBody(body) {
+  return parseText(body, MAX_BODY_BYTES, MEMBER);
+}
+
+/** A table party-creation body as text: { name? } (1 to 40 characters once trimmed). */
+export function parseCreateBody(body) {
+  return parseText(body, MAX_BODY_BYTES, CREATE);
 }
 
 /** An op already parsed from JSON. */
