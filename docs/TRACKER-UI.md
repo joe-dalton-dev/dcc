@@ -467,7 +467,7 @@ page asks `GET /api/parties/<id>/me`: 200 opens the board with that role; 401 or
 
 | Member | Does |
 |---|---|
-| `panels()` | ids of the registered panels, registration order |
+| `panels()` | the registered panels (frozen definitions: `id`, `title`, `roles`, `apps`, `order`, `mount`), registration order |
 | `mounted()` | ids of the panels mounted now, display order (a failed panel is not mounted) |
 | `subscribers()` | number of live `ctx.subscribe` callbacks across all panels (0 after `DCCBoard.stop()` or `pagehide`) |
 

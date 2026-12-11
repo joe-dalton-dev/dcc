@@ -128,17 +128,23 @@ test('H1-AC1 wrangler/table.json migrations is exactly [{ tag v1, new_sqlite_cla
   assert.deepEqual(conf('table').migrations, [{ tag: 'v1', new_sqlite_classes: ['Party'] }]);
 });
 
-test('H1-AC1 wrangler/staging.json keeps its v1 migration and then drops the Usage class (R1)', () => {
+// lead decision 11 Dec: staging drops its USAGE binding WITHOUT a deleted_classes migration. The shared Worker code
+// still exports Usage for the demo, and Wrangler refuses to deploy a script that deletes a class it still exports, so
+// staging keeps v1 as it is and the Usage class simply goes unbound. Anything a later migration does must still leave
+// Party alone (its parties stay, H1-AC7) and must not bring Usage back as a new class.
+test('H1-AC1 wrangler/staging.json keeps its v1 migration and drops the Usage binding without deleting the class (R1)', () => {
   const m = conf('staging').migrations;
-  assert.ok(Array.isArray(m) && m.length >= 2, 'v1 plus at least one later migration');
+  assert.ok(Array.isArray(m) && m.length >= 1, 'v1 is kept');
   assert.deepEqual(m[0], { tag: 'v1', new_sqlite_classes: ['Party', 'Usage'] }, 'v1 unchanged');
   const tags = m.map((x) => x.tag);
   assert.equal(new Set(tags).size, tags.length, 'tags are unique');
   const later = m.slice(1);
   assert.ok(
-    later.some((x) => Array.isArray(x.deleted_classes) && x.deleted_classes.includes('Usage')),
-    'a later migration has deleted_classes ["Usage"]',
+    !later.some((x) => (x.deleted_classes || []).includes('Usage')),
+    'no deleted_classes ["Usage"] while the code still exports Usage (lead decision 11 Dec)',
   );
+  const bound = (conf('staging').durable_objects?.bindings || []).map((b) => b.class_name);
+  assert.ok(!bound.includes('Usage'), 'the Usage class is not bound on staging');
   for (const x of later) {
     assert.ok(!(x.deleted_classes || []).includes('Party'), 'Party is never deleted (its parties stay, H1-AC7)');
     assert.equal(x.renamed_classes, undefined, 'nothing renamed');

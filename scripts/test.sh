@@ -6,7 +6,8 @@
 #   4. the builder and tracker suites again in served mode (spec F1-AC7): dist/site served by
 #      tests/support/serve.py with the demo E1 headers, each suite given --base-url http://localhost:<port>/<page>/
 #   5. the live party suite (spec F4): tests/e2e/party/test_party.py starts and stops `wrangler dev` with the demo
-#      config itself (a free port, a temporary state folder and session key outside the repository)
+#      config itself (a free port, a temporary state folder and session key outside the repository); the DM board
+#      suite (spec H4, tests/e2e/board/test_board.py) does the same, right after it
 set -u
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
@@ -39,8 +40,10 @@ fi
 for t in "${e2e[@]}"; do
   page="$(basename "$(dirname "$t")")"
   [ "$page" = party ] && continue # runs against wrangler dev, below
+  [ "$page" = board ] && continue # runs against wrangler dev, below
   target="$ROOT/dist/$page.html"
   [ "$page" = site ] && target="$ROOT/dist/site"
+  [ "$page" = table ] && target="$ROOT/dist/site" # serves dist/site itself (spec H1-AC6)
   echo "-- $t  ($target)"
   if [ ! -e "$target" ]; then echo "missing $target"; record "$t" FAIL; continue; fi
   if python3 "$t" "$target"; then record "$t" PASS; else record "$t" FAIL; fi
@@ -87,7 +90,14 @@ if [ ! -f "$PARTY" ]; then
   record "$PARTY" FAIL
 elif python3 "$PARTY"; then record "$PARTY" PASS; else record "$PARTY" FAIL; fi
 
-echo "== page-script coverage (review-F4 decision 7: 80% of lines per tracker and builder file)"
+echo "== e2e tests, DM board (wrangler dev)"
+BOARD=tests/e2e/board/test_board.py
+if [ ! -f "$BOARD" ]; then
+  echo "missing $BOARD"
+  record "$BOARD" FAIL
+elif python3 "$BOARD"; then record "$BOARD" PASS; else record "$BOARD" FAIL; fi
+
+echo "== page-script coverage (review-F4 decision 7, SPEC H coverage: 80% of lines per gated page file)"
 if python3 tests/support/page_coverage.py; then record "page-script coverage" PASS; else record "page-script coverage" FAIL; fi
 
 echo

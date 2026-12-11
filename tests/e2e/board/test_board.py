@@ -891,7 +891,10 @@ def t_leave():
     p.evaluate("""() => { const rec = (ev) => { try { const b = window.__dccBoard;
         sessionStorage.setItem('h4.leave.' + ev, JSON.stringify({ subs: b.subscribers(), mounted: (b.mounted() || []).length })); }
         catch (e) { sessionStorage.setItem('h4.leave.' + ev, JSON.stringify({ error: String(e) })); } };
-        addEventListener('pagehide', () => rec('pagehide')); addEventListener('unload', () => rec('unload')); }""")
+        addEventListener('pagehide', () => rec('pagehide')); }""")
+    # Lead (11 Dec): no 'unload' listener here. Chromium refuses unload handlers by default and logs "Permissions
+    # policy violation: unload is not allowed in this document", which N8 then counted against the board. pagehide
+    # fires on every navigation away, so B4 is still checked in full.
     p.goto(S['base'] + '/builder/')
     got = p.evaluate("""() => ({ unmounts: JSON.parse(sessionStorage.getItem('h4.unmounts') || '{}'),
         pagehide: JSON.parse(sessionStorage.getItem('h4.leave.pagehide') || 'null'),

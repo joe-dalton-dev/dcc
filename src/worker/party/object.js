@@ -280,6 +280,9 @@ export class Party {
         // route produces this action.
         this.closeAll(CLOSE.busy, 'busy');
         return json(204, null);
+      case 'exists':
+        // The table app's probe (H1-AC7): 204 for a party of this app, 404 otherwise. Reads only.
+        return this.meta() ? json(204, null) : error(404, 'not_found');
       case 'admin-delete':
         return this.storedMeta() ? this.destroy() : error(404, 'not_found');
       case 'ws':

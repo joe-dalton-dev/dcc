@@ -96,7 +96,6 @@ async function api(request, env, pathname, email, now, readBody) {
     if (hasBody && !isJson(request)) return error(415, 'content_type');
     body = hasBody ? await readBody(request, MAX_BODY_BYTES) : '';
     if (body === null) return error(413, 'too_big');
-    if (body !== '' && !isJson(request)) return error(415, 'content_type');
   }
   await touchUser(env.DB, email, now);
 
@@ -126,5 +125,20 @@ async function api(request, env, pathname, email, now, readBody) {
     const known = await env.DB.prepare('SELECT 1 AS one FROM parties WHERE id = ?').bind(partyId).first();
     if (!known) return error(404, 'not_found');
   }
+  // H1-AC7: D1 alone never opens a party. The object must hold a table party (its meta row `app` is 'table'); a
+  // Phase 2 staging party, or any object D1 names without one, answers 404 and is never opened as a table party.
+  if (!(await isTableParty(env, partyId))) return error(404, 'not_found');
   return error(501, 'not_ready'); // H2: the table party routes
+}
+
+/** Whether the Party object for this id holds a table party. Reads only: the probe writes nothing to the object. */
+async function isTableParty(env, partyId) {
+  let stub;
+  try {
+    stub = env.PARTY.get(env.PARTY.idFromString(partyId));
+  } catch {
+    return false; // an id this namespace never issued
+  }
+  const res = await stub.fetch('https://party/exists');
+  return res.status === 204;
 }

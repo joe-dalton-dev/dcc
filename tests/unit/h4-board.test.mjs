@@ -522,7 +522,8 @@ test('H4-AC2 GET /b/<partyId> on the demo serves the board page under E1, with n
     PARTY,
   };
   const handler = createHandler({ now: () => Date.UTC(2031, 0, 1, 12) });
-  const res = await handler.fetch(new Request(`https://dcc.joedalton.us/b/${PID}`), env, ctx());
+  // createHandler(deps) returns the fetch function itself (F3; as in f3-routes and g1-routing).
+  const res = await handler(new Request(`https://dcc.joedalton.us/b/${PID}`), env, ctx());
   assert.equal(res.status, 200);
   assert.equal(await res.text(), fileBody('/board/index.html'));
   assertE1(res, 'demo', '/b/<id>');

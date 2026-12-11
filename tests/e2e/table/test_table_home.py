@@ -27,6 +27,7 @@ import sys, os, re, json, traceback
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 sys.path.insert(0, ROOT + '/tests/support')
 import serve  # noqa: E402
+import v8cov  # noqa: E402  (SPEC H coverage: the table home script, 80% of lines; lead, 11 Dec)
 from playwright.sync_api import sync_playwright  # noqa: E402
 
 ARGS = [a for a in sys.argv[1:] if not a.startswith('--')]
@@ -89,15 +90,24 @@ except ImportError:
 AXE = next((x for x in AXE_PATHS if os.path.exists(x)), None)
 
 
-def open_page(browser, base, me, vp=(1200, 900), scheme='light', tag='table', bypass_csp=False):
+def open_page(browser, base, me, vp=(1200, 900), scheme='light', tag='table', bypass_csp=False, answers=None, idle=True):
+    """`answers` (lead, 11 Dec): {'METHOD /path': (status, body text) or 'abort'}, served before the fixtures."""
     ctx = browser.new_context(viewport={'width': vp[0], 'height': vp[1]}, color_scheme=scheme, bypass_csp=bypass_csp)
+    v8cov.track(ctx)
     outside, api = [], []
 
     def route(r):
         url = r.request.url
         if url.startswith(base + '/api/'):
-            api.append(f'{r.request.method} {url[len(base):]}')
-            if url == base + '/api/me' and r.request.method == 'GET':
+            key = f'{r.request.method} {url[len(base):]}'
+            api.append(key)
+            got = (answers or {}).get(key)
+            if got == 'abort':
+                r.abort()
+            elif got is not None:
+                r.fulfill(status=got[0], content_type='application/json', body=got[1],
+                          headers={'cache-control': 'no-store, no-transform'})
+            elif url == base + '/api/me' and r.request.method == 'GET':
                 r.fulfill(status=200, content_type='application/json', body=json.dumps(me),
                           headers={'cache-control': 'no-store, no-transform'})
             else:
@@ -113,7 +123,8 @@ def open_page(browser, base, me, vp=(1200, 900), scheme='light', tag='table', by
     p.on('pageerror', lambda e: ERRORS.append(f'{tag} pageerror: {e}'))
     p.on('console', lambda m: m.type == 'error' and ERRORS.append(f'{tag} console: {m.text}'))
     resp = p.goto(base + PAGE)
-    p.wait_for_load_state('networkidle')
+    if idle:
+        p.wait_for_load_state('networkidle')
     return ctx, p, resp, outside, api
 
 
@@ -211,6 +222,63 @@ def t_hostile(browser, base):
     ctx.close()
 
 
+def t_load_error(browser, base):
+    """Lead (11 Dec, SPEC H coverage: the table home script at 80%): /api/me failing shows a message, no list."""
+    n0 = len(ERRORS)
+    ctx, p, resp, outside, api = open_page(browser, base, GM_ME, tag='load-error',
+                                           answers={'GET /api/me': (500, '{"error":"config"}')}, idle=False)
+    try:
+        p.get_by_text('could not be loaded', exact=False).first.wait_for(timeout=5000)
+    except Exception:  # noqa: BLE001
+        pass
+    text = p.evaluate('() => document.body.innerText')
+    errs = [e for e in ERRORS[n0:] if 'Failed to load resource' not in e]
+    check('H1-AC6 load error: no page error (the 500 itself aside)', not errs, errs)
+    del ERRORS[n0:]
+    check('H1-AC6 load error: a failed GET /api/me says the parties could not be loaded, and lists none',
+          'could not be loaded' in text and not new_party_visible(p) and 'Thursday Crawl' not in text, text[:300])
+    ctx.close()
+
+
+def t_new_party(browser, base):
+    """Lead (11 Dec, SPEC H coverage): "New party" posts {} to /api/parties; 201 opens /b/<id>; anything else
+    shows a message and gives the button back."""
+    cases = [
+        ('501 not_ready', (501, '{"error":"not_ready"}'), 'next release'),
+        ('403 forbidden', (403, '{"error":"forbidden"}'), 'Only a GM'),
+        ('409 limit', (409, '{"error":"limit"}'), '20 parties'),
+        ('a body that is not JSON', (500, 'oops'), 'could not be started'),
+        ('a failed request', 'abort', 'could not be started'),
+    ]
+    for label, answer, words in cases:
+        ctx, p, resp, outside, api = open_page(browser, base, GM_ME, tag=f'new-{label}',
+                                               answers={'POST /api/parties': answer})
+        n0 = len(ERRORS)
+        p.get_by_role('button', name=NEW_PARTY).click()
+        try:
+            p.get_by_text(words, exact=False).first.wait_for(timeout=5000)
+        except Exception:  # noqa: BLE001
+            pass
+        text = p.evaluate('() => document.body.innerText')
+        enabled = p.get_by_role('button', name=NEW_PARTY).is_enabled()
+        check(f'H1-AC6 new party, {label}: a message ("{words}") and the button is usable again',
+              words in text and enabled and 'POST /api/parties' in api, text[:300])
+        errs = [e for e in ERRORS[n0:] if 'Failed to load resource' not in e and 'ERR_FAILED' not in e]
+        check(f'H1-AC6 new party, {label}: no page error', not errs, errs)
+        del ERRORS[n0:]
+        ctx.close()
+    pid = 'a' * 64
+    n0 = len(ERRORS)
+    ctx, p, resp, outside, api = open_page(browser, base, GM_ME, tag='new-201',
+                                           answers={'POST /api/parties': (201, json.dumps({'partyId': pid, 'inviteSecret': 'x'}))})
+    with p.expect_navigation(timeout=5000):
+        p.get_by_role('button', name=NEW_PARTY).click()
+    check('H1-AC6 new party, 201: the GM lands on the new party\'s board (/b/<id>)', p.url == base + f'/b/{pid}', p.url)
+    ctx.close()
+    # serve.py has no /b/<id> route (the Worker serves it): its 404 for the page itself is expected here.
+    ERRORS[n0:] = [e for e in ERRORS[n0:] if 'status of 404 (File not found)' not in e]
+
+
 def t_axe(browser, base, vp, scheme):
     tag = f'gm@{vp[0]}-{scheme}'
     if not check(f'H1-AC6 {tag}: axe-core available', AXE, AXE_PATHS):
@@ -226,6 +294,7 @@ def t_axe(browser, base, vp, scheme):
 
 def main():
     print(f'# test_table_home.py site {SITE}', flush=True)
+    v8cov.reset()
     page = os.path.join(SITE, 'table', 'index.html')
     if check(f'H1-AC6 table/index.html is in {os.path.relpath(SITE, ROOT)}', os.path.isfile(page), page):
         srv, base = serve.start(SITE, 0)
@@ -238,6 +307,8 @@ def main():
                         section(f'H1-AC6 axe gm@{vp[0]}-{scheme}', t_axe, browser, base, vp, scheme)
                     section(f'H1-AC6 player@{vp[0]}', t_player, browser, base, vp)
                 section('H1-AC6 empty', t_empty, browser, base)
+                section('H1-AC6 load error', t_load_error, browser, base)
+                section('H1-AC6 new party', t_new_party, browser, base)
                 section('H1-AC6 hostile', t_hostile, browser, base)
                 browser.close()
         finally:

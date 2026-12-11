@@ -37,6 +37,7 @@ SERVED = {
     '/js/dom.js': 'src/shared/dom.js',
     '/library/page.js': 'src/library/page.js',
     '/library/stores.js': 'src/library/stores.js',
+    '/table/table.js': 'src/site/table/table.js',  # SPEC H coverage: the table home script (test_table_home, H1)
 }
 # SPEC H4: the DM board's scripts, served under /board/ as copies of src/board/ (the board suite's reading H5)
 for _dir, _sub in (('src/board', ''), ('src/board/panels', 'panels/')):

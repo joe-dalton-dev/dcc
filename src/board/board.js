@@ -318,7 +318,7 @@ const DCCBoard = (() => {
 
   // Test hook (docs/TRACKER-UI.md "DM board")
   window.__dccBoard = {
-    panels: () => registry.map((p) => p.id),
+    panels: () => registry.slice(), // the registered definitions (frozen), as DCCBoard.panels()
     mounted: () => (active ? active.mounted() : []),
     subscribers: () => (active ? active.subscribers() : 0),
   };

@@ -142,6 +142,19 @@ for (const [page, files] of Object.entries(PAGES)) {
   }
 }
 
+// library/table.html: the table's library page (spec H "Interfaces", H1-AC6), the same page with
+// <meta name="dcc-library" content="api">, so it saves through the L-Routes. Only the table serves it (/library/).
+{
+  const VIEWPORT = '    <meta name="viewport" content="width=device-width, initial-scale=1" />\n';
+  const parts = readFileSync(join(SITE, 'library/index.html'), 'utf8').split(VIEWPORT);
+  if (parts.length !== 2) fail('src/library/index.html must hold the viewport meta line exactly once');
+  writeFileSync(
+    join(SITE, 'library/table.html'),
+    parts.join(VIEWPORT + '    <meta name="dcc-library" content="api" />\n'),
+  );
+  count++;
+}
+
 // board/panels/: the DM board's panels (spec H4, "Interfaces"), in src/board/panels.json's order
 {
   const PANEL_ID = /^[a-z][a-z0-9-]{1,30}$/;
