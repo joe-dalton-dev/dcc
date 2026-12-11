@@ -132,8 +132,17 @@ export class Party {
   }
 
   // ---------------------------------------------------------------- storage helpers
-  /** The meta rows as an object, or null when the party does not exist (never created, or deleted). */
+  /**
+   * The meta rows as an object, or null when the party does not exist (never created, or deleted) or belongs to the
+   * other app (spec H1-AC7): a party's meta row `app` is 'table' for a table party and missing for a demo party, so a
+   * demo party (a Phase 2 staging party included) is never opened by the table app, nor a table party by the demo.
+   */
   meta() {
+    const meta = this.storedMeta();
+    return meta && (meta.app || 'demo') === (this.env.APP === 'table' ? 'table' : 'demo') ? meta : null;
+  }
+  /** The meta rows whatever the party's app (the admin delete only), or null. */
+  storedMeta() {
     const table = this.sql.exec("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'meta'").toArray();
     if (table.length === 0) return null;
     const out = {};
@@ -200,7 +209,7 @@ export class Party {
         this.closeAll(CLOSE.busy, 'busy');
         return json(204, null);
       case 'admin-delete':
-        return this.meta() ? this.destroy() : error(404, 'not_found');
+        return this.storedMeta() ? this.destroy() : error(404, 'not_found');
       case 'ws':
         return this.connect(request);
       default:

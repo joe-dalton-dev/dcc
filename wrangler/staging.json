@@ -17,22 +17,16 @@
   },
   "vars": {
     "SITE": "staging",
-    "APP": "demo",
+    "APP": "table",
     "ACCESS_TEAM_DOMAIN": "little-flower-b346.cloudflareaccess.com",
     "ACCESS_AUD": "9e38f543c8e77683c37e3954e0f608fbf449ea4376e85e9dcf914f4a96ec7070",
-    "ORIGIN": "https://staging.dcc.joedalton.us",
-    "USAGE_LIMITS": "{\"workerRequests\":100000,\"doRequests\":100000,\"rowsWritten\":100000,\"rowsRead\":5000000}",
-    "BUSY_SHARE": "0.8"
+    "ORIGIN": "https://staging.dcc.joedalton.us"
   },
   "durable_objects": {
     "bindings": [
       {
         "name": "PARTY",
         "class_name": "Party"
-      },
-      {
-        "name": "USAGE",
-        "class_name": "Usage"
       }
     ]
   },
@@ -49,7 +43,8 @@
     {
       "binding": "DB",
       "database_name": "dcc-staging",
-      "database_id": "aa1f001e-b495-43ad-9dd1-5e881e1c1b42"
+      "database_id": "aa1f001e-b495-43ad-9dd1-5e881e1c1b42",
+      "migrations_dir": "../migrations"
     }
   ],
   "observability": {

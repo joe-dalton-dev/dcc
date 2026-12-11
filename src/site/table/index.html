@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="description" content="The private table: your parties, the builder and the GM library." />
+    <title>The table: your parties</title>
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/site.css" />
+    <link rel="stylesheet" href="/table/table.css" />
+  </head>
+  <body data-testid="table-home">
+    <header class="top">
+      <div class="in">
+        <span class="chip">Private table</span>
+        <h1>Your parties</h1>
+        <p class="sub" data-testid="table-who" id="who">Signing you in…</p>
+      </div>
+    </header>
+    <main>
+      <div class="tiles">
+        <section class="card" aria-labelledby="parties-h">
+          <h2 id="parties-h">Parties</h2>
+          <div id="parties" data-testid="table-parties" aria-live="polite">
+            <p class="mut">Loading your parties…</p>
+          </div>
+          <div id="gm"></div>
+          <p id="msg" class="mut" data-testid="table-msg" role="status" aria-live="polite"></p>
+        </section>
+        <section class="card" aria-labelledby="tools-h">
+          <h2 id="tools-h">Tools</h2>
+          <p class="mut">Make a crawler, then bring its party code to your party.</p>
+          <a class="go" data-testid="table-builder" href="/builder/">Open the builder</a>
+          <a class="go" data-testid="table-library" href="/library/">Open the GM library</a>
+        </section>
+      </div>
+    </main>
+    <footer class="mut">
+      <p>Signed in through your group's sign-in page. Only the people in a party can open it.</p>
+    </footer>
+    <script src="/js/dom.js"></script>
+    <script src="/table/table.js"></script>
+  </body>
+</html>

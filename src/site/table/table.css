@@ -1,0 +1,50 @@
+/* The table home (spec H1-AC6): the party list and the GM's "New party" button, on site.css's look. */
+.parties {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+}
+.party {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  border: 2px solid var(--line);
+  border-radius: 10px;
+  background: var(--bg);
+  padding: 8px 12px;
+}
+.party a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--ink);
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+.role {
+  font:
+    700 12px/1 Barlow,
+    sans-serif;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  background: var(--red);
+  color: #fff;
+  padding: 6px 10px;
+  border-radius: 999px;
+}
+button.go {
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+button.go:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+.err {
+  color: light-dark(#a3102e, #ff8aa0);
+}
