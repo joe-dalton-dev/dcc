@@ -118,6 +118,21 @@ const OP_TYPES = [
 const FIGHT_OPS = OP_TYPES.slice(OP_TYPES.indexOf('fightStart'));
 // Fight ops (workstream M) are party ops too: no cid or base, checked on meaning; their tests are tests/unit/combat*.
 const PARTY_OPS = ['import', 'remove', 'release', 'claim', 'rename', ...FIGHT_OPS];
+// Workstream K appends its op types to the table (SPEC "Workstream K", op types); their tests are in kit*.test.mjs
+const K_OP_TYPES = [
+  'itemAdd',
+  'itemEdit',
+  'itemRemove',
+  'itemGive',
+  'equip',
+  'stow',
+  'hotSpell',
+  'itemUse',
+  'wealth',
+  'advance',
+  'lootRoll',
+  'levelUp',
+];
 const REJECTED = [
   'stale',
   'forbidden',
@@ -301,7 +316,7 @@ test('F2-AC1 DCCActions exports applyOp, newState and OPS', () => {
 test('F2-AC1 OPS lists exactly the op types in the spec op table', () => {
   const ops = A().OPS;
   const list = Array.isArray(ops) ? ops : Object.keys(ops);
-  assert.deepEqual([...list].sort(), [...OP_TYPES].sort());
+  assert.deepEqual([...list].sort(), [...OP_TYPES, ...K_OP_TYPES].sort());
 });
 
 test('F2-AC1 newState(records, now) holds each record once, version a whole number, logs and undo per crawler', () => {

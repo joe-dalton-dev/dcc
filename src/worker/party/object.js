@@ -155,6 +155,29 @@ function fitFight(fight) {
   return text;
 }
 
+// An undo row's rec column (review-K1 N3): the bare record, or, for a step that carries more (a gift's pair, a
+// server-dice mark), a wrapper tagged STEP_TAG. A record never has a `k` field (DCCPlay.sanitize builds a fixed set
+// of keys), so the tag can't be mistaken for one.
+const STEP_TAG = 'undo-step/2';
+function stepRow(step) {
+  if (!step.pair && !step.dice) return step.rec;
+  const row = { k: STEP_TAG, rec: step.rec };
+  if (step.pair) row.pair = step.pair;
+  if (step.dice) row.dice = true;
+  return row;
+}
+// Tolerant of rows written before the tag: an untagged { rec, pair } (the old two-sided gift step) loads as a plain
+// step of its rec, since its pair can no longer be undone from this side (lead decision, review-K1 (5)).
+function stepOf(saved, label, by) {
+  const step = { rec: saved, label, by };
+  if (saved.k === STEP_TAG) {
+    step.rec = saved.rec;
+    if (saved.pair) step.pair = saved.pair;
+    if (saved.dice === true) step.dice = true;
+  } else if (Object.keys(saved).sort().join() === 'pair,rec') step.rec = saved.rec;
+  return step;
+}
+
 export class Party {
   constructor(ctx, env) {
     this.ctx = ctx;
@@ -704,13 +727,14 @@ export class Party {
   }
 
   /**
-   * The party state in DCCActions' shape. Logs and undo steps are loaded only for the crawler the op names (op.cid,
-   * op.replace): the reducer reads no other (mobDamage reads op.cid's damage entry). seq/id bookkeeping is kept beside
-   * the entries so persist() writes only what changed.
-   * A fight op may change every crawler (combat on and off, Clean Up) without reading its log or undo steps, so every
-   * other crawler gets empty ones that are not loaded (this.partial): persist() only adds to those, then trims the
-   * table to the newest CAPS.log / CAPS.undo rows (review-M2 M2). The fight row is read for fight ops only; other ops
-   * carry no fight (the reducer leaves it as it is, review-M2 L2).
+   * The party state in DCCActions' shape. Logs and undo steps are loaded only for the crawlers the op can change (the
+   * reducer touches no other): the one it names, an import's replaced crawler, itemGive's receiver, levelUp's
+   * crawlers, and for an undo of a gift the other crawler of that step (spec K1-AC5); mobDamage reads op.cid's damage
+   * entry. seq/id bookkeeping is kept beside the entries so persist() writes only what changed.
+   * A fight op may change every crawler (combat on and off, Clean Up) without reading its undo steps or any other
+   * crawler's log, so its undo steps and every other crawler's log are empty and not loaded (this.partial): persist()
+   * only adds to those, then trims the table to the newest CAPS.log / CAPS.undo rows (review-M2 M2). The fight row is
+   * read for fight ops only; other ops carry no fight (the reducer leaves it as it is, review-M2 L2).
    */
   loadState(meta, op, crawlers) {
     const logs = Object.create(null);
@@ -718,23 +742,29 @@ export class Party {
     this.seqs = new Map();
     this.partial = new Set();
     const fightOp = FIGHT_OPS.has(op.type);
-    for (const cid of [op.cid, op.replace]) {
-      if (!crawlers.some((c) => c.rec.id === cid) || logs[cid]) continue;
+    const cids = [op.cid, op.replace, op.to].concat(Array.isArray(op.cids) ? op.cids : []);
+    for (let k = 0; k < cids.length; k++) {
+      const cid = cids[k];
+      if (cid in logs || !crawlers.some((c) => c.rec.id === cid)) continue;
       logs[cid] = this.sql
         .exec('SELECT entry FROM logs WHERE cid = ? ORDER BY rowid', cid)
         .toArray()
         .map((r) => JSON.parse(r.entry));
-      undo[cid] = fightOp
-        ? []
-        : this.sql
-            .exec('SELECT seq, label, "by", rec FROM undo WHERE cid = ? ORDER BY seq', cid)
-            .toArray()
-            .map((r) => {
-              const step = { rec: JSON.parse(r.rec), label: r.label, by: r.by };
-              this.seqs.set(step, r.seq);
-              return step;
-            });
-      if (fightOp) this.partial.add(`undo:${cid}`);
+      if (fightOp) {
+        undo[cid] = [];
+        this.partial.add(`undo:${cid}`);
+        continue;
+      }
+      undo[cid] = this.sql
+        .exec('SELECT seq, label, "by", rec FROM undo WHERE cid = ? ORDER BY seq', cid)
+        .toArray()
+        .map((r) => {
+          const step = stepOf(JSON.parse(r.rec), r.label, r.by);
+          this.seqs.set(step, r.seq);
+          return step;
+        });
+      const top = undo[cid][undo[cid].length - 1];
+      if (op.type === 'undo' && top && top.pair) cids.push(top.pair.cid);
     }
     if (fightOp) {
       for (const c of crawlers) {
@@ -847,7 +877,7 @@ export class Party {
       cid,
       step.label,
       step.by,
-      JSON.stringify(step.rec),
+      JSON.stringify(stepRow(step)),
     );
   }
 }

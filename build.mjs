@@ -8,8 +8,9 @@
 //     combat/   board.js strip.js board.css   the combat board and the mob strip (spec M3), copied from src/combat/;
 //               the tracker page loads them (and /library/stores.js) and its single-file page inlines them
 //     js/dcc-rules.js   the shared rules modules joined, unchanged and in order (RULES_MODULES): DCCRules, DCCPlay,
-//                       DCCEffects (spec P), DCCSamples, DCCActions and the GM library DCCLibrary (src/library/library.js, spec L1-AC1)
-//                       and the fight rules DCCCombat (src/combat/combat.js, spec M1-AC1)
+//                       DCCEffects (spec P), DCCSamples, DCCActions, the GM library DCCLibrary (src/library/library.js, spec L1-AC1),
+//                       the fight rules DCCCombat (src/combat/combat.js, spec M1-AC1)
+//                       and gear, advancement and loot DCCKit (src/rules/kit.js, spec K1-AC1)
 //     js/dom.js         src/shared/dom.js
 //     vendor/           the PDF libraries, byte for byte from vendor/node_modules (pinned by vendor/package-lock.json)
 //   dist/lib/dcc-rules.mjs     the same text as js/dcc-rules.js plus a `require` binding and one export line, for the Worker
@@ -30,9 +31,10 @@ const DIST = join(ROOT, 'dist');
 const SITE = join(DIST, 'site');
 
 // The shared modules, in load order. Each is a plain script defining one global (and module.exports under Node).
-// The library (spec L1-AC1) is sixth: it reads the DCCRules and DCCPlay globals defined before it.
-// The fight rules (spec M1-AC1) are seventh: they read DCCLibrary and DCCPlay. DCCActions finds DCCCombat when an op
+// The library (spec L1-AC1) reads the DCCRules and DCCPlay globals defined before it.
+// The fight rules (spec M1-AC1) come after it: they read DCCLibrary and DCCPlay. DCCActions finds DCCCombat when an op
 // runs, not when it loads, so loading it earlier is fine.
+// The kit (spec K1-AC1) is last; it and play.js find each other when first called, so the order is safe.
 const RULES_MODULES = [
   'src/rules/rules.js',
   'src/rules/play.js',
@@ -41,8 +43,18 @@ const RULES_MODULES = [
   'src/rules/actions.js',
   'src/library/library.js',
   'src/combat/combat.js',
+  'src/rules/kit.js',
 ];
-const RULES_GLOBALS = ['DCCRules', 'DCCPlay', 'DCCEffects', 'DCCSamples', 'DCCActions', 'DCCLibrary', 'DCCCombat'];
+const RULES_GLOBALS = [
+  'DCCRules',
+  'DCCPlay',
+  'DCCEffects',
+  'DCCSamples',
+  'DCCActions',
+  'DCCLibrary',
+  'DCCCombat',
+  'DCCKit',
+];
 
 // The served pages and their files (spec F1-AC1, Interfaces)
 const PAGES = {

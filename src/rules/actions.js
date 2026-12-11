@@ -1,4 +1,4 @@
-/* global DCCRules, DCCPlay, DCCEffects, DCCCombat */
+/* global DCCRules, DCCPlay, DCCEffects, DCCKit, DCCCombat */
 /* DCC Crawler Tools: shared play actions (DCCActions), spec workstream F2.
    Plain script, no imports, like rules.js and play.js: defines the global DCCActions and also works under Node (require).
    One reducer for both tracker modes: the party server applies client ops with it, and this-device mode runs the same
@@ -44,6 +44,19 @@ var DCCActions = (function () {
     'cleanUp',
     'popAward',
     'popLoss',
+    // Gear, advancement and loot (SPEC K "Op types"), applied by DCCKit.apply
+    'itemAdd',
+    'itemEdit',
+    'itemRemove',
+    'itemGive',
+    'equip',
+    'stow',
+    'hotSpell',
+    'itemUse',
+    'wealth',
+    'advance',
+    'lootRoll',
+    'levelUp',
     // Fight ops (spec M, M1): GM only, applied by DCCCombat
     'fightStart',
     'fightStep',
@@ -243,7 +256,7 @@ var DCCActions = (function () {
       },
       actor: ctx.actor,
       by: String(ctx.actor.label || '').slice(0, 40),
-      n: 0,
+      seq: { n: 0 },
       prev: [],
       changed: [],
       log: [],
@@ -266,6 +279,10 @@ var DCCActions = (function () {
     var step = { rec: rec, label: label, by: x.actor.seat };
     // Log entries this step changed or dropped (a reroll, an Evade roll used): undo puts them back too
     if (x.prev && x.prev.length) step.log = x.prev;
+    // A gift names the receiver and what it got: undo takes it back out (lead decision, review-K1 (5))
+    if (x.pair) step.pair = x.pair;
+    // A step from the server's dice (advance, lootRoll, levelUp): no player may undo it (lead decision, review-K1 (4))
+    if (x.dice) step.dice = true;
     put(x.s.undo, rec.id, P.own(x.s.undo, rec.id).concat([step]).slice(-CAPS.undo));
   }
   // The record changed: stamp it, keep the old one for undo (F2-AC5), set ver (F2-AC3)
@@ -276,7 +293,7 @@ var DCCActions = (function () {
       // undo puts the record back exactly as it was, stamp included (B3-AC5)
       if (!x.undoing) x.r.updated = { at: x.iso, by: x.by };
       if (x.undoing) put(x.s.undo, x.cid, stack.slice(0, -1));
-      else pushUndo(x, old, x.label);
+      else if (!x.noUndo) pushUndo(x, old, x.label);
       x.s.crawlers[x.i] = { rec: x.r, ver: x.s.version, owner: x.c.owner };
       x.changed.push(x.cid);
     }
@@ -286,7 +303,7 @@ var DCCActions = (function () {
   // ---------------------------------------------------------------- roll log (stage 1 entry shape plus by, F2-AC5)
   function addEntry(x, e) {
     e = Object.assign(
-      { id: 'l' + x.now.toString(36) + '-' + x.s.version.toString(36) + '-' + x.n++, t: x.now, cid: x.cid },
+      { id: 'l' + x.now.toString(36) + '-' + x.s.version.toString(36) + '-' + x.seq.n++, t: x.now, cid: x.cid },
       e,
     );
     e.by = x.by;
@@ -816,7 +833,12 @@ var DCCActions = (function () {
     return sk;
   }
   var EDITS = {
-    level: numEdit('level', 1, 99, 'Level'),
+    // Levels are raised only by the GM (lead decision, review-K1 (3)), as for AI Favor
+    level: function (x, v) {
+      check(isInt(v, 1, 99));
+      if (v > x.r.state.level && x.actor.role !== 'gm') fail('forbidden');
+      return numEdit('level', 1, 99, 'Level')(x, v);
+    },
     floor: numEdit('floor', 1, 99, 'Floor'),
     dr: numEdit('dr', 0, 999, 'DR'),
     evadeBuff: numEdit('evadeBuff', -99, 99, 'Evade buffs'),
@@ -913,6 +935,13 @@ var DCCActions = (function () {
       return s !== sk;
     });
     delete x.r.attacks[sk.n];
+    releaseAttack(x.r, sk.n);
+    // A Spell skill on the Hotlist leaves it with the skill (SPEC K: a Hotlist spell is a Spell skill on the sheet)
+    if (x.r.kit) {
+      x.r.kit.spells = x.r.kit.spells.filter(function (n) {
+        return n !== sk.n;
+      });
+    }
     x.label = 'Remove ' + sk.n;
   }
   // Reminders (B18, B14-AC2): notes once per text, injuries with their penalty (DCCPlay.addReminder)
@@ -955,7 +984,15 @@ var DCCActions = (function () {
     var e = { die: op.die, stat: op.stat };
     if (op.range === 'Ranged') e.range = 'Ranged';
     x.r.attacks[n] = e;
+    releaseAttack(x.r, sk.n);
     x.label = n + ' damage';
+  }
+  // An equipped weapon that set skill n's custom weapon no longer does once the skill is removed or given another
+  // custom weapon: unequipping it then leaves the skill alone (lead decision, review-K1 (6))
+  function releaseAttack(r, n) {
+    (r.kit ? r.kit.items : []).forEach(function (e) {
+      if (e.applied && e.applied.attack && e.applied.attack.skill === n) e.applied.attack = null;
+    });
   }
   // Undo (B3-AC5, F2-AC5): the last change to this crawler; a player only its own seat's last change
   function undo(x) {
@@ -963,6 +1000,8 @@ var DCCActions = (function () {
       top = stack[stack.length - 1];
     check(top);
     if (x.actor.role !== 'gm') {
+      // No rerolling the server's dice by undoing them (lead decision, review-K1 (4))
+      check(!top.dice);
       if (top.by !== x.actor.seat) fail('forbidden');
       // A player can't win back AI Favor spent (a reroll, an extra action) by undoing it (lead decision, review-F2 (1))
       check(top.rec.state.aiFavor <= x.r.state.aiFavor);
@@ -971,6 +1010,17 @@ var DCCActions = (function () {
     x.undoing = true;
     x.result.undone = top.label;
     if (top.log) restoreLog(x, top.log);
+    if (top.pair && typeof top.pair.itemId === 'string') undoGift(x, top.pair);
+  }
+  // Undoing a gift (lead decision, review-K1 (5)): take qty of itemId back out of the receiver's kit, with ver and no
+  // undo step; `stale` when it no longer holds that many. A removed receiver is skipped. A pair without an itemId
+  // (from before that decision) reverts only this crawler.
+  function undoGift(x, pair) {
+    if (findIndex(x.s, pair.cid) < 0) return;
+    var y = openOther(x, pair.cid);
+    if (!kitMod().takeBack(y.r, pair.itemId, pair.qty)) fail('stale');
+    y.noUndo = true;
+    closeCrawler(y);
   }
   // Put back the log entries an undone step changed: checks first (their damage as it is now goes), then the damage
   // entries they had. Entries since trimmed from the 50-entry log stay gone.
@@ -1275,7 +1325,51 @@ var DCCActions = (function () {
     popAward: popAward,
     popLoss: popLoss,
   };
-  var PARTY = { import: importOp, remove: remove, release: release, claim: claim, rename: rename };
+  // ---------------------------------------------------------------- gear, advancement and loot (SPEC K)
+  // Another crawler changed by the same op (itemGive's receiver, levelUp's crawlers): no base check, its own undo
+  // step, ver and log through closeCrawler, like the crawler an op names.
+  function openOther(x, cid) {
+    var i = findIndex(x.s, cid);
+    if (i < 0) fail('not_found');
+    var y = Object.assign({}, x, {
+      prev: [],
+      logged: false,
+      undoing: false,
+      pair: undefined,
+      dice: false,
+      noUndo: false,
+    });
+    y.i = i;
+    y.c = x.s.crawlers[i];
+    y.cid = cid;
+    y.r = clone(y.c.rec);
+    y.L = P.own(x.s.logs, cid).slice();
+    y.label = '';
+    return y;
+  }
+  var KIT_HELPERS = { addEntry: addEntry, open: openOther, close: closeCrawler, maxRank: maxRank };
+  function kitMod() {
+    return typeof DCCKit !== 'undefined' ? DCCKit : require('./kit.js');
+  }
+  function kit(x, op) {
+    kitMod().apply(x, op, KIT_HELPERS);
+  }
+  [
+    'itemAdd',
+    'itemEdit',
+    'itemRemove',
+    'itemGive',
+    'equip',
+    'stow',
+    'hotSpell',
+    'itemUse',
+    'wealth',
+    'advance',
+    'lootRoll',
+  ].forEach(function (t) {
+    CRAWLER[t] = kit;
+  });
+  var PARTY = { import: importOp, remove: remove, release: release, claim: claim, rename: rename, levelUp: kit };
 
   // ---------------------------------------------------------------- the fight (spec M, M1): DCCCombat and its effects
   var FIGHT_OPS = OPS.slice(OPS.indexOf('fightStart'));

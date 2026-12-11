@@ -276,7 +276,7 @@ All D0 results go in `reports/agent-sec/phase0.md`, with what was tried, what ha
 | --- | --- | --- | --- |
 | Test writer | Read, search, write, edit, shell | `tests/**` | Test commands |
 | Builder | Read, search, write, edit, shell | `src/**`, `build.mjs`, `scripts/**` | Build and test commands |
-| Designer | Read, search, write | `design/**` | None |
+| Designer | Read, search, write, edit, shell | `design/**` | Screenshot commands: Playwright against `design/**` (GM, 11 Dec 2026, so the designer can check its own mockups) |
 | Verifier | Read, search, write, shell | `reports/verify-*.md` | Build and test commands |
 | Reviewer | Read, search, write, shell | `reports/review-*.md` | Read-only git: `diff`, `log`, `show`, `status` |
 
@@ -960,7 +960,7 @@ All under `/api/library/`, Access-checked, `Origin` exactly `ORIGIN` on every no
 
 | Code | Runner | Minimum |
 |---|---|---|
-| `src/library/library.js` | `scripts/coverage.mjs` (`npm run test:unit:library`) | 95% lines and branches |
+| `src/library/library.js` | `scripts/coverage-all.mjs` (`coverageGates` in `package.json`) | 95% lines and branches |
 | `src/library/store.js` | Vitest, project `library` (local D1 with `migrations/` applied) | 90% |
 | `src/library/page.js`, `stores.js` | Chromium V8 coverage from `tests/e2e/library/` | 80% |
 
@@ -1119,7 +1119,7 @@ Source: the plan, Phase 4b ("mobs and rounds … encounters started on the comba
 - `src/rules/actions.js` (`DCCActions`) changes, additive only: `OPS` gains the ten fight ops; `newState` adds `fight: null`; `applyOp` sends a fight op to `DCCCombat.apply` (state `fight` absent counts as `null`) and then applies the returned crawler effects, each to the crawler as a normal crawler change (version stamp, `ver`, undo step, `changed`): `combatOn` / `combatOff` as the `round` op does; `cleanUp` as the 4a crawler `cleanUp` op when `CRAWLER.cleanUp` exists, else `round newRound` and, when Dying, `dyingTick`. Effects skip crawlers that are not in combat for `cleanUp`. A fight op carries no `base` (party op, checked on meaning). Fight ops are GM-only: `applyOp` refuses them `forbidden` when `ctx.actor.role` is not `gm`.
 - `src/worker/schema.js`: one strict zod object per fight op (below); monster records inside ops are checked as objects of at most 16 KiB of JSON each and validated by the reducer.
 - `src/worker/party/authz.js`: the ten fight ops are GM-only (`forbidden` for players).
-- `src/worker/party/object.js`: the fight is the meta row `fight` (JSON text, absent = `null`), read only by `loadState` (fight ops) and the snapshot, never by `meta()`. An op is authorised on the crawler rows alone, before logs, undo steps or the fight are read. `loadState` adds `fight` for fight ops; it loads logs and undo steps only for the crawler the op names (`cid`, `replace`; `mobDamage` reads that crawler's damage entry); every other crawler a fight op changes (combat on/off, Clean Up) starts from none and `persist` only adds its new rows, then trims the table to the newest 50 log entries and 20 undo steps per crawler. `persist` writes the row when the fight changed (deletes it when `null`); a fight over 1.5 MiB drops its oldest undo steps until it fits, and only a fight still over 1.5 MiB with no undo step is refused `cap`. The snapshot carries `fight` (the GM's sockets the fight without `undo`, plus `undoDepth`, the number of undo steps; players' `DCCCombat.playerView`); an event carries `fight` (by role, as above) whenever the op changed it.
+- `src/worker/party/object.js`: the fight is the meta row `fight` (JSON text, absent = `null`), read only by `loadState` (fight ops) and the snapshot, never by `meta()`. An op is authorised on the crawler rows alone, before logs, undo steps or the fight are read. `loadState` adds `fight` for fight ops; for a fight op it loads only the log of the crawler the op names (`mobDamage` reads that crawler's damage entry; other ops load logs and undo steps as workstream K says); the undo steps of every crawler, and the log of every other crawler a fight op changes (combat on/off, Clean Up), start from none and `persist` only adds their new rows, then trims the table to the newest 50 log entries and 20 undo steps per crawler. `persist` writes the row when the fight changed (deletes it when `null`); a fight over 1.5 MiB drops its oldest undo steps until it fits, and only a fight still over 1.5 MiB with no undo step is refused `cap`. The snapshot carries `fight` (the GM's sockets the fight without `undo`, plus `undoDepth`, the number of undo steps; players' `DCCCombat.playerView`); an event carries `fight` (by role, as above) whenever the op changed it.
 - `src/combat/board.js`, `src/combat/board.css` (M3): the combat board panel, `DCCCombatBoard.mount(container, ctx)` → `unmount()`, with `ctx = { role, getState(), subscribe(cb) → unsubscribe, send(op) → Promise<result>, dom: DCCDom, library: store | null }` (the lead's panel contract). `src/combat/strip.js` (M3): the player's mob strip, same mount contract.
 
 ### Fight state (v 1)
@@ -1216,3 +1216,97 @@ Every applied fight op adds a fight log entry (plain text in our own words, e.g.
 | `src/worker/schema.js`, `party/authz.js` | `npm run test:unit:f3` | unchanged |
 | `src/worker/party/object.js` | Vitest (Workers runtime) | unchanged |
 | `src/combat/board.js`, `strip.js` | Chromium V8 coverage from `tests/e2e/combat/` | 80% |
+
+## Workstream K: Gear, advancement and loot in play (plan Phase 4c)
+
+Source: the plan, Phase 4 ("session-end advancement; inventory, own items and loot"); doc 07 section 5 ("give to a crawler's Inventory, Hotlist or equipped slot, with the sheet changes shown first"; "session-end advancement and +1 level, untrained Rank 1 gains"); doc 02 section 8 (how crawlers grow); doc 05 sections 5 and 6 (Inventory, Hotlist, gear slots, wealth, scrolls); doc 06 section 8 and doc 02 (levels from bosses); doc 12; workstream L (the item and loot-table records). Built as a parallel workstream (Joseph, 11 Dec 2026). Two slices: **K1** (rules module, ops, Worker validation and authorisation) and **K2** (tracker screens and the GM loot panel).
+
+### Decisions (lead of K, under the GM's standing authority; the GM may overrule any of these)
+
+- **Nothing from the books.** No item, loot or monster names ship; tests invent their own ("Brass Ladle", "Tin Visor"). The content check passes on `src/`, `tests/` and `dist/`.
+- **Items are workstream L item records.** An item on a crawler embeds a copy of a `DCCLibrary` item record (validated by `validateItem`, `id`/`owner` dropped). A typed-in item is just a minimal item record (`name`, `kind`, `tier`). The party server has no D1: the item or loot table travels inside the op and is validated there.
+- **Only equipped gear changes numbers** (doc 05: "Only equipped gear gives bonuses"). Equipping applies, and unequipping takes back exactly: each `stat` benefit with `when: 'equipped'` and an integer `x` (to that stat's enhanced score); the item's `dr` plus each `dr` benefit (integer `x`, or 1 when `x` is not an integer) to the crawler's DR; and for a weapon whose `weapon.skill` names an Attack skill on the sheet and whose `weapon.die` is one of `DCCPlay.DICE_CHOICES`, that skill's custom weapon (die, damage stat, Melee or Ranged). Every other benefit (skill ranks, buffs, passives, spells, resistances, recovery, `carried` and `used` benefits, weapon reminders) is shown as a gear note and changes no number. The app reminds; it doesn't enforce.
+- **Gear slots** use workstream L's slot ids. `head`, `torso`, `hands`, `held1`, `held2`, `legs`, `feet` hold one item each; `face`, `neck`, `waist`, `ring` and `other` are accessories, at most 10 together and at most one `waist` (doc 05: one belt). An item goes in the slot its record names; `held1` and `held2` take any held item; slot `none` can't be equipped. Equipping into a full single slot moves the old item to the pack.
+- **Hotlist:** 10 entries, items and spells together (doc 05). A spell on the Hotlist is a Spell skill on the sheet.
+- **Players manage their own crawler's gear** (add, edit, drop, equip, use, give away), as with every other self-edit; the GM can do all of it. **Loot rolls and levels are GM-only**, like AI Favor.
+- **Advancement (doc 02 section 8):** a *session check* (end of every 2 hours of play) rolls 1d20 for each ticked, non-Passive skill at rank 4 or lower; a *floor check* rolls every ticked, non-Passive skill. A roll equal to or higher than the rank adds 1 rank, to at most 15. Every skill rolled loses its tick; a ticked skill already at 15 loses its tick without a roll. On Floors 1 and 2 the session check may also *learn* one skill from Tried untrained at rank 1, which then clears that list. A skill reaching rank 5 (any Floor) or 10 or 15 (Floor 3 and up) gets a reminder to choose its upgrade. A typed d20 per skill may replace the app's die (B8).
+- **Levels (doc 02, doc 06 section 8):** `hours` +1; `quest` +N (1–15); `boss` +tier (Neighborhood 1 … Floor 6); `kill` 1d6 plus the GM's adjustment for the level difference, kept to 0–15; `grind` +1, or 1d2 for the party's lowest level when the GM ticks it; `other` +N. Level stays at most 99. No stat points (they start on Floor 3, with race and class, which the tools don't cover yet).
+- **Loot:** the GM rolls one of their loot tables on the server (fair dice) and the result goes straight to one crawler's pack. An entry linked to an item (`itemId`) gives that item; a text-only entry gives a plain `gear` item named by the text, at the table's tier (bronze when the table has none).
+- **Panels** follow the lead's Phase 4 contract: `mount(container, ctx)` returning `unmount()`, with `ctx = { role, getState(), subscribe(cb), send(op), dom }`. The tracker's pages load classic scripts, so the panel is the global `DCCKitPanel`. Until the DM board lands, the tracker mounts it for the GM (party mode) and on this device.
+
+- **Lead decisions from the K1 build (11 Dec 2026):** (1) `itemGive` gives each crawler an undo step carrying the pair; undoing from either side reverts both, but only while the other crawler's top step is still that pair (else `stale`); a removed partner reverts just the one. The steps carry the giver's seat. (2) `applied.mana` records mana cut when equipping lowered INT, and unequipping gives it back. (3) A `dr` benefit with no integer `x` (or 0) adds 1. (4) An equipped weapon sets the custom weapon of its skill only if no other equipped weapon already does; book weapon skills keep rolling their book die (the change is shown, not rolled). (5) Equipping one of a stack splits it. (6) An op that would change nothing (same slot, same place, delta 0, no fields) is `invalid`. (7) Boss tiers: Neighborhood, Borough, City, Province, Country, Floor (doc 06 section 8). (8) `grind` with `d2` rolls 1d2 for the crawlers at the party's lowest level and +1 for the rest.
+
+### Interfaces
+
+- `src/rules/kit.js` (`DCCKit`): plain script like `src/rules/*.js` (global plus `module.exports`); `node build.mjs` joins it after `src/library/library.js` and `dist/lib/dcc-rules.mjs` exports `DCCKit`. Uses `DCCRules`, `DCCPlay` and `DCCLibrary`, each found at call time (global first, then `require`), so load order inside the bundle doesn't matter. Pure: dice only from the injected `rng`.
+  - Constants: `SINGLE_SLOTS` (`head torso hands held1 held2 legs feet`), `ACCESSORY_SLOTS` (`face neck waist ring other`), `LIMITS` `{ items: 100, hotlist: 10, accessories: 10, qty: 999, note: 120, gold: 999999999, junk: 99999 }`, `BOSS_TIERS` (`[{ n: 1, name: 'Neighborhood' }, … { n: 6, name: 'Floor' }]`), `LEVEL_REASONS` (`hours quest boss kill grind other`), `OPS` (the op types below).
+  - `empty()` → `{ items: [], spells: [], gold: 0, junk: 0 }`.
+  - `sanitizeKit(raw, rec, c)` → a clean `kit` for `DCCPlay.sanitize` (called from it with its checker `c`; strict mode throws `Error('bad')` on any broken entry, trusted mode drops it with a note). Absent `kit` → `empty()`.
+  - `effects(rec, itemId, slot)` → the sheet changes equipping would make, as plain strings (`STR enhanced 4 → 6`, `DR 0 → 1`, `Club: die 1d6 → 1d8, damage stat STR`, and `Moves Tin Visor to the pack` when it displaces an item); `[]` when nothing changes.
+  - `notes(rec)` → gear notes for the sheet: one plain string per non-number benefit or reminder of each equipped item, and each `carried` benefit of every item, prefixed by the item name.
+  - `hotlist(rec)` → `[{ type: 'item'|'spell', id?, name }]`, at most 10.
+  - `apply(x, op, helpers)`: the reducer half, called by `DCCActions.applyOp` for the K op types (below), with the same working object and helpers (`fail`, `addEntry`, …) so undo, `ver`, the log and the stamp work exactly as for the stage 1 ops.
+- Record: a new top-level field on the crawler record, no schema bump (agreed with workstreams 4a and 4b, 11 Dec 2026):
+
+```
+kit: { items: [ { id /* 'k' + [a-z0-9-]{1,30}, made by the reducer */, item /* DCCLibrary item record v1 */, qty /* 1..999 */,
+                  at /* 'pack' | 'hot' | a slot id */, note /* ≤ 120 */, left /* uses left, only for items with uses > 0 that aren't consumables or scrolls */,
+                  applied /* only while equipped: { stats: { STR: n, … }, dr: n, attack: { skill, prev: { die, stat, range? } | null } } */ } ],
+       spells: [ names ] /* Spell skills on the Hotlist */, gold /* 0..999999999 */, junk /* 0..99999 */ }
+```
+
+  The `DCT1.` export carries `kit`. `applied` holds what equipping actually changed (after clamping), so unequipping takes back exactly that.
+- `DCCActions`: appends the K op types to `OPS`, routes them to `DCCKit.apply`, and adds `levelUp` to the party ops.
+- `src/worker/schema.js`: zod shapes for the K ops (strict objects; item and table records checked as objects of at most 16 KiB of JSON here, then by `DCCLibrary` in the reducer). `src/worker/party/authz.js`: the "Who" column below.
+- `src/kit/panel.js` (`DCCKitPanel`, served as `/kit/panel.js`, K2): the GM loot panel.
+
+- **Lead decisions from review-K1 (11 Dec 2026):** (1) A crawler record's JSON may be at most 42,000 characters (so its `DCT1.` code stays under 60,000): `itemAdd`, `itemEdit`, `lootRoll`, `itemGive` (checked on the receiver) and an `equip` that splits a stack are refused `cap` past it; `sanitizeKit` refuses (strict) or trims the newest items (trusted) past it; `DCCPlay.exportCode` never yields a code over 60,000 characters (it throws `Error('too_big')`). (2) An imported equipped item's `applied` must be what equipping that item could produce: each stat value has the sign of, and no more than, the sum of that item's integer `equipped` stat benefits; `dr` likewise from its DR; `mana` between −(any INT bonus) and 0; `attack.skill` the item's own `weapon.skill`, matching a skill on the sheet and not a reserved key. Otherwise strict refuses and trusted moves the item to the pack with `applied` dropped. (3) Players can't raise their own level: a player's `edit` of `level` upward is `forbidden`, as for AI Favor. (4) A player's `undo` of an `advance`, `lootRoll` or `levelUp` step is `invalid` (no rerolling the server's dice); the GM may undo them. (5) Gifts: only the giver gets an undo step (with `pair: { cid, itemId, qty }`); the receiver gets `ver` and a log line but no undo step, so the receiver's own undo is untouched. Undoing the gift (the giver's seat or the GM) restores the giver's record and takes `qty` of `itemId` back out of the receiver's kit; if the receiver no longer holds that many it is `stale`; a removed receiver is skipped. Known limit, accepted: undo restores a snapshot, so a receiver who undoes a change made before a gift also loses the gifted item, and the giver's undo is then `stale`; the GM re-adds it by hand. (6) `skillRemove` and `customWeapon` on a skill an equipped weapon sets clear that item's `applied.attack`, so unequipping doesn't write it back. (7) Advancement respects a skill's own maximum rank (`Heal` 1); `learn` matches book skills case-insensitively, keeps a spell's Spell kind, and refuses reserved names.
+
+### Op types (added to the F op table)
+
+All crawler ops carry `cid` and `base`. Refusals use the existing `rejected` codes.
+
+| Type | Who | Fields | Does |
+|---|---|---|---|
+| `itemAdd` | owner, GM | `item` (item record) or `code` (`DIT1.` share code), `qty` 1–999 (default 1), `note` | Adds to the pack. `invalid` for a bad record or code; `cap` past 100 entries. Result `{ itemId }` |
+| `itemEdit` | owner, GM | `itemId`, `qty?`, `note?` | |
+| `itemRemove` | owner, GM | `itemId`, `qty?` (all if absent) | Drops some or all; an equipped item is unequipped first |
+| `itemGive` | owner, GM | `itemId`, `to` (another crawler's id), `qty?` | Moves it (unequipped, to the receiver's pack). Changes both crawlers: both get `ver`, an undo step and a log line. `not_found` for an unknown receiver, `cap` if the receiver is full |
+| `equip` | owner, GM | `itemId`, `slot` | Applies the equipped benefits (decisions). `invalid` if the slot doesn't fit the item; `cap` past 10 accessories or a second waist item |
+| `stow` | owner, GM | `itemId`, `to` (`pack` or `hot`) | Unequips first if equipped. `cap` when the Hotlist is full |
+| `hotSpell` | owner, GM | `name`, `on` | `invalid` unless `name` is a Spell skill on the sheet; `cap` when full |
+| `itemUse` | owner, GM | `itemId` | A consumable or scroll loses 1 from `qty` (the entry goes at 0); any other item with `uses` > 0 loses 1 from `left` (back to `uses` and 1 off `qty` at 0); anything else is `invalid`. In combat it spends an action (`invalid` with none left). Logs a `use` entry: `Used <name>`, or `Cast <name> from a scroll (no mana)`, with the item's `used` benefits as `notes` |
+| `wealth` | owner, GM | `field` (`gold` or `junk`), `delta` (integer, −999999999…999999999) | `invalid` if the result would go below 0 or past the cap |
+| `advance` | owner, GM | `when` (`session` or `floor`), `learn?` (a name from Tried untrained; session checks on Floors 1–2 only), `typed?` (`{ <skill name>: 1..20 }`) | Advancement as in the decisions. Logs one `advance` entry with `rolls: [{ n, rk, roll, up, typed }]` and `learned`. `invalid` when nothing is ticked and nothing is learned. Result `{ rolls, learned }` |
+| `lootRoll` | GM | `table` (loot table record), `items?` (≤ 50 item records with their library `id`) | Rolls `DCCLibrary.rollLoot` with the server's dice and puts the result in this crawler's pack. Logs a `loot` entry `Loot: <text>`. `invalid` for an empty or bad table. Result `{ pick: { text, itemId? }, itemId }` |
+| `levelUp` (party op) | GM | `cids` (1–12 crawler ids), `reason` (LEVEL_REASONS), `n?` (quest, other: 1–15; boss: tier 1–6), `adjust?` (kill: −15…15), `d2?` (grind) | Adds levels to each named crawler (dice rolled per crawler), up to 99. Each changed crawler gets `ver`, an undo step and a `level` log entry. Result `{ levels: { cid: n }, level: { cid: level } }` |
+
+### K1. Rules, ops and server checks (slice 1)
+
+- AC1. `DCCKit` loads under Node `require` and as the sixth file of `dist/site/js/dcc-rules.js`; `dist/lib/dcc-rules.mjs` exports it; the existing globals are unchanged.
+- AC2. `DCCPlay.sanitize` keeps `kit`: an absent `kit` becomes `empty()`; every item is checked with `DCCLibrary.validateItem`; caps (100 items, 10 Hotlist entries, 10 accessories, one item per single slot, quantities, gold and junk) hold; strict mode refuses a broken kit, trusted mode trims it with a load note. Old records (no `kit`) load unchanged otherwise, and the three samples and golden crawlers still decode to the same crawlers.
+- AC3. Every K op behaves as in the op table and the decisions, including each refusal; a refused op leaves state unchanged (the F2 property test extended with K ops).
+- AC4. Equip then unequip (or remove, or give) returns stats, DR, mana and custom weapons exactly to where they were, including when clamping cut a bonus short; a displaced item is unequipped the same way. `effects` lists exactly the changes `equip` then makes.
+- AC5. Undo reverts each K op in one step (both crawlers for `itemGive`, each crawler for `levelUp`); a player may undo only their own seat's change, as for F ops.
+- AC6. Dice: `advance`, `lootRoll` and `levelUp` (`kill`, `grind` with `d2`) use only `ctx.rng`; the same seed gives the same result; typed advancement dice are range-checked and logged `typed: true`.
+- AC7. Worker: `parseOp` accepts each K op shape and refuses unknown keys, wrong types and records over 16 KiB; `authorize` gives every role × every K op type its "Who" (100% branches); a party server test applies `itemAdd`, `equip`, `itemGive` and `levelUp` over a WebSocket and the snapshot after reconnect carries the kit.
+- AC8. Coverage: `src/rules/kit.js` 95% lines and branches (`scripts/coverage.mjs`); `actions.js`, `authz.js` and `schema.js` keep their gates.
+- AC9. Content: the content check passes; no item, loot or monster from the books ships in `src/` or `tests/`.
+
+### K2. Screens (slice 2)
+
+The tracker gains a **Gear** tab, an **Advance** section on the edit view and a GM **Loot** panel, as `docs/KIT-UI.md` describes.
+
+- AC1. Gear tab: gold and junk with −/+; the Hotlist (`N/10`, items and spells); the gear slots with what is in each; the pack with each item's name, tier, quantity and note, and Equip, Hotlist, Pack, Use, Give and Drop; add an item by name and kind, or by pasting a `DIT1.` code; the gear notes. Equip and Give show the sheet changes (`DCCKit.effects`) and wait for OK.
+- AC2. Advance: Session check and Floor check buttons, the Learn picker (Floors 1–2, from Tried untrained), and the result rows (`Dodge 3 → 4 (rolled 12)`). GM only: Level up, with the reason, its number, the kill adjustment, the d2 tick and "whole party".
+- AC3. Loot panel (GM): pick one of the GM's loot tables (the library store the page already uses: this-device on the demo, the API on the table), pick the crawler, Roll; or give one library item, or a pasted `DIT1.` code. With no tables, a prompt links to `/library/`. The result shows the picked entry.
+- AC4. Both modes: this-device (every change through `LocalStore.apply`) and party (through the party store; players see their own crawler's gear and can't see the loot panel or Level up).
+- AC5. F1-AC2/AC3 hold (no inline code, markup only through `DCCDom`); names and notes with markup show as text; N1, N2, N3 and N8 hold (390 px and 1200 px, light and dark, axe-core clean, 44 px targets, no sideways scroll); zero console errors and CSP violations.
+- AC6. Page-script coverage of the new code ≥ 80% from the browser suites.
+
+### K coverage and tests
+
+| Code | Runner | Minimum |
+|---|---|---|
+| `src/rules/kit.js` | `scripts/coverage.mjs` (`npm run test:unit:kit`) | 95% lines and branches |
+| `src/kit/panel.js` and the new tracker code | Chromium V8 coverage from the tracker and party suites | 80% |

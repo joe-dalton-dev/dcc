@@ -173,7 +173,23 @@ test('M1-AC1 M1-AC7 DCCActions.OPS keeps every crawler and party op and gains th
   for (const o of FIGHT_OPS) assert.ok(ops.includes(o), `OPS lists the fight op ${o}`);
   // Workstream P (Phase 4a, merged first) adds its own five crawler ops; M adds exactly the ten fight ops
   const P_OPS = ['effectAdd', 'effectRemove', 'cleanUp', 'popAward', 'popLoss'];
-  assert.equal(ops.length, OLD_OPS.length + P_OPS.length + FIGHT_OPS.length, 'no other op types');
+  // Workstream K (Phase 4c, merged before M) adds its twelve gear, advancement and loot ops
+  const K_OPS = [
+    'itemAdd',
+    'itemEdit',
+    'itemRemove',
+    'itemGive',
+    'equip',
+    'stow',
+    'hotSpell',
+    'itemUse',
+    'wealth',
+    'advance',
+    'lootRoll',
+    'levelUp',
+  ];
+  for (const o of K_OPS) assert.ok(ops.includes(o), `OPS still lists the K op ${o}`);
+  assert.equal(ops.length, OLD_OPS.length + P_OPS.length + K_OPS.length + FIGHT_OPS.length, 'no other op types');
 });
 
 test('M1-AC1 newState(...).fight is null', () => {
