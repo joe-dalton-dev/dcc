@@ -226,7 +226,8 @@ def recs(page):
 
 
 def rec_named(page, name):
-    return next((r for r in recs(page) if r['identity']['name'] == name), None)
+    # A party seeds the samples as "<name> (sample)" (F3-AC1); the tracker shows them without the suffix.
+    return next((r for r in recs(page) if r['identity']['name'] in (name, name + ' (sample)')), None)
 
 
 def set_rng(page, vals, tail=0.5):

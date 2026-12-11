@@ -964,6 +964,127 @@ All under `/api/library/`, Access-checked, `Origin` exactly `ORIGIN` on every no
 | `src/library/store.js` | Vitest, project `library` (local D1 with `migrations/` applied) | 90% |
 | `src/library/page.js`, `stores.js` | Chromium V8 coverage from `tests/e2e/library/` | 80% |
 
+## Workstream P: Debuffs, roll feed and Popularity (plan Phase 4a)
+
+Source: the plan's section 5 ("Debuffs from Table 8 with effects, ongoing damage and timers; live roll feed marked app or typed"; "Popularity (Floor 2 on)"), project docs 04 (debuffs, in our own words), 06 (Table 10), 11 (Popularity gains and losses) and 12 (Popularity floor 0; AI Favor only when the GM decides; mockups approved as drawn). A parallel workstream (GM, 11 Dec 2026). It changes the shared reducer and the tracker only; it adds no Worker route, no Durable Object table and no Cloudflare resource. Crawler records gain two optional fields that default to empty, so the record `schema` stays 1.
+
+### Decisions (lead, under the GM's standing authority; the GM may overrule)
+
+- **One new rules module, `src/rules/effects.js` (`DCCEffects`)**, plain script like the others, joined into the rules bundle right after `play.js` (`RULES_MODULES`), with the same 95% lines and branches gate. It holds the debuff catalogue, the Clean Up tick, Table 10, the Popularity awards and losses, and the roll feed merge. It uses no other module, so the mob board (Phase 4b) can call it for mobs.
+- **Fatigued and the four injuries stay reminders** (stage 1, `state.reminders` with their penalty). Adding them from the debuff picker adds the reminder. Every other Table 8 debuff is an effect in `state.effects`. Dying stays as it is (`state.dying`).
+- **What the app enforces:** ongoing damage in Clean Up (ignores DR; doc 04), saved from the brink (free CON stat check against 10 + Floor, app dice), round timers, stacks, check penalties, Disadvantage forced on the rolls the debuff names, The Taint stopping slot healing, and the debuff ending on the event that ends it (Clean Up count, combat off, the next roll, a rest, a slot lost, a slot healed). Everything else (no Move, can't speak, attacks against you have Advantage, no DEX mod) is shown as text and never blocks a roll (B18-AC3).
+- **Damage types on ongoing damage** are shown (Burned is Fire; Poisoned and Sepsis are Poison) but applied as `normal`; the crawler record has no resistances yet. The GM can undo and enter the damage by hand.
+- **Show checks (Table 10)** are skill and stat checks rolled with `show: true` (show mode, offered from Floor 2). Popularity changes when the degree is called with `degree`, once per roll; to change it again, undo. On a Critical Hit or Amazing Success the roller picks +2 for themself (the host likes them) or +1 for every crawler in the party; on a Major or Critical Fail the pick is −2, or −1 with the host annoyed. Popularity never goes below 0 (doc 12).
+- **The party +1** from a show check changes every other crawler in the party in the same op, each as its own undo step labelled `Show: +1 for the party`.
+- **Awards and losses are GM only** (doc 11, approved mockups). The two awards tied to a fact (an unusual weapon; Charisma 10 or more) are given once per crawler; the other two (an entertaining solution; another bold or wild moment) once per activity, so they can repeat. The five end-of-Floor-2 losses are each taken once per crawler. "Charisma 5 or less" is checked against the enhanced CHA score on the sheet.
+- **The roll feed** is the Log view's "All" list made live and complete: every entry kind (rolls, damage, Clean Up damage, Popularity changes), each marked `app` or `typed`, with who acted. It is also a panel (`DCCPanels.feed`) for the Phase 3 DM board.
+- **Panels.** The tracker's scripts are classic scripts, so panels register on `window.DCCPanels` (`DCCPanels.feed`, `DCCPanels.popularity`), each `{ mount(container, ctx) → unmount }` with the lead's ctx (`role`, `getState()`, `subscribe(cb) → unsubscribe`, `send(op) → Promise`, `dom`). `getState()` returns `{ crawlers: [{ rec, ver, claimed? }], logs: { cid: [entry] } }`. Until the DM board lands, the tracker mounts them itself.
+
+### Interfaces
+
+`DCCEffects` (pure, no DOM, dice only from the `rng` passed in):
+
+- `CATALOGUE`: array of `{ id, name, text, dmg (e.g. '1d8' or ''), type ('' or a damage type), stack (bool), until, rounds (default count or null), pen (check penalty, 0 or negative), dis ('' | 'all' | 'attack' | 'next'), noHeal (bool), reminder (bool), also (id or '') }`. `until` is one of `cure` (removed by hand), `rounds` (counted down in Clean Up), `combat` (ends when combat is switched off, or at any rest), `roll` (ends after the crawler's next d20 roll), `check` (one stack ends per d20 roll), `hour` (ends at any rest), `hit` (as `rounds`, and also ends when the crawler loses a slot), `heal` (ends when the crawler is healed at least one slot). The entries, ids and rules:
+
+  | id | name | dmg | type | stack | until | rounds | pen | dis | other |
+  |---|---|---|---|---|---|---|---|---|---|
+  | `bleed` | Blood Trail | 1d6 | | yes | cure | | | | |
+  | `burned` | Burned | 1d10 | Fire | | combat | | | | |
+  | `drowning` | Drowning | 1d6 | | | cure | | | | |
+  | `enraged` | Enraged | | | | rounds | 2 | | | |
+  | `fatigued` | Fatigued | | | yes | (reminder) | | −1 | | `reminder` |
+  | `held` | Held | | | | cure | | | | |
+  | `injMinor` `injMajor` `injLongMinor` `injLongMajor` | Minor Injury, Major Injury, Long-Term Minor Injury, Long-Term Major Injury | | | | (reminder) | | −2 / −5 | | `reminder` |
+  | `muted` | Muted | | | | combat | | | | |
+  | `poisoned` | Poisoned | 1d8 | Poison | yes | cure | | | | |
+  | `paralyzed` | Paralyzed | | | | rounds | 2 | | | |
+  | `queasy` | Queasy | | | | roll | | | next | |
+  | `sepsis` | Sepsis | 1d10 | Poison | | heal | | | | `also: 'staggered'` |
+  | `shitfaced` | Shit-Faced | | | | hour | | | all | |
+  | `shocked` | Shocked | | | | roll | | | | |
+  | `sore` | Sore as Shit | | | | hour | | −1 | | |
+  | `staggered` | Staggered | | | | roll | | | attack | |
+  | `stifflegs` | Stiff Legs | | | | combat | | | | |
+  | `stunned` | Stunned | | | yes | check | | | next | |
+  | `takedown` | Take Down | | | | cure | | | | |
+  | `terrified` | Terrified | | | | hit | 2 | | attack | |
+  | `taint` | The Taint | | | | combat | | | | `noHeal` |
+  | `woozy` | Woozy | | | | rounds | 2 | | | |
+
+  `text` is one short line in our own words (what it does and what ends it). Ongoing damage is the die + Floor, per stack. `dis: 'next'` forces Disadvantage on the next d20 roll of any kind, `'all'` on every d20 roll, `'attack'` on attack and spell rolls.
+- `find(id)` → the catalogue entry or `undefined`.
+- `add(list, id, opts)` → a new list. `opts`: `{ rounds?: 1..99, text?: string (custom only, 1..40 chars, trimmed) }`. `id` is a catalogue id (not a `reminder` one) or `'custom'`. A non-stackable debuff already on the list has its timer reset and no second entry; a stackable one gains a stack (at most 20). A custom entry is `{ id: 'custom', text, stacks: 1, rounds }` and lasts until removed, or for `rounds` Clean Ups if given. At most 30 entries. Throws `Error('invalid')` on anything else.
+- `remove(list, index)` → a new list without that entry (throws `invalid` for a bad index).
+- `tick(list, { floor, rng })` → `{ list, hits: [{ index, id, name, die, rolls, floor, stacks, total, type }], ended: [names] }`. One Clean Up: for each entry with `dmg`, rolls the die once per stack and adds Floor once per stack; then every `rounds`/`hit` entry (and a custom entry with `rounds`) counts down by 1 and ends at 0. `hits` are in list order. Pure on the list; it applies no damage.
+- `endOn(list, event)` → `{ list, ended: [names] }` for `event` ∈ `combat`, `rest`, `roll`, `rollAttack` (same as `roll`), `slot` (a slot lost), `healed`. `roll` removes `roll` entries and one stack of each `check` entry; `rest` removes `hour` and `combat` entries; `slot` removes `hit` entries; `healed` removes `heal` entries.
+- `penalty(list)` → `{ v, parts: [{ v, t }] }`: the sum of `pen` × stacks for effects in the list (Sore as Shit −1).
+- `forcesDis(list, attack)` → array of names whose `dis` applies to this d20 roll (`attack` true for attack and spell rolls).
+- `noHeal(list)` → true when an entry has `noHeal`.
+- `mobPenalty(list)` → `{ dis: bool, minus: n }` for the mob board: Disadvantage from any `dis` entry, `minus` = −penalty.
+- `clean(list, strict)` → the list checked field by field (unknown id, bad stacks, rounds or text: dropped, or `Error('bad')` when strict), capped at 30. Used by `DCCPlay.sanitize`.
+- `TABLE10`: `{ crit, amazing, success, near, fail, major, critfail }` → `{ delta, picks? }`; `showDelta(degree, pick)` → `{ delta, party, note }` (`pick` required and checked for `crit`, `amazing` (`self` | `party`), `major`, `critfail` (`two` | `one`); refused otherwise).
+- `AWARDS`: `[{ id: 'weapon', once: true }, { id: 'charisma', once: true, needs: CHA ≥ 10 }, { id: 'entertaining' }, { id: 'event' }]`, each with a `label` in our own words. `LOSSES`: `[{ id: 'plainWeapon' }, { id: 'lowCharisma', needs: CHA ≤ 5 }, { id: 'boring' }, { id: 'earlyStairs' }, { id: 'grinding' }]`, each with a `label`.
+- `cleanPop(o, strict)` → `{ awards: [ids], losses: [ids] }`, checked like `clean`.
+- `feed(logs, crawlers, opts)` → entries from every crawler's log, newest first (by `t`, then by position), at most `opts.n` (default 50), only crawler `opts.cid` when given; each a copy with `source: 'typed' | 'app'` (`typed` when the entry's `typed` is true) and `name` (the crawler's current name).
+
+Record additions (`DCCPlay.sanitize` keeps them; missing means empty): `state.effects: [{ id, stacks, rounds, text? }]`, `state.pop: { awards: [ids], losses: [ids] }`. The DCT1 export code carries both. `DCCPlay.derive(rec).standing` adds `DCCEffects.penalty(state.effects).v`, and `standingParts` lists it by name.
+
+New log entry kinds (besides `d20` and `damage`): `effect` (Clean Up damage: `what` `<name> damage`, `dice` the rolls, `terms` e.g. `d8 [5] + 1 Floor`, `total`, `slots` lost, optional `brink: { dice, total, target, saved }`), and `pop` (`what` e.g. `Popularity +1: entertaining solution`, `total` the new Popularity, `delta`). A show-check `d20` entry carries `roll.show: true` and, once called, `pop: { delta, party, note }`.
+
+Ops (added to the op table; all crawler ops carry `cid` and `base`):
+
+| Type | Who | Fields |
+|---|---|---|
+| `effectAdd` | owner, GM | `effect` (a catalogue id, `reminder` ones included, or `custom`), `rounds?` 1..99, `text?` (≤ 40, custom only) |
+| `effectRemove` | owner, GM | `index` 0..29 |
+| `cleanUp` | owner, GM | none |
+| `popAward` | GM | `reason` (an `AWARDS` id), `note?` (≤ 60) |
+| `popLoss` | GM | `reasons` (1..5 distinct `LOSSES` ids) |
+| `roll` (amended) | owner, GM | adds `show?: boolean` |
+| `degree` (amended) | owner, GM | adds `pick?` ∈ `self`, `party`, `two`, `one` |
+
+### P1. Debuffs on a crawler
+
+- AC1. `effectAdd` adds a catalogue debuff or a custom one as `DCCEffects.add` says; a `reminder` id adds the matching stage 1 reminder with its penalty on (Fatigued stacks as before). Sepsis also adds Staggered. Undoable. Refused `invalid` for an unknown id, `text` on a non-custom id, or a full list.
+- AC2. `effectRemove` removes one entry by index (undoable).
+- AC3. Every d20 roll (`roll` and `reroll` keep the roll's mode) is made with Disadvantage when `forcesDis` names a debuff; the log entry lists them in `fx` (names) and its `terms` show the debuff penalty as part of `standing`. After the roll, `endOn(roll)` runs (Queasy, Staggered, Shocked end; Stunned loses a stack). A forced Disadvantage with Advantage chosen cancels out (B5-AC1).
+- AC4. `cleanUp` runs one crawler's Clean Up, in this order: Dying −1 (if Dying); each debuff hit from `tick`, applied as damage that ignores DR (`DCCPlay.applyDamage`, mode `normal`, DR 0), with saved from the brink: when a hit would take the crawler's last slot and the crawler is not already Dying, the app rolls a CON stat check (d20 + CON mod, no other modifier) against 10 + Floor; a success ends that debuff and skips its damage, a natural 1 always fails and a natural 20 always succeeds; then the timers count down; then, in combat, actions back to 2 and the Evade and extra-action marks clear (as `round newRound`). One `effect` log entry per hit. While Dying, a hit lowers the countdown by 1 instead (B3-AC4). One undo step, labelled `Clean Up`.
+- AC5. Ending events: `round combatOff` ends `combat` debuffs; any `rest` ends `hour` and `combat` debuffs; losing at least one slot (any op) ends Terrified; healing at least one slot ends Sepsis. The Taint: `heal`, casting Heal and `rest` leave slots lost unchanged (mana still restored, Dying not ended), with `result.note` saying The Taint stopped the healing.
+- AC6. The stored list always passes `DCCEffects.clean(list, true)`; a party record with a hand-made bad list is refused by `DCCPlay.sanitize` strictly.
+
+### P2. Debuff screens
+
+- AC1. Status shows each debuff as a chip with its name, stacks (`×2`), rounds left (`2 rounds`), its one-line text and a remove button; the picker lists every catalogue debuff by name plus `Custom…` with an optional round count. A damage debuff shows its die + Floor (e.g. `1d8 + 1 Poison each round`).
+- AC2. A `Clean Up` button (`clean-up`) on Status sends `cleanUp`; its toast says what happened (e.g. `Poisoned 7 → 3 slots`, `Saved from the brink: Poisoned ends`, `Burned ends`). The stage 1 `dying-tick` stays.
+- AC3. The Roll view shows `Disadvantage from <names>` before rolling when debuffs force it.
+- AC4. Hostile text: a custom debuff named `<img src=x onerror=alert(1)>` shows as text everywhere.
+
+### P3. Roll feed
+
+- AC1. The Log view's All list (`log-filter-all`) uses `DCCEffects.feed`: every entry kind, newest first, at most 50, each row marked `app` or `typed` (`log-source`) and showing who acted (`log-by`) when `by` is set. In party mode it updates live as events arrive.
+- AC2. `effect` and `pop` rows show their `what`, terms and total; a show check shows its Popularity change.
+- AC3. `DCCPanels.feed.mount(container, ctx)` renders the same list from `ctx.getState()` and re-renders on `ctx.subscribe`; it returns `unmount`, which stops listening and empties the container. Optional crawler filter inside the panel.
+
+### P4. Show checks (Table 10)
+
+- AC1. From Floor 2 the Roll view has a `Show check` toggle (`show-toggle`, `aria-pressed`) that stays on until switched off; while on, skill and stat rolls are sent with `show: true` and attacks, spells and Evade are not show checks. The reducer refuses `show` on any other kind (`invalid`).
+- AC2. `degree` on a show entry applies Table 10 once: Success +1, Near Miss 0, Fail −1; Critical Hit or Amazing Success needs `pick` `self` (+2) or `party` (+1 to every crawler in the party); Major or Critical Fail needs `pick` `two` (−2) or `one` (−1, host annoyed). A missing or wrong `pick` is `invalid`; a second `degree` on the same entry is `invalid`. Popularity never below 0. The entry records `pop`.
+- AC3. Undo of the roller's step restores the roller's Popularity and the entry; each other crawler's +1 has its own undo step.
+- AC4. The degree chips for a show roll offer the picks as separate buttons where a pick is needed (`show-pick`, `data-pick`).
+
+### P5. Popularity board
+
+- AC1. `popAward`: +1 Popularity with a `pop` log entry. `weapon` and `charisma` once per crawler (`state.pop.awards`); `charisma` needs enhanced CHA ≥ 10; others repeat. GM only (`forbidden` for a player, from `authorize` and again in the reducer).
+- AC2. `popLoss`: −1 per reason, each reason once per crawler (`state.pop.losses`), floor 0; `lowCharisma` needs enhanced CHA ≤ 5. GM only.
+- AC3. `DCCPanels.popularity.mount(container, ctx)`: crawlers ranked by Popularity (highest first, ties by name), each with its value; for the GM, award buttons per crawler (once-only awards disabled when given or not met), an `Award to everyone` for the repeatable awards, and an end-of-Floor-2 losses form per crawler with `lowCharisma` ticked from the sheet. Players see the ranking only. Shown in the tracker's Party view from Floor 2 (any crawler on Floor 2 or more).
+- AC4. Hostile crawler names show as text in the ranking.
+
+### P coverage and tests
+
+- Unit (node:test): `DCCEffects` at 95% lines and branches; every new reducer path in `DCCActions` keeps its 95% gate; the property test over random op sequences (F2-AC7) includes the new ops; `schema.js` and `authz.js` keep their gates (new ops parsed strictly; `popAward` and `popLoss` GM only).
+- Browser (tracker, this-device mode): add, tick and remove a debuff; Clean Up with a seeded rng; forced Disadvantage; show check with each pick; awards and losses; feed rows marked app and typed; axe-core at 390 px and 1200 px light and dark on the new screens; hostile text.
+- Content: `check-content` passes; the catalogue text is our own words.
+
 ## Workstream M: Combat and encounters (plan Phase 4b)
 
 Source: the plan, Phase 4b ("mobs and rounds … encounters started on the combat board with each mob lettered and tracked"); doc 07 section 5 (Combat, Encounters); doc 03 (the five-step round, mob actions, attacks, degrees); doc 04 (mobs die at 0%, debuffs on mobs); doc 12 (content exclusion; mockups approved as drawn); the approved mockups "DM board in combat" and "Encounter builder and bestiary". Built as a parallel workstream (Joseph, 11 Dec 2026, Ultra plan). Three slices: **M1** (the fight rules module and the reducer hook), **M2** (the Party object: schema, authz, persistence and the player view), **M3** (the combat board panel, the start-fight picker and the player's mob strip).
@@ -998,7 +1119,7 @@ Source: the plan, Phase 4b ("mobs and rounds … encounters started on the comba
 - `src/rules/actions.js` (`DCCActions`) changes, additive only: `OPS` gains the ten fight ops; `newState` adds `fight: null`; `applyOp` sends a fight op to `DCCCombat.apply` (state `fight` absent counts as `null`) and then applies the returned crawler effects, each to the crawler as a normal crawler change (version stamp, `ver`, undo step, `changed`): `combatOn` / `combatOff` as the `round` op does; `cleanUp` as the 4a crawler `cleanUp` op when `CRAWLER.cleanUp` exists, else `round newRound` and, when Dying, `dyingTick`. Effects skip crawlers that are not in combat for `cleanUp`. A fight op carries no `base` (party op, checked on meaning). Fight ops are GM-only: `applyOp` refuses them `forbidden` when `ctx.actor.role` is not `gm`.
 - `src/worker/schema.js`: one strict zod object per fight op (below); monster records inside ops are checked as objects of at most 16 KiB of JSON each and validated by the reducer.
 - `src/worker/party/authz.js`: the ten fight ops are GM-only (`forbidden` for players).
-- `src/worker/party/object.js`: the fight is the meta row `fight` (JSON text, absent = `null`). `loadState` adds `fight`; for fight ops it loads the logs and undo steps of every crawler (Clean Up may change them all); `persist` writes the row when the fight changed (deletes it when `null`). The snapshot carries `fight` (the GM's sockets the whole fight, players' `DCCCombat.playerView`); an event carries `fight` (by role, as above) whenever the op changed it.
+- `src/worker/party/object.js`: the fight is the meta row `fight` (JSON text, absent = `null`), read only by `loadState` (fight ops) and the snapshot, never by `meta()`. An op is authorised on the crawler rows alone, before logs, undo steps or the fight are read. `loadState` adds `fight` for fight ops; it loads logs and undo steps only for the crawler the op names (`cid`, `replace`; `mobDamage` reads that crawler's damage entry); every other crawler a fight op changes (combat on/off, Clean Up) starts from none and `persist` only adds its new rows, then trims the table to the newest 50 log entries and 20 undo steps per crawler. `persist` writes the row when the fight changed (deletes it when `null`); a fight over 1.5 MiB drops its oldest undo steps until it fits, and only a fight still over 1.5 MiB with no undo step is refused `cap`. The snapshot carries `fight` (the GM's sockets the fight without `undo`, plus `undoDepth`, the number of undo steps; players' `DCCCombat.playerView`); an event carries `fight` (by role, as above) whenever the op changed it.
 - `src/combat/board.js`, `src/combat/board.css` (M3): the combat board panel, `DCCCombatBoard.mount(container, ctx)` → `unmount()`, with `ctx = { role, getState(), subscribe(cb) → unsubscribe, send(op) → Promise<result>, dom: DCCDom, library: store | null }` (the lead's panel contract). `src/combat/strip.js` (M3): the player's mob strip, same mount contract.
 
 ### Fight state (v 1)
@@ -1008,7 +1129,7 @@ fight = {
   v: 1, id: 'f' + base36(now) , name (1–60), floor 1–99, partySize 1–12, encounterId ('' or 1–64 chars),
   round 0–999, step 1–5, surprise 'none'|'mobs'|'crawlers', started (epoch ms),
   mobs: [mob] (≤ 40), next: index of the next letter,
-  applied: [logId] (≤ 200, oldest dropped), log: [entry] (≤ 100, oldest dropped), undo: [fight without undo] (≤ 20)
+  applied: [logId] (≤ 200, oldest dropped), log: [entry] (≤ 100, oldest dropped), undo: [step] (≤ 20; a step keeps round, step, next, applied, log and per mob only letter, slotsLost, actionsLeft, down, downRound, declared, debuffs, note, evade, dr: mobs are only ever added, so `fightUndo` drops later mobs and puts these fields back, deep-equal to the fight before)
 }
 mob = {
   letter ('A'…'Z', 'AA'…), name, kind, level, size, sizeName, type,
@@ -1059,7 +1180,7 @@ Every applied fight op adds a fight log entry (plain text in our own words, e.g.
 - AC1. `schema.js` accepts each fight op with its fields and refuses unknown keys, wrong types and out-of-range values (`invalid`); a frame over 128 KiB is still `too_big`.
 - AC2. `authorize` allows the fight ops for the GM only (`forbidden` for a player, whatever crawler it owns).
 - AC3. Integration (Workers runtime): a GM starts a fight, steps through a round with Clean Up, damages a mob from a crawler's damage entry and ends the fight; every socket gets the events; the meta row `fight` holds the fight and is deleted at the end; state survives an object restart.
-- AC4. A player's snapshot and events carry only `playerView` (no mob slots, DR, Evade or dice anywhere in the frame text); the GM's carry the whole fight.
+- AC4. A player's snapshot and events carry only `playerView` (no mob slots, DR, Evade or dice anywhere in the frame text); the GM's carry the whole fight except its undo stack: `undo` is left out and `undoDepth` (the number of undo steps) is sent in its place (lead decision, review-M2 L3).
 - AC5. Clean Up writes each changed crawler's record and a new undo step, and the undo table still keeps at most 20 steps per crawler.
 - AC6. A party with no fight row loads with `fight: null` (existing parties unchanged); every existing Workers and unit test passes.
 - AC7. Coverage gates unchanged or higher (`schema.js` 95%, `authz.js` 100%).

@@ -10,7 +10,7 @@
 // Dice come only from crypto.getRandomValues. No per-connection state is kept in memory: a socket's role, seat,
 // epoch and rate counters live in its attachment, so a socket keeps working after the object hibernates.
 /* global WebSocketPair, WebSocketRequestResponsePair */
-import { authorize } from './authz.js';
+import { FIGHT_OPS, authorize } from './authz.js';
 import { MAX_MESSAGE_BYTES, parseClientMessage } from '../schema.js';
 import { hashSecret, newSecret, safeEqual } from '../tokens.js';
 import { createPartyMeter, secondsToMidnight } from '../usage.js';
@@ -33,6 +33,10 @@ export const CAPS = Object.freeze({
   failedExchangesPerHour: 20,
 });
 const SCHEMA_VERSION = 1;
+// The fight (spec M2) is one meta row of JSON text. A Durable Object SQLite value holds at most 2 MB. A fight bigger
+// than this loses its oldest undo steps until it fits (review-M2 M1); only a fight too big with no undo at all (40 mobs
+// of very large monsters) is refused `cap` with no change.
+const MAX_FIGHT_BYTES = 1536 * 1024;
 const DEFAULT_NAME = 'New party';
 const HOUR = 3600 * 1000;
 const MINUTE = 60 * 1000;
@@ -112,6 +116,44 @@ const roleEpoch = (meta, role) => (role === 'gm' ? meta.gmEpoch : meta.inviteEpo
 const isOpen = (ws) => ws.readyState === WebSocket.OPEN;
 const seatTag = (seat) => `seat:${seat}`;
 const view = (c) => ({ rec: c.rec, ver: c.ver, claimed: c.owner !== '' });
+const byteLength = (text) => new TextEncoder().encode(text).length;
+/**
+ * The fight as a role may see it (spec M decisions): the GM the whole fight except its undo stack, with `undoDepth`
+ * (the number of undo steps) in its place (review-M2 L3); a player only DCCCombat.playerView (no slots, DR, Evade,
+ * stats or dice). The rules are always loaded before a frame is built (route and webSocketMessage load them first);
+ * without them a player sees no fight rather than the whole one.
+ */
+function fightFor(role, fight) {
+  if (fight === null) return null;
+  if (role === 'gm') {
+    const { undo, ...rest } = fight;
+    return { ...rest, undoDepth: Array.isArray(undo) ? undo.length : 0 };
+  }
+  return rules ? rules.DCCCombat.playerView(fight) : null;
+}
+/**
+ * The fight's JSON text, at most MAX_FIGHT_BYTES: the oldest undo steps are dropped until it fits (review-M2 M1).
+ * Null when it does not fit even with no undo step.
+ */
+function fitFight(fight) {
+  let text = JSON.stringify(fight);
+  if (byteLength(text) <= MAX_FIGHT_BYTES) return text;
+  const undo = fight.undo;
+  const fixed = byteLength(JSON.stringify({ ...fight, undo: [] }));
+  if (fixed > MAX_FIGHT_BYTES) return null;
+  // Keep the newest steps that fit: each step costs its own bytes plus a comma between steps.
+  let room = MAX_FIGHT_BYTES - fixed;
+  let keep = 0;
+  for (let i = undo.length - 1; i >= 0; i--) {
+    const cost = byteLength(JSON.stringify(undo[i])) + (keep > 0 ? 1 : 0);
+    if (cost > room) break;
+    room -= cost;
+    keep++;
+  }
+  fight.undo = undo.slice(undo.length - keep);
+  text = JSON.stringify(fight);
+  return text;
+}
 
 export class Party {
   constructor(ctx, env) {
@@ -132,13 +174,21 @@ export class Party {
   }
 
   // ---------------------------------------------------------------- storage helpers
-  /** The meta rows as an object, or null when the party does not exist (never created, or deleted). */
+  /**
+   * The meta rows as an object, or null when the party does not exist (never created, or deleted). The fight row is
+   * left out: it can be large, and only fight ops and snapshots read it (fight(), review-M2 L2).
+   */
   meta() {
     const table = this.sql.exec("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'meta'").toArray();
     if (table.length === 0) return null;
     const out = {};
-    for (const { k, v } of this.sql.exec('SELECT k, v FROM meta')) out[k] = v;
+    for (const { k, v } of this.sql.exec("SELECT k, v FROM meta WHERE k != 'fight'")) out[k] = v;
     return out.partyId ? out : null;
+  }
+  /** The party's fight from the meta row `fight` (absent: no fight). */
+  fight() {
+    const row = this.sql.exec("SELECT v FROM meta WHERE k = 'fight'").toArray()[0];
+    return row ? JSON.parse(row.v) : null;
   }
   setMeta(k, v) {
     this.sql.exec('INSERT INTO meta (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v', k, v);
@@ -447,6 +497,7 @@ export class Party {
       logs,
       you: { role, crawlerId: role === 'player' && own ? own.rec.id : null },
       caps: CAPS,
+      fight: fightFor(role, this.fight()),
     };
   }
 
@@ -590,12 +641,14 @@ export class Party {
     const applied = opsToday(meta, now);
     if (applied >= CAPS.opsPerDay) return reject('rate');
 
-    const state = this.loadState(meta, op);
-    const own = state.crawlers.find((c) => c.owner === att.seat);
+    // Authorised on the crawlers alone, before any log, undo step or fight is read (review-M2 M2).
+    const crawlers = this.crawlers();
+    const own = crawlers.find((c) => c.owner === att.seat);
     const label = att.role === 'gm' ? 'GM' : own ? own.rec.identity.name : 'Player';
     const actor = { role: att.role, seat: att.seat, label };
-    const allowed = authorize(actor, op, state);
+    const allowed = authorize(actor, op, { crawlers });
     if (!allowed.ok) return reject(allowed.code);
+    const state = this.loadState(meta, op, crawlers);
     let out;
     try {
       out = R.DCCActions.applyOp(state, op, { rng, now: () => now, actor });
@@ -604,7 +657,14 @@ export class Party {
     }
 
     const next = out.state;
+    const fightChanged = next.fight !== state.fight;
+    const fightText = fightChanged && next.fight ? fitFight(next.fight) : null;
+    if (fightChanged && next.fight && fightText === null) return reject('cap');
     this.ctx.storage.transactionSync(() => {
+      if (fightChanged) {
+        if (fightText) this.setMeta('fight', fightText);
+        else this.sql.exec("DELETE FROM meta WHERE k = 'fight'");
+      }
       this.persist(state, next, now);
       this.setMeta('opsToday', `${dayOf(now)}|${applied + 1}`);
       this.sql.exec(
@@ -631,34 +691,65 @@ export class Party {
     };
     if (out.result.dropped) event.dropped = out.result.dropped;
     if (next.name !== state.name) event.party = { id: meta.partyId, name: next.name };
-    this.broadcast(event);
+    if (!fightChanged) return this.broadcast(event);
+    // The fight changed: each role gets its own view of it (sockets are tagged with their role on connect).
+    for (const role of ['gm', 'player']) {
+      const text = JSON.stringify({ ...event, fight: fightFor(role, next.fight) });
+      for (const s of this.ctx.getWebSockets(role)) {
+        try {
+          s.send(text);
+        } catch {}
+      }
+    }
   }
 
   /**
-   * The party state in DCCActions' shape. Logs and undo steps are loaded only for the crawler the op changes (the
-   * reducer touches no other); seq/id bookkeeping is kept beside the entries so persist() writes only what changed.
+   * The party state in DCCActions' shape. Logs and undo steps are loaded only for the crawler the op names (op.cid,
+   * op.replace): the reducer reads no other (mobDamage reads op.cid's damage entry). seq/id bookkeeping is kept beside
+   * the entries so persist() writes only what changed.
+   * A fight op may change every crawler (combat on and off, Clean Up) without reading its log or undo steps, so every
+   * other crawler gets empty ones that are not loaded (this.partial): persist() only adds to those, then trims the
+   * table to the newest CAPS.log / CAPS.undo rows (review-M2 M2). The fight row is read for fight ops only; other ops
+   * carry no fight (the reducer leaves it as it is, review-M2 L2).
    */
-  loadState(meta, op) {
-    const crawlers = this.crawlers();
+  loadState(meta, op, crawlers) {
     const logs = Object.create(null);
     const undo = Object.create(null);
     this.seqs = new Map();
+    this.partial = new Set();
+    const fightOp = FIGHT_OPS.has(op.type);
     for (const cid of [op.cid, op.replace]) {
-      if (!crawlers.some((c) => c.rec.id === cid)) continue;
+      if (!crawlers.some((c) => c.rec.id === cid) || logs[cid]) continue;
       logs[cid] = this.sql
         .exec('SELECT entry FROM logs WHERE cid = ? ORDER BY rowid', cid)
         .toArray()
         .map((r) => JSON.parse(r.entry));
-      undo[cid] = this.sql
-        .exec('SELECT seq, label, "by", rec FROM undo WHERE cid = ? ORDER BY seq', cid)
-        .toArray()
-        .map((r) => {
-          const step = { rec: JSON.parse(r.rec), label: r.label, by: r.by };
-          this.seqs.set(step, r.seq);
-          return step;
-        });
+      undo[cid] = fightOp
+        ? []
+        : this.sql
+            .exec('SELECT seq, label, "by", rec FROM undo WHERE cid = ? ORDER BY seq', cid)
+            .toArray()
+            .map((r) => {
+              const step = { rec: JSON.parse(r.rec), label: r.label, by: r.by };
+              this.seqs.set(step, r.seq);
+              return step;
+            });
+      if (fightOp) this.partial.add(`undo:${cid}`);
     }
-    return { version: meta.version, name: meta.name, crawlers, logs, undo };
+    if (fightOp) {
+      for (const c of crawlers) {
+        const cid = c.rec.id;
+        if (!logs[cid]) {
+          logs[cid] = [];
+          this.partial.add(`logs:${cid}`);
+        }
+        if (!undo[cid]) {
+          undo[cid] = [];
+          this.partial.add(`undo:${cid}`);
+        }
+      }
+    }
+    return { version: meta.version, name: meta.name, crawlers, logs, undo, fight: fightOp ? this.fight() : undefined };
   }
 
   /** Write the difference between two states (entries the reducer kept are the same objects). */
@@ -697,37 +788,66 @@ export class Party {
   }
 
   persistLog(cid, before, after) {
+    if (this.partial.has(`logs:${cid}`)) return this.appendOnly('logs', cid, after);
     const kept = new Set(after.map((e) => e.id));
     for (const e of before) if (!kept.has(e.id)) this.sql.exec('DELETE FROM logs WHERE cid = ? AND id = ?', cid, e.id);
     const same = new Set(before);
-    for (const e of after) {
-      if (same.has(e)) continue;
-      this.sql.exec(
-        'INSERT INTO logs (id, cid, t, entry) VALUES (?, ?, ?, ?) ON CONFLICT(cid, id) DO UPDATE SET t = excluded.t, entry = excluded.entry',
-        e.id,
-        cid,
-        e.t,
-        JSON.stringify(e),
-      );
-    }
+    for (const e of after) if (!same.has(e)) this.insertLog(cid, e);
   }
 
   persistUndo(cid, before, after) {
+    if (this.partial.has(`undo:${cid}`)) return this.appendOnly('undo', cid, after);
     const kept = new Set(after);
     for (const step of before) {
       if (!kept.has(step)) this.sql.exec('DELETE FROM undo WHERE cid = ? AND seq = ?', cid, this.seqs.get(step));
     }
     const same = new Set(before);
-    for (const step of after) {
-      if (same.has(step)) continue;
+    for (const step of after) if (!same.has(step)) this.insertUndo(cid, step);
+  }
+
+  /**
+   * Rows added to a crawler's log or undo steps that were not loaded (loadState, this.partial): the reducer started
+   * from none, so every entry is new. Then one statement keeps only the newest CAPS.log or CAPS.undo rows.
+   */
+  appendOnly(table, cid, after) {
+    if (after.length === 0) return;
+    if (table === 'logs') {
+      for (const e of after) this.insertLog(cid, e);
       this.sql.exec(
-        'INSERT INTO undo (cid, seq, label, "by", rec) VALUES (?, (SELECT COALESCE(MAX(seq), 0) + 1 FROM undo WHERE cid = ?), ?, ?, ?)',
+        'DELETE FROM logs WHERE cid = ? AND rowid NOT IN (SELECT rowid FROM logs WHERE cid = ? ORDER BY rowid DESC LIMIT ?)',
         cid,
         cid,
-        step.label,
-        step.by,
-        JSON.stringify(step.rec),
+        CAPS.log,
+      );
+    } else {
+      for (const step of after) this.insertUndo(cid, step);
+      this.sql.exec(
+        'DELETE FROM undo WHERE cid = ? AND seq <= (SELECT MAX(seq) FROM undo WHERE cid = ?) - ?',
+        cid,
+        cid,
+        CAPS.undo,
       );
     }
+  }
+
+  insertLog(cid, e) {
+    this.sql.exec(
+      'INSERT INTO logs (id, cid, t, entry) VALUES (?, ?, ?, ?) ON CONFLICT(cid, id) DO UPDATE SET t = excluded.t, entry = excluded.entry',
+      e.id,
+      cid,
+      e.t,
+      JSON.stringify(e),
+    );
+  }
+
+  insertUndo(cid, step) {
+    this.sql.exec(
+      'INSERT INTO undo (cid, seq, label, "by", rec) VALUES (?, (SELECT COALESCE(MAX(seq), 0) + 1 FROM undo WHERE cid = ?), ?, ?, ?)',
+      cid,
+      cid,
+      step.label,
+      step.by,
+      JSON.stringify(step.rec),
+    );
   }
 }

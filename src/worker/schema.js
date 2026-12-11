@@ -9,6 +9,7 @@ export const MAX_MESSAGE_BYTES = 128 * 1024; // client frames (spec F "Caps")
 export const MAX_BODY_BYTES = 4 * 1024; // request bodies (spec F "HTTP routes")
 const MAX_DCC5 = 20000;
 const MAX_DCT1 = 60000;
+const MAX_MONSTER_BYTES = 16 * 1024; // one monster record inside fightStart or mobAdd (spec M "Interfaces")
 const BAD_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
 const invalid = { ok: false, code: 'invalid' };
@@ -31,6 +32,34 @@ const code = z.string().refine((c) => {
   return (t.startsWith('DCC5.') && c.length <= MAX_DCC5) || (t.startsWith('DCT1.') && c.length <= MAX_DCT1);
 });
 
+// ---------------------------------------------------------------- fight fields (spec M "Fight ops")
+// A monster record travels inside the op (the Party object has no D1): here only an object of at most 16 KiB of
+// JSON, passed on as is; the reducer checks its content with DCCLibrary.validateMonster. Prototype keys at any depth
+// are already refused by parseJson.
+function jsonBytes(v) {
+  try {
+    return new TextEncoder().encode(JSON.stringify(v)).length;
+  } catch {
+    return Infinity; // a cycle or a BigInt: not JSON (only parseOp's callers could pass one)
+  }
+}
+const monster = z.custom(
+  (v) => v !== null && typeof v === 'object' && !Array.isArray(v) && jsonBytes(v) <= MAX_MONSTER_BYTES,
+);
+const letter = z.string().regex(/^[A-Z]{1,2}$/);
+const count = int(1, 20);
+const MOB_EDIT = {
+  slotsLost: int(0, 40),
+  evade: int(0, 99),
+  dr: int(0, 99),
+  actionsLeft: int(0, 99),
+  note: z.string().max(200),
+  down: bool,
+};
+// mobDamage: either a typed amount, or a crawler's damage entry (cid and logId together)
+const oneSource = (o) =>
+  o.amount !== undefined ? o.cid === undefined && o.logId === undefined : o.cid !== undefined && o.logId !== undefined;
+
 // ---------------------------------------------------------------- ops (the op table)
 // Crawler ops carry cid and base; party ops are checked on meaning and carry neither (except the crawler they name).
 const crawlerOp = (type, fields) =>
@@ -47,8 +76,9 @@ const OP = z.discriminatedUnion('type', [
     mod: int(-99, 99),
     target: int(0, 99).nullable(),
     typed: d20.optional(),
+    show: bool.optional(),
   }),
-  crawlerOp('degree', { logId: id, degree }),
+  crawlerOp('degree', { logId: id, degree, pick: z.enum(['self', 'party', 'two', 'one']).optional() }),
   crawlerOp('damageTyped', { logId: id, typed: z.strictObject({ base: dice, rank: dice }) }),
   crawlerOp('reroll', { logId: id, typed: d20.optional() }),
   crawlerOp('evadeResult', { logId: id.optional(), degree, amount, area: bool, mode, dr: dr.optional() }),
@@ -75,6 +105,62 @@ const OP = z.discriminatedUnion('type', [
   partyOp('release', { cid: id }),
   partyOp('claim', { cid: id }),
   partyOp('rename', { name: z.string().min(1).max(40) }),
+  // Fight ops (spec M): GM only, party ops; mobDamage's cid names the crawler whose damage entry is applied.
+  partyOp('fightStart', {
+    name: z.string().min(1).max(60),
+    floor: int(1, 99),
+    surprise: z.enum(['none', 'mobs', 'crawlers']).optional(),
+    encounterId: z.string().max(64).optional(),
+    entries: z
+      .array(z.strictObject({ monster, count }))
+      .min(1)
+      .max(12)
+      .refine((list) => list.reduce((n, e) => n + e.count, 0) <= 40),
+  }),
+  partyOp('fightStep', { to: z.literal('next') }),
+  partyOp('fightEnd', {}),
+  partyOp('fightUndo', {}),
+  partyOp('mobAdd', { monster, count }),
+  partyOp('mobDamage', {
+    letter,
+    amount: amount.optional(),
+    cid: id.optional(),
+    logId: id.optional(),
+    damageType: z.string().max(40).optional(),
+    mode: mode.optional(),
+  }).refine(oneSource),
+  partyOp('mobHeal', { letter, slots: int(1, 40) }),
+  partyOp('mobEdit', {
+    letter,
+    field: z.enum(Object.keys(MOB_EDIT)),
+    value: z.union([z.number(), z.string(), bool]),
+  }).refine((o) => MOB_EDIT[o.field].safeParse(o.value).success),
+  partyOp('mobDeclare', {
+    letter,
+    attack: int(-1, 99),
+    targets: z.array(id).max(12).optional(),
+    note: z.string().max(120).optional(),
+  }),
+  partyOp('mobRoll', { letter, index: int(0, 99), typed: z.array(int(1, 100)).min(1).max(20).optional() }),
+  // Workstream P: debuffs, Clean Up and Popularity (ids and once-only rules checked again by the reducer)
+  crawlerOp('effectAdd', {
+    effect: z.string().regex(/^[A-Za-z]{1,20}$/),
+    rounds: int(1, 99).optional(),
+    text: z.string().max(40).optional(),
+  }),
+  crawlerOp('effectRemove', { index: int(0, 29) }),
+  crawlerOp('cleanUp', {}),
+  crawlerOp('popAward', {
+    reason: z.enum(['weapon', 'charisma', 'entertaining', 'event']),
+    note: z.string().max(60).optional(),
+  }),
+  crawlerOp('popLoss', {
+    reasons: z
+      .array(z.enum(['plainWeapon', 'lowCharisma', 'boring', 'earlyStairs', 'grinding']))
+      .min(1)
+      .max(5)
+      .refine((r) => new Set(r).size === r.length),
+  }),
 ]);
 
 const FRAME = z.discriminatedUnion('type', [
