@@ -140,3 +140,34 @@ describe('L1-AC10 migrations on an empty local D1', () => {
     expect(await snapshot()).toEqual(before);
   });
 });
+
+// Review-L1 S2: the real starting state. dcc-table and dcc-staging hold schema v2 made by hand (no d1_migrations
+// table). LIVE_DB gets that schema (0001's statements without IF NOT EXISTS, which the review found textually
+// identical to the live DDL) plus a party with a party_state row, then both migrations, as the deploy step runs them.
+describe('L1-AC10 migrations on a database shaped like the live ones', () => {
+  test('L1-AC10 0001 and 0002 apply over the hand-made schema v2, keep party_state and its foreign key', async () => {
+    const LIVE = env.LIVE_DB;
+    const base = MIGRATIONS.find((m) => m.name === '0001_baseline.sql');
+    expect(base, '0001_baseline.sql was read').toBeTruthy();
+    for (const q of base.queries) await LIVE.prepare(q.replace(/\s+IF NOT EXISTS/gi, '')).run();
+    await LIVE.prepare("INSERT INTO parties (id, name) VALUES ('p1', 'Test Party')").run();
+    await LIVE.prepare("INSERT INTO party_state (party_id, state) VALUES ('p1', '{}')").run();
+
+    const { applyD1Migrations } = await import('cloudflare:test');
+    await applyD1Migrations(LIVE, MIGRATIONS);
+
+    const q = async (sql) => (await LIVE.prepare(sql).all()).results;
+    expect((await q('SELECT name FROM d1_migrations ORDER BY id')).map((r) => r.name).slice(0, 2)).toEqual([
+      '0001_baseline.sql',
+      '0002_library.sql',
+    ]);
+    expect(await q('SELECT party_id, state FROM party_state')).toEqual([{ party_id: 'p1', state: '{}' }]);
+    const fk = await q('PRAGMA foreign_key_list(party_state)');
+    expect(fk.some((f) => f.table === 'encounters' && f.from === 'encounter_id')).toBe(true);
+    expect(await q('PRAGMA foreign_key_check')).toEqual([]);
+    for (const [t, cols] of Object.entries(LIB_COLUMNS)) {
+      const have = (await q(`PRAGMA table_info(${t})`)).map((c) => c.name).sort();
+      expect(have, t).toEqual([...cols].sort());
+    }
+  });
+});

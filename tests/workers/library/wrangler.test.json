@@ -10,6 +10,11 @@
       "database_name": "dcc-library-test",
       "database_id": "00000000-0000-4000-8000-000000000001",
       "migrations_dir": "../../../migrations"
+    },
+    {
+      "binding": "LIVE_DB",
+      "database_name": "dcc-library-live-shape",
+      "database_id": "00000000-0000-4000-8000-000000000002"
     }
   ]
 }
