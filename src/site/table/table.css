@@ -1,4 +1,4 @@
-/* The table home (spec H1-AC6): the party list and the GM's "New party" button, on site.css's look. */
+/* The table home (spec H1-AC6, S1): games you run and games you play in, "New party" and joining, on site.css's look. */
 .parties {
   list-style: none;
   margin: 0;
@@ -7,7 +7,7 @@
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr));
   gap: 12px;
 }
-/* The games card takes the whole first row; joining and the tools sit under it. */
+/* Spec S1: the DM section and the player section each take a whole row, DM first; the tools sit under them. */
 main > .tiles > .games {
   grid-column: 1 / -1;
 }
@@ -94,17 +94,6 @@ main > .tiles > .games {
 .code-in:focus-visible {
   border-color: var(--gold);
 }
-.role {
-  font:
-    700 12px/1 Barlow,
-    sans-serif;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  background: var(--red);
-  color: #fff;
-  padding: 6px 10px;
-  border-radius: 999px;
-}
 button.go {
   font: inherit;
   font-weight: 700;
@@ -116,4 +105,13 @@ button.go:disabled {
 }
 .err {
   color: light-dark(#a3102e, #ff8aa0);
+}
+.join-h {
+  margin: 22px 0 4px;
+  padding-top: 16px;
+  border-top: 2px solid var(--line);
+  font:
+    400 16px/1.2 Bungee,
+    Impact,
+    sans-serif;
 }

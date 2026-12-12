@@ -24,6 +24,14 @@ this page):
   T1 (table home, one click into your games) is the block of checks whose ids start with "T1-AC"; see t_t1 below.
   R6 With the rest of the site: zero CSP violations, zero console errors, nothing from another origin, axe-core
      clean at 390 and 1200 px in light and dark, no sideways scroll at 390 px, "New party" at least 44 px tall.
+  S1 (Workstream S, GM 12 Dec: the DM section and the player section) is the block of checks whose ids start with
+     "S1-AC"; see t_s1_* below. Test writer's readings:
+     S1a "Absent" (AC3, AC6) is: no section[data-testid=table-dm] in the page, or one that is not visible.
+     S1b "Takes the full row" (AC1) is: the two sections are stacked (the player section's top is at or below the
+         DM section's bottom) and are the same width.
+     S1c The red / gold left edge (AC7) is read from the rows' computed border-left-color: red when green is under
+         half of red, gold when green is over 60% of red.
+     S1d The role pill is not asserted on either way (lead).
 """
 import sys, os, re, json, traceback
 
@@ -59,9 +67,16 @@ HOSTILE_ME = {'email': 'player@example.test', 'gm': False, 'parties': [
     {'id': ID3, 'name': HOSTILE, 'role': 'player', 'updated': '2031-01-03 12:00:00'},
 ]}
 EMPTY_ME = {'email': 'new@example.test', 'gm': False, 'parties': []}
+GM_EMPTY_ME = {'email': 'gm@example.test', 'gm': True, 'parties': []}
+# S1-AC3: not on the GM list, but runs a party (role "gm"), so the DM section is shown
+RUNNER_ME = {'email': 'runner@example.test', 'gm': False, 'parties': [
+    {'id': ID2, 'name': 'Second Floor Gang', 'role': 'gm', 'updated': '2031-01-02 12:00:00'},
+    {'id': ID1, 'name': 'Thursday Crawl', 'role': 'player', 'updated': '2031-01-01 12:00:00'},
+]}
 
 passed, failed, ERRORS = [], [], []
 REQS = []  # requests to /api/* seen by the last open_page: {key, body, ctype}
+HELD = []  # routes answered 'hold' by the last open_page, not yet fulfilled (S1-AC6 loading state)
 
 
 def check(cid, cond, detail=''):
@@ -97,11 +112,13 @@ AXE = next((x for x in AXE_PATHS if os.path.exists(x)), None)
 
 
 def open_page(browser, base, me, vp=(1200, 900), scheme='light', tag='table', bypass_csp=False, answers=None, idle=True):
-    """`answers` (lead, 11 Dec): {'METHOD /path': (status, body text) or 'abort'}, served before the fixtures."""
+    """`answers` (lead, 11 Dec): {'METHOD /path': (status, body text) or 'abort'}, served before the fixtures.
+    'hold' (S1-AC6) leaves the request pending; its route is put in HELD for the test to fulfill later."""
     ctx = browser.new_context(viewport={'width': vp[0], 'height': vp[1]}, color_scheme=scheme, bypass_csp=bypass_csp)
     v8cov.track(ctx)
     outside, api = [], []
     REQS.clear()
+    HELD.clear()
 
     def route(r):
         url = r.request.url
@@ -112,6 +129,8 @@ def open_page(browser, base, me, vp=(1200, 900), scheme='light', tag='table', by
             got = (answers or {}).get(key)
             if got == 'abort':
                 r.abort()
+            elif got == 'hold':
+                HELD.append(r)
             elif got is not None:
                 r.fulfill(status=got[0], content_type='application/json', body=got[1],
                           headers={'cache-control': 'no-store, no-transform'})
@@ -466,6 +485,297 @@ def t_t1_axe(browser, base, vp, scheme):
     ctx.close()
 
 
+DM = 'section[data-testid=table-dm]'
+PLAY = 'section[data-testid=table-play]'
+
+S1_LAYOUT = """() => {
+    const dm = document.querySelector('section[data-testid=table-dm]');
+    const play = document.querySelector('section[data-testid=table-play]');
+    const shown = (e) => !!e && !e.closest('[hidden]') && e.getClientRects().length > 0
+        && getComputedStyle(e).visibility !== 'hidden';
+    const label = (e) => { if (!e) return null; const id = e.getAttribute('aria-labelledby');
+        const h = id && document.getElementById(id);
+        return h ? { text: h.textContent.trim(), tag: h.tagName, role: h.getAttribute('role') || '' } : { text: null }; };
+    const box = (e) => { if (!e) return null; const r = e.getBoundingClientRect();
+        return { top: r.top, bottom: r.bottom, left: r.left, width: r.width }; };
+    const ids = (sel, root) => root ? [...root.querySelectorAll(sel)].map(li => li.getAttribute('data-party')) : [];
+    const inside = (root, sel) => !!root && !!root.querySelector(sel);
+    return {
+        dm: !!dm, dmShown: shown(dm), play: !!play, playShown: shown(play),
+        dmFirst: !!dm && !!play && !!(dm.compareDocumentPosition(play) & Node.DOCUMENT_POSITION_FOLLOWING),
+        dmLabel: label(dm), playLabel: label(play), dmBox: box(dm), playBox: box(play),
+        dmRows: ids('[data-testid=table-dm-parties] li[data-testid=table-party]', dm),
+        playRows: ids('[data-testid=table-play-parties] li[data-testid=table-party]', play),
+        dmAll: ids('li[data-testid=table-party]', dm), playAll: ids('li[data-testid=table-party]', play),
+        allRows: ids('li[data-testid=table-party]', document),
+        dmText: dm ? dm.innerText : '', playText: play ? play.innerText : '',
+        dmEmpty: dm && dm.querySelector('[data-testid=table-dm-empty]') ? dm.querySelector('[data-testid=table-dm-empty]').innerText.trim() : null,
+        dmEmptyShown: shown(dm && dm.querySelector('[data-testid=table-dm-empty]')),
+        playEmpty: play && play.querySelector('[data-testid=table-empty]') ? play.querySelector('[data-testid=table-empty]').innerText.trim() : null,
+        playEmptyShown: shown(play && play.querySelector('[data-testid=table-empty]')),
+        emptyAnywhere: document.querySelectorAll('[data-testid=table-empty]').length,
+        dmEmptyAnywhere: [...document.querySelectorAll('[data-testid=table-dm-empty]')].filter(shown).length,
+        newPartyInDm: inside(dm, '[data-testid=table-new-party]'),
+        newPartyAll: document.querySelectorAll('[data-testid=table-new-party]').length,
+        newPartyShown: [...document.querySelectorAll('[data-testid=table-new-party]')].filter(shown).length,
+        msgInDm: inside(dm, '[data-testid=table-msg]'),
+        joinInPlay: ['table-join-form', 'table-join-code', 'table-join-go', 'table-join-msg', 'table-join']
+            .filter(t => inside(play, `[data-testid=${t}]`)),
+        joinShown: shown(document.querySelector('[data-testid=table-join-form]')),
+        sw: [document.documentElement.scrollWidth, document.documentElement.clientWidth],
+    };
+}"""
+
+
+def s1_open(browser, base, me, vp=(1200, 900), scheme='light', tag='s1', **kw):
+    ctx, p, resp, outside, api = open_page(browser, base, me, vp, scheme, tag, **kw)
+    want = [x['id'] for x in me['parties']] if me else []
+    try:
+        if want:
+            p.locator('li[data-testid=table-party]').nth(len(want) - 1).wait_for(timeout=5000)
+        else:
+            p.locator('[data-testid=table-empty]').first.wait_for(timeout=5000)
+    except Exception:  # noqa: BLE001
+        pass
+    return ctx, p, resp, outside, api
+
+
+def s1_dm_absent(lay):
+    return not lay['dm'] or not lay['dmShown']
+
+
+def s1_sections(lay, tag):
+    """S1-AC1: both sections, DM first, each labelled by its heading, stacked full-width (reading S1b)."""
+    check(f'S1-AC1 {tag}: section[data-testid=table-dm] and section[data-testid=table-play] are shown',
+          lay['dmShown'] and lay['playShown'], [lay['dm'], lay['dmShown'], lay['play'], lay['playShown']])
+    check(f'S1-AC1 {tag}: the DM section comes before the player section in the page', lay['dmFirst'], lay['dmFirst'])
+    check(f'S1-AC1 {tag}: the DM section is labelled (aria-labelledby) by a heading "Games you run"',
+          lay['dmLabel'] and lay['dmLabel']['text'] == 'Games you run'
+          and (re.fullmatch(r'H[1-6]', lay['dmLabel'].get('tag') or '') or lay['dmLabel'].get('role') == 'heading'),
+          lay['dmLabel'])
+    check(f'S1-AC1 {tag}: the player section is labelled (aria-labelledby) by a heading "Games you play in"',
+          lay['playLabel'] and lay['playLabel']['text'] == 'Games you play in'
+          and (re.fullmatch(r'H[1-6]', lay['playLabel'].get('tag') or '') or lay['playLabel'].get('role') == 'heading'),
+          lay['playLabel'])
+    a, b = lay['dmBox'], lay['playBox']
+    check(f'S1-AC1 {tag}: the sections are stacked, each taking the full row (same width, player below DM)',
+          a and b and b['top'] >= a['bottom'] - 1 and abs(a['width'] - b['width']) <= 2, [a, b])
+
+
+def t_s1_gm(browser, base, vp, scheme):
+    """GM_ME: one gm party, one player party."""
+    tag = f'gm@{vp[0]}-{scheme}'
+    n0 = len(ERRORS)
+    ctx, p, resp, outside, api = s1_open(browser, base, GM_ME, vp, scheme, f's1-{tag}')
+    lay = p.evaluate(S1_LAYOUT)
+    s1_sections(lay, tag)
+    check(f'S1-AC2 {tag}: the gm party is a row in table-dm-parties inside the DM section',
+          lay['dmRows'] == [ID1], lay['dmRows'])
+    check(f'S1-AC2 {tag}: the player party is a row in table-play-parties inside the player section',
+          lay['playRows'] == [ID2], lay['playRows'])
+    check(f'S1-AC2 {tag}: no row is in both sections, and every row is in one of them',
+          not set(lay['dmAll']) & set(lay['playAll']) and sorted(lay['allRows']) == sorted(lay['dmAll'] + lay['playAll'])
+          and len(lay['allRows']) == 2, lay)
+    dm_row = p.locator(f'{DM} li[data-testid=table-party][data-party="{ID1}"]')
+    pl_row = p.locator(f'{PLAY} li[data-testid=table-party][data-party="{ID2}"]')
+    if dm_row.count() == 1:
+        check(f'S1-AC2 {tag}: the DM row keeps data-role="gm", its /b/<id> link and its "Player screen" link',
+              dm_row.get_attribute('data-role') == 'gm'
+              and dm_row.locator('a[data-testid=table-party-open]').get_attribute('href') == f'/b/{ID1}'
+              and dm_row.locator('a[data-testid=table-party-play]').get_attribute('href') == f'/p/{ID1}',
+              dm_row.inner_html()[:300])
+    if pl_row.count() == 1:
+        check(f'S1-AC2 {tag}: the player row keeps data-role="player" and its /p/<id>?crawler=mine link',
+              pl_row.get_attribute('data-role') == 'player'
+              and pl_row.locator('a[data-testid=table-party-open]').get_attribute('href') == f'/p/{ID2}?crawler=mine'
+              and pl_row.locator('a[data-testid=table-party-play]').count() == 0,
+              pl_row.inner_html()[:300])
+    check(f'S1-AC3 {tag}: a DM section with rows shows no table-dm-empty line', lay['dmEmptyAnywhere'] == 0,
+          lay['dmEmptyAnywhere'])
+    check(f'S1-AC5 {tag}: a player section with rows shows no table-empty line', lay['emptyAnywhere'] == 0,
+          lay['emptyAnywhere'])
+    check(f'S1-AC4 {tag}: "New party" (table-new-party) is inside the DM section, and only there',
+          lay['newPartyInDm'] and lay['newPartyAll'] == 1 and lay['newPartyShown'] == 1,
+          [lay['newPartyInDm'], lay['newPartyAll'], lay['newPartyShown']])
+    if lay['newPartyInDm']:
+        pos = p.evaluate("""() => { const dm = document.querySelector('section[data-testid=table-dm]');
+            const l = dm.querySelector('[data-testid=table-dm-parties]'), b = dm.querySelector('[data-testid=table-new-party]');
+            return !!l && !!(l.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) && !l.contains(b); }""")
+        check(f'S1-AC4 {tag}: "New party" comes after the DM list', pos, pos)
+        h = p.locator(f'{DM} [data-testid=table-new-party]').bounding_box()['height']
+        check(f'S1-AC7 {tag}: "New party" is at least 44 px tall', h >= 44, h)
+    check(f'S1-AC4 {tag}: the status line (table-msg) is in the DM section', lay['msgInDm'], lay['msgInDm'])
+    check(f'S1-AC5 {tag}: the join form, code, Join, message and the table-join link are in the player section',
+          len(lay['joinInPlay']) == 5, lay['joinInPlay'])
+    if len(lay['joinInPlay']) == 5:
+        pos = p.evaluate("""() => { const s = document.querySelector('section[data-testid=table-play]');
+            const l = s.querySelector('[data-testid=table-play-parties]'), f = s.querySelector('[data-testid=table-join-form]');
+            return !!l && !!(l.compareDocumentPosition(f) & Node.DOCUMENT_POSITION_FOLLOWING) && !l.contains(f); }""")
+        check(f'S1-AC5 {tag}: the join form comes after the player list', pos, pos)
+    edges = p.evaluate("""() => [...document.querySelectorAll('li[data-testid=table-party]')].map(li =>
+        [li.getAttribute('data-party'), getComputedStyle(li).borderLeftColor, parseFloat(getComputedStyle(li).borderLeftWidth)])""")
+    for pid, col, width in edges:
+        m = re.findall(r'[\d.]+', col)
+        r, g = (float(m[0]), float(m[1])) if len(m) >= 3 else (0, 0)
+        if pid == ID1:
+            check(f'S1-AC7 {tag}: the DM row has a red left edge (reading S1c)', width > 0 and r > 100 and g < r * 0.5, [col, width])
+        elif pid == ID2:
+            check(f'S1-AC7 {tag}: the player row has a gold left edge (reading S1c)', width > 0 and r > 100 and g > r * 0.6, [col, width])
+    for sel, what in ((f'{DM} a[data-testid=table-party-open]', 'DM row primary link'),
+                      (f'{PLAY} a[data-testid=table-party-open]', 'player row primary link'),
+                      (f'{PLAY} [data-testid=table-join-go]', 'Join button')):
+        loc = p.locator(sel)
+        h = loc.first.bounding_box()['height'] if loc.count() and loc.first.is_visible() else 0
+        check(f'S1-AC7 {tag}: the {what} is at least 44 px tall', h >= 44, h)
+    if vp[0] == 390:
+        check(f'S1-AC7 {tag}: no sideways scroll at 390 px', lay['sw'][0] <= lay['sw'][1] + 1, lay['sw'])
+    csp = p.evaluate('window.__csp')
+    check(f'S1-AC7 {tag}: zero securitypolicyviolation events', not csp, csp)
+    check(f'S1-AC7 {tag}: no request to another origin', not outside, outside)
+    check(f'S1-AC7 {tag}: zero console errors', len(ERRORS) == n0, ERRORS[n0:])
+    p.screenshot(path=f'{SHOTS}/table-s1-gm-{vp[0]}-{scheme}.png', full_page=True)
+    ctx.close()
+
+
+def t_s1_nogm(browser, base, vp, me, who):
+    """PLAYER_ME and EMPTY_ME: not a GM and runs nothing, so no DM section (S1-AC3); the player section is shown."""
+    tag = f'{who}@{vp[0]}'
+    ctx, p, resp, outside, api = s1_open(browser, base, me, vp, 'light', f's1-{tag}')
+    lay = p.evaluate(S1_LAYOUT)
+    check(f'S1-AC3 {tag}: no DM section is shown to a player who runs no game (reading S1a)', s1_dm_absent(lay),
+          [lay['dm'], lay['dmShown']])
+    check(f'S1-AC3 {tag}: no DM row and no visible table-dm-empty line',
+          not [x for x in lay['allRows'] if x in lay['dmAll']] and lay['dmEmptyAnywhere'] == 0, lay)
+    check(f'S1-AC4 {tag}: no visible "New party"', lay['newPartyShown'] == 0 and not new_party_visible(p), lay['newPartyShown'])
+    check(f'S1-AC5 {tag}: the player section is shown, labelled "Games you play in"',
+          lay['playShown'] and lay['playLabel'] and lay['playLabel']['text'] == 'Games you play in', lay['playLabel'])
+    want = [x['id'] for x in me['parties']]
+    check(f'S1-AC2 {tag}: every party is a row in table-play-parties', lay['playRows'] == want, lay['playRows'])
+    if want:
+        check(f'S1-AC5 {tag}: with player rows there is no table-empty line', lay['emptyAnywhere'] == 0, lay['emptyAnywhere'])
+    else:
+        check(f'S1-AC5 {tag}: with no rows the player section shows table-empty with the spec text',
+              lay['playEmptyShown'] and lay['playEmpty'] ==
+              'No games yet. Type a party code below to join one, or ask your DM to add you.', lay['playEmpty'])
+    check(f'S1-AC5 {tag}: the join form and the table-join link are in the player section, and the form is visible',
+          len(lay['joinInPlay']) == 5 and lay['joinShown'], lay['joinInPlay'])
+    if vp[0] == 390:
+        check(f'S1-AC7 {tag}: no sideways scroll at 390 px', lay['sw'][0] <= lay['sw'][1] + 1, lay['sw'])
+    ctx.close()
+
+
+def t_s1_gm_empty(browser, base, vp, scheme):
+    """A GM who runs and plays in nothing: the DM section with table-dm-empty and New party, the player section with
+    table-empty and the join form (S1 decisions, AC3, AC5)."""
+    tag = f'gm-empty@{vp[0]}-{scheme}'
+    n0 = len(ERRORS)
+    ctx, p, resp, outside, api = s1_open(browser, base, GM_EMPTY_ME, vp, scheme, f's1-{tag}')
+    try:
+        p.locator('[data-testid=table-dm-empty]').first.wait_for(timeout=3000)
+    except Exception:  # noqa: BLE001
+        pass
+    lay = p.evaluate(S1_LAYOUT)
+    s1_sections(lay, tag)
+    de = lay['dmEmpty'] or ''
+    check(f'S1-AC3 {tag}: the DM section shows table-dm-empty "You don\'t run any games yet." (straight or curly quote)',
+          lay['dmEmptyShown'] and de.replace('’', "'").startswith("You don't run any games yet."), de)
+    check(f'S1-AC3 {tag}: for a GM, table-dm-empty adds "Start one with New party."',
+          'Start one with New party.' in de, de)
+    check(f'S1-AC4 {tag}: "New party" is shown inside the DM section', lay['newPartyInDm'] and lay['newPartyShown'] == 1,
+          [lay['newPartyInDm'], lay['newPartyShown']])
+    check(f'S1-AC5 {tag}: the player section shows table-empty with the spec text',
+          lay['playEmptyShown'] and lay['playEmpty'] ==
+          'No games yet. Type a party code below to join one, or ask your DM to add you.', lay['playEmpty'])
+    check(f'S1-AC5 {tag}: the join form is in the player section and visible', len(lay['joinInPlay']) == 5 and lay['joinShown'],
+          lay['joinInPlay'])
+    check(f'S1-AC2 {tag}: no rows', not lay['allRows'], lay['allRows'])
+    if vp[0] == 390:
+        check(f'S1-AC7 {tag}: no sideways scroll at 390 px', lay['sw'][0] <= lay['sw'][1] + 1, lay['sw'])
+    csp = p.evaluate('window.__csp')
+    check(f'S1-AC7 {tag}: zero securitypolicyviolation events', not csp, csp)
+    check(f'S1-AC7 {tag}: zero console errors', len(ERRORS) == n0, ERRORS[n0:])
+    ctx.close()
+
+
+def t_s1_runner(browser, base):
+    """Not on the GM list but runs a party: the DM section is shown with that row, and no New party (S1-AC3, AC4)."""
+    ctx, p, resp, outside, api = s1_open(browser, base, RUNNER_ME, tag='s1-runner')
+    lay = p.evaluate(S1_LAYOUT)
+    check('S1-AC3 runner: a non-GM who runs a party sees the DM section', lay['dmShown'], [lay['dm'], lay['dmShown']])
+    check('S1-AC2 runner: the gm party is in the DM list, the player party in the player list',
+          lay['dmRows'] == [ID2] and lay['playRows'] == [ID1], [lay['dmRows'], lay['playRows']])
+    check('S1-AC4 runner: no "New party" for a non-GM', lay['newPartyShown'] == 0 and not new_party_visible(p),
+          lay['newPartyShown'])
+    ctx.close()
+
+
+def t_s1_loading(browser, base):
+    """S1-AC6: while /api/me loads, the player section says "Loading your games…"; then the rows arrive."""
+    ctx, p, resp, outside, api = open_page(browser, base, GM_ME, tag='s1-loading',
+                                           answers={'GET /api/me': 'hold'}, idle=False)
+    try:
+        p.wait_for_function('() => !!document.querySelector("section[data-testid=table-play]")', timeout=5000)
+    except Exception:  # noqa: BLE001
+        pass
+    for _ in range(50):
+        if HELD:
+            break
+        p.wait_for_timeout(100)
+    lay = p.evaluate(S1_LAYOUT)
+    check('S1-AC6 loading: GET /api/me was asked and is still pending', len(HELD) == 1, len(HELD))
+    check('S1-AC6 loading: the player section says "Loading your games…"', 'Loading your games' in lay['playText'],
+          lay['playText'][:300])
+    check('S1-AC6 loading: no party row yet', not lay['allRows'], lay['allRows'])
+    if HELD:
+        HELD.pop().fulfill(status=200, content_type='application/json', body=json.dumps(GM_ME),
+                           headers={'cache-control': 'no-store, no-transform'})
+        try:
+            p.locator(f'{PLAY} li[data-testid=table-party]').first.wait_for(timeout=5000)
+        except Exception:  # noqa: BLE001
+            pass
+        lay = p.evaluate(S1_LAYOUT)
+        check('S1-AC6 loading: once /api/me answers, the loading line is gone and the rows are in their sections',
+              'Loading your games' not in lay['playText'] and lay['dmRows'] == [ID1] and lay['playRows'] == [ID2],
+              [lay['playText'][:200], lay['dmRows'], lay['playRows']])
+    ctx.close()
+
+
+def t_s1_load_error(browser, base):
+    """S1-AC6: a failed /api/me shows the error line in the player section; the DM section stays absent, even for
+    a GM fixture (the 500 says nothing about who the caller is)."""
+    n0 = len(ERRORS)
+    ctx, p, resp, outside, api = open_page(browser, base, GM_ME, tag='s1-load-error',
+                                           answers={'GET /api/me': (500, '{"error":"config"}')}, idle=False)
+    try:
+        p.locator(PLAY).get_by_text('could not be loaded', exact=False).first.wait_for(timeout=5000)
+    except Exception:  # noqa: BLE001
+        pass
+    lay = p.evaluate(S1_LAYOUT)
+    check('S1-AC6 load error: the player section shows the error line ("could not be loaded")',
+          lay['playShown'] and 'could not be loaded' in lay['playText'], lay['playText'][:300])
+    check('S1-AC6 load error: the DM section is absent (reading S1a)', s1_dm_absent(lay), [lay['dm'], lay['dmShown']])
+    check('S1-AC6 load error: no rows, no loading line left', not lay['allRows'] and 'Loading your games' not in lay['playText'],
+          [lay['allRows'], lay['playText'][:200]])
+    errs = [e for e in ERRORS[n0:] if 'Failed to load resource' not in e]
+    check('S1-AC6 load error: no page error (the 500 itself aside)', not errs, errs)
+    del ERRORS[n0:]
+    ctx.close()
+
+
+def t_s1_axe(browser, base, vp, scheme):
+    tag = f'gm-empty@{vp[0]}-{scheme}'
+    if not AXE:
+        return
+    ctx, p, resp, outside, api = s1_open(browser, base, GM_EMPTY_ME, vp, scheme, f'axe-s1-{tag}', bypass_csp=True)
+    p.evaluate('async () => { await document.fonts.ready; }')
+    p.add_script_tag(path=AXE)
+    v = p.evaluate("""async () => { const r = await axe.run(document, { resultTypes: ['violations'] });
+        return r.violations.map(x => `${x.id} (${x.impact}) x${x.nodes.length}: ${x.nodes.slice(0, 3).map(n => n.target.join(' ')).join(' | ')}`); }""")
+    check(f'S1-AC7 {tag}: axe-core reports no violations (GM with no parties: both sections, both empty lines)',
+          not v, '; '.join(v)[:700])
+    ctx.close()
+
+
 def main():
     print(f'# test_table_home.py site {SITE}', flush=True)
     v8cov.reset()
@@ -484,6 +794,12 @@ def main():
                     section(f'T1 player rows@{vp[0]}', t_t1_rows, browser, base, vp, PLAYER_ME, 'player')
                     for scheme in ('light', 'dark'):
                         section(f'T1 axe@{vp[0]}-{scheme}', t_t1_axe, browser, base, vp, scheme)
+                    for scheme in ('light', 'dark'):
+                        section(f'S1 gm@{vp[0]}-{scheme}', t_s1_gm, browser, base, vp, scheme)
+                        section(f'S1 gm-empty@{vp[0]}-{scheme}', t_s1_gm_empty, browser, base, vp, scheme)
+                        section(f'S1 axe@{vp[0]}-{scheme}', t_s1_axe, browser, base, vp, scheme)
+                    section(f'S1 player@{vp[0]}', t_s1_nogm, browser, base, vp, PLAYER_ME, 'player')
+                    section(f'S1 empty@{vp[0]}', t_s1_nogm, browser, base, vp, EMPTY_ME, 'empty')
                 section('H1-AC6 empty', t_empty, browser, base)
                 section('T1 empty', t_t1_empty, browser, base)
                 section('T1 click', t_t1_click, browser, base)
@@ -491,6 +807,9 @@ def main():
                 section('H1-AC6 load error', t_load_error, browser, base)
                 section('H1-AC6 new party', t_new_party, browser, base)
                 section('H1-AC6 hostile', t_hostile, browser, base)
+                section('S1 runner', t_s1_runner, browser, base)
+                section('S1 loading', t_s1_loading, browser, base)
+                section('S1 load error', t_s1_load_error, browser, base)
                 browser.close()
         finally:
             srv.shutdown()

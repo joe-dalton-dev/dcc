@@ -1799,3 +1799,25 @@ The GM's rulings: damaging items roll d20 + skill rank + stat against Evade; a s
 - AC4. Out of a fight the same screen shows: Enemies says "No fight running"; costs show without actions.
 - AC5. Inventory: a strip `fight-hands` (Hand 1, Hand 2, "Hotlist n/10 · i items, s spells", Gold, Junk) and the carried pack items (`fight-pack-item`) with "To hand" (held items: equip into a free hand, or Hand 1) and "Hotlist" buttons, each saying "1 action" when In combat; a Junk row with "Pull out" (asks for the item's name, sends `junkPull`). Worn gear stays on the Gear tab.
 - AC6. Style and checks as W1-AC7 (light and dark, 44 px, axe clean at 390 and 1200 px, zero CSP violations, markup only through `DCCDom`). Every number the screen shows for a mob is a band, never slots, DR or Evade.
+
+## Workstream S: Your games in two sections, DM and player (GM, 12 Dec 2026)
+
+The GM (12 Dec 2026): "we need to split the first page into 2 sections one for the DM and one for players." The first page is the table home (`/` on the table, `dist/site/table/index.html`, the "Your games" list of T1/T2). This amends T1-AC1 and T1-AC5's placement; every link, href and testid of T1/T2 stays.
+
+### Decisions (lead, under the GM's standing authority; the GM may overrule)
+
+- The DM section comes first, because the GM runs most games he is in; a player who is not on the GM list and runs no game never sees it.
+- "New party" moves into the DM section. The join-by-code form moves into the player section, under that section's games, since joining makes the caller a player.
+- A GM who plays in no game still sees the player section, with its empty line and the join form, so he can join a friend's game.
+- The builder and library stay in the Tools card below both sections.
+
+### S1. Two sections
+
+- AC1. The page has a DM section (`section[data-testid=table-dm]`, heading "Games you run") and a player section (`section[data-testid=table-play]`, heading "Games you play in"), each a card that takes the full row, DM first. Each section's heading labels it (`aria-labelledby`).
+- AC2. Every party from `/api/me` with `role` "gm" is a row (`li[data-testid=table-party]`, as T1-AC1) inside the DM section's list (`table-dm-parties`); every other party is a row inside the player section's list (`table-play-parties`). No row is in both. Each row keeps T1/T2's primary link, "Player screen" link and data attributes; the role pill is dropped, since the section says it.
+- AC3. The DM section is shown when `me.gm` is true or the caller runs at least one party, and is absent (not in the page or `hidden`) otherwise. When shown with no rows it says "You don't run any games yet." (`table-dm-empty`), and adds "Start one with New party." for a GM.
+- AC4. "New party" (`table-new-party`, GM only, as before) sits in the DM section under its list. Its status line (`table-msg`) is in the DM section.
+- AC5. The player section is always shown. With no player rows it shows `table-empty`: "No games yet. Type a party code below to join one, or ask your DM to add you." The join form (`table-join-form`, `table-join-code`, `table-join-go`, `table-join-msg`) and the "full join screen" link (`table-join`) sit in the player section under its list; their behaviour is unchanged (J2-AC2's rules).
+- AC6. While `/api/me` loads, the player section shows "Loading your games…"; if it fails, the player section shows the error line and the DM section stays absent.
+- AC7. Style as the rest: Bungee/Barlow, black/gold/red, light and dark; the DM section's rows keep the red left edge and the player's the gold; 44 px targets; no sideways scroll at 390 px; axe-core clean at 390 and 1200 px in light and dark; zero CSP violations; markup only through `DCCDom.html` with escaped text.
+- AC8. Every existing table home check still passes; checks that looked for the join form or rows outside a section are updated to S1, and none is dropped.
