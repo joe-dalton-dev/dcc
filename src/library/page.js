@@ -227,6 +227,15 @@
     scroll: 'Scroll',
     gear: 'Gear',
   };
+  const WEIGHT_NAMES = {
+    light: 'Light',
+    medium: 'Medium',
+    heavy: 'Heavy',
+    veryheavy: 'Very heavy',
+    massive: 'Massive',
+    colossal: 'Colossal',
+    unliftable: 'Unliftable',
+  };
   const SLOT_NAMES = {
     none: 'No slot',
     head: 'Head',
@@ -1644,6 +1653,19 @@
               L.SLOTS.map((s) => [s, SLOT_NAMES[s]]),
               d.slot,
               (v) => (d.slot = v),
+            ),
+          ),
+          fld(
+            'Weight',
+            select(
+              'item-weight',
+              [['none', 'Not set']].concat(L.WEIGHT_IDS.map((w) => [w, WEIGHT_NAMES[w]])),
+              d.weight || 'none',
+              (v) => {
+                if (v === 'none') delete d.weight;
+                else d.weight = v;
+              },
+              { label: 'Weight' },
             ),
           ),
           fld(

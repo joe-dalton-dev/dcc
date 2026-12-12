@@ -78,3 +78,16 @@ Mounted by the tracker inside `view-party` for the GM (party mode) and on this d
 `window.__dccTracker` gains `kit(id?)` (deep copy of the crawler's `kit`) and `setLibrary(store)` (replace the panel's library store with a `stores.js`-shaped fake).
 
 Test hook (K3b): `window.__dccTracker.kitOrder()` returns the item ids of the `kit-item` rows in the order shown; `DCCKit.traits(item)` returns `{ effects: [words], bonus: n | null }`.
+
+## Weight bands (K3c)
+
+| testid | What |
+|---|---|
+| `kit-add-weight` | select in Add an item: `none` `Not set` first, then each `DCCKit.WEIGHTS` id by name |
+| `kit-pos-weight` | the same select in the slot sheet, used by `Add and wear` |
+| `kit-item-heavy` (inside a `kit-item`) | shown only when `DCCKit.liftOk` is false: `Too heavy to lift: needs STR <n>`, or `Can't be lifted by anyone` for `unliftable` |
+| `kit-item-meta` | also carries the band name (e.g. `Heavy`) when the item has a weight |
+| `kit-msg` | after adding or giving a too-heavy item, the same warning with the item name: `<name>: too heavy to lift (needs STR <n>)` / `<name>: can't be lifted by anyone` (the item is still added) |
+| `kit-sort` | gains `weight` Weight: heaviest band first, then name, no weight last |
+
+The library item editor gains a Weight select (`Not set` plus the bands); testid `item-weight`, next to `item-slot` (`docs/LIBRARY-UI.md`).
