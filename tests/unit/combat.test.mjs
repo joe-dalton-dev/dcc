@@ -199,9 +199,18 @@ test('M1-AC1 M1-AC7 DCCActions.OPS keeps every crawler and party op and gains th
   // Workstream H8 (the party Floor, merged alongside M; integrator, final wave) adds one party op: floorSet
   const H8_OPS = ['floorSet'];
   for (const o of H8_OPS) assert.ok(ops.includes(o), `OPS lists the H8 op ${o}`);
+  // Workstream W2-B adds two crawler ops: act and junkPull
+  const W2_OPS = ['act', 'junkPull'];
+  for (const o of W2_OPS) assert.ok(ops.includes(o), `OPS lists the W2 op ${o}`);
   assert.equal(
     ops.length,
-    OLD_OPS.length + P_OPS.length + K_OPS.length + FIGHT_OPS.length + M4_FIGHT_OPS.length + H8_OPS.length,
+    OLD_OPS.length +
+      P_OPS.length +
+      K_OPS.length +
+      FIGHT_OPS.length +
+      M4_FIGHT_OPS.length +
+      H8_OPS.length +
+      W2_OPS.length,
     'no other op types',
   );
 });

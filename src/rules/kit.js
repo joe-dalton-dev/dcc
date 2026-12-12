@@ -519,6 +519,8 @@ var DCCKit = (function () {
   /** The sheet changes equipping item itemId into slot would make, as plain strings; [] when nothing changes. */
   function effects(rec, itemId, slot) {
     var x = { r: clone(rec), s: { version: 0 }, ids: { n: 0 }, result: {} };
+    // A preview of what the gear changes: a Retrieve's action cost (W2-B AC3) doesn't hide it
+    x.r.state.inCombat = false;
     try {
       equip(x, { itemId: itemId, slot: slot });
     } catch (e) {
@@ -711,9 +713,20 @@ var DCCKit = (function () {
     else e.qty -= qty;
     return true;
   }
+  /** Spec W2-B AC3, decision (5): 1 action while In combat (a Retrieve, a junk pull-out, an act); refused
+      `no_actions` when none are left. Out of combat nothing is spent. Returns the actions spent (0 or 1). */
+  function spendAction(r) {
+    if (!r.state.inCombat) return 0;
+    if (!(r.state.actions > 0)) fail('no_actions');
+    r.state.actions--;
+    return 1;
+  }
   function equip(x, op) {
     var e = find(x.r, op.itemId);
     check(fits(e.item, op.slot) && e.at !== op.slot);
+    // Retrieve (W2-B AC3): from the pack into a held slot costs 1 action In combat
+    var retrieve = e.at === 'pack' && HELD.indexOf(op.slot) >= 0;
+    if (retrieve) spendAction(x.r);
     wear(x, x.r, e, op.slot);
     x.label = 'Equip ' + e.item.name;
   }
@@ -722,9 +735,72 @@ var DCCKit = (function () {
       to = op.to;
     check((to === 'pack' || to === 'hot') && e.at !== to);
     if (to === 'hot' && hotCount(x.r) >= LIMITS.hotlist) fail('cap');
+    // Retrieve (W2-B AC3): from the pack to the Hotlist costs 1 action In combat
+    if (e.at === 'pack' && to === 'hot') spendAction(x.r);
     unequip(x.r, e);
     e.at = to;
     x.label = (to === 'hot' ? 'Hotlist ' : 'Pack ') + e.item.name;
+  }
+  /** Spec W2-B AC3: a Hotlist weapon for an act attack with skill n moves into a held slot, free. Nothing moves when
+      a held weapon already names that skill or no Hotlist weapon does. Returns the entry id moved, or ''. */
+  function readyWeapon(x, r, n) {
+    var items = kitOf(r).items,
+      named = function (i) {
+        return i.item.weapon && low(i.item.weapon.skill) === low(n);
+      };
+    if (
+      items.some(function (i) {
+        return HELD.indexOf(i.at) >= 0 && named(i);
+      })
+    )
+      return '';
+    var e = items.filter(function (i) {
+      return i.at === 'hot' && named(i) && HELD.indexOf(i.item.slot) >= 0;
+    })[0];
+    if (!e) return '';
+    // Its own held slot when free, else the other hand when free, else its own (what was there goes to the pack)
+    var other = e.item.slot === 'held1' ? 'held2' : 'held1',
+      busy = function (sl) {
+        return items.some(function (i) {
+          return i.at === sl;
+        });
+      };
+    var slot = !busy(e.item.slot) || busy(other) ? e.item.slot : other;
+    wear(x, r, e, slot);
+    return e.id;
+  }
+  /** Spec W2-B AC1: an item an act uses: on the Hotlist when In combat (`not_hot`), with a `use`, used up as itemUse
+      does (consumables and scrolls lose 1 from qty, other items with uses 1 from left). Returns { item, whole }. */
+  function spendItem(r, itemId) {
+    var e = find(r, itemId),
+      it = e.item,
+      whole = it.kind === 'scroll' || it.kind === 'consumable';
+    check(!!it.use && (whole || it.uses > 0));
+    if (r.state.inCombat && e.at !== 'hot') fail('not_hot');
+    if (whole) e.qty--;
+    else if (--e.left === 0) {
+      e.left = it.uses;
+      e.qty--;
+    }
+    if (e.qty === 0) dropEntry(r, e);
+    return { item: clone(it), scroll: it.kind === 'scroll' };
+  }
+  // Spec W2-B AC4: 1 junk point and, In combat, 1 action; a Light gear item with that name joins the pack
+  function junkPull(x, op, h) {
+    check(typeof op.name === 'string');
+    var n = op.name.trim(),
+      k = kitOf(x.r);
+    check(n.length >= 1 && n.length <= 60);
+    if (!(k.junk > 0)) fail('no_junk');
+    spendAction(x.r);
+    k.junk--;
+    var item = itemRecord({ name: n, kind: 'gear', tier: 'bronze', weight: 'light' });
+    var e = newEntry(x, x.r, item, 1, '');
+    roomBytes(x.r);
+    x.label = 'Pull out ' + n;
+    h.addEntry(x, entry(x.r.identity.name, 'Pulled ' + n + ' out of the junk', 'use', { notes: [] }));
+    x.result.itemId = e.id;
+    x.result.junk = k.junk;
   }
   function hotSpell(x, op) {
     check(typeof op.name === 'string' && typeof op.on === 'boolean');
@@ -957,6 +1033,7 @@ var DCCKit = (function () {
     advance: advance,
     lootRoll: lootRoll,
     levelUp: levelUp,
+    junkPull: junkPull,
   };
   // Spec K3c: the weight bands, lightest first; max is the band's top in pounds (none: over 300). A crawler lifts
   // enhanced STR x 15 pounds.
@@ -1014,6 +1091,9 @@ var DCCKit = (function () {
     apply: apply,
     takeBack: takeBack,
     MAX_RECORD: MAX_RECORD,
+    spendAction: spendAction,
+    readyWeapon: readyWeapon,
+    spendItem: spendItem,
   };
 })();
 if (typeof module === 'object' && module.exports) module.exports = DCCKit;

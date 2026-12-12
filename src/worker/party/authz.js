@@ -50,6 +50,9 @@ const CRAWLER_OPS = new Set([
   'itemUse',
   'wealth',
   'advance',
+  // The player's Fight tab (spec W2-B AC5): the owner and the GM; what act may touch is the reducer's (decisions (3), (4))
+  'act',
+  'junkPull',
 ]);
 /** The fight ops (spec M "Fight ops"): party ops, the GM's alone, even mobDamage, which names a crawler. */
 export const FIGHT_OPS = new Set([

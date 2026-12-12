@@ -148,6 +148,26 @@ const OP = z.discriminatedUnion('type', [
   crawlerOp('stow', { itemId, to: z.enum(['pack', 'hot']) }),
   crawlerOp('hotSpell', { name, on: bool }),
   crawlerOp('itemUse', { itemId }),
+  // The player's Fight tab (spec W2-B AC1, AC4): act on 1 to 12 targets, no target twice; what each thing may target
+  // and every rule cost is checked by the reducer on the stored records and fight
+  crawlerOp('act', {
+    what: z.enum(['attack', 'cast', 'item']),
+    name: name.min(1).optional(),
+    itemId: itemId.optional(),
+    targets: z
+      .array(
+        z.discriminatedUnion('kind', [
+          z.strictObject({ kind: z.literal('mob'), letter }),
+          z.strictObject({ kind: z.literal('crawler'), id }),
+        ]),
+      )
+      .min(1)
+      .max(12)
+      .refine((t) => new Set(t.map((g) => (g.kind === 'mob' ? 'm:' + g.letter : 'c:' + g.id))).size === t.length),
+  }).refine((o) =>
+    o.what === 'item' ? o.itemId !== undefined && o.name === undefined : o.name !== undefined && o.itemId === undefined,
+  ),
+  crawlerOp('junkPull', { name: z.string().trim().min(1).max(60) }),
   crawlerOp('wealth', { field: z.enum(['gold', 'junk']), delta: int(-999999999, 999999999) }),
   crawlerOp('advance', {
     when: z.enum(['session', 'floor']),

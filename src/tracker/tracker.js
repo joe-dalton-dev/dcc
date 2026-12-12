@@ -1,5 +1,5 @@
 'use strict';
-/* global LocalStore, PartyStore, PartyApi, DCCLogout, DCCActions, DCCEffects, DCCFeedView, DCCPanels, DCCKit, DCCLibrary, DCCKitPanel, DCCCombatBoard, DCCMobStrip */
+/* global LocalStore, PartyStore, PartyApi, DCCLogout, DCCActions, DCCEffects, DCCFeedView, DCCPanels, DCCKit, DCCLibrary, DCCKitPanel, DCCCombatBoard, DCCMobStrip, DCCCombat */
 // ---------------------------------------------------------------- basics
 const R = DCCRules,
   P = DCCPlay,
@@ -675,17 +675,19 @@ function render() {
   html($('tabs'), tabsHtml(c));
   html(
     $('main'),
-    `${pm && ui.tab === 'party' ? inviteStripHtml() : ''}<div class="view" ${tid('view-' + ui.tab)} id="view">${{ party: partyHtml, status: statusHtml, roll: rollHtml, kit: kitHtml, log: logHtml, edit: editHtml }[ui.tab](c)}</div>`,
+    `${pm && ui.tab === 'party' ? inviteStripHtml() : ''}<div class="view" ${tid('view-' + ui.tab)} id="view">${{ party: partyHtml, status: claimedPlayer() ? fightHtml : statusHtml, roll: rollHtml, kit: kitHtml, log: logHtml, edit: editHtml }[ui.tab](c)}</div>`,
   );
   html(
     $('sheet'),
     sheet && c
       ? sheetHtml(c)
-      : kui.preview && c && ui.tab === 'kit'
-        ? kitPreviewHtml(c)
-        : kui.pos && c && ui.tab === 'kit'
-          ? kitPosHtml(c)
-          : '',
+      : fui.item && c && ui.tab === 'status' && claimedPlayer()
+        ? fightItemSheetHtml(c)
+        : kui.preview && c && ui.tab === 'kit'
+          ? kitPreviewHtml(c)
+          : kui.pos && c && ui.tab === 'kit'
+            ? kitPosHtml(c)
+            : '',
   );
   hostPanels();
   lockControls();
@@ -1107,6 +1109,712 @@ function statusHtml(c) {
   <p class="sm mut">Skills and stat checks: Roll tab. ${c.skills.length} skills, ${c.skills.filter((s) => s.tick).length} ticked.</p>
   </div></div>${cp ? (recs.some((r) => r.state.floor >= 2) ? '<div id="pop-host"></div>' : '') : pm ? crawlerCodeCard(c, true) : ''}`;
   return h;
+}
+// ---------------------------------------------------------------- the claimed player's Fight tab (spec W2-C)
+// Mockup design/player-fight-mockup-v2.html (v3 screens). The GM and /tracker/ keep today's Status (statusHtml).
+// Mobs are shown as bands only: the player's fight view (DCCMobStrip.viewOf) never carries slots, DR or Evade.
+const MOB_BANDS = { full: 'Unhurt', high: 'Over half', low: 'Half or less', down: 'Down' };
+const fui = {
+  cid: null, // the crawler the selections below belong to
+  sel: null, // the selected attack or spell: { key, what: 'attack' | 'cast', name, title, heal, multi }
+  picks: [], // targets in the order picked: { kind: 'mob', letter } | { kind: 'crawler', id }
+  item: null, // the Hotlist item id whose target sheet is open
+  itemPicks: [],
+  result: null, // { text, ok } in the confirm bar's place for a few seconds after an act
+  resultT: 0,
+  open: null, // the small card's open row: 'fx' | 'rem' | 'ai' | 'standing' | 'round'
+  junkAsk: false,
+  junkName: '',
+  drank: Object.create(null), // crawler id -> the round of its last healing or mana drink (memory only, for the reminder)
+  busy: false,
+};
+function fightFor(c) {
+  if (!c || fui.cid === c.id) return;
+  Object.assign(fui, { cid: c.id, sel: null, picks: [], item: null, itemPicks: [], open: null, junkAsk: false });
+}
+// The fight as this player may see it (or null): round, step and mobs with bands
+function fightView() {
+  const st = combatState();
+  return typeof DCCMobStrip === 'object' && DCCMobStrip ? DCCMobStrip.viewOf(st.fight) : null;
+}
+const mobUp = (m) => m.band !== 'down';
+// Spec W2-A: an item's "When used" effect in one line: "heal 2d4", "1d4 piercing · area", "blind 1 rd"
+function useText(u) {
+  if (!u || typeof u !== 'object' || !u.effect) return '';
+  const e = u.effect;
+  let t = '';
+  if (e === 'heal' || e === 'mana') t = e + ' ' + (u.dice || '?');
+  else if (e === 'damage') t = (u.dice || '?') + (u.damageType ? ' ' + String(u.damageType).toLowerCase() : '');
+  else if (e === 'debuff') {
+    const d = FX.find(u.debuff);
+    t = String(d ? d.name : u.debuff || 'debuff').toLowerCase() + (u.rounds ? ' ' + u.rounds + ' rd' : '');
+  } else return '';
+  return t + (u.area ? ' · area' : '');
+}
+// The same effect as a sentence, for the item sheet: "Heals 2d4.", "Deals 1d4 piercing to every target picked."
+function useSentence(u) {
+  const area = u.area ? ' to every target picked' : '';
+  if (u.effect === 'heal') return `Heals ${u.dice}.`;
+  if (u.effect === 'mana') return `Restores ${u.dice} mana.`;
+  if (u.effect === 'damage')
+    return `Deals ${u.dice}${u.damageType ? ' ' + String(u.damageType).toLowerCase() : ''} damage${area}.`;
+  const d = FX.find(u.debuff);
+  const r = u.rounds ? ` for ${u.rounds} round${u.rounds === 1 ? '' : 's'}` : '';
+  return `Puts ${d ? d.name : u.debuff} on${u.area ? ' every target picked' : ' the target'}${r}.`;
+}
+const USE_TARGETS_DEFAULT = (e) => (e === 'heal' || e === 'mana' ? 'allies' : 'enemies');
+const useTargets = (u) => (u && u.targets) || USE_TARGETS_DEFAULT(u && u.effect);
+// A drink (decision (5)): a consumable that heals or restores mana; drinking more than one every other round brings
+// the rules' sickness, which is a reminder only, never a block. (The item word itself is on the content denylist.)
+const isDrink = (it) => it.kind === 'consumable' && !!it.use && (it.use.effect === 'heal' || it.use.effect === 'mana');
+// To hit = d20 + rank + stat mod + standing (the Roll tab's numbers, decision (2))
+function hitOf(c, rank, stat) {
+  return rank + statModOf(c, stat) + P.derive(c).standing;
+}
+function skillNamed(c, n) {
+  const l = String(n || '').toLowerCase();
+  return c.skills.find((s) => s.n.toLowerCase() === l) || null;
+}
+// A Hotlist weapon's roll text: d20 +hit · die + rank die + damage stat mod type
+function weaponText(c, it) {
+  const w = it.weapon,
+    sk = skillNamed(c, w.skill),
+    rk = sk ? sk.rk : 0,
+    rd = sk ? DCCActions.rankDieOf(sk) : '',
+    dm = w.dmgStat ? statModOf(c, w.dmgStat) : null;
+  return {
+    hit: `d20 ${sg(hitOf(c, rk, w.stat || 'STR'))}`,
+    dmg: `${w.die || '?'}${rd ? ' + ' + rd : ''}${dm ? (dm < 0 ? ' ' + M + ' ' + -dm : ' + ' + dm) : ''}${w.type ? ' ' + String(w.type).toLowerCase() : ''}`,
+  };
+}
+// A skill's (attack or spell) roll text, in the mockup's short form
+function skillText(c, sk) {
+  if (sk.n === 'Heal') return { hit: '', dmg: '+2 slots', mana: 1 };
+  const info = P.attackInfo(c, sk);
+  if (!info) return { hit: '', dmg: '', mana: 0 };
+  const hit = `d20 ${sg(hitOf(c, sk.rk, sk.kind === 'Spell' ? 'INT' : sk.st))}`;
+  if (info.kind === 'custom' && info.unset) return { hit, dmg: 'damage not set yet', mana: 0 };
+  const rd = DCCActions.rankDieOf(sk),
+    dm = info.dmgStat ? statModOf(c, info.dmgStat) : null;
+  const dmg = `${info.baseDie}${rd ? ' + ' + rd : ''}${dm ? (dm < 0 ? ' ' + M + ' ' + -dm : ' + ' + dm) : ''}${info.dmgType ? ' ' + String(info.dmgType).toLowerCase() : ''}`;
+  return { hit, dmg, mana: info.kind === 'spell' ? info.mana : 0 };
+}
+// Attacks and spells (AC1): each attack skill, each Hotlist weapon's attack, each Hotlist spell (every spell when not
+// In combat). Each entry: { key, what, name, title, sub, heal, multi, mana }
+function fightActions(c) {
+  const k = kitOf(c),
+    inC = !!c.state.inCombat,
+    out = [];
+  c.skills
+    .filter((s) => s.kind === 'Attack')
+    .forEach((s) => {
+      const t = skillText(c, s);
+      out.push({
+        key: 'a:' + s.n,
+        what: 'attack',
+        name: s.n,
+        title: s.n,
+        sub: [t.hit, t.dmg].filter(Boolean).join(' · '),
+        t,
+      });
+    });
+  k.items
+    .filter((e) => e.at === 'hot' && e.item.weapon)
+    .forEach((e) => {
+      const t = weaponText(c, e.item),
+        sk = skillNamed(c, e.item.weapon.skill);
+      out.push({
+        key: 'w:' + e.id,
+        what: 'attack',
+        name: sk ? sk.n : e.item.weapon.skill,
+        title: e.item.name,
+        sub: `${t.hit} · ${t.dmg} · swaps in free`,
+        t,
+        itemId: e.id,
+      });
+    });
+  c.skills
+    .filter((s) => s.kind === 'Spell' && (!inC || k.spells.indexOf(s.n) >= 0))
+    .forEach((s) => {
+      const t = skillText(c, s),
+        heal = s.n === 'Heal';
+      out.push({
+        key: 's:' + s.n,
+        what: 'cast',
+        name: s.n,
+        title: s.n,
+        sub: heal ? 'spell · 1 mana · +2 slots · self only' : `spell · ${t.mana} mana · ${t.dmg} · area`,
+        t,
+        heal,
+        multi: !heal,
+        mana: heal ? 1 : t.mana,
+      });
+    });
+  return out;
+}
+// Which targets the selected thing may take (decisions (3), (4), (7)): { mob(letter) → bool, crawler(id) → bool, multi }
+function targetRules(c, sel) {
+  const v = fightView(),
+    mobs = v ? v.mobs : [];
+  const liveMob = (l) => mobs.some((m) => m.letter === l && mobUp(m));
+  if (sel.heal) return { mob: () => false, crawler: (id) => id === c.id, multi: false };
+  if (sel.use) {
+    const g = useTargets(sel.use);
+    return {
+      mob: (l) => (g === 'enemies' || g === 'any') && liveMob(l),
+      crawler: (id) => g === 'any' || g === 'allies' || (g === 'self' && id === c.id),
+      multi: !!sel.use.area,
+    };
+  }
+  return { mob: liveMob, crawler: () => false, multi: !!sel.multi };
+}
+function validTargets(c, sel) {
+  const r = targetRules(c, sel),
+    v = fightView(),
+    out = [];
+  (v ? v.mobs : []).forEach((m) => {
+    if (r.mob(m.letter)) out.push({ kind: 'mob', letter: m.letter });
+  });
+  recs.forEach((x) => {
+    if (r.crawler(x.id)) out.push({ kind: 'crawler', id: x.id });
+  });
+  return out;
+}
+const sameT = (a, b) => a.kind === b.kind && (a.kind === 'mob' ? a.letter === b.letter : a.id === b.id);
+function pickToggle(list, t, multi) {
+  const has = list.some((x) => sameT(x, t));
+  // A single pick behaves as a radio: tapping the picked target again keeps it
+  if (has) return multi ? list.filter((x) => !sameT(x, t)) : list;
+  return multi ? list.concat([t]).slice(0, 12) : [t];
+}
+function targetName(t) {
+  if (t.kind === 'crawler') {
+    const r = recs.find((x) => x.id === t.id);
+    return r ? sname(r) : 'a crawler';
+  }
+  const v = fightView(),
+    m = v && v.mobs.find((x) => x.letter === t.letter);
+  return m ? m.name : t.letter;
+}
+// The cost line (AC2, AC4): actions only In combat; mana for a spell
+function costText(c, parts) {
+  return [c.state.inCombat ? '1 action' : ''].concat(parts).filter(Boolean).join(' · ');
+}
+function confirmText(c, sel, picks) {
+  const n = picks.length;
+  const on = n === 1 ? targetName(picks[0]) : String(n);
+  const label =
+    sel.what === 'attack'
+      ? n
+        ? 'Attack ' + on
+        : 'Pick a target'
+      : n
+        ? `Cast ${sel.name} on ${on}`
+        : sel.multi
+          ? `Pick the enemies ${sel.name} hits`
+          : 'Pick a target';
+  const roll = sel.heal
+    ? sel.t.dmg
+    : sel.t.hit
+      ? `d20 ${sel.t.hit.replace(/^d20 /, '')}, then ${sel.t.dmg}`
+      : sel.t.dmg;
+  return { label, sub: costText(c, [sel.mana ? sel.mana + ' mana' : '', roll]) };
+}
+// What came back from an act, in words (AC2): hit or miss, the degree, and each target's result and band
+function actText(r, fallback) {
+  if (!r || typeof r !== 'object') return fallback;
+  if (typeof r.text === 'string' && r.text) return r.text;
+  const bits = [];
+  const deg = r.degree ? P.degreeLabel(r.degree) || String(r.degree) : '';
+  if (r.hit === true || r.hit === false) bits.push((r.hit ? 'Hit' : 'Miss') + (deg ? ' · ' + deg : ''));
+  else if (deg) bits.push(deg);
+  const list = Array.isArray(r.targets) ? r.targets : Array.isArray(r.results) ? r.results : [];
+  list.forEach((t) => {
+    if (!t || typeof t !== 'object') return;
+    const nm = t.name || targetName(t.letter ? { kind: 'mob', letter: t.letter } : { kind: 'crawler', id: t.id });
+    const amt =
+      t.damage !== undefined
+        ? t.damage + ' damage'
+        : t.healed !== undefined
+          ? '+' + t.healed + ' healed'
+          : t.mana !== undefined
+            ? '+' + t.mana + ' mana'
+            : t.amount !== undefined
+              ? String(t.amount)
+              : '';
+    const band = t.band && own(MOB_BANDS, t.band) ? MOB_BANDS[t.band] : '';
+    bits.push([nm, amt, t.debuff ? String(t.debuff) : '', band].filter(Boolean).join(' '));
+  });
+  return bits.length ? bits.join(' · ') : fallback;
+}
+const ACT_REFUSED = {
+  no_actions: 'No actions left this round.',
+  mana: 'Not enough mana.',
+  dying: "A Dying crawler can't do that.",
+  forbidden: "That isn't yours to do.",
+  not_found: 'That target or item is gone.',
+  not_hot: 'Put it on the Hotlist first.',
+  cap: 'That is over the limit.',
+  no_junk: 'No junk left.',
+};
+function fightResult(text, ok) {
+  clearTimeout(fui.resultT);
+  fui.result = { text, ok };
+  fui.resultT = setTimeout(() => {
+    fui.result = null;
+    if (ui.tab === 'status') render();
+  }, 6000);
+}
+// Sends an act (W2-B AC1) through the normal op path; the result shows in the bar's place and in the feed
+function sendAct(c, op, label) {
+  fui.busy = true;
+  doOp(
+    op,
+    (out) => {
+      fui.busy = false;
+      fui.sel = null;
+      fui.picks = [];
+      fui.item = null;
+      fui.itemPicks = [];
+      fightResult(actText(out && out.result, label + ': done'), true);
+    },
+    (code) => {
+      fui.busy = false;
+      fightResult(own(ACT_REFUSED, code) || own(REFUSED, code) || "That can't be done right now.", false);
+    },
+    true,
+  );
+}
+function fightAct(a, ds) {
+  const c = cur();
+  if (!c || !a.startsWith('fight-')) return false;
+  fightFor(c);
+  switch (a) {
+    case 'fight-action': {
+      const x = fightActions(c).find((y) => y.key === ds.k);
+      if (!x || (fui.sel && fui.sel.key === x.key)) {
+        fui.sel = null;
+        fui.picks = [];
+        return true;
+      }
+      fui.sel = x;
+      fui.item = null;
+      const valid = validTargets(c, x);
+      fui.picks = valid.length === 1 ? valid.slice() : [];
+      return true;
+    }
+    case 'fight-target': {
+      const t = ds.kind === 'mob' ? { kind: 'mob', letter: ds.letter } : { kind: 'crawler', id: ds.id };
+      if (fui.item) {
+        const e = kitOf(c).items.find((x) => x.id === fui.item);
+        if (e) fui.itemPicks = pickToggle(fui.itemPicks, t, !!(e.item.use && e.item.use.area));
+      } else if (fui.sel) fui.picks = pickToggle(fui.picks, t, targetRules(c, fui.sel).multi);
+      return true;
+    }
+    case 'fight-cancel':
+      fui.sel = null;
+      fui.picks = [];
+      return true;
+    case 'fight-confirm': {
+      const s = fui.sel;
+      if (!s || !fui.picks.length || fui.busy) return true;
+      const op = {
+        type: 'act',
+        cid: c.id,
+        what: s.what,
+        name: s.name,
+        targets: fui.picks.map((t) => Object.assign({}, t)),
+      };
+      sendAct(c, op, s.what === 'attack' ? 'Attack' : 'Cast ' + s.name);
+      return true;
+    }
+    case 'fight-hot': {
+      const e = kitOf(c).items.find((x) => x.id === ds.id);
+      if (!e) return true;
+      if (e.item.weapon) return fightAct('fight-action', { k: 'w:' + e.id });
+      fui.sel = null;
+      fui.picks = [];
+      fui.item = e.id;
+      const valid = e.item.use ? validTargets(c, { use: e.item.use }) : [];
+      fui.itemPicks =
+        valid.length === 1
+          ? valid.slice()
+          : e.item.use && useTargets(e.item.use) !== 'enemies'
+            ? [{ kind: 'crawler', id: c.id }]
+            : [];
+      return true;
+    }
+    case 'fight-item-close':
+      fui.item = null;
+      fui.itemPicks = [];
+      return true;
+    case 'fight-item-go': {
+      const e = kitOf(c).items.find((x) => x.id === fui.item);
+      if (!e || fui.busy) return true;
+      const v = fightView();
+      if (isDrink(e.item)) fui.drank[c.id] = v ? v.round : 0;
+      if (!e.item.use) {
+        doOp({ type: 'itemUse', cid: c.id, itemId: e.id }, () => {
+          fui.item = null;
+          fightResult('Used ' + e.item.name, true);
+        });
+        return true;
+      }
+      if (!fui.itemPicks.length) return true;
+      sendAct(
+        c,
+        { type: 'act', cid: c.id, what: 'item', itemId: e.id, targets: fui.itemPicks.map((t) => Object.assign({}, t)) },
+        'Used ' + e.item.name,
+      );
+      return true;
+    }
+    case 'fight-more':
+      fui.open = fui.open === ds.k ? null : ds.k;
+      return true;
+    case 'fight-pack-hand': {
+      const e = kitOf(c).items.find((x) => x.id === ds.id);
+      if (!e) return true;
+      const held = kitOf(c)
+        .items.filter((x) => HELD.indexOf(x.at) >= 0)
+        .map((x) => x.at);
+      const slot = HELD.find((h) => held.indexOf(h) < 0) || 'held1';
+      fightKit(c, { type: 'equip', cid: c.id, itemId: e.id, slot }, e.item.name + ' in hand');
+      return true;
+    }
+    case 'fight-pack-hot': {
+      const e = kitOf(c).items.find((x) => x.id === ds.id);
+      if (e) fightKit(c, { type: 'stow', cid: c.id, itemId: e.id, to: 'hot' }, e.item.name + ' on the Hotlist');
+      return true;
+    }
+    case 'fight-junk-pull':
+      fui.junkAsk = !fui.junkAsk;
+      return true;
+    case 'fight-junk-go': {
+      const name = String(fui.junkName || '')
+        .trim()
+        .slice(0, 60);
+      if (!name) {
+        fightResult('Type what you pull out first.', false);
+        return true;
+      }
+      fightKit(c, { type: 'junkPull', cid: c.id, name }, 'Pulled out ' + name, () => {
+        fui.junkAsk = false;
+        fui.junkName = '';
+      });
+      return true;
+    }
+  }
+  return false;
+}
+// Inventory ops (equip, stow, junkPull): the outcome in the result line, refusals in words
+function fightKit(c, op, done, ok) {
+  doOp(
+    op,
+    () => {
+      if (ok) ok();
+      fightResult(done, true);
+    },
+    (code) => fightResult(own(ACT_REFUSED, code) || kitRefusal(op, code, c), false),
+    true,
+  );
+}
+function fightTop(c, d) {
+  const st = c.state;
+  return `<div class="ft-top" ${tid('fight-top')}><div class="ft-hp"><b ${tid('health-now')}>${d.healthNow}/${d.health}</b><small>health · ${d.slotsNow} of 10 slots</small></div><div class="ft-st"><span ${tid('mana-now')}>Mana ${st.mana}/${d.maxMana}</span> · <span ${tid('evade-value')}>Evade d20${sg(d.evadeBonus)}</span> · <span ${tid('dr-value')}>DR ${st.dr}</span></div></div>`;
+}
+function fightRound(c, v) {
+  const st = c.state;
+  if (!v && !st.inCombat) return '';
+  const max = 2 + (st.extraBought ? 1 : 0),
+    step = v ? DCCCombat.STEPS[v.step - 1] : null;
+  const yours = !!step && step.id === 'act';
+  const pips = cantAct(c)
+    ? `<span class="sm" ${tid('action-pips')} data-left="${st.actions}">actions locked</span>`
+    : `<span class="pips" role="img" aria-label="${st.actions} of ${max} actions left" ${tid('action-pips')} data-left="${st.actions}">${Array.from({ length: Math.max(st.actions, max) }, (_, i) => `<span class="pip${i < st.actions ? ' f' : ''}"></span>`).join('')}</span>`;
+  return `<div class="ft-round" ${tid('fight-round')}><span>${v ? `<b>Round ${esc(v.round)}</b> · ${yours ? 'your turn' : esc(step ? step.name : '')}` : '<b>In combat</b>'}</span><span class="ft-pips">${pips}<span ${tid('actions-left')}>${st.actions} of ${max} actions</span></span></div>`;
+}
+function fightHotHtml(c) {
+  const hot = kitOf(c).items.filter((e) => e.at === 'hot');
+  const card = (e) => {
+    const it = e.item,
+      sum = it.weapon
+        ? (() => {
+            const t = weaponText(c, it);
+            return t.dmg + ' · swap free';
+          })()
+        : useText(it.use),
+      left = it.uses > 0 && e.left !== undefined ? e.left + '/' + it.uses + ' uses' : '';
+    const sub = [e.qty > 1 || it.kind === 'consumable' ? '×' + e.qty : '', left, sum].filter(Boolean).join(' · ');
+    const on = fui.item === e.id || (!!fui.sel && fui.sel.itemId === e.id);
+    return `<button class="ft-it${on ? ' on' : ''}" data-act="fight-hot" data-id="${esc(e.id)}" data-name="${esc(e.id)}" aria-pressed="${on}" ${tid('fight-hot-item')}><span>${esc(it.name)}</span>${sub ? `<small>${esc(sub)}</small>` : ''}</button>`;
+  };
+  return `<section class="ft-sec" aria-labelledby="fth"><h2 class="ft-lbl" id="fth">Hotlist · tap to use</h2>${hot.length ? `<div class="ft-hot">${hot.map(card).join('')}</div>` : `<p class="sm mut" ${tid('fight-hot-empty')}>No items on the Hotlist. Put them there below (Inventory) or on the Gear tab.</p>`}</section>`;
+}
+function fightActionsHtml(c, d) {
+  const ro = cantAct(c);
+  // Evade, a check and "I took damage" open today's screens: the fight-action wraps today's button (and testid), so
+  // the Roll tab's Evade, the Roll tab and the damage sheet open exactly as from the old Status view
+  const plain = (a, k, title, sub, off, cls) =>
+    `<div class="ft-actw" data-name="${k}" ${tid('fight-action')}><button class="ft-act${cls || ''}" data-act="${a}" ${tid(a)}${off ? ' disabled' : ''}><span>${title}</span><small>${esc(sub)}</small></button></div>`;
+  const acts = fightActions(c)
+    .map((x) => {
+      const on = !!fui.sel && fui.sel.key === x.key;
+      return `<button class="ft-act atk${on ? ' on' : ''}" data-act="fight-action" data-k="${esc(x.key)}" data-name="${esc(x.key)}" aria-pressed="${on}" ${tid('fight-action')}${ro ? ' disabled' : ''}><span>${esc(x.title)}</span><small>${esc(x.sub)}</small></button>`;
+    })
+    .join('');
+  return `<section class="ft-sec" aria-labelledby="fta"><h2 class="ft-lbl" id="fta">Attacks and spells</h2><div class="ft-acts">${acts}
+  ${plain('open-evade', 'evade', 'Evade', `d20 ${sg(d.evadeBonus)} · first one free`, ro)}
+  ${plain('open-roll', 'roll', 'Skill or stat check', 'opens Roll', ro)}
+  ${plain('open-damage', 'damage', 'I took damage', 'type it in', false, ' dmg')}</div></section>`;
+}
+// One enemy or crawler row; a tick button while targeting (AC2), else plain (crawlers keep the W1 strip button)
+function tickHtml(t, rule, picked, body, label) {
+  const ok = rule;
+  return `<button class="ft-tick${picked ? ' on' : ''}" role="checkbox" aria-checked="${picked}" aria-label="${esc(label)}" data-act="fight-target" data-kind="${t.kind}" ${t.kind === 'mob' ? `data-letter="${esc(t.letter)}"` : `data-id="${esc(t.id)}"`} data-name="t-${esc(t.kind === 'mob' ? t.letter : t.id)}" ${tid('fight-target')}${ok ? '' : ' disabled'}><i aria-hidden="true">${picked ? '✓' : ''}</i>${body}</button>`;
+}
+function bandTag(band) {
+  return `<span class="ft-tag b-${band}">${MOB_BANDS[band]}</span>`;
+}
+function fightEnemiesHtml(c, v, sel, picks) {
+  const r = sel ? targetRules(c, sel) : null;
+  let h = '';
+  if (!v) h = `<p class="sm mut" ${tid('fight-no-fight')}>No fight running</p>`;
+  else if (!v.mobs.length) h = '<p class="sm mut">No enemies</p>';
+  else
+    h = `<ul class="ft-list">${v.mobs
+      .map((m) => {
+        const band = own(MOB_BANDS, m.band) ? m.band : 'full',
+          down = band === 'down';
+        const nm = `<b class="ft-L">${esc(m.letter)}</b> ${down ? '<s>' : ''}<span class="ft-n">${esc(m.name)}</span>${down ? '</s>' : ''}`;
+        const body = r
+          ? tickHtml(
+              { kind: 'mob', letter: m.letter },
+              r.mob(m.letter),
+              picks.some((p) => p.kind === 'mob' && p.letter === m.letter),
+              `<span class="ft-rw">${nm}</span>${bandTag(band)}`,
+              `${m.letter} ${m.name}, ${MOB_BANDS[band]}`,
+            )
+          : `<span class="ft-rw">${nm}</span>${bandTag(band)}`;
+        return `<li class="ft-row${down ? ' down' : ''}" ${tid('fight-enemy')} data-letter="${esc(m.letter)}" data-band="${band}">${body}</li>`;
+      })
+      .join('')}</ul>`;
+  const hint =
+    sel && v
+      ? `<p class="ft-hint">${sel.multi ? `Tap the enemies ${esc(sel.name)} hits` : sel.heal ? 'Heal is self only' : 'Tap the target'}</p>`
+      : '';
+  return `<section class="card ft-card${r && v && r.mob ? ' tc' : ''}" aria-labelledby="fte" ${tid('fight-enemies')}>${hint}<h3 class="ft-lbl" id="fte">Enemies</h3>${h}</section>`;
+}
+function fightPartyHtml(c, sel, picks) {
+  const r = sel ? targetRules(c, sel) : null,
+    mine = myCrawler();
+  const rows = recs
+    .map((x) => {
+      const d = P.derive(x),
+        you = x.id === mine;
+      const pct = `<span class="band ${d.band}">${d.pct}%${x.state.dead ? ' · Dead' : dying(x) ? ' · Dying' : ''}</span>`;
+      const body = r
+        ? tickHtml(
+            { kind: 'crawler', id: x.id },
+            r.crawler(x.id),
+            picks.some((p) => p.kind === 'crawler' && p.id === x.id),
+            `<span class="ft-rw"><span class="ft-n">${esc(sname(x))}${you ? ' (you)' : ''}</span></span>${pct}`,
+            `${sname(x)}${you ? ' (you)' : ''}, ${d.pct}%`,
+          )
+        : `<button class="ps-item ft-ps${you ? ' mine' : ''}" data-act="sel" data-id="${esc(x.id)}" data-name="${esc(x.id)}" aria-current="${x.id === c.id}" ${tid('party-strip-item')}><span class="ps-n">${esc(sname(x))}</span> ${you ? '<span class="ps-you">You</span> ' : ''}${pct}</button>`;
+      return `<li class="ft-row" ${tid('fight-crawler')} data-id="${esc(x.id)}" data-cid="${esc(x.id)}">${body}</li>`;
+    })
+    .join('');
+  return `<section class="card ft-card${r ? ' tc' : ''}" aria-labelledby="ftp"><h3 class="ft-lbl" id="ftp">Party</h3><ul class="ft-list party-strip" role="list" aria-label="Crawlers in the party" ${tid('party-strip')}>${rows}</ul></section>`;
+}
+function fightComingHtml(c, v) {
+  if (!v) return '';
+  const mine = [];
+  v.mobs.forEach((m) =>
+    (m.declared || []).forEach((d) => {
+      if ((d.targets || []).indexOf(c.id) < 0) return;
+      const bits = [d.name || 'Other'];
+      if (d.hit !== null && d.hit !== undefined) bits.push('Evade vs ' + d.hit);
+      if (d.type) bits.push(d.type);
+      if (d.shape && d.shape !== 'single') bits.push(d.shape);
+      mine.push(`${m.letter} ${m.name}, ${bits.join(', ')}`);
+    }),
+  );
+  if (!mine.length) return '';
+  return `<div class="card ft-inc" role="status" ${tid('fight-coming')}><b>Coming at you:</b> ${mine.map(esc).join('; ')}</div>`;
+}
+function fightMoreHtml(c, d) {
+  const st = c.state,
+    fxN = (st.effects || []).length,
+    remN = st.reminders.length;
+  const row = (k, label, val, valTid) =>
+    `<button class="ft-mrow" data-act="fight-more" data-k="${k}" data-name="more-${k}" aria-expanded="${fui.open === k}" ${tid('fight-more')}><span>${label}</span><span class="ft-v"${valTid ? ' ' + tid(valTid) : ''}>${val}</span></button>`;
+  const panel = (k, body) =>
+    fui.open === k ? `<div class="ft-open" ${tid('fight-more-panel')} data-k="${k}">${body}</div>` : '';
+  const aiBody = `<div class="tile wide"><div><small>AI Favor</small><div class="mut sm">Spend on a reroll or an extra action.</div></div><div class="mstp"><button aria-label="AI Favor minus 1" data-act="ai" data-d="-1" ${tid('ai-minus')} ${st.aiFavor <= 0 ? 'disabled' : ''}>−</button><b>${st.aiFavor}</b><button aria-label="AI Favor plus 1" data-act="ai" data-d="1" ${tid('ai-plus')}>+</button></div></div>`;
+  const standBody = `<div class="tile wide${d.standing ? ' redb' : ''}"><div><small>Standing modifier</small><div class="sm"><b ${tid('standing-value')} class="u-fi">${d.standing ? sg(d.standing) : 'None'}</b> <span ${tid('standing-detail')}>${d.standingParts.map((p) => esc(sg(p.v) + ' ' + p.t)).join(' · ')}</span>${d.standing ? ' · every d20 roll' : ''}</div></div>${st.standing.v ? `<button class="btn" data-act="standing-clear" ${tid('standing-clear')}>Clear</button>` : `<button class="btn" data-act="tab" data-v="edit">Set</button>`}</div>`;
+  const und = mayAct(c) ? [{ label: 'last change' }] : [],
+    last = und[und.length - 1];
+  const roundBody = `<div class="h4"><h3>Actions this round</h3><button class="tg" aria-pressed="${!!st.inCombat}" data-act="combat" ${tid('combat-toggle')}>In combat</button></div>
+  <div class="g2"><button class="btn" data-act="new-round" ${tid('new-round')}>New round</button><button class="btn col" data-act="extra" ${tid('extra-action')} ${st.aiFavor < 1 || st.extraBought || cantAct(c) ? 'disabled' : ''}>+1 action<small>costs 1 AI Favor, no attack</small></button></div>
+  <div class="qb"><button class="btn" data-act="open-rest" ${tid('open-rest')}>Rest</button><button class="btn col" data-act="undo" ${tid('undo')} ${last ? '' : 'disabled'}>Undo<small ${tid('undo-label')}>${last ? esc(last.label) : 'nothing yet'}</small></button></div>
+  <p class="sm mut">Undo doesn't reverse an attack, a cast or an item used on targets: the GM fixes those.</p>`;
+  return `<section class="card ft-card ft-more" aria-label="Debuffs, reminders, AI Favor and standing">
+  ${row('fx', 'Debuffs', fxN ? esc((st.effects || []).map(fxName).join(', ')) : '<span class="ft-tag none">none</span>', 'fight-debuffs')}${panel('fx', effectsHtml(c))}
+  ${row('rem', 'Reminders', remN ? String(remN) : '<span class="ft-tag none">none</span>')}${panel('rem', remindersHtml(c))}
+  ${row('ai', 'AI Favor', String(st.aiFavor), 'ai-value')}${panel('ai', aiBody)}
+  ${row('standing', 'Standing', d.standing ? sg(d.standing) : 'None')}${panel('standing', standBody)}
+  ${row('round', st.inCombat ? 'Round · in combat' : 'Round', '')}${panel('round', roundBody)}
+  <button class="ft-mrow" data-act="open-heal" ${tid('open-heal')}><span>Heal or rest</span><span class="ft-v" aria-hidden="true">›</span></button>
+  </section>`;
+}
+function fightInventoryHtml(c) {
+  const k = kitOf(c),
+    L = DCCKit.LIMITS,
+    inC = !!c.state.inCombat,
+    hot = DCCKit.hotlist(c),
+    full = hot.length >= L.hotlist,
+    nItems = hot.filter((x) => x.type === 'item').length;
+  const held = (s) => k.items.find((e) => e.at === s);
+  const h1 = held('held1'),
+    h2 = held('held2');
+  const cost = inC ? '<small>1 action</small>' : '';
+  const pack = k.items.filter((e) => e.at === 'pack');
+  const rows = pack
+    .map((e) => {
+      const it = e.item,
+        canHand = HELD.indexOf(it.slot) >= 0,
+        sum = [capWord(it.kind), it.weapon ? weaponText(c, it).dmg : useText(it.use), bandName(it)]
+          .filter(Boolean)
+          .join(' · ');
+      return `<div class="ft-iv" ${tid('fight-pack-item')} data-id="${esc(e.id)}"><div><b>${esc(it.name)}${e.qty > 1 ? ' ×' + e.qty : ''}</b><small>${esc(sum)}</small></div><div class="ft-bb">${canHand ? `<button class="ft-sb" data-act="fight-pack-hand" data-id="${esc(e.id)}" data-name="hand-${esc(e.id)}" ${tid('fight-pack-hand')}>To hand${cost}<span class="vh">: ${esc(it.name)}</span></button>` : ''}<button class="ft-sb" data-act="fight-pack-hot" data-id="${esc(e.id)}" data-name="hot-${esc(e.id)}" ${tid('fight-pack-hot')}${full ? ' disabled' : ''}>Hotlist${cost}<span class="vh">: ${esc(it.name)}</span></button></div></div>`;
+    })
+    .join('');
+  const junk = `<div class="ft-iv" ${tid('fight-junk')}><div><b>Junk</b><small>spend 1 point to pull out a household item</small></div><div class="ft-bb"><button class="ft-sb" data-act="fight-junk-pull" aria-expanded="${fui.junkAsk}" ${tid('fight-junk-pull')}${k.junk < 1 ? ' disabled' : ''}>Pull out<small>1 pt${inC ? ' · 1 action' : ''}</small></button></div>${
+    fui.junkAsk
+      ? `<div class="ft-junk"><label for="fjn">What do you pull out?</label><div class="row"><input class="inp" id="fjn" maxlength="60" autocomplete="off" data-fight="junkName" value="${esc(fui.junkName)}" placeholder="e.g. Frying pan" ${tid('fight-junk-name')}><button class="btn gold" data-act="fight-junk-go" ${tid('fight-junk-go')}>Pull it out</button></div></div>`
+      : ''
+  }</div>`;
+  return `<section class="ft-sec" aria-labelledby="fti"><h2 class="ft-lbl" id="fti">Inventory</h2>
+  <div class="ft-hands" ${tid('fight-hands')}><span>Hand 1: <b>${esc(h1 ? h1.item.name : 'Fists')}</b></span><span>Hand 2: <b>${esc(h2 ? h2.item.name : 'empty')}</b></span><span>Hotlist ${hot.length}/${L.hotlist} · ${nItems} item${nItems === 1 ? '' : 's'}, ${hot.length - nItems} spell${hot.length - nItems === 1 ? '' : 's'}</span><span>Gold <b>${k.gold}</b></span><span>Junk <b>${k.junk}</b></span></div>
+  <div class="ft-inv">${rows}${junk}</div>
+  <p class="sm mut">${inC ? 'In a fight, Retrieve (pack to hand or Hotlist) costs 1 action; a Hotlist weapon swaps in free with an Attack.' : 'Out of combat moving gear is free.'} Worn gear is on the Gear tab.</p></section>`;
+}
+function fightBarHtml(c) {
+  if (fui.result && !fui.sel)
+    return `<div class="ft-bar res${fui.result.ok ? '' : ' bad'}" role="status" ${tid('fight-result')}>${esc(fui.result.text)}</div>`;
+  if (!fui.sel) return '';
+  const t = confirmText(c, fui.sel, fui.picks);
+  return `<div class="ft-bar" role="group" aria-label="Confirm" ${tid('fight-bar')}>${fui.result ? `<p class="ft-res${fui.result.ok ? '' : ' bad'}" role="status" ${tid('fight-result')}>${esc(fui.result.text)}</p>` : ''}<button class="btn" data-act="fight-cancel" ${tid('fight-cancel')}>Cancel</button><button class="btn gold ft-go" data-act="fight-confirm" ${tid('fight-confirm')}${fui.picks.length && !fui.busy ? '' : ' disabled'}><span>${esc(t.label)}</span><small>${esc(t.sub)}</small></button></div>`;
+}
+function fightHtml(c) {
+  fightFor(c);
+  const d = P.derive(c),
+    st = c.state,
+    v = fightView();
+  if (fui.sel && !fightActions(c).some((x) => x.key === fui.sel.key)) {
+    fui.sel = null;
+    fui.picks = [];
+  }
+  if (fui.sel) {
+    const r = targetRules(c, fui.sel);
+    fui.picks = fui.picks.filter((t) => (t.kind === 'mob' ? r.mob(t.letter) : r.crawler(t.id)));
+  }
+  let h = '';
+  if (st.dead)
+    h += `<div class="dying" role="status" ${tid('dead-banner')}><h2>Countdown over</h2><p>The Dying countdown reached 0: ${esc(sname(c))} is dead. The GM has the final word.</p></div>`;
+  else if (dying(c))
+    h += `<div class="dying" role="status" ${tid('dying-banner')}><h2>Dying</h2><div class="cd" ${tid('dying-count')}>${st.dying}</div><p>rounds left · countdown started at CON mod (${sg(d.mods.CON)})</p><div class="u-jc row"><button class="btn gold" data-act="dying-tick" ${tid('dying-tick')}>Clean Up tick<small>&nbsp;countdown −1</small></button></div></div>`;
+  h += fightTop(c, d) + fightRound(c, v) + fightHotHtml(c);
+  if (cantAct(c))
+    h += `<div class="card warn" ${tid('cant-act')}><p class="sm">A Dying crawler can't roll or spend actions. Any healing ends Dying: an ally's healing, or an item.</p></div>`;
+  h += `<div class="ft-two"><div class="ft-left">${fightActionsHtml(c, d)}</div><div class="ft-side">${fightComingHtml(c, v)}${fightEnemiesHtml(c, v, fui.sel, fui.picks)}${fightPartyHtml(c, fui.sel, fui.picks)}${fightMoreHtml(c, d)}</div></div>`;
+  h += fightInventoryHtml(c);
+  h += recs.some((r) => r.state.floor >= 2) ? '<div id="pop-host"></div>' : '';
+  h += `<div class="ft-barhost">${fightBarHtml(c)}</div>`;
+  return `<div class="ft${fui.sel ? ' tgt' : ''}" ${tid('fight-view')}>${h}</div>`;
+}
+// The Hotlist item's target sheet (AC3): groups You, Party, Enemies as use.targets allows; "Used it" without a use
+function fightItemSheetHtml(c) {
+  const e = kitOf(c).items.find((x) => x.id === fui.item);
+  if (!e) {
+    fui.item = null;
+    return '';
+  }
+  const it = e.item,
+    u = it.use,
+    v = fightView(),
+    inC = !!c.state.inCombat,
+    mine = myCrawler();
+  const left =
+    it.kind === 'consumable' || it.kind === 'scroll' ? e.qty : it.uses > 0 && e.left !== undefined ? e.left : e.qty;
+  const cost = [inC ? '1 action' : '', `1 of ${left} left`].filter(Boolean).join(' and ');
+  let body = '';
+  if (!u) {
+    body = `<p class="sm">${esc(it.description || 'No effect is set on this item: use it and tell the GM what happens.')}</p><p class="sm mut">Uses ${esc(cost)}.</p>`;
+  } else {
+    const r = targetRules(c, { use: u }),
+      g = useTargets(u),
+      multi = !!u.area;
+    const tick = (t, label, tag, ok) => {
+      const on = fui.itemPicks.some((p) => sameT(p, t));
+      return `<button class="ft-tg${on ? ' on' : ''}" role="${multi ? 'checkbox' : 'radio'}" aria-checked="${on}" data-act="fight-target" data-kind="${t.kind}" ${t.kind === 'mob' ? `data-letter="${esc(t.letter)}"` : `data-id="${esc(t.id)}"`} data-name="i-${esc(t.kind === 'mob' ? t.letter : t.id)}" ${tid('fight-target')}${ok ? '' : ' disabled'}><i aria-hidden="true">${on ? (multi ? '✓' : '●') : ''}</i><span class="ft-n">${label}</span>${tag}</button>`;
+    };
+    const pct = (x) => {
+      const d = P.derive(x);
+      return `<span class="band ${d.band}">${d.pct}%</span>`;
+    };
+    const me = recs.find((x) => x.id === c.id);
+    const others = recs.filter((x) => x.id !== c.id);
+    const grp = (label, inner) =>
+      `<div class="ft-grp" role="${multi ? 'group' : 'radiogroup'}" aria-label="${label}"><span class="ft-lbl">${label}</span>${inner}</div>`;
+    if (g !== 'enemies' && me)
+      body += grp(
+        'You',
+        tick(
+          { kind: 'crawler', id: me.id },
+          esc(sname(me)) + (me.id === mine ? ' (you)' : ''),
+          pct(me),
+          r.crawler(me.id),
+        ),
+      );
+    if ((g === 'allies' || g === 'any') && others.length)
+      body += grp(
+        'Party',
+        others.map((x) => tick({ kind: 'crawler', id: x.id }, esc(sname(x)), pct(x), r.crawler(x.id))).join(''),
+      );
+    if (g === 'enemies' || g === 'any')
+      body += grp(
+        'Enemies',
+        v && v.mobs.length
+          ? v.mobs
+              .map((m) => {
+                const band = own(MOB_BANDS, m.band) ? m.band : 'full';
+                return tick(
+                  { kind: 'mob', letter: m.letter },
+                  `<b class="ft-L">${esc(m.letter)}</b> ${esc(m.name)}`,
+                  bandTag(band),
+                  r.mob(m.letter),
+                );
+              })
+              .join('')
+          : `<p class="sm mut" ${tid('fight-no-fight')}>No fight running</p>`,
+      );
+    body = `<p class="sm" ${tid('fight-item-what')}>${esc(useSentence(u))} Uses ${esc(cost)}.</p>${body}`;
+  }
+  const v0 = v ? v.round : 0;
+  const sick =
+    isDrink(it) && own(fui.drank, c.id) !== undefined && v0 - fui.drank[c.id] <= 1
+      ? `<p class="msg" role="note" ${tid('fight-sickness')}>Sickness reminder: more than one healing drink every other round brings sickness by the rules. The GM says what it does.</p>`
+      : '';
+  const n = fui.itemPicks.length;
+  const go = !u ? 'Used it' : n === 1 ? 'Use on ' + targetName(fui.itemPicks[0]) : n ? 'Use on ' + n : 'Pick a target';
+  const q =
+    u && (useTargets(u) === 'allies' || useTargets(u) === 'self') && isDrink(it)
+      ? 'who drinks it?'
+      : u
+        ? 'who is it for?'
+        : 'use it';
+  return `<div class="ov" data-act="ov-fight"><div class="sh ft-sheet" role="dialog" aria-modal="true" aria-labelledby="fish" ${tid('fight-item-sheet')}><div class="ah"><h2 id="fish">${esc(it.name)} · ${esc(q)}</h2><button class="btn" data-act="fight-item-close" ${tid('fight-item-close')} aria-label="Close">✕</button></div><div class="pc">${body}${sick}<div class="ft-btns"><button class="btn" data-act="fight-item-close" ${tid('fight-item-cancel')}>Cancel</button><button class="btn gold ft-go" data-act="fight-item-go" ${tid(u ? 'fight-item-go' : 'fight-item-used')}${!u || n ? '' : ' disabled'}>${esc(go)}</button></div></div></div></div>`;
 }
 // ---------------------------------------------------------------- debuffs (spec P1, P2; docs/TRACKER-UI.md "Status additions")
 const fxName = (e) => (e.id === 'custom' ? e.text : (FX.find(e.id) || { name: e.id }).name);
@@ -2452,6 +3160,8 @@ const SLOT_HINTS = {
   other: ['Patch', 'Tattoo', 'Badge', 'Charm'],
 };
 const HELD = ['held1', 'held2'];
+// Spec W2-A AC2: the Add an item form's "When used" fields (kui.add.u*)
+const USE_BLANK = () => ({ uEffect: '', uDice: '', uType: '', uTargets: '', uArea: false, uDebuff: '', uRounds: '' });
 const capWord = (t) => (t ? t.charAt(0).toUpperCase() + t.slice(1) : '');
 const kui = {
   cid: null,
@@ -2460,7 +3170,7 @@ const kui = {
   menu: null, // the item id whose action menu is open (one at a time)
   menuFocus: null, // after the next render: 'acts' focuses the open menu's first action, else an item id's ⋯ button
   preview: null, // { type: 'equip' | 'give', itemId, slot, to }
-  add: { name: '', kind: 'gear', slot: 'none', qty: '1', weight: 'none' },
+  add: { name: '', kind: 'gear', slot: 'none', qty: '1', weight: 'none', ...USE_BLANK() },
   code: '',
   pos: null, // the doll cell whose sheet is open (a slot id)
   posMsg: '',
@@ -2593,6 +3303,72 @@ function kitSorted(c) {
   return rows.sort((a, b) => (cmp && cmp(a, b)) || name(a, b));
 }
 // An item's effect and bonus as the row's muted line shows them: 'Protection +3', 'STR, Dodge +2', '+1'
+// Spec W2-A AC2: "When used" in the Add an item form, only the fields the effect uses
+const USE_EFFECT_NAMES = [
+  ['', 'None'],
+  ['heal', 'Heal'],
+  ['mana', 'Mana'],
+  ['damage', 'Damage'],
+  ['debuff', 'Debuff'],
+];
+const USE_TARGET_NAMES = [
+  ['self', 'Self only'],
+  ['allies', 'Self or another crawler'],
+  ['enemies', 'Enemies'],
+  ['any', 'Anyone'],
+];
+function addUseHtml() {
+  const a = kui.add,
+    e = a.uEffect,
+    opt = (list, v) =>
+      list.map(([k, l]) => `<option value="${k}"${v === k ? ' selected' : ''}>${esc(l)}</option>`).join('');
+  const tg = a.uTargets || USE_TARGETS_DEFAULT(e);
+  let h = `<fieldset class="ft-use" ${tid('kit-add-use')}><legend>When used</legend><div class="g2"><div class="fld"><label for="kue">Effect</label><select class="inp" id="kue" data-kv="add.uEffect" ${tid('kit-add-use-effect')}>${opt(USE_EFFECT_NAMES, e)}</select></div>`;
+  if (e)
+    h += `<div class="fld"><label for="kut">Targets</label><select class="inp" id="kut" data-kv="add.uTargets" ${tid('kit-add-use-targets')}>${opt(USE_TARGET_NAMES, tg)}</select></div>`;
+  if (e && e !== 'debuff')
+    h += `<div class="fld"><label for="kud">Dice</label><input class="inp" id="kud" data-kv="add.uDice" ${tid('kit-add-use-dice')} value="${esc(a.uDice)}" maxlength="12" placeholder="${e === 'damage' ? '1d6+2' : '2d4'}" autocomplete="off"></div>`;
+  if (e === 'damage')
+    h += `<div class="fld"><label for="kuy">Damage type</label><input class="inp" id="kuy" data-kv="add.uType" ${tid('kit-add-use-type')} value="${esc(a.uType)}" maxlength="40" placeholder="Piercing" autocomplete="off"></div>`;
+  if (e === 'debuff')
+    h += `<div class="fld"><label for="kub">Debuff</label><select class="inp" id="kub" data-kv="add.uDebuff" ${tid('kit-add-use-debuff')}>${opt(
+      FX.CATALOGUE.map((d) => [d.id, d.name]),
+      a.uDebuff || FX.CATALOGUE[0].id,
+    )}</select></div><div class="fld"><label for="kur">Rounds (0: not timed)</label><input class="inp" id="kur" inputmode="numeric" data-kv="add.uRounds" ${tid('kit-add-use-rounds')} value="${esc(a.uRounds)}" placeholder="0"></div>`;
+  h += '</div>';
+  if (e === 'damage' || e === 'debuff')
+    h += `<label class="ft-chk"><input type="checkbox" data-kv="add.uArea" ${tid('kit-add-use-area')}${a.uArea ? ' checked' : ''}> Area: hits every target picked</label>`;
+  return h + '</fieldset>';
+}
+// The item's `use` from the form, undefined for None, or a message saying what to fix
+function addUse(a) {
+  const e = a.uEffect;
+  if (!e) return undefined;
+  const u = {
+    effect: e,
+    targets: USE_TARGET_NAMES.some(([k]) => k === a.uTargets) ? a.uTargets : USE_TARGETS_DEFAULT(e),
+  };
+  if (e !== 'debuff') {
+    const d = String(a.uDice || '')
+      .trim()
+      .replace(/\s+/g, '');
+    const pd = DCCLibrary.parseDice ? DCCLibrary.parseDice(d) : { ok: !!d };
+    if (!d || !pd.ok || !pd.count) return 'When used: type the dice, like 2d4 or 1d6+2';
+    u.dice = d;
+  }
+  if (e === 'damage') {
+    const t = String(a.uType || '')
+      .trim()
+      .slice(0, 40);
+    if (t) u.damageType = t;
+  }
+  if (e === 'damage' || e === 'debuff') u.area = !!a.uArea;
+  if (e === 'debuff') {
+    u.debuff = FX.find(a.uDebuff) ? a.uDebuff : FX.CATALOGUE[0].id;
+    if (String(a.uRounds).trim() !== '') u.rounds = clamp(toInt(a.uRounds, 0), 0, 99);
+  }
+  return u;
+}
 function traitText(t) {
   const b = t.bonus === null ? '' : t.bonus < 0 ? '−' + -t.bonus : '+' + t.bonus;
   return [t.effects.join(', '), b].filter(Boolean).join(' ');
@@ -2622,6 +3398,7 @@ function kitHtml(c) {
         e.qty > 1 ? '×' + e.qty : '',
         it.uses > 0 && e.left !== undefined ? `${e.left}/${it.uses} uses left` : '',
         traitText(t),
+        useText(it.use),
         bandName(it),
       ].filter(Boolean),
       heavy = heavyText(c, it),
@@ -2666,6 +3443,7 @@ function kitHtml(c) {
   <div class="fld"><label for="kaq">How many</label><input class="inp" id="kaq" inputmode="numeric" data-kv="add.qty" ${tid('kit-add-qty')} value="${esc(kui.add.qty)}"></div></div>
   ${weightSelect('kaw', 'kit-add-weight', 'add.weight', kui.add.weight)}
   <div class="fld"><label for="kas">Worn on</label><select class="inp" id="kas" data-kv="add.slot" ${tid('kit-add-slot')}>${DCCLibrary.SLOTS.map((x) => `<option value="${x}"${kui.add.slot === x ? ' selected' : ''}>${x === 'none' ? 'Not worn' : esc(slotLabel(x, lay))}</option>`).join('')}</select></div>
+  ${addUseHtml()}
   <button class="btn pri" data-act="kit-add" ${tid('kit-add-go')}>Add to the pack</button>
   <div class="fld"><label for="kac">Or paste an item share code</label><input class="inp" id="kac" data-kv="code" ${tid('kit-add-code')} value="${esc(kui.code)}" placeholder="DIT1.…" spellcheck="false" autocomplete="off"></div>
   <button class="btn" data-act="kit-code" ${tid('kit-add-code-go')}>Add from the code</button></div>
@@ -2923,9 +3701,15 @@ function kitAct(a, ds) {
       const item = { v: 1, name, kind, tier: 'bronze' };
       if (slot !== 'none') item.slot = slot;
       if (DCCKit.WEIGHTS.some((w) => w.id === kui.add.weight)) item.weight = kui.add.weight;
+      const use = addUse(kui.add);
+      if (typeof use === 'string') {
+        kui.msg = use;
+        return true;
+      }
+      if (use) item.use = use;
       const warn = heavyMsg(c, item);
       kitSend('kit', { type: 'itemAdd', cid: c.id, item, qty }, () => {
-        kui.add = { name: '', kind, slot: 'none', qty: '1', weight: 'none' };
+        kui.add = { name: '', kind, slot: 'none', qty: '1', weight: 'none', ...USE_BLANK() };
         if (warn) kui.msg = warn;
       });
       return true;
@@ -3122,7 +3906,7 @@ function kitInput(el) {
   } else if (a === 'code' || a === 'advLearn' || a === 'posName' || a === 'posFit' || a === 'posWeight') kui[a] = v;
   if (a === 'posName') kui.posMsg = '';
   if (a === 'add' || a === 'code') kui.msg = '';
-  return a === 'preview' || k === 'lvl.reason' || k === 'lvl.all';
+  return a === 'preview' || k === 'lvl.reason' || k === 'lvl.all' || k === 'add.uEffect' || k === 'add.uArea';
 }
 
 // ---------------------------------------------------------------- events
@@ -3130,6 +3914,16 @@ function act(a, el) {
   const c = cur(),
     ds = el.dataset;
   if (partyAct(a, ds) || combatAct(a)) return;
+  if (a === 'ov-fight') {
+    if (el !== evTarget) return;
+    fui.item = null;
+    render();
+    return;
+  }
+  if (fightAct(a, ds)) {
+    render();
+    return;
+  }
   if (a === 'kit-ov') {
     if (el !== evTarget) return;
     kui.preview = null;
@@ -3597,6 +4391,10 @@ document.addEventListener(
 );
 // Live fields: update the model; redraw only the readouts that depend on them
 document.addEventListener('input', (e) => {
+  if (e.target.dataset && e.target.dataset.fight === 'junkName') {
+    fui.junkName = e.target.value;
+    return;
+  }
   if (e.target.dataset && e.target.dataset.kv) {
     if (kitInput(e.target)) render();
     return;
@@ -3694,8 +4492,20 @@ document.addEventListener('change', (e) => {
   }
 });
 document.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && e.target.dataset && e.target.dataset.fight === 'junkName') {
+    // W2-C AC5: Enter in the Junk name box pulls the item out, like the button
+    e.preventDefault();
+    const b = document.querySelector('[data-act="fight-junk-go"]');
+    if (b) b.click();
+    return;
+  }
   if (e.key === 'Escape' && sheet) {
     sheet = null;
+    render();
+  } else if (e.key === 'Escape' && (fui.item || fui.sel) && ui.tab === 'status') {
+    fui.item = null;
+    fui.sel = null;
+    fui.picks = [];
     render();
   } else if (e.key === 'Escape' && (kui.preview || kui.pos) && ui.tab === 'kit') {
     kui.preview = null;
@@ -4244,6 +5054,10 @@ function linksHtml() {
 // Controls that change state: disabled while not Live, and on a crawler this player didn't claim (read-only)
 const FREE_ACTS = new Set([
   'tab',
+  'fight-more',
+  'fight-cancel',
+  'fight-item-close',
+  'ov-fight',
   'recent-rolls-all',
   'sel',
   'log-filter',

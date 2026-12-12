@@ -114,6 +114,9 @@ elif python3 "$PARTY"; then record "$PARTY" PASS; else record "$PARTY" FAIL; fi
 # Spec W1: the claimed player's four tabs (its own wrangler dev, like the party suite)
 t=tests/e2e/party/test_player_tabs.py; echo "-- $t"
 if python3 "$t"; then record "$t" PASS; else record "$t" FAIL; fi
+# Spec W2: the claimed player's Fight tab: targets, the confirm bar, the item sheet, inventory (its own wrangler dev)
+t=tests/e2e/party/test_player_fight.py; echo "-- $t"
+if python3 "$t"; then record "$t" PASS; else record "$t" FAIL; fi
 # Spec M3: the combat suite in party mode (it starts its own wrangler dev, like the party suite)
 t=tests/e2e/combat/test_combat.py; echo "-- $t  (--party)"
 if python3 "$t" --party; then record "$t (party)" PASS; else record "$t (party)" FAIL; fi
