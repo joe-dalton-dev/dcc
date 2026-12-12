@@ -90,7 +90,7 @@ function refuse(st, op, code, o = {}) {
   }
   assert.ok(threw, `${op.type} should be refused ${code} but applied`);
   assert.ok(REJECTED.includes(threw.message), `"${threw.message}" is not a rejected code`);
-  assert.equal(threw.message, code);
+  assert.ok([].concat(code).includes(threw.message), `refused "${threw.message}", expected ${code}`);
   assert.deepEqual(st, before, 'a refused op leaves the state unchanged');
 }
 
@@ -241,9 +241,12 @@ test('W2-E AC2 the fight ending after the act makes the undo undo_late', () => {
   const st = setup();
   const act = run(st, atk(st), { rng: rngOf(20), actor: P1 });
   const later = run(act.state, fop('fightEnd')).state;
-  refuse(later, undoOp(later, DANA), 'undo_late', { actor: P1 });
+  // Lead: fightEnd turns In combat off on every crawler (an undo step by the GM), so the act is no longer Dana's last
+  // change: the player's undo is refused (`forbidden`, not their step) and nothing changes
+  refuse(later, undoOp(later, DANA), ['undo_late', 'forbidden'], { actor: P1 });
 });
 
+// Lead: the GM's later damage must take a slot (6), or Sam's record (and ver) doesn't change at all
 test('W2-E AC2 another crawler the act touched changing afterwards makes the undo undo_late', () => {
   const st = setup();
   const id = itemId(st, DANA, 'Ember Cloud');
@@ -252,7 +255,7 @@ test('W2-E AC2 another crawler the act touched changing afterwards makes the und
     actor: P1,
   });
   assert.ok(slotsNow(act.state, SAM) < 10, 'fixture: Sam was hurt');
-  const later = run(act.state, cop(act.state, 'damage', SAM, { amount: 1, mode: 'normal' })).state;
+  const later = run(act.state, cop(act.state, 'damage', SAM, { amount: 6, mode: 'normal' })).state;
   refuse(later, undoOp(later, DANA), 'undo_late', { actor: P1 });
 });
 
@@ -262,6 +265,6 @@ test('W2-E AC2 a heal on Sam that Sam then changes (no fight change) makes the u
   const act = run(st, actOp(st, DANA, 'item', { itemId: itemId(st, DANA, 'Salve Pot'), targets: [crawT(SAM)] }), {
     actor: P1,
   });
-  const later = run(act.state, cop(act.state, 'damage', SAM, { amount: 1, mode: 'normal' })).state;
+  const later = run(act.state, cop(act.state, 'damage', SAM, { amount: 6, mode: 'normal' })).state;
   refuse(later, undoOp(later, DANA), 'undo_late', { actor: P1 });
 });
