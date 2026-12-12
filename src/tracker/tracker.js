@@ -3741,10 +3741,13 @@ function syncParty() {
     res = null;
     sheet = null;
   }
-  // /p/<id>?crawler=<cid> (the DM board's roster-open, spec H4-AC6): open on that crawler's Status, once
-  const wanted = !!pm.want && recs.some((r) => r.id === pm.want);
+  // /p/<id>?crawler=<cid> (the DM board's roster-open, spec H4-AC6): open on that crawler's Status, once.
+  // ?crawler=mine (the table home's Play, T2): the player's own crawler, as soon as it has one (assigned or claimed).
+  if (st && pm.want === 'mine' && isGm()) pm.want = null;
+  const wantId = pm.want === 'mine' && !recs.some((r) => r.id === 'mine') ? (st ? myCrawler() : null) : pm.want;
+  const wanted = !!wantId && recs.some((r) => r.id === wantId);
   if (wanted) {
-    ui.cur = pm.want;
+    ui.cur = wantId;
     ui.tab = 'status';
     res = null;
     sheet = null;
@@ -4089,6 +4092,7 @@ function partyAct(a, ds) {
       // Spec W1-AC2: a claim, from the join screen or the party row, lands on Fight
       doOp({ type: 'claim', cid: id }, () => {
         const r = recs.find((x) => x.id === id);
+        if (pm) pm.want = null;
         ui.cur = id;
         ui.tab = 'status';
         res = null;
