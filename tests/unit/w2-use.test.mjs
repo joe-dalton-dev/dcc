@@ -153,7 +153,8 @@ test('W2-A AC1 dice must be dice text (W2-R5)', () => {
 test('W2-A AC1 targets must be one of self, allies, enemies, any; area must be a boolean', () => {
   for (const targets of ['everyone', 'ally', 'Self', '', 3])
     refuses(vItem(item({ effect: 'heal', dice: '2d4', targets })), 'use.targets', ['enum', 'type']);
-  for (const area of ['yes', 1, 0, null, []])
+  // lead: DCCLibrary treats null as absent everywhere (absent()), so null reads as the default
+  for (const area of ['yes', 1, 0, []])
     refuses(vItem(item({ effect: 'damage', dice: '1d4', area })), 'use.area', ['type']);
 });
 
@@ -173,7 +174,8 @@ test('W2-A AC1 a debuff effect needs a debuff id that DCCEffects knows', () => {
 test('W2-A AC1 rounds is a whole number 0..99', () => {
   for (const rounds of [-1, 100, 1000])
     refuses(vItem(item({ effect: 'debuff', debuff: 'sore', rounds })), 'use.rounds', 'range');
-  for (const rounds of ['3', 1.5, null, []])
+  // lead: null reads as absent (the default 0), as for every DCCLibrary field
+  for (const rounds of ['3', 1.5, []])
     refuses(vItem(item({ effect: 'debuff', debuff: 'sore', rounds })), 'use.rounds', ['type', 'range']);
 });
 

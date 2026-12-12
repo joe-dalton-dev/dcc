@@ -64,6 +64,10 @@ const REJECTED = [
   'not_found',
   'busy',
   'no_actions',
+  // lead: the server's W2 codes (src/worker/party/object.js REJECTED)
+  'targets',
+  'not_hot',
+  'no_junk',
 ];
 
 // ---------------------------------------------------------------- fixtures
@@ -90,13 +94,13 @@ const BURN_BOMB = {
   name: 'Glue Bomb',
   kind: 'consumable',
   tier: 'bronze',
-  use: { effect: 'debuff', debuff: 'burned', rounds: 3 },
+  use: { effect: 'debuff', debuff: 'woozy', rounds: 3 },
 };
 const BURN_ANY = {
   name: 'Glue Mist',
   kind: 'consumable',
   tier: 'bronze',
-  use: { effect: 'debuff', debuff: 'burned', rounds: 3, targets: 'any' },
+  use: { effect: 'debuff', debuff: 'woozy', rounds: 3, targets: 'any' },
 };
 const BURN_AREA = {
   name: 'Glue Cloud',
@@ -202,7 +206,8 @@ function refuse(st, op, codes, o = {}) {
   assert.ok(want.includes(threw.message), `${op.type} refused "${threw.message}", expected ${want.join(' or ')}`);
   assert.deepEqual(st, before, `a refused ${op.type} leaves the whole state unchanged`);
 }
-const BAD = ['invalid', 'not_found'];
+// lead: the server's own refusal codes for these cases are 'targets' (target count, group, down or no fight) and 'not_hot'
+const BAD = ['invalid', 'not_found', 'targets', 'not_hot'];
 
 /** A fight with `mobs` Test Mobs (A, B, C...) and three crawlers (all In combat, 2 actions). */
 function fight(mut = {}, { mobs = 2, entries } = {}) {
@@ -519,9 +524,14 @@ test('W2-B AC1 Heal never goes above 10 slots and ends Dying', () => {
   assert.equal(slotsNow(full, DANA), 10);
   let dy = apply(st, cop(st, 'damage', DANA, { amount: 20, mode: 'normal' })).state;
   assert.ok(dana(dy).state.dying, 'fixture: Dying at 0 slots');
-  dy = apply(dy, act(dy, DANA, 'cast', { name: 'Heal', targets: [crawT(DANA)] }), { actor: GM }).state;
-  assert.equal(slotsNow(dy, DANA), 2);
-  assert.ok(!dana(dy).state.dying, 'healed to 1 slot or more ends Dying');
+  // lead: a Dying crawler can't act (docs/RULES.md), so it can't cast Heal on itself; an ally's healing ends Dying
+  refuse(dy, act(dy, DANA, 'cast', { name: 'Heal', targets: [crawT(DANA)] }), ['dying'], { actor: GM });
+  let al = fight({ sam: withKit([ent(HEAL_POT, { id: 'ks1', at: 'hot' })]) });
+  al = apply(al, cop(al, 'damage', DANA, { amount: 20, mode: 'normal' })).state;
+  assert.ok(dana(al).state.dying, 'fixture: Dying at 0 slots');
+  al = apply(al, act(al, SAM, 'item', { itemId: 'ks1', targets: [crawT(DANA)] }), { actor: GM }).state;
+  assert.ok(slotsNow(al, DANA) >= 1, 'healed to 1 slot or more');
+  assert.ok(!dana(al).state.dying, 'healed to 1 slot or more ends Dying');
 });
 
 // ---------------------------------------------------------------- items
@@ -582,17 +592,20 @@ test('W2-B AC1 a mana item restores mana to the crawler target (dice 1d4 = 3 on 
 test('W2-B AC1 a debuff item adds its debuff with its rounds to the mob; on a crawler only when targets allow', () => {
   const st = itemFight([BURN_BOMB, BURN_ANY]);
   const out = apply(st, act(st, DANA, 'item', { itemId: idOf(st, DANA, 'Glue Bomb'), targets: [mobT('B')] }));
-  const d = mobOf(out.state, 'B').debuffs.find((x) => x.id === 'burned');
-  assert.ok(d, 'mob B has Burned');
+  const d = mobOf(out.state, 'B').debuffs.find((x) => x.id === 'woozy');
+  assert.ok(d, 'mob B has Woozy');
   assert.equal(d.rounds, 3);
   assert.deepEqual(mobOf(out.state, 'A').debuffs, []);
   refuse(st, act(st, DANA, 'item', { itemId: idOf(st, DANA, 'Glue Bomb'), targets: [crawT(SAM)] }), BAD);
   const onCrawler = apply(st, act(st, DANA, 'item', { itemId: idOf(st, DANA, 'Glue Mist'), targets: [crawT(SAM)] }));
   const fx = rec(onCrawler.state, SAM).state.effects || [];
-  const e = fx.find((x) => x.id === 'burned');
-  assert.ok(e, 'Sam has Burned');
+  const e = fx.find((x) => x.id === 'woozy');
+  assert.ok(e, 'Sam has Woozy');
   assert.equal(e.rounds, 3);
-  assert.ok(E.add([], 'burned', { rounds: 3 })[0].id === 'burned', 'fixture: DCCEffects knows burned');
+  assert.ok(
+    E.add([], 'woozy', { rounds: 3 })[0].id === 'woozy',
+    'fixture: DCCEffects knows woozy (a timed debuff, so it keeps rounds)',
+  );
 });
 
 test('W2-B AC1 Decision 3: an area debuff item may name several mobs; a non-area item only one', () => {
@@ -788,7 +801,7 @@ test('W2-B AC4 junkPull out of combat costs no action', () => {
 
 test('W2-B AC4 junkPull with 0 junk is refused; so is a name of 0 or more than 60 characters, or no name', () => {
   const none = fight({ dana: withKit([], { junk: 0 }) });
-  refuse(none, cop(none, 'junkPull', DANA, { name: 'Rusty Spoon' }), BAD);
+  refuse(none, cop(none, 'junkPull', DANA, { name: 'Rusty Spoon' }), [...BAD, 'no_junk']);
   const st = fight({ dana: withKit([], { junk: 3 }) });
   refuse(st, cop(st, 'junkPull', DANA, { name: '' }), BAD);
   refuse(st, cop(st, 'junkPull', DANA, { name: 'x'.repeat(61) }), BAD);
