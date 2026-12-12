@@ -10,6 +10,10 @@
    - M4: mob debuffs (mobEffectAdd / mobEffectRemove, DCCEffects), the Difficulty they take off a mob's attacks, and
      the Boss level-up panel (fight.bossPending: levelUp with reason 'boss', then bossDone). A pending encounter from
      the Library arrives as ctx.preselect = { encounterId } and is selected in the start form (nothing starts).
+   - R2: the fight at a glance. A sticky scoreboard (fight-head: round, step segments, Next, Undo, End, fight-summary),
+     then three regions in this order: mob tiles (fight-mobs; standing first, down last), the selected mob's detail
+     (fight-detail: card, hit, declare, debuffs) and the crawlers, read-only (fight-crawlers). board.css lays them out
+     from the board's own width (container queries on .cb), never the viewport's.
    Markup only through ctx.dom.html with every typed value escaped (esc); nothing here sets a style attribute.
    Every op goes through ctx.send; a refusal shows in combat-error (role alert), never silently. */
 var DCCCombatBoard = (function () {
@@ -442,22 +446,69 @@ var DCCCombatBoard = (function () {
         })
         .join('; ');
     }
-    function headHtml(f) {
+    // A mob's health as a band, the crawlers' colours (spec R2-AC3): green ≥ 70%, yellow 40–69%, red below; dead at 0
+    function mobBand(m) {
+      var left = Math.max(0, m.slots - m.slotsLost);
+      if (m.down || left <= 0) return 'dead';
+      var pct = Math.round((left / m.slots) * 100);
+      return pct >= 70 ? 'green' : pct >= 40 ? 'yellow' : 'red';
+    }
+    // The mob's slots as a bar: one segment a slot (at most 20; a bigger mob shows its share in 20)
+    function mobBarHtml(m) {
+      var left = Math.max(0, m.down ? 0 : m.slots - m.slotsLost);
+      var n = Math.min(m.slots, 20);
+      var on = n === m.slots ? left : left > 0 ? Math.max(1, Math.round((left / m.slots) * n)) : 0;
+      var segs = '';
+      for (var i = 0; i < n; i++) segs += '<span class="' + (i < on ? 'on' : 'off') + '"></span>';
+      return (
+        '<div class="cb-bar ' +
+        mobBand(m) +
+        '" role="img" aria-label="Health ' +
+        left +
+        ' of ' +
+        m.slots +
+        ' slots" ' +
+        tid('mob-bar') +
+        '>' +
+        segs +
+        '</div>'
+      );
+    }
+    function isDying(rec) {
+      return !!(rec && rec.state && rec.state.dying !== null && rec.state.dying !== undefined && !rec.state.dead);
+    }
+    function declaredCount(f) {
+      return f.mobs.reduce(function (t, m) {
+        return t + m.declared.length;
+      }, 0);
+    }
+    // The scoreboard (spec R2-AC2): round, the five steps as one row of segments, Next, Undo, End, and the counts
+    function headHtml(st) {
+      var f = st.fight;
       var nextLabel = f.round > 0 && f.step === 4 ? 'Go to Clean Up →' : 'Next step →';
+      var standing = f.mobs.filter(function (m) {
+        return !m.down;
+      }).length;
+      var dying = st.crawlers.filter(function (c) {
+        return isDying(c.rec);
+      }).length;
       var h =
-        '<div class="cb-head"><div><p class="cb-round" ' +
+        '<div class="cb-head" ' +
+        tid('fight-head') +
+        '><div class="cb-hrow"><p class="cb-round" ' +
         tid('combat-round') +
-        '>Round ' +
+        '><span class="cb-rl">Round</span> <span class="cb-rn">' +
         f.round +
-        '</p><p class="cb-mut cb-sm">' +
+        '</span></p><div class="cb-hinfo"><p class="cb-fname">' +
         esc(f.name) +
-        ' · Floor ' +
+        '</p><p class="cb-mut cb-sm">Floor ' +
         f.floor +
-        (f.round === 0 ? ' · Surprise: each crawler gets one free action' : '') +
-        '</p></div><div class="cb-row"><button type="button" class="cb-btn" data-cb="undo" ' +
+        ' · Now: ' +
+        esc(stepName(f.step)) +
+        '</p></div><div class="cb-row cb-hbtns"><button type="button" class="cb-btn" data-cb="undo" ' +
         tid('combat-undo') +
         (f.undo && f.undo.length && !ui.busy ? '' : ' disabled') +
-        '>Undo</button><button type="button" class="cb-btn cb-red" data-cb="end" ' +
+        '>Undo</button><button type="button" class="cb-btn cb-ghost cb-endb" data-cb="end" ' +
         tid('combat-end') +
         (ui.busy ? ' disabled' : '') +
         '>End combat</button></div></div>';
@@ -466,7 +517,7 @@ var DCCCombatBoard = (function () {
         var on = s.n === f.step;
         h +=
           '<li class="cb-step' +
-          (on ? ' on' : '') +
+          (on ? ' on' : s.n < f.step ? ' done' : '') +
           '" ' +
           tid('combat-step') +
           ' data-step="' +
@@ -482,95 +533,135 @@ var DCCCombatBoard = (function () {
           '</li>';
       });
       h +=
-        '</ol><div class="cb-row"><button type="button" class="cb-btn cb-gold" data-cb="next" ' +
+        '</ol><div class="cb-hrow2"><button type="button" class="cb-btn cb-gold cb-next" data-cb="next" ' +
         tid('combat-next') +
         (ui.busy ? ' disabled' : '') +
         '>' +
         nextLabel +
-        '</button>' +
-        (f.round > 0 && f.step === 4
-          ? '<span class="cb-mut cb-sm">Clean Up runs for every crawler in combat and resets every mob’s actions.</span>'
-          : '<span class="cb-mut cb-sm">Now: ' + esc(stepName(f.step)) + '</span>') +
-        '</div>';
-      return h;
+        '</button><p class="cb-summary" ' +
+        tid('fight-summary') +
+        '><span class="cb-pill"><b class="cb-n">' +
+        standing +
+        '</b> of <b class="cb-n">' +
+        f.mobs.length +
+        '</b> mobs standing</span><span class="cb-vh">;</span> <span class="cb-pill"><b class="cb-n">' +
+        declaredCount(f) +
+        '</b> declared</span>' +
+        (dying
+          ? '<span class="cb-vh">;</span> <span class="cb-pill cb-pdy"><b class="cb-n">' + dying + '</b> Dying</span>'
+          : '') +
+        '</p></div>';
+      if (f.round === 0) h += '<p class="cb-mut cb-sm">Surprise: each crawler gets one free action.</p>';
+      else if (f.step === 4)
+        h += '<p class="cb-mut cb-sm">Clean Up runs for every crawler in combat and resets every mob’s actions.</p>';
+      return h + '</div>';
     }
-    function tableHtml(f, crawlers) {
+    // The mobs as tiles (spec R2-AC3): standing first, then the down ones, each in letter order
+    function mobsHtml(f, crawlers) {
+      var standing = f.mobs.filter(function (m) {
+        return !m.down;
+      });
+      var down = f.mobs.filter(function (m) {
+        return m.down;
+      });
       var h =
-        '<div class="cb-card"><h3>Mobs · ' +
-        f.mobs.filter(function (m) {
-          return !m.down;
-        }).length +
-        ' standing</h3><table class="cb-table"><thead><tr><th scope="col">Mob</th><th scope="col">Health</th><th scope="col">Evade</th><th scope="col">DR</th><th scope="col">This round</th><th scope="col"><span class="cb-vh">Select</span></th></tr></thead><tbody>';
-      f.mobs.forEach(function (m) {
-        var on = m.letter === ui.sel;
-        h +=
-          '<tr class="cb-mob' +
-          (m.down ? ' down' : '') +
-          (on ? ' on' : '') +
-          '" ' +
-          tid('mob-row') +
-          ' data-letter="' +
-          esc(m.letter) +
-          '" data-band="' +
-          DCCCombat.band(m) +
-          '"><td data-label="Mob"><b class="cb-letter">' +
-          esc(m.letter) +
-          '</b> <span ' +
-          tid('mob-name') +
-          '>' +
-          esc(m.name) +
-          '</span><span class="cb-chips cb-rdebuffs" ' +
-          tid('mob-debuffs') +
-          '>' +
-          m.debuffs
-            .map(function (e) {
-              return (
-                '<span class="cb-chip cb-debuff" ' +
-                tid('mob-debuff') +
-                ' data-id="' +
-                esc(e.id) +
-                '">' +
-                esc(debuffLabel(e)) +
-                '</span>'
-              );
-            })
-            .join('') +
-          '</span></td><td data-label="Health" class="cb-n" ' +
-          tid('mob-health') +
-          '>' +
-          esc(healthText(m)) +
-          '</td><td data-label="Evade" class="cb-n" ' +
-          tid('mob-evade') +
-          '>' +
-          m.evade +
-          '</td><td data-label="DR" class="cb-n" ' +
-          tid('mob-dr') +
-          '>' +
-          m.dr +
-          '</td><td data-label="This round" ' +
-          tid('mob-declared') +
-          '>' +
-          esc(declaredText(m, crawlers)) +
-          '</td><td><button type="button" class="cb-btn cb-sel" data-cb="select" data-letter="' +
-          esc(m.letter) +
-          '" aria-pressed="' +
-          on +
-          '" ' +
-          tid('mob-select') +
-          '>' +
-          (on ? 'Selected' : 'Select') +
-          '<span class="cb-vh"> mob ' +
-          esc(m.letter) +
-          '</span></button></td></tr>';
+        '<div class="cb-region cb-mobs" ' +
+        tid('fight-mobs') +
+        '><h3 class="cb-rh">Mobs <span class="cb-rc cb-n">' +
+        standing.length +
+        ' standing</span></h3><ul class="cb-tiles">';
+      standing.concat(down).forEach(function (m) {
+        h += tileHtml(m, crawlers);
       });
       h +=
-        '</tbody></table><div class="cb-row"><button type="button" class="cb-btn cb-ghost" data-cb="reinforce" aria-expanded="' +
+        '</ul><div class="cb-row"><button type="button" class="cb-btn cb-ghost" data-cb="reinforce" aria-expanded="' +
         ui.reinforce +
         '" ' +
         tid('combat-reinforce') +
         '>+ Reinforcements from the bestiary</button></div>';
-      if (ui.reinforce) h += reinforceHtml();
+      if (ui.reinforce) h += '<div class="cb-card">' + reinforceHtml() + '</div>';
       return h + '</div>';
+    }
+    function tileHtml(m, crawlers) {
+      var on = m.letter === ui.sel;
+      var kind = KIND_NAMES[m.kind] || m.kind;
+      var decl = m.declared.length
+        ? '<ul class="cb-tdecl">' +
+          m.declared
+            .map(function (d) {
+              return '<li>' + esc(declaredText({ declared: [d] }, crawlers)) + '</li>';
+            })
+            .join('') +
+          '</ul>'
+        : '<span class="cb-mut">Nothing declared</span>';
+      return (
+        '<li class="cb-tile' +
+        (m.down ? ' down' : '') +
+        (on ? ' on' : '') +
+        '" ' +
+        tid('mob-row') +
+        ' data-letter="' +
+        esc(m.letter) +
+        '" data-band="' +
+        DCCCombat.band(m) +
+        '"><button type="button" class="cb-tsel" data-cb="select" data-letter="' +
+        esc(m.letter) +
+        '" aria-pressed="' +
+        on +
+        '" ' +
+        tid('mob-select') +
+        '><b class="cb-letter">' +
+        esc(m.letter) +
+        '</b><span class="cb-tname"><span class="cb-tn" ' +
+        tid('mob-name') +
+        '>' +
+        esc(m.name) +
+        '</span><span class="cb-tk">' +
+        esc(kind) +
+        ' · ' +
+        esc(m.sizeName) +
+        '</span></span>' +
+        (on ? '<span class="cb-tsel-on" aria-hidden="true">Selected</span>' : '') +
+        '</button><div class="cb-tbody">' +
+        mobBarHtml(m) +
+        '<p class="cb-thp cb-n" ' +
+        tid('mob-health') +
+        '>' +
+        esc(healthText(m)) +
+        '</p><dl class="cb-tstats"><div><dt>Evade</dt><dd class="cb-n" ' +
+        tid('mob-evade') +
+        '>' +
+        m.evade +
+        '</dd></div><div><dt>DR</dt><dd class="cb-n" ' +
+        tid('mob-dr') +
+        '>' +
+        m.dr +
+        '</dd></div><div><dt>Actions</dt><dd class="cb-n" ' +
+        tid('mob-actions') +
+        '>' +
+        (m.down ? 0 : m.actionsLeft) +
+        ' left</dd></div></dl><span class="cb-chips cb-rdebuffs" ' +
+        tid('mob-debuffs') +
+        '>' +
+        m.debuffs
+          .map(function (e) {
+            return (
+              '<span class="cb-chip cb-debuff" ' +
+              tid('mob-debuff') +
+              ' data-id="' +
+              esc(e.id) +
+              '">' +
+              esc(debuffLabel(e)) +
+              '</span>'
+            );
+          })
+          .join('') +
+        '</span><div class="cb-tdeclw" ' +
+        tid('mob-declared') +
+        '>' +
+        decl +
+        '</div></div></li>'
+      );
     }
     function reinforceHtml() {
       if (lib.state === 'loading') return '<p class="cb-mut" role="status">Loading the library…</p>';
@@ -1278,14 +1369,124 @@ var DCCCombatBoard = (function () {
           c.name + ' takes ' + amount + ' from ' + d.m.letter + ': ' + (r.working || plural(r.slots || 0, 'slot'));
       });
     }
+    // The crawlers, read-only (spec R2-AC4): health, mana, Dying, debuffs and the mob actions aimed at each
+    function targetedOf(f, cid) {
+      var out = [];
+      f.mobs.forEach(function (m) {
+        m.declared.forEach(function (d) {
+          if ((d.targets || []).indexOf(cid) < 0) return;
+          out.push(
+            m.letter +
+              ' ' +
+              (d.name || 'Other') +
+              (d.hit !== null && d.hit !== undefined ? ' · Evade vs ' + d.hit : '') +
+              (d.rolled ? ' · ' + d.rolled.total + ' dmg' : ''),
+          );
+        });
+      });
+      return out;
+    }
+    function crawlersHtml(st) {
+      var f = st.fight;
+      var h =
+        '<div class="cb-region cb-crawlers" ' +
+        tid('fight-crawlers') +
+        '><h3 class="cb-rh">Crawlers <span class="cb-rc cb-n">' +
+        st.crawlers.length +
+        '</span></h3>';
+      if (!st.crawlers.length) return h + '<p class="cb-mut cb-sm">No crawlers in the party.</p></div>';
+      h += '<ul class="cb-crlist">';
+      st.crawlers.forEach(function (c) {
+        var r = c.rec;
+        var s = r.state || {};
+        var d = DCCPlay.derive(r);
+        var dying = isDying(r);
+        var segs = '';
+        for (var i = 0; i < 10; i++) segs += '<span class="' + (i < d.slotsNow ? 'on' : 'off') + '"></span>';
+        var fx = (Array.isArray(s.effects) ? s.effects : []).map(debuffLabel);
+        var aimed = targetedOf(f, r.id);
+        h +=
+          '<li class="cb-cr' +
+          (s.dead ? ' cb-dead' : dying ? ' cb-dying' : '') +
+          (aimed.length ? ' cb-aimed' : '') +
+          '" ' +
+          tid('fight-crawler') +
+          ' data-cid="' +
+          esc(r.id) +
+          '"><div class="cb-crtop"><b class="cb-crname">' +
+          esc(nameOf(r)) +
+          '</b><span class="cb-crpct cb-n">' +
+          d.pct +
+          '%</span><span class="cb-crmana cb-n" ' +
+          tid('fight-crawler-mana') +
+          '>' +
+          s.mana +
+          '/' +
+          d.maxMana +
+          ' mana</span>' +
+          (s.dead || dying
+            ? '<span class="cb-crdy" ' +
+              tid('fight-crawler-dying') +
+              '>' +
+              (s.dead ? 'Dead' : 'Dying ' + esc(s.dying)) +
+              '</span>'
+            : '') +
+          '</div><div class="cb-hb ' +
+          d.band +
+          '" data-band="' +
+          d.band +
+          '" role="img" aria-label="Health ' +
+          d.slotsNow +
+          ' of 10 slots, ' +
+          d.pct +
+          ' percent" ' +
+          tid('fight-crawler-health') +
+          '>' +
+          segs +
+          '</div><p class="cb-crfx"><span class="cb-lab">Debuffs</span> <span ' +
+          tid('fight-crawler-effects') +
+          '>' +
+          (fx.length
+            ? fx
+                .map(function (x) {
+                  return '<span class="cb-chip cb-debuff">' + esc(x) + '</span>';
+                })
+                .join(' ')
+            : '<span class="cb-mut">None</span>') +
+          '</span></p><div class="cb-craim"><span class="cb-lab">Aimed at</span> <div ' +
+          tid('fight-crawler-targeted') +
+          '>' +
+          (aimed.length
+            ? '<ul class="cb-tdecl">' +
+              aimed
+                .map(function (x) {
+                  return '<li>' + esc(x) + '</li>';
+                })
+                .join('') +
+              '</ul>'
+            : '<span class="cb-mut">Not targeted</span>') +
+          '</div></div></li>';
+      });
+      return h + '</ul></div>';
+    }
+    // The fight (spec R2-AC1): the scoreboard, then three regions in this order: mobs, the selected mob's detail,
+    // crawlers. board.css places them from the board's own width (container queries): stacked, two or three columns.
     function fightHtml(st) {
       var f = st.fight;
       var crawlers = crawlersOf(st);
       var m = selected(f);
-      var h = headHtml(f) + bossHtml(st);
-      h += '<div class="cb-cols"><div class="cb-col">' + tableHtml(f, crawlers) + '</div><div class="cb-col">';
-      if (m) h += cardHtml(f, m) + hitHtml(st, m) + declHtml(st, m, crawlers);
-      return h + '</div></div>';
+      var h = headHtml(st) + bossHtml(st);
+      h += '<div class="cb-fight">' + mobsHtml(f, crawlers);
+      if (m)
+        h +=
+          '<div class="cb-region cb-detail" ' +
+          tid('fight-detail') +
+          '>' +
+          cardHtml(f, m) +
+          hitHtml(st, m) +
+          declHtml(st, m, crawlers) +
+          '</div>';
+      return h + crawlersHtml(st) + '</div>';
     }
 
     // ------------------------------------------------------------ render
