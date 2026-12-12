@@ -614,9 +614,10 @@ def t_player_views():
     a = A.new_page()
     watch_ws(a)
     a.goto(f'{S["base"]}/p/{pid}')
-    a.locator('[data-testid="party-row"]').first.wait_for(timeout=15000)
+    # W1-AC8: an assigned member has a crawler, so she gets four tabs and no party-row; the strip stands in
+    a.locator('[data-testid="party-row"], [data-testid="party-strip-item"]').first.wait_for(timeout=15000)
     wait_for(lambda: party_status(a) == 'open', 10, page=a)
-    dana = a.locator(f'[data-testid="party-row"][data-id="{ids["Dana"]}"]')
+    dana = a.locator(f'[data-testid="party-strip-item"][data-id="{ids["Dana"]}"]')  # W1-AC8: strip item, was party-row
     check('H5-AC4 BT8 Ann opens the party and lands on her assigned crawler (Dana row aria-current)',
           wait_for(lambda: dana.count() and dana.first.get_attribute('aria-current') == 'true', 10, page=a),
           dana.first.get_attribute('aria-current') if dana.count() else None)
@@ -632,8 +633,9 @@ def t_player_views():
     T(a, 'tab-status').first.click()
     check('H2-AC7 on her own crawler Ann has the state-changing controls', wait_for(lambda: enabled(T(a, 'open-damage')), 5, page=a))
     # integrator, wave 2: the tracker shows one tab's view at a time (view-<tab>), so the party rows are on the Party tab
-    T(a, 'tab-party').first.click()
-    a.locator(f'[data-testid="party-row"][data-id="{ids["Marcus"]}"]').first.click()
+    # W1-AC8: a claimed player has no Party tab; she switches crawler with the party strip at the top of Fight (W1-AC3)
+    T(a, 'tab-status').first.click()
+    a.locator(f'[data-testid="party-strip-item"][data-id="{ids["Marcus"]}"]').first.click()
     T(a, 'tab-status').first.click()
     a.wait_for_timeout(300)
     live = [t for t in ('open-damage', 'open-heal', 'open-rest', 'ai-plus', 'pop-plus', 'reminder-add') if enabled(T(a, t))]
@@ -669,7 +671,7 @@ def t_remove():
     B = new_ctx(BO, vp=(390, 800))
     bo = B.new_page()
     bo.goto(f'{S["base"]}/p/{pid}')
-    bo.locator('[data-testid="party-row"]').first.wait_for(timeout=15000)
+    bo.locator('[data-testid="party-row"], [data-testid="party-strip-item"]').first.wait_for(timeout=15000)  # W1-AC8
     check('H2-AC6 Bo (added by email, assigned Marcus) opens the party as a player',
           wait_for(lambda: party_status(bo) == 'open', 10, page=bo) and re.search(r'player', txt(T(bo, 'party-role')), re.I),
           (party_status(bo), txt(T(bo, 'party-role'))))
@@ -842,7 +844,7 @@ def t_h5_join():
         log = H5.trace(ctx)
         p = watch_ws(ctx.new_page())
         p.goto(goto)
-        p.locator('[data-testid="party-row"], [data-testid="join-screen"]').first.wait_for(timeout=15000)
+        p.locator('[data-testid="party-row"], [data-testid="party-strip-item"], [data-testid="join-screen"]').first.wait_for(timeout=15000)  # W1-AC8
         wait_for(lambda: party_status(p) == 'open', 10, page=p)
         return ctx, log, p
 

@@ -171,6 +171,13 @@ def tab_names(p):
 
 
 def open_crawler(p, name):
+    if not T(p, 'tab-party').count():
+        # W1-AC8: a claimed player has no Party tab; the party strip at the top of Fight picks the crawler (W1-AC3)
+        tab(p, 'status')
+        s = p.locator('[data-testid="party-strip-item"]').filter(has_text=name).first
+        s.wait_for(timeout=10000)
+        s.click()
+        return
     tab(p, 'party')
     r = p.locator('[data-testid="party-row"]').filter(has_text=name).first
     r.wait_for(timeout=10000)
@@ -200,10 +207,12 @@ def no_code_for(p):
             and T(p, 'crawler-code-fold').count() == 0)
 
 
-def fold_checks(p, who, name, expect_copy=True):
-    """V2-AC4 on the open crawler of a party page: folded at the bottom, opens to the code, Copy equals clipboard."""
+def fold_checks(p, who, name, expect_copy=True, where='status'):
+    """V2-AC4 on the open crawler of a party page: folded at the bottom, opens to the code, Copy equals clipboard.
+    W1-AC8 / W1-AC6: for a claimed player the fold is at the bottom of the Sheet tab (where='edit'), not on Status."""
+    tab(p, where)
     fold = fold_of(p)
-    check(f'V2-AC4 {who}: {name} has a folded crawler-code-fold on the Status tab',
+    check(f'V2-AC4 {who}: {name} has a folded crawler-code-fold on the {"Sheet" if where == "edit" else "Status"} tab',
           fold.count() == 1 and V.shown(fold) and fold.first.evaluate('(e) => e.tagName === "DETAILS"'), fold.count())
     if not fold.count():
         return None
@@ -314,12 +323,16 @@ def t_party_player(b):
     (claim.first if claim.count() else p.locator(f'[data-testid="claim"][data-id="{dana.get_attribute("data-id")}"]').first).click()
     V.wait_for(lambda: 'Dana' in V.txt(T(p, 'party-role')), 10, page=p)
     open_crawler(p, 'Dana')
-    fv = fold_checks(p, 'player', 'Dana (own)')
+    # W1-AC8: the claimed player's fold is on Sheet (tab-edit), and not on Fight (W1-AC6)
+    fv = fold_checks(p, 'player', 'Dana (own)', where='edit')
+    tab(p, 'status')
+    check('V2-AC4 W1-AC6 the claimed player\'s Fight tab has no crawler-code-fold', fold_of(p).count() == 0, fold_of(p).count())
     check('V2-AC3 VT5 a player sees the code (in the fold) for their own crawler (Dana, claimed)', fv and fv['value'].startswith('DCT1.'), fv)
     check('V2-AC4 the player sees the same code as the GM did for Dana', fv and fv['value'] == S.get('dana_code'), None)
     open_crawler(p, 'Marcus')
     check('V2-AC3 a player has no card or fold on a crawler they do not own (Marcus)', no_code_for(p), T(p, 'crawler-code-card').count())
     open_crawler(p, 'Dana')
+    tab(p, 'edit')  # W1-AC8: the player's fold is on Sheet
     check('V2-AC4 player: back on their own crawler the fold starts folded', fold_of(p).count() == 1 and not fold_is_open(p), fold_is_open(p))
     for t in tab_names(p):
         tab(p, t)
