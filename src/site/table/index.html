@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="color-scheme" content="light dark" />
     <meta name="description" content="The private table: your parties, the builder and the GM library." />
-    <title>The table: your parties</title>
+    <title>The table: your games</title>
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="/site.css" />
     <link rel="stylesheet" href="/table/table.css" />
@@ -17,22 +17,48 @@
         <p class="brand" data-testid="brand">Crawler Tools</p>
         <p class="credit" data-testid="credit">Brought to you by Dungeon Crawler Joe</p>
         <span class="chip">Private table</span>
-        <h1>Your parties</h1>
+        <h1>Your games</h1>
         <p class="sub" data-testid="table-who" id="who">Signing you in…</p>
       </div>
     </header>
     <main>
       <div class="tiles">
-        <section class="card" aria-labelledby="parties-h">
-          <h2 id="parties-h">Parties</h2>
+        <section class="card games" aria-labelledby="parties-h">
+          <h2 id="parties-h">Your games</h2>
+          <p class="mut">
+            Pick a game to jump straight in: the DM board for games you run, the play screen for games you play in.
+          </p>
           <div id="parties" data-testid="table-parties" aria-live="polite">
-            <p class="mut">Loading your parties…</p>
+            <p class="mut">Loading your games…</p>
           </div>
           <div class="gos">
             <div id="gm"></div>
-            <a class="go" data-testid="table-join" href="/join/">Join a party</a>
           </div>
           <p id="msg" class="mut" data-testid="table-msg" role="status" aria-live="polite"></p>
+        </section>
+        <section class="card" aria-labelledby="join-h">
+          <h2 id="join-h">Join a new game</h2>
+          <p class="mut">Type the party code your DM reads out.</p>
+          <form id="join-form" class="join-form" data-testid="table-join-form" novalidate>
+            <label for="join-code" class="lbl">Party code</label>
+            <div class="join-row">
+              <input
+                id="join-code"
+                class="code-in"
+                data-testid="table-join-code"
+                type="text"
+                inputmode="text"
+                autocomplete="off"
+                autocapitalize="characters"
+                spellcheck="false"
+                maxlength="20"
+                placeholder="XXXX-XXXX"
+                aria-describedby="join-msg"
+              />
+              <button type="submit" class="go" id="join-go" data-testid="table-join-go">Join</button>
+            </div>
+          </form>
+          <p id="join-msg" class="mut" data-testid="table-join-msg" role="status" aria-live="polite"></p>
         </section>
         <section class="card" aria-labelledby="tools-h">
           <h2 id="tools-h">Tools</h2>
