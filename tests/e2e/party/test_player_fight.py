@@ -452,8 +452,9 @@ def t_ac5():
     acts_before = re.search(r'(\d)\s*action', pips_text(pB), re.I)
     hot_btn = pk.locator('button').filter(has_text=re.compile(r'^\s*hotlist', re.I)).first
     hot_btn.click()
-    wait_for(lambda: T(pB, 'fight-pack-item').filter(has_text='Brass Ladle').count() == 0 or
-             re.search(r'hotlist\s*[2-9]', txt(T(pB, 'fight-hands')), re.I), 8, page=pB)
+    # Lead: wait for the move itself ("Hotlist 2/10" was already true before it: the Whistle and Fire Fingers)
+    wait_for(lambda: T(pB, 'fight-pack-item').filter(has_text='Brass Ladle').count() == 0 and
+             T(pB, 'fight-hot-item').filter(has_text='Brass Ladle').count() == 1, 8, page=pB)
     check('W2-C AC5 "Hotlist" moves the item to the Hotlist row (fight-hot-item Brass Ladle) and out of the pack list',
           T(pB, 'fight-hot-item').filter(has_text='Brass Ladle').count() == 1 and T(pB, 'fight-pack-item').filter(has_text='Brass Ladle').count() == 0,
           (T(pB, 'fight-hot-item').count(), T(pB, 'fight-pack-item').count()))
