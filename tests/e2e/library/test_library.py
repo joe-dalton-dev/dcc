@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Browser tests for the GM library page (SPEC workstream L, slice L2: AC1-AC10; N1, N2, N3, N5, N8).
+"""Browser tests for the GM library page (SPEC workstream L, slice L2: AC1-AC10; N1, N2, N3, N5, N8; workstream Q, Q2).
 
 Usage: python3 tests/e2e/library/test_library.py [dist/library.html]                  (file mode)
        python3 tests/e2e/library/test_library.py --base-url http://localhost:8790/library/  (served mode, SPEC F1-AC7,
@@ -1405,6 +1405,166 @@ def t_hostile(page):
     check('L2-AC9 N4 window.__pwned stays undefined', page.evaluate('window.__pwned === undefined'))
 
 
+# ------------------------------------------------------------------ Q2-AC1 Q2-AC3 monster descriptions (GM only)
+# Written from docs/SPEC.md "Workstream Q" before the page. Invented text only. Readings:
+#   RQ1  the hint "Only you see this. Players never do." is visible in the monster form with the textarea;
+#   RQ2  the 2,000-character cap: the textarea stops at 2,000 (maxlength) or Save is disabled with a reason;
+#   RQ3  "a monster whose code would pass 8 KiB has no code; the page says so": mon-share is not offered (hidden or
+#        disabled) and the form says so in words matching too long / too big / too large / 8 KiB / no share code.
+Q_DESC = 'Rattles when it walks.\nHides in the vents on Floor 2.\n\nWeak to a firm kick.'
+Q_HOSTILE = HOSTILE + '\n' + HOSTILE2
+WS_OK = ('pre-wrap', 'break-spaces')
+TOO_BIG = re.compile(r'too (long|big|large)|8\s*KiB|no share code|can.t be shared|cannot be shared', re.I)
+
+
+def q_desc_el(page):
+    return T(page, 'mon-preview-description')
+
+
+def q_open_monster(page, name):
+    tab(page, 'monsters')
+    row_named(page, 'mon', name).first.click()
+    wait_until(page, lambda: val(T(page, 'mon-name')) == name)
+
+
+def t_description(page):
+    reset(page)
+    tab(page, 'monsters')
+    new_form(page, 'mon')
+    d = T(page, 'mon-description')
+    check('Q2-AC1 the monster form has a description textarea (mon-description)', shown(d)
+          and d.first.evaluate('e => e.tagName') == 'TEXTAREA', d.count())
+    view = ntxt(T(page, 'view-monsters'))
+    check('Q2-AC1 the form has a "Description" section', 'Description' in view, view[:300])
+    check('Q2-AC1 RQ1 the hint says "Only you see this. Players never do."', 'Only you see this. Players never do.' in view, view[:600])
+    fill_monster(page, MOB)
+    check('Q2-AC1 an empty description: no mon-preview-description in the preview', q_desc_el(page).count() == 0,
+          ntxt(q_desc_el(page)))
+    # line breaks kept, live preview
+    fill(d, Q_DESC)
+    wait_until(page, lambda: shown(q_desc_el(page)))
+    raw = txt(q_desc_el(page))
+    check('Q2-AC1 the preview shows the description (mon-preview-description)', shown(q_desc_el(page)) and 'Rattles when it walks.' in raw, raw)
+    check('Q2-AC1 line breaks are kept in the preview', 'Rattles when it walks.\nHides in the vents on Floor 2.' in raw
+          and 'Weak to a firm kick.' in raw, repr(raw))
+    ws = q_desc_el(page).first.evaluate('e => getComputedStyle(e).whiteSpace') if q_desc_el(page).count() else None
+    check('Q2-AC1 the preview description uses white-space: pre-wrap', ws in WS_OK, ws)
+    check('Q2-AC1 the preview description sits inside the preview card', page.locator(
+        '[data-testid="mon-preview"] [data-testid="mon-preview-description"]').count() == 1)
+    fam = q_desc_el(page).first.evaluate('e => getComputedStyle(e).fontFamily') if q_desc_el(page).count() else ''
+    check('Q2-AC3 the description uses the house type (Barlow or Bungee)', 'Barlow' in fam or 'Bungee' in fam, fam)
+    # save, trimmed
+    fill(d, '  ' + Q_DESC + '  \n')
+    row = save(page, 'mon')
+    check('Q2-AC1 Save stores the description trimmed, line breaks kept', row is not None
+          and row['value'].get('description') == Q_DESC, row and row['value'].get('description'))
+    check('Q2-AC1 the stored record passes DCCLibrary.validateMonster', row is not None
+          and page.evaluate('v => DCCLibrary.validateMonster(v).ok', row['value']))
+    # reload and open it again
+    page.reload()
+    wait_ready(page)
+    q_open_monster(page, 'Test Mob')
+    check('Q2-AC1 after a reload the textarea holds the description', val(T(page, 'mon-description')) == Q_DESC,
+          repr(val(T(page, 'mon-description'))))
+    check('Q2-AC1 after a reload the preview shows it with its line breaks',
+          'Rattles when it walks.\nHides in the vents on Floor 2.' in txt(q_desc_el(page)), repr(txt(q_desc_el(page))))
+    # share code carries it (Q1-AC3 on the page)
+    code = share_code(page, 'mon')
+    dec = page.evaluate('c => DCCLibrary.decode(c)', code) if code else {}
+    check('Q2-AC1 Q1-AC3 the share code carries the description', dec.get('ok') and dec['value'].get('description') == Q_DESC, dec)
+    new_form(page, 'mon')
+    check('Q2-AC1 a new form starts with an empty description and no preview description',
+          val(T(page, 'mon-description')) == '' and q_desc_el(page).count() == 0, val(T(page, 'mon-description')))
+    if code:
+        do_import(page, 'mon', code)
+        check('Q2-AC1 importing the code fills the description', val(T(page, 'mon-description')) == Q_DESC,
+              repr(val(T(page, 'mon-description'))))
+    # clearing it removes the preview element and stores ''
+    q_open_monster(page, 'Test Mob')
+    fill(T(page, 'mon-description'), '')
+    check('Q2-AC1 clearing the description removes mon-preview-description', wait_until(page, lambda: q_desc_el(page).count() == 0))
+    fill(T(page, 'mon-description'), '   \n  ')
+    check('Q2-AC1 a description of only spaces shows no mon-preview-description', wait_until(page, lambda: not shown(q_desc_el(page))))
+    r2 = save(page, 'mon')
+    check('Q2-AC1 the cleared description is stored as ""', r2 is not None and r2['value'].get('description') == '',
+          r2 and r2['value'].get('description'))
+    # RQ2 the cap
+    fill(T(page, 'mon-description'), 'd' * 2001)
+    held = val(T(page, 'mon-description')) or ''
+    check('Q2-AC1 RQ2 a description over 2,000 characters cannot be saved (maxlength 2,000, or Save disabled)',
+          len(held) <= 2000 or (disabled(T(page, 'mon-save')) and shown(T(page, 'mon-invalid'))), [len(held), ntxt(T(page, 'mon-invalid'))])
+    fill(T(page, 'mon-description'), 'd' * 2000)
+    check('Q2-AC1 a 2,000-character description can be saved', not disabled(T(page, 'mon-save')), ntxt(T(page, 'mon-invalid')))
+    # RQ3 too big for a share code
+    fill(T(page, 'mon-description'), '€' * 2000)
+    big = save(page, 'mon')
+    check('Q2-AC1 a monster with 2,000 three-byte characters saves (the record is valid)', big is not None
+          and len((big['value'].get('description') or '')) == 2000)
+    too = page.evaluate("v => DCCLibrary.encode('monster', v)", big['value']) if big else 'x'
+    check('Q2-AC1 (sanity) its share code would pass 8 KiB: encode gives no code', too is None, (too or '')[:20])
+    no_btn = not shown(T(page, 'mon-share')) or disabled(T(page, 'mon-share'))
+    msg = ntxt(T(page, 'view-monsters'))
+    check('Q2-AC1 RQ3 a monster too big for a share code has no share button', no_btn, shown(T(page, 'mon-share')))
+    check('Q2-AC1 RQ3 the page says it is too big to share', bool(TOO_BIG.search(msg)), msg[-400:])
+    # N1: a long unbroken word does not scroll the page sideways
+    fill(T(page, 'mon-description'), 'Brass' * 60 + '\nshort line')
+    check('Q2-AC3 N1 a long unbroken description line causes no sideways scroll', no_hscroll(page),
+          page.evaluate('() => document.documentElement.scrollWidth'))
+
+
+def t_description_hostile(page):
+    reset(page)
+    tab(page, 'monsters')
+    new_form(page, 'mon')
+    fill_monster(page, {**MOB, 'name': 'Brass Drone'})
+    fill(T(page, 'mon-description'), Q_HOSTILE)
+    raw = txt(q_desc_el(page))
+    check('Q2-AC3 N4 a description with markup shows in the preview as text', HOSTILE in raw and HOSTILE2 in raw, raw)
+    check('Q2-AC3 N4 its line break is kept', HOSTILE + '\n' + HOSTILE2 in raw, repr(raw))
+    check('Q2-AC3 N4 nothing injected by the description preview', injected(page) == 0, injected(page))
+    m = save(page, 'mon')
+    check('Q2-AC3 the hostile description is stored as typed', m is not None and m['value'].get('description') == Q_HOSTILE,
+          m and m['value'].get('description'))
+    page.reload()
+    wait_ready(page)
+    q_open_monster(page, 'Brass Drone')
+    check('Q2-AC3 N4 after a reload the description still shows as text and injects nothing',
+          HOSTILE in txt(q_desc_el(page)) and injected(page) == 0 and page.evaluate('window.__pwned === undefined'),
+          [txt(q_desc_el(page)), injected(page)])
+
+
+def t_description_look(browser, vp):
+    """Q2-AC3: the form with a description, in light and dark: 44 px, labelled, axe clean, no sideways scroll."""
+    for scheme in ('light', 'dark'):
+        ctx, p = new_page(browser, vp, None, f'q-{scheme}', scheme=scheme)
+        try:
+            p.goto(URL)
+            wait_ready(p)
+            tab(p, 'monsters')
+            new_form(p, 'mon')
+            fill_monster(p, MOB)
+            fill(T(p, 'mon-description'), Q_DESC)
+            wait_until(p, lambda: shown(T(p, 'mon-preview-description')))
+            o = p.evaluate(A11Y_JS)
+            small = [x for x in o['small'] if x.startswith('mon-description')]
+            check(f'Q2-AC3 N2 the description textarea is at least 44 px ({scheme})', not small and shown(T(p, 'mon-description')), small)
+            check(f'Q2-AC3 N2 the description textarea is labelled ({scheme})', 'mon-description' not in o['unlabeled'], o['unlabeled'])
+            lab = T(p, 'mon-description').first.evaluate("""e => (e.labels && [...e.labels].map(l => l.textContent).join(' '))
+                || e.getAttribute('aria-label') || ''""")
+            check(f'Q2-AC3 the textarea\'s label names it Description ({scheme})', 'Description' in (lab or ''), lab)
+            check(f'Q2-AC3 N1 no sideways scroll with a description ({scheme})', no_hscroll(p))
+            p.screenshot(path=f'{SHOTS}/monster-description-{vp[0]}-{scheme}.png', full_page=True)
+            if AXE:
+                inject_axe(p, AXE)
+                v = p.evaluate("""async () => { const r = await axe.run(document, {resultTypes: ['violations']});
+                    return r.violations.filter(x => x.impact === 'serious' || x.impact === 'critical')
+                      .map(x => `${x.id} (${x.impact}) x${x.nodes.length}: ${x.nodes.slice(0, 3).map(n => n.target.join(' ')).join(' | ')}`); }""")
+                check(f'Q2-AC3 N2 axe: the monster form with a description ({scheme}) has no serious or critical violations', not v,
+                      '; '.join(v)[:700])
+        finally:
+            ctx.close()
+
+
 # ------------------------------------------------------------------ N1 N2 N3: look, a11y, axe
 A11Y_JS = """() => { const out = {small: [], unlabeled: []};
   const vis = e => { const r = e.getBoundingClientRect(); const s = getComputedStyle(e);
@@ -1584,6 +1744,8 @@ def main():
                 section('L2-AC8', t_local_store, page)
                 section('L2-AC9', t_hostile, page)
                 section('N2', t_a11y, page)
+                section('Q2-AC1', t_description, page)
+                section('Q2-AC3', t_description_hostile, page)
                 hosts = sorted({re.sub(r'^\w+://([^/]+).*$', r'\1', u) for u in outside})
                 if SERVED:
                     check('N7 F1-AC4 the served page requests nothing from another origin', not hosts, hosts)
@@ -1596,6 +1758,7 @@ def main():
                 if SERVED:
                     section('L2-AC8 api', t_api_store, browser, vp)
                 section('N1', t_themes, browser, vp)
+                section('Q2-AC3 look', t_description_look, browser, vp)
             browser.close()
         VW = ''
         if ready:

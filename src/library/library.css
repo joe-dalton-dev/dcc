@@ -805,3 +805,8 @@ textarea.code {
     transition: none !important;
   }
 }
+/* Q2-AC1: the GM's monster description keeps its line breaks */
+.desc {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

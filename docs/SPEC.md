@@ -1692,3 +1692,27 @@ The GM chose a short party code (decision card, 11 Dec 2026: "Add a short party 
 - AC2. Join screen at `/join/` on both sites (`join-code-input`, `join-code-go`, `join-code-msg`): one field, placeholder `XXXX-XXXX`, auto-formats as typed, 44 px; on success goes to `/p/<id>` (the existing join screen there lets the player claim a crawler or paste a DCC5/DCT1 code). Errors: not found ("No party has that code. Check it with your DM."), rate ("Too many tries. Wait a bit and try again."). On the table the page is behind Access like every page.
 - AC3. Links to `/join/`: the demo home ("Join a party" next to Open the tracker) and the table home (next to New party). The tracker's start card mentions the code.
 - AC4. Style and checks as V4: Bungee/Barlow, black/gold/red, light and dark, 44 px, axe clean at 390 and 1200, zero CSP violations, markup only through `DCCDom`.
+
+## Workstream Q: Monster descriptions for the DM (GM, 12 Dec 2026)
+
+The GM asked (12 Dec 2026): "the mob library needs to have a description of monsters which can be read by the DM." A monster gets a free-text description that the GM writes and reads. It is GM-only: players never see it. Nothing from the books ships: no sample monsters, no example descriptions taken from any book; tests use invented text.
+
+### Decisions (lead, under the GM's standing authority; the GM may overrule)
+
+- **Field:** monster record key `description`, optional, plain text, trimmed, at most 2,000 characters (`LIMITS.description`), default `''`. No schema version bump: records without it stay valid, and D1 keeps monsters as JSON in `data`, so no migration.
+- **Who sees it:** the GM only. It shows on the library page (editor and preview card) and on the DM's combat board (the selected mob's card). `DCCCombat.playerView` never carries it, so it never reaches a player's screen or frame.
+- **Share codes carry it** (a code goes from GM to GM). A monster whose code would pass 8 KiB has no code; the page says so instead of a broken button.
+- **Line breaks are kept** and shown (CSS `white-space: pre-wrap`); text with markup shows as text.
+
+### Q1. Data
+
+- AC1. `validateMonster` accepts a monster without `description` (value gets `description: ''`), with one of up to 2,000 characters (kept, trimmed), and refuses 2,001 characters (`description`, `length`) and a non-string (`description`, `type`). Markup is kept exactly as typed.
+- AC2. `atFloor(monster, floor).description` is the record's description (`''` when absent or not a string).
+- AC3. A share code round-trips the description.
+- AC4. `DCCCombat.newMob` copies the description onto the mob (GM state); `DCCCombat.playerView` output has no `description` key at any level and no description text.
+
+### Q2. Screens
+
+- AC1. Library monster form: a "Description" section with textarea `mon-description` (hint: "Only you see this. Players never do."), and the preview card shows it as `mon-preview-description` when not empty, line breaks kept.
+- AC2. Combat board: the selected mob's card (`mob-card`) shows the description as `mob-description` when not empty. The player's mob strip shows nothing new.
+- AC3. Hostile input: a description with `<img src=x onerror=…>` shows as text on both screens. Style as the rest (Bungee/Barlow, black/gold/red, light and dark, 44 px, axe clean at 390 and 1200 px, zero CSP violations, markup only through `DCCDom` or escaped).

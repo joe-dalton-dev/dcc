@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Browser tests for the combat board and the player's mob strip (SPEC workstream M, slice M3: AC1-AC8; N1, N2, N3, N8).
+"""Browser tests for the combat board and the player's mob strip (SPEC workstream M, slice M3: AC1-AC8; N1, N2, N3, N8;
+workstream Q, Q2-AC2 and Q2-AC3).
 
 Usage: python3 tests/e2e/combat/test_combat.py [dist/tracker.html]                    (file mode, this-device)
        python3 tests/e2e/combat/test_combat.py --base-url http://127.0.0.1:8790/tracker/  (served mode, this-device,
@@ -1567,6 +1568,146 @@ def t_party(pw, server):
     close_board(pA)
 
 
+# ------------------------------------------------------------------ Q2-AC2 Q2-AC3 monster descriptions on the board (GM only)
+# Written from docs/SPEC.md "Workstream Q" before the board shows them. Invented text only. The described monsters
+# are seeded in their own library (Q_SEED), so the M3/M4 sections above keep their seed. The description is added
+# to the validated record (the validator before Q refuses the key; after Q it is the same record). Readings:
+#   RQ4  `mob-description` sits inside `mob-card` and shows only for the selected mob (one on the board at a time);
+#   RQ5  the marker word "Zentrovar" and the description lines never reach the player's page: not in its text, not in
+#        any attribute, not in its HTML and not in any WebSocket frame it receives (party mode).
+Q_MARK = 'Zentrovar'
+Q_DESC = f'{Q_MARK} rattles when it walks.\nHides in the vents on Floor 2.\n\nWeak to a firm kick.'
+Q_HOSTILE_DESC = f'{Q_MARK} moth.\n{HOSTILE}'
+Q_LINES = (Q_MARK, 'rattles when it walks', 'Hides in the vents', 'Weak to a firm kick', 'onerror')
+Q_DRONE = monster('Brass Drone', kind='mob', size=3, level=2, slots=4, each=1, dr=(0, False), surprise=(0, False),
+                  evade=(9, False), attacks=[attack('Zap', 5, '1d4', 'Shock')], resist=(), vuln=(), immune=())
+Q_MOTH = monster('Rust Moth', kind='mob', size=2, level=1, slots=2, each=1, dr=(0, False), surprise=(0, False),
+                 evade=(8, False), attacks=[attack('Flutter', 3, '1d4', 'Slashing')], resist=(), vuln=(), immune=())
+Q_LAMP = monster('Cog Lamp', kind='mob', size=2, level=1, slots=2, each=1, dr=(0, False), surprise=(0, False),
+                 evade=(8, False), attacks=[attack('Flash', 3, '1d4', 'Fire')], resist=(), vuln=(), immune=())
+Q_ID = {'drone': rid('m_', 60), 'moth': rid('m_', 61), 'lamp': rid('m_', 62), 'enc': rid('e_', 63)}
+
+
+def q_described(value, text):
+    v = validated('monsters', value)
+    v['description'] = text
+    return v
+
+
+def q_seed():
+    mons = [(Q_ID['drone'], q_described(Q_DRONE, Q_DESC)), (Q_ID['moth'], q_described(Q_MOTH, Q_HOSTILE_DESC)),
+            (Q_ID['lamp'], validated('monsters', Q_LAMP))]
+    encs = [(Q_ID['enc'], validated('encounters', encounter('Vent Patrol', [(Q_ID['drone'], 1), (Q_ID['moth'], 1), (Q_ID['lamp'], 1)])))]
+    return {'dcc.lib.monsters': json.dumps(rows_of(mons, 30)), 'dcc.lib.encounters': json.dumps(rows_of(encs, 40))}
+
+
+Q_SEED = q_seed()
+
+
+def q_seed_library(page):
+    page.evaluate("""(seed) => { for (const k of Object.keys(localStorage)) if (k.startsWith('dcc.lib.')) localStorage.removeItem(k);
+        for (const [k, v] of Object.entries(seed)) localStorage.setItem(k, v); }""", Q_SEED)
+
+
+def q_fresh(page):
+    reset(page)
+    import_codes(page, [CODES['1'], CODES['2']])
+    q_seed_library(page)
+    page.reload()
+    wait_app(page)
+    wait_until(page, lambda: len(recs(page)) == 2, 5000)
+
+
+def q_desc(page):
+    return T(page, 'mob-card').locator('[data-testid="mob-description"]')
+
+
+def q_page_has(p, needles=Q_LINES):
+    """RQ5: description text in a page's text, attribute values or HTML."""
+    text = p.evaluate('() => document.body.innerText')
+    html = p.evaluate('() => document.documentElement.outerHTML')
+    attrs = p.evaluate("() => [...document.querySelectorAll('*')].flatMap(e => [...e.attributes].map(a => a.value)).join('\\n')")
+    return [f'{where}: {n}' for n in needles for where, hay in (('text', text), ('attr', attrs), ('html', html)) if n in hay]
+
+
+def q_frame_leaks(frames):
+    """RQ5: frames whose text holds a description line, or whose fight (any `fight` value) has a `description` key.
+    Crawler records may carry item descriptions, so the key is looked for under `fight` only."""
+    out = []
+
+    def keys_under(v, inside):
+        if isinstance(v, dict):
+            for k, x in v.items():
+                if inside and k == 'description':
+                    return True
+                if keys_under(x, inside or k == 'fight'):
+                    return True
+        elif isinstance(v, list):
+            return any(keys_under(x, inside) for x in v)
+        return False
+    for f in frames:
+        hit = any(n in f for n in Q_LINES)
+        if not hit:
+            try:
+                hit = keys_under(json.loads(f), False)
+            except ValueError:
+                pass
+        if hit:
+            out.append(f[:160])
+    return out
+
+
+def q_start(page):
+    open_board(page)
+    if not wait_until(page, lambda: shown(T(page, 'combat-start-btn')) and Q_ID['enc'] in [v for v, _ in options(T(page, 'combat-encounter'))],
+                      5000):
+        return False  # the board did not take the described monsters (before Q: the validator refuses `description`)
+    try:
+        return start_fight(page, encounter=Q_ID['enc']) and mob_row(page, 'C').count() == 1
+    except Exception:  # noqa: BLE001  e.g. Start fight stays disabled for monsters the board cannot use
+        return False
+
+
+def t_q_board(page):
+    q_fresh(page)
+    if not check('Q2-AC2 a fight starts from the encounter with described monsters (A Brass Drone, B Rust Moth, C Cog Lamp)',
+                 q_start(page), [ntxt(T(page, 'combat-error')), ntxt(board(page))[:300]]):
+        return
+    select_mob(page, 'A')
+    raw = txt(q_desc(page))
+    check('Q2-AC2 the selected mob\'s card shows its description (mob-card mob-description)', shown(q_desc(page))
+          and f'{Q_MARK} rattles when it walks.' in raw, raw)
+    check('Q2-AC2 line breaks are kept on the card', f'{Q_MARK} rattles when it walks.\nHides in the vents on Floor 2.' in raw
+          and 'Weak to a firm kick.' in raw, repr(raw))
+    ws = q_desc(page).first.evaluate('e => getComputedStyle(e).whiteSpace') if q_desc(page).count() else None
+    check('Q2-AC2 the card description uses white-space: pre-wrap', ws in ('pre-wrap', 'break-spaces'), ws)
+    fam = q_desc(page).first.evaluate('e => getComputedStyle(e).fontFamily') if q_desc(page).count() else ''
+    check('Q2-AC3 the card description uses the house type (Barlow or Bungee)', 'Barlow' in fam or 'Bungee' in fam, fam)
+    check('Q2-AC2 RQ4 one description on the board: the selected mob\'s', T(page, 'mob-description').count() == 1,
+          T(page, 'mob-description').count())
+    check('Q2-AC2 the mob rows do not repeat the description', all(Q_MARK not in ntxt(mob_row(page, x)) for x in 'ABC'),
+          [ntxt(mob_row(page, x))[:120] for x in 'ABC'])
+    select_mob(page, 'B')
+    raw = txt(q_desc(page))
+    check('Q2-AC3 N4 a description with markup shows on the card as text', HOSTILE in raw and f'{Q_MARK} moth.' in raw, raw)
+    check('Q2-AC3 N4 nothing injected by the card description', injected(page) == 0 and page.evaluate('window.__pwned === undefined'),
+          injected(page))
+    check('Q2-AC2 switching mobs shows the new mob\'s description, not the old one', 'rattles when it walks' not in raw, raw)
+    select_mob(page, 'C')
+    check('Q2-AC2 a mob with no description has no mob-description', q_desc(page).count() == 0 and T(page, 'mob-description').count() == 0,
+          ntxt(q_desc(page)))
+    # reinforcements from a described monster carry it too
+    T(page, 'combat-reinforce').first.click()
+    choose(T(page, 'combat-monster'), Q_ID['drone'])
+    fill(T(page, 'combat-count'), 1)
+    T(page, 'combat-reinforce-btn').first.click()
+    if wait_until(page, lambda: mob_row(page, 'D').count() == 1, TIMEOUT):
+        select_mob(page, 'D')
+        check('Q2-AC2 a reinforcement from a described monster shows the description', 'rattles when it walks' in txt(q_desc(page)),
+              txt(q_desc(page)))
+    else:
+        check('Q2-AC2 a reinforcement (D) joins the fight', False, ntxt(board(page))[:300])
+    check('Q2-AC3 N1 the board with a description has no sideways scroll', no_hscroll(page))
 # ------------------------------------------------------------------ R2 the combat board at a glance (GM, 12 Dec 2026)
 # SPEC Workstream R, R2-AC1..AC5, this-device (readings RR1-RR9 in the docstring). Fight: Test Ambush (A Test Mob,
 # 1 action, 3 slots, Evade 11, DR 1, Claw "Evade vs 5"; B Brass Drone, Elite, 2 actions with 2 crawlers, 2 slots).
@@ -1847,6 +1988,96 @@ def t_r2(page):
     close_board(page)
 
 
+def t_q_look(browser, vp):
+    """Q2-AC3: the board with a mob's description shown, light and dark: axe clean, no sideways scroll."""
+    if not AXE:
+        return
+    for scheme in ('light', 'dark'):
+        ctx = new_ctx(browser, vp, scheme, tag=f'q-axe-{scheme}')
+        try:
+            p = ctx.new_page()
+            p.goto(URL)
+            wait_app(p)
+            q_fresh(p)
+            if not check(f'Q2-AC3 a described fight starts ({scheme})', q_start(p)):
+                continue
+            select_mob(p, 'A')
+            wait_until(p, lambda: shown(q_desc(p)), 3000)
+            v = run_axe(p)
+            check(f'Q2-AC3 N2 axe: the board with a mob description ({scheme}) has no serious or critical violations', not v and shown(q_desc(p)),
+                  '; '.join(v)[:700] or 'no mob-description shown')
+            check(f'Q2-AC3 N1 the board with a mob description ({scheme}) has no sideways scroll', no_hscroll(p))
+            p.screenshot(path=f'{SHOTS}/board-description-{vp[0]}-{scheme}.png', full_page=True)
+        finally:
+            ctx.close()
+
+
+def t_q_party(pw, server):
+    """Q2-AC2 party mode: the GM's board shows the description; the player's page and frames never carry it (RQ5)."""
+    base = server.base
+    browser = S['browser']
+    GM = new_ctx(browser, (1200, 900), tag='q-gm')
+    PL = new_ctx(browser, (390, 800), tag='q-player')
+    frames = []
+    try:
+        pA = GM.new_page()
+        pA.goto(base + '/tracker/')
+        T(pA, 'party-start').first.wait_for(timeout=15000)
+        T(pA, 'party-start').first.click()
+        pA.wait_for_url(re.compile(r'/p/[0-9a-f]{64}'), timeout=15000)
+        T(pA, 'party-links').first.wait_for(timeout=15000)
+        inv = invite_of(pA)
+        if not check('Q2-AC2 party: the GM starts a live party and has the invite link', inv, pA.url):
+            return
+        q_seed_library(pA)
+        pA.reload()
+        pA.locator('[data-testid="party-row"]').first.wait_for(timeout=15000)
+        pB = PL.new_page()
+        pB.on('websocket', lambda ws: ws.on('framereceived', lambda f: frames.append(f if isinstance(f, str) else repr(f))))
+        pB.goto(inv)
+        pB.locator('[data-testid="party-row"]').first.wait_for(timeout=15000)
+        r = pB.locator('[data-testid="party-row"]').filter(has_text='Crawler Dana')
+        btn = r.locator('[data-testid="claim"]')
+        if btn.count():
+            btn.first.click()
+            wait_until(pB, lambda: T(pB, 'claim').count() == 0, 10000)
+        party_synced(pA, pB)
+        if not check('Q2-AC2 party: the GM starts a fight with described monsters', q_start(pA),
+                     [ntxt(T(pA, 'combat-error')), ntxt(board(pA))[:300]]):
+            return
+        select_mob(pA, 'A')
+        check('Q2-AC2 party: the GM\'s card shows the description', f'{Q_MARK} rattles when it walks.' in txt(q_desc(pA)), txt(q_desc(pA)))
+        wait_until(pB, lambda: shown(T(pB, 'mob-strip')) and strip_mob(pB, 'C').count() == 1, 10000)
+        check('Q2-AC2 party: the player sees the mob strip (Brass Drone, Rust Moth, Cog Lamp)', shown(T(pB, 'mob-strip'))
+              and 'Brass Drone' in ntxt(strip_mob(pB, 'A')) and 'Rust Moth' in ntxt(strip_mob(pB, 'B')), ntxt(T(pB, 'mob-strip')))
+        party_synced(pA, pB)
+        found = q_page_has(pB)
+        check('Q2-AC2 RQ5 the player\'s page shows no description text (text, attributes, HTML)', not found, found)
+        check('Q2-AC2 the player\'s page has no mob-description element', T(pB, 'mob-description').count() == 0)
+        check('Q2-AC2 the player\'s mob strip shows nothing new (no description in it)',
+              all(n not in ntxt(T(pB, 'mob-strip')) for n in Q_LINES), ntxt(T(pB, 'mob-strip')))
+        check('Q2-AC2 RQ5 frames reached the player (sanity)', len(frames) > 0, len(frames))
+        leaked = q_frame_leaks(frames)
+        check('Q2-AC2 RQ5 no WebSocket frame to the player carries a fight description key or its text', not leaked, leaked[:3])
+        # a reinforcement during the fight: still nothing on the player's side
+        T(pA, 'combat-reinforce').first.click()
+        choose(T(pA, 'combat-monster'), Q_ID['moth'])
+        fill(T(pA, 'combat-count'), 1)
+        T(pA, 'combat-reinforce-btn').first.click()
+        wait_until(pB, lambda: strip_mob(pB, 'D').count() == 1, 10000)
+        party_synced(pA, pB)
+        found = q_page_has(pB)
+        leaked = q_frame_leaks(frames)
+        check('Q2-AC2 RQ5 after a reinforcement the player still gets no description (page and frames)', not found and not leaked,
+              [found, leaked[:3]])
+        check('Q2-AC3 N4 nothing injected on either page', injected(pA) == 0 and injected(pB) == 0, [injected(pA), injected(pB)])
+        end_fight(pA)
+        close_board(pA)
+    finally:
+        GM.close()
+        PL.close()
+
+
 # ------------------------------------------------------------------ main
 def local_sections(browser, vp):
     global VW
@@ -1871,6 +2102,7 @@ def local_sections(browser, vp):
     section('M4-AC3', t_debuffs, page)
     section('M4-AC4', t_boss, page)
     section('M4-AC5', t_pending, page)
+    section('Q2-AC2', t_q_board, page)
     if vp[0] == 1200:
         section('R2', t_r2, page)
         page.set_viewport_size({'width': vp[0], 'height': vp[1]})
@@ -1880,6 +2112,7 @@ def local_sections(browser, vp):
         wait_app(page)
     ctx.close()
     section('M3-AC6 axe', t_themes, browser, vp)
+    section('Q2-AC3 axe', t_q_look, browser, vp)
     if SERVED and vp[0] == 1200:
         section('M3-AC1 api', t_api_store, browser, vp)
     return True
@@ -1917,6 +2150,7 @@ def main():
             VW = ''
             if ok and PARTY:
                 section('M3-AC5 M3-AC7 party', t_party, pw, server)
+                section('Q2-AC2 party', t_q_party, pw, server)
             browser.close()
         check('M3 N8 zero console errors across the run', not ERRORS, '\n'.join(ERRORS[:20]))
         if SERVED:

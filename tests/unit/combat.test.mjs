@@ -1259,3 +1259,58 @@ test('M1-AC4 applied keeps at most 200 log ids, oldest dropped', () => {
   assert.deepEqual(st.fight.applied, ids.slice(-200));
   assert.equal(mobOf(st, 'A').slotsLost, 0, 'immune: no slots');
 });
+
+// ================================================================ Workstream Q, Q1-AC4: descriptions stay with the GM
+// Written from docs/SPEC.md "Workstream Q" before the code. Invented text; a marker word makes a leak easy to find.
+const Q_DESC = 'Zentrovar marker: rattles when it walks.\nHides in the vents.';
+const Q_MARK = 'Zentrovar';
+const described = (m, d = Q_DESC) => ({ ...clone(m), description: d });
+
+test('Q1-AC4 newMob copies the monster description onto the mob (GM state), at any Floor and index', () => {
+  for (const floor of [1, 3]) {
+    const m = valid(described(TEST_MOB));
+    const before = clone(m);
+    const mob = C().newMob(m, floor, 2, 4);
+    assert.equal(mob.description, Q_DESC, `Floor ${floor}`);
+    assert.equal(mob.description, L.atFloor(m, floor).description);
+    assert.deepEqual(m, before, 'newMob never changes the monster');
+  }
+  assert.equal(C().newMob(valid(TEST_MOB), 1, 0, 4).description, '', 'no description: ""');
+});
+
+test('Q1-AC4 fightStart and mobAdd mobs carry the description in the fight state', () => {
+  let st = start(party(), {
+    entries: [
+      { monster: described(TEST_MOB), count: 2 },
+      { monster: clone(BRASS_DRONE), count: 1 },
+    ],
+  });
+  assert.deepEqual(
+    st.fight.mobs.map((m) => m.description),
+    [Q_DESC, Q_DESC, ''],
+  );
+  st = apply(st, fop('mobAdd', { monster: described(COG_HOUND, 'Loud.\nVery loud.'), count: 1 })).state;
+  assert.equal(mobOf(st, 'D').description, 'Loud.\nVery loud.');
+});
+
+test('Q1-AC4 playerView has no description key at any level and no description text', () => {
+  let st = start(party(), {
+    entries: [
+      { monster: described(TEST_MOB), count: 2 },
+      { monster: described(COG_HOUND, `${Q_MARK} boss lore <img src=x onerror=alert(1)>`), count: 1 },
+    ],
+  });
+  st = apply(st, fop('mobDeclare', { letter: 'A', attack: 0, targets: [DANA], note: '' })).state;
+  st = apply(st, fop('mobDamage', { letter: 'B', amount: 999, [DT]: '' })).state;
+  assert.ok(st.fight.mobs.every((m) => typeof m.description === 'string' && m.description.includes(Q_MARK)));
+  const v = C().playerView(deepFreeze(clone(st.fight)));
+  assert.ok(v && Array.isArray(v.mobs) && v.mobs.length === 3);
+  const keys = [];
+  walkKeys(v, (k, at) => {
+    if (k === 'description') keys.push(at);
+  });
+  assert.deepEqual(keys, [], 'no description key in the player view');
+  const text = JSON.stringify(v);
+  for (const s of [Q_MARK, 'rattles when it walks', 'Hides in the vents', 'boss lore', 'onerror'])
+    assert.ok(!text.includes(s), `"${s}" leaked into the player view`);
+});
