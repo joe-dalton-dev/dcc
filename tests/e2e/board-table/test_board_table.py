@@ -69,7 +69,8 @@ STRANGER = 'stranger@example.test'
 DEE = 'dee@example.test'     # H5: added by email, no crawler: the join screen, claims Sam
 EVE = 'eve@example.test'     # H5: joins by the invite link, imports a DCT1. code
 FAY = 'fay@example.test'     # H5: added by email and assigned Marcus before she ever opens the party
-EMAILS = [GM, ANN, BO, CY, STRANGER, DEE, EVE, FAY]
+GUS = 'gus@example.test'     # T2: added by email to the H5 party, no crawler; opens ?crawler=mine, then claims Dana
+EMAILS = [GM, ANN, BO, CY, STRANGER, DEE, EVE, FAY, GUS]
 
 passed, failed, ERRORS, CSP_VIOLATIONS, OUTSIDE = [], [], [], [], []
 METRICS = {}
@@ -625,6 +626,20 @@ def t_player_views():
     metas = a.evaluate('''() => [...document.querySelectorAll('meta[name="dcc-library"]')].map((m) => m.content)''')
     check('INT-3 the table tracker page carries <meta name="dcc-library" content="api"> once', metas == ['api'], metas)
     check('H5-AC4 no claim buttons for a player who has a crawler', T(a, 'claim').count() == 0)
+    # T2-AC4: the plain /p/<id> above still lands on her crawler; T2-AC2: ?crawler=mine opens her crawler's Status tab
+    ctx_mine = A.new_page()
+    watch_ws(ctx_mine)
+    ctx_mine.goto(f'{S["base"]}/p/{pid}?crawler=mine')
+    # lead: the Status tab has no party list, so wait for the tabs, not a party-row
+    T(ctx_mine, 'tab-status').first.wait_for(timeout=15000)
+    check('T2-AC2 /p/<id>?crawler=mine as a player with a crawler opens her crawler\'s Status tab (tab-status aria-selected)',
+          wait_for(lambda: T(ctx_mine, 'tab-status').count() > 0 and T(ctx_mine, 'tab-status').first.get_attribute('aria-selected') == 'true', 10, page=ctx_mine),
+          T(ctx_mine, 'tab-status').first.get_attribute('aria-selected') if T(ctx_mine, 'tab-status').count() else None)
+    check('T2-AC2 ... and the sheet shows Dana (party-role names Dana)',
+          wait_for(lambda: 'Dana' in txt(T(ctx_mine, 'party-role')), 10, page=ctx_mine),
+          txt(T(ctx_mine, 'party-role')))
+    check('T2-AC2 ... with no join screen', not H5.on_join_screen(ctx_mine))
+    ctx_mine.close()
     page_text = a.content() + json.dumps(a.frames_in)
     check('H2-AC7 the player\'s page and frames carry no other member\'s email', all(e not in page_text for e in (GM, BO, CY)),
           [e for e in (GM, BO, CY) if e in page_text])
@@ -825,7 +840,7 @@ def t_h5_join():
     pid, secret = made[1]['partyId'], made[1]['inviteSecret']
     S['h5_secrets'] = [secret]
     url = f'{base}/p/{pid}#join={secret}'
-    for email in (DEE, FAY):
+    for email in (DEE, FAY, GUS):
         r = api_status(h, 'POST', f'/api/parties/{pid}/members', json.dumps({'email': email}))
         check(f'H5 setup: the GM adds {email} by email', r[0] in (200, 201), r)
     h.close()
@@ -932,10 +947,30 @@ def t_h5_join():
               ok and shown(T(x, 'signed-out')) and not H5.on_join_screen(x), det)
         check('H5-AC3 ... the stranger did not become a member', api_status(x, 'GET', f'/api/parties/{pid}/me')[0] == 404)
 
+    def gus_mine():
+        # T2-AC3: ?crawler=mine with no crawler yet shows the join screen; after claiming, the Status tab opens
+        G2, lg, g = member(GUS, f'{base}/p/{pid}?crawler=mine')
+        try:
+            check('T2-AC3 /p/<id>?crawler=mine as a player with no crawler shows the normal join screen (no error)',
+                  wait_for(lambda: H5.on_join_screen(g), 10, page=g), H5.on_join_screen(g))
+            if not H5.on_join_screen(g):
+                raise RuntimeError('no join screen')
+            ids_now = H5.claim_ids(g)
+            check('T2-AC3 ... with a claim button for Dana', ids['Dana'] in ids_now, ids_now)
+            g.locator(f'[data-testid="join-screen"] [data-id="{ids["Dana"]}"]').first.click(timeout=5000)
+            check('T2-AC3 after claiming, the join screen goes away and party-role names Dana',
+                  wait_for(lambda: not H5.on_join_screen(g) and 'Dana' in txt(T(g, 'party-role')), 10, page=g), txt(T(g, 'party-role')))
+            check('T2-AC3 ... and the page opens her crawler\'s Status tab (tab-status aria-selected)',
+                  wait_for(lambda: T(g, 'tab-status').count() > 0 and T(g, 'tab-status').first.get_attribute('aria-selected') == 'true', 10, page=g),
+                  T(g, 'tab-status').first.get_attribute('aria-selected') if T(g, 'tab-status').count() else None)
+        finally:
+            G2.close()
+
     section('H5-AC4 assigned member (table)', fay_lands)
     section('H5-AC1 claim (table)', dee_claims)
     section('H5-AC2 import DCT1. (table)', eve_imports)
     section('H5-AC3 wrong secret (table)', wrong_secret)
+    section('T2-AC3 ?crawler=mine without a crawler (table)', gus_mine)
 
     # AC3 J7: no secret in paths, queries, Referers, console, history URLs or storage (the table keeps none)
     for tag, log, pages, _ in seen:

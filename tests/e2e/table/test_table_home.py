@@ -19,6 +19,8 @@ this page):
      in the page or not visible.
   R4 A party name holding markup shows as text: no element is created from it and no script in it runs.
   R5 The page links to the builder (/builder/) and the library (/library/) (SPEC H "Interfaces").
+  T2 Joseph's change: T2-AC1 replaced the T1-AC2 player href: a player row's primary link is /p/<id>?crawler=mine
+     (the GM row's /b/<id> and "Player screen" /p/<id> are unchanged).
   T1 (table home, one click into your games) is the block of checks whose ids start with "T1-AC"; see t_t1 below.
   R6 With the rest of the site: zero CSP violations, zero console errors, nothing from another origin, axe-core
      clean at 390 and 1200 px in light and dark, no sideways scroll at 390 px, "New party" at least 44 px tall.
@@ -141,7 +143,8 @@ def party_links(p):
 
 def link_for(links, pid, name):
     for a in links:
-        if a['href'] in (f'/p/{pid}', f'/b/{pid}') and name in a['around']:
+        # lead (T2): the player's Play link carries ?crawler=mine, so the query is set aside here
+        if a['href'].split('?')[0] in (f'/p/{pid}', f'/b/{pid}') and name in a['around']:
             return a
     return None
 
@@ -325,10 +328,10 @@ def t_t1_rows(browser, base, vp, me, who):
             continue
         check(f'T1-AC4 {tag}: the row shows the party name as text ({role})', party['name'] in row.inner_text(), row.inner_text())
         op = row.locator('a[data-testid=table-party-open]')
-        want_href, want_text = (f'/b/{pid}', 'Open the DM board') if role == 'gm' else (f'/p/{pid}', 'Play')
+        want_href, want_text = (f'/b/{pid}', 'Open the DM board') if role == 'gm' else (f'/p/{pid}?crawler=mine', 'Play')
         check(f'T1-AC2 {tag}: exactly one primary link in the {role} row', op.count() == 1, op.count())
         if op.count() == 1:
-            check(f'T1-AC2 {tag}: {role} primary link href is {want_href}', op.get_attribute('href') == want_href, op.get_attribute('href'))
+            check(f'T1-AC2 T2-AC1 {tag}: {role} primary link href is {want_href}', op.get_attribute('href') == want_href, op.get_attribute('href'))
             txt = op.inner_text().strip()
             check(f'T1-AC2 {tag}: {role} primary link text is "{want_text}"', txt == want_text, txt)
             h = op.bounding_box()['height'] if op.is_visible() else 0
@@ -364,13 +367,13 @@ def t_t1_rows(browser, base, vp, me, who):
 
 
 def t_t1_click(browser, base):
-    for role, me, pid, path in (('gm', GM_ME, ID1, f'/b/{ID1}'), ('player', PLAYER_ME, ID1, f'/p/{ID1}')):
+    for role, me, pid, path in (('gm', GM_ME, ID1, f'/b/{ID1}'), ('player', PLAYER_ME, ID1, f'/p/{ID1}?crawler=mine')):
         n0 = len(ERRORS)
         ctx, p, resp, outside, api = open_page(browser, base, me, tag=f't1-click-{role}')
         link = p.locator(f'li[data-party="{pid}"] a[data-testid=table-party-open]')
         with p.expect_navigation(timeout=5000):
             link.click()
-        check(f'T1-AC2 click: the {role} primary link goes to {path}', p.url == base + path, p.url)
+        check(f'T1-AC2 T2-AC1 click: the {role} primary link goes to {path}', p.url == base + path, p.url)
         ctx.close()
         ERRORS[n0:] = [e for e in ERRORS[n0:] if '404' not in e]
     ctx, p, resp, outside, api = open_page(browser, base, GM_ME, tag='t1-click-gm-play')
