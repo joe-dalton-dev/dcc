@@ -3699,10 +3699,13 @@ function syncParty() {
     res = null;
     sheet = null;
   }
-  // /p/<id>?crawler=<cid> (the DM board's roster-open, spec H4-AC6): open on that crawler's Status, once
-  const wanted = !!pm.want && recs.some((r) => r.id === pm.want);
+  // /p/<id>?crawler=<cid> (the DM board's roster-open, spec H4-AC6): open on that crawler's Status, once.
+  // ?crawler=mine (the table home's Play, T2): the player's own crawler, as soon as it has one (assigned or claimed).
+  if (st && pm.want === 'mine' && isGm()) pm.want = null;
+  const wantId = pm.want === 'mine' && !recs.some((r) => r.id === 'mine') ? (st ? myCrawler() : null) : pm.want;
+  const wanted = !!wantId && recs.some((r) => r.id === wantId);
   if (wanted) {
-    ui.cur = pm.want;
+    ui.cur = wantId;
     ui.tab = 'status';
     res = null;
     sheet = null;
@@ -4020,10 +4023,11 @@ function partyAct(a, ds) {
     case 'claim': {
       const id = ds.id;
       // From the join screen (H5, reading J4) the Party view stays open with the player's own row current; the F4
-      // claim button opens the crawler's Status
-      const join = ds.join === '1';
+      // claim button opens the crawler's Status. Opened from the table home's Play (?crawler=mine, T2): Status too.
+      const join = ds.join === '1' && pm.want !== 'mine';
       doOp({ type: 'claim', cid: id }, () => {
         const r = recs.find((x) => x.id === id);
+        if (pm) pm.want = null;
         ui.cur = id;
         ui.tab = join ? 'party' : 'status';
         res = null;

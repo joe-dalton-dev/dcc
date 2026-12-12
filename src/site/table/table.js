@@ -41,7 +41,7 @@
     var rows = list.map(function (p) {
       var gm = p.role === 'gm';
       var id = esc(p.id);
-      // The GM opens the board (and can look at the play screen); a player opens the party's play screen.
+      // The GM opens the board (and can look at the play screen); a player opens the play screen on their own crawler (T2).
       var open = gm
         ? '<a class="go" data-testid="table-party-open" href="/b/' +
           id +
@@ -49,7 +49,7 @@
           '<a class="alt-link" data-testid="table-party-play" href="/p/' +
           id +
           '">Player screen</a>'
-        : '<a class="go" data-testid="table-party-open" href="/p/' + id + '">Play</a>';
+        : '<a class="go" data-testid="table-party-open" href="/p/' + id + '?crawler=mine">Play</a>';
       return (
         '<li class="party" data-testid="table-party" data-party="' +
         id +
