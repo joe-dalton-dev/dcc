@@ -1,5 +1,5 @@
 'use strict';
-/* global DCCLibrary, DCCLibraryStores, DCCLogout, window, document, navigator, setTimeout, clearTimeout */
+/* global DCCLibrary, DCCEffects, DCCLibraryStores, DCCLogout, window, document, navigator, setTimeout, clearTimeout */
 /* The GM library page (spec L2, screen contract docs/LIBRARY-UI.md): monsters, items, encounters and loot tables,
    each with a list, "+ New", share-code import, an editor form and a live preview.
    Every element is built with createElement and every typed value is set as textContent or an input's value: this
@@ -324,6 +324,59 @@
     return { v: 1, name: '', tier: '', entries: [] };
   }
   const blankWeapon = () => ({ skill: '', stat: 'STR', dmgStat: '', die: '', type: '', range: '', reminders: [] });
+  // Spec W2-A: an item's optional "When used" effect. The form keeps every field; the record holds only those the
+  // effect uses (none at all when the effect is None)
+  const blankUse = () => ({
+    effect: '',
+    dice: '',
+    damageType: '',
+    targets: '',
+    area: false,
+    debuff: '',
+    rounds: undefined,
+  });
+  const USE_EFFECTS = [
+    ['', 'None'],
+    ['heal', 'Heal'],
+    ['mana', 'Mana'],
+    ['damage', 'Damage'],
+    ['debuff', 'Debuff'],
+  ];
+  const USE_TARGETS = [
+    ['self', 'Self only'],
+    ['allies', 'Self or another crawler'],
+    ['enemies', 'Enemies'],
+    ['any', 'Anyone'],
+  ];
+  const useTargetsDefault = (effect) => (effect === 'heal' || effect === 'mana' ? 'allies' : 'enemies');
+  const useDebuffs = () => (typeof DCCEffects === 'object' && DCCEffects ? DCCEffects.CATALOGUE : []);
+  /** The record's `use` from the form, or undefined for None. */
+  function useRecord(u) {
+    if (!u || !u.effect) return undefined;
+    const e = u.effect,
+      out = { effect: e, targets: u.targets || useTargetsDefault(e) };
+    if (e !== 'debuff') out.dice = String(u.dice || '').trim();
+    if (e === 'damage' && String(u.damageType || '').trim()) out.damageType = String(u.damageType).trim();
+    if (e === 'damage' || e === 'debuff') out.area = !!u.area;
+    if (e === 'debuff') {
+      out.debuff = u.debuff || (useDebuffs()[0] || {}).id || '';
+      if (u.rounds !== undefined) out.rounds = u.rounds;
+    }
+    return out;
+  }
+  /** The one-line summary of an item's `use` (spec W2-A AC2): "heal 2d4", "1d4 piercing · area", "blind 1 rd". */
+  function useLine(u) {
+    if (!u || typeof u !== 'object' || !u.effect) return '';
+    const e = u.effect;
+    let t = '';
+    if (e === 'heal' || e === 'mana') t = e + ' ' + (u.dice || '?');
+    else if (e === 'damage') t = (u.dice || '?') + (u.damageType ? ' ' + String(u.damageType).toLowerCase() : '');
+    else if (e === 'debuff') {
+      const d = useDebuffs().find((x) => x.id === u.debuff);
+      t = (d ? d.name : u.debuff || 'debuff').toLowerCase() + (u.rounds ? ' ' + u.rounds + ' rd' : '');
+    } else return '';
+    return t + (u.area ? ' · area' : '');
+  }
 
   /** An editor: the record being edited (draft), its id and version once saved, and the form's own state. */
   function newEd(kind, prev) {
@@ -333,6 +386,7 @@
       version: 0,
       draft: blank(kind),
       weapon: blankWeapon(),
+      use: blankUse(),
       chip: { resist: '', vuln: '', immune: '', rem: '' },
       del: false,
       imp: false,
@@ -353,6 +407,10 @@
     if (kind === 'items') {
       ed.weapon = v.weapon ? v.weapon : blankWeapon();
       delete v.weapon;
+      ed.use = Object.assign(blankUse(), v.use || {});
+      ed.use.area = !!ed.use.area;
+      if (ed.use.dice === undefined) ed.use.dice = '';
+      delete v.use;
       v.benefits = (v.benefits || []).map((b) => ({
         kind: b.kind,
         stat: b.stat || '',
@@ -380,6 +438,8 @@
       }),
     });
     if (d.kind === 'weapon') r.weapon = ed.weapon;
+    const use = useRecord(ed.use);
+    if (use) r.use = use;
     return r;
   }
   const check = (kind, ed) => VALIDATE[kind](record(kind, ed));
@@ -435,6 +495,13 @@
     count: 'Count',
     weight: 'Weight',
     monsterId: 'Monster',
+    'use.effect': 'When used: effect',
+    'use.dice': 'When used: dice',
+    'use.damageType': 'When used: damage type',
+    'use.targets': 'When used: targets',
+    'use.area': 'When used: area',
+    'use.debuff': 'When used: debuff',
+    'use.rounds': 'When used: rounds',
   };
   const RANGES = {
     size: [1, 8],
@@ -453,6 +520,7 @@
     floor: [1, 99],
     count: [1, 20],
     weight: [1, 100],
+    'use.rounds': [0, 99],
   };
   const LONG = { name: 60, loot: 500, text: 500, description: 500, notes: 1000 };
   const LISTS = {
@@ -490,9 +558,11 @@
     const lead = (t) => (pre ? pre + ': ' + t : t);
     switch (e.code) {
       case 'dice':
+        if (key === 'use.dice') return 'When used: dice needs dice, like 2d4 or 1d6+2';
         if (key === 'die') return 'Base die needs dice, like 1d8 or 2d6';
         return lead('Damage needs dice and a bonus, like 1d6+2 or 2d8');
       case 'required':
+        if (key === 'use.dice') return 'When used: dice needs dice, like 2d4 or 1d6+2';
         if (key === 'dmg') return lead('Damage needs dice and a bonus, like 1d6+2 or 2d8');
         if (key === 'die') return 'Base die needs dice, like 1d8 or 2d6';
         if (key === 'name') return pre ? pre + ' needs a name' : 'Give it a name';
@@ -880,7 +950,8 @@
     }
     if (kind === 'items') {
       const t = tierOf(v.tier);
-      return ((t ? t.name + ' ' : '') + (ITEM_KIND_NAMES[v.kind] || '').toLowerCase()).trim();
+      const u = useLine(v.use);
+      return ((t ? t.name + ' ' : '') + (ITEM_KIND_NAMES[v.kind] || '').toLowerCase()).trim() + (u ? ' · ' + u : '');
     }
     if (kind === 'encounters') {
       const mobs = (v.entries || []).reduce((n, e) => n + (Number.isInteger(e.count) ? e.count : 0), 0);
@@ -1750,6 +1821,7 @@
             chips('item-w-rem', 'Reminders', w.reminders, ed, 'rem', 8),
           )
         : null,
+      useSection(ed),
       section(
         'Benefits',
         h('p', { tid: 'item-benefits-count', cls: 'lbl', text: 'Benefits · ' + d.benefits.length + ' of ' + max }),
@@ -1855,6 +1927,76 @@
       actions('items'),
     );
   }
+  // Spec W2-A AC2: the "When used" section, showing only the fields the effect uses
+  function useSection(ed) {
+    const u = ed.use;
+    const e = u.effect;
+    const deb = useDebuffs();
+    return h(
+      'fieldset',
+      { tid: 'item-use', cls: 'sec' },
+      h('legend', { text: 'When used' }),
+      h(
+        'div',
+        { cls: 'g2' },
+        fld(
+          'Effect',
+          select('item-use-effect', USE_EFFECTS, e, (v) => (u.effect = v), { render: true }),
+        ),
+        e
+          ? fld(
+              'Targets',
+              select('item-use-targets', USE_TARGETS, u.targets || useTargetsDefault(e), (v) => (u.targets = v)),
+            )
+          : null,
+        e && e !== 'debuff'
+          ? fld(
+              'Dice',
+              textIn('item-use-dice', u.dice, (v) => (u.dice = v), { placeholder: e === 'damage' ? '1d6+2' : '2d4' }),
+            )
+          : null,
+        e === 'damage'
+          ? fld(
+              'Damage type',
+              textIn('item-use-type', u.damageType, (v) => (u.damageType = v), { placeholder: 'Piercing' }),
+            )
+          : null,
+        e === 'debuff'
+          ? fld(
+              'Debuff',
+              select(
+                'item-use-debuff',
+                deb.map((d) => [d.id, d.name]),
+                u.debuff || (deb[0] || {}).id || '',
+                (v) => (u.debuff = v),
+              ),
+            )
+          : null,
+        e === 'debuff'
+          ? fld(
+              'Rounds (0: not timed)',
+              numIn('item-use-rounds', u.rounds, (v) => (u.rounds = v), { min: 0, max: 99, blank: 'zero' }),
+            )
+          : null,
+      ),
+      e === 'damage' || e === 'debuff'
+        ? toggle(
+            'item-use-area',
+            'Area: hits every target picked',
+            u.area,
+            () => {
+              u.area = !u.area;
+              render('item-use-area');
+            },
+            null,
+            'tg',
+          )
+        : null,
+      e
+        ? null
+        : h('p', { cls: 'mut sm', text: 'No effect: using it is noted in the log and the GM says what happens.' }),
+    );
+  }
   function itemPreview() {
     const ed = S.ed.items;
     return h(
@@ -1877,6 +2019,9 @@
             { cls: 'mbody' },
             h('p', { tid: 'item-card-line1', cls: 'lbl', text: c.line1 }),
             h('p', { tid: 'item-card-line2', text: c.line2 }),
+            useLine(record('items', ed).use)
+              ? h('p', { tid: 'item-card-use', text: 'When used: ' + useLine(record('items', ed).use) })
+              : null,
             c.reminders.length
               ? h(
                   'div',
