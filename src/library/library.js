@@ -472,7 +472,9 @@ var DCCLibrary = (function () {
 
   // ---------------------------------------------------------------- item (AC2, AC3)
 
-  var ITEM_KEYS = ['v', 'name', 'kind', 'tier', 'slot', 'weapon', 'dr', 'benefits', 'uses', 'description'];
+  var ITEM_KEYS = ['v', 'name', 'kind', 'tier', 'slot', 'weapon', 'dr', 'benefits', 'uses', 'description', 'weight'];
+  // Spec K3c: the weight band ids, in the order of DCCKit.WEIGHTS (kit.js loads after this file)
+  var WEIGHT_IDS = ['light', 'medium', 'heavy', 'veryheavy', 'massive', 'colossal', 'unliftable'];
   var WEAPON_KEYS = ['skill', 'stat', 'dmgStat', 'die', 'type', 'range', 'reminders'];
   var BENEFIT_KEYS = ['kind', 'stat', 'skill', 'text', 'x', 'when'];
   var PERCENT = /^[+-]?\d{1,3}%$/;
@@ -544,6 +546,8 @@ var DCCLibrary = (function () {
     );
     out.uses = int(o, 'uses', '', 0, 99, false, 0, c);
     out.description = text(o, 'description', '', LIMITS.text, false, c);
+    // Spec K3c: optional, left out when absent so existing records and codes are unchanged
+    if (!absent(own(o, 'weight'))) out.weight = oneOf(o, 'weight', '', WEIGHT_IDS, false, '', c);
     return out;
   }
   function idOf(t) {
@@ -1027,6 +1031,7 @@ var DCCLibrary = (function () {
     THREATS: THREATS,
     SHAPES: SHAPES,
     SLOTS: SLOTS,
+    WEIGHT_IDS: WEIGHT_IDS,
     STATUSES: STATUSES,
     BENEFIT_TABLES: BENEFIT_TABLES,
     LIMITS: LIMITS,

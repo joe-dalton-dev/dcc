@@ -364,7 +364,7 @@ def t_sort(page):
     ids = {e['id'] for e in E.values()}
     sel = T(page, 'kit-sort')
     vals = sel.first.evaluate('s => [...s.options].map(o => o.value)') if sel.count() else []
-    check('K3b-AC3 kit-sort offers name, type, effect, bonus', vals == ['name', 'type', 'effect', 'bonus'], vals)
+    check('K3b-AC3 kit-sort offers name, type, effect, bonus (and weight, K3c)', vals == ['name', 'type', 'effect', 'bonus', 'weight'], vals)  # 'weight' added by K3c decision (5)
     check('K3b-AC3 the default sort is Name', sel.count() == 1 and sel.first.input_value() == 'name')
     check('K3b-AC3 the kitOrder() hook agrees with the rows shown',
           page.evaluate('() => window.__dccTracker.kitOrder()') == page.locator('[data-testid="kit-item"]').evaluate_all('r => r.map(e => e.dataset.id)'))

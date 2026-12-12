@@ -958,6 +958,35 @@ var DCCKit = (function () {
     lootRoll: lootRoll,
     levelUp: levelUp,
   };
+  // Spec K3c: the weight bands, lightest first; max is the band's top in pounds (none: over 300). A crawler lifts
+  // enhanced STR x 15 pounds.
+  var WEIGHTS = [
+    { id: 'light', name: 'Light', max: 15 },
+    { id: 'medium', name: 'Medium', max: 45 },
+    { id: 'heavy', name: 'Heavy', max: 90 },
+    { id: 'veryheavy', name: 'Very heavy', max: 150 },
+    { id: 'massive', name: 'Massive', max: 225 },
+    { id: 'colossal', name: 'Colossal', max: 300 },
+    { id: 'unliftable', name: 'Unliftable' },
+  ];
+  function band(item) {
+    var id = item && item.weight;
+    return WEIGHTS.filter(function (b) {
+      return b.id === id;
+    })[0];
+  }
+  /** The Strength an item's band top needs (ceil(max / 15)), or null for no weight or unliftable. */
+  function liftNeed(item) {
+    var b = band(item);
+    return b && b.max !== undefined ? Math.ceil(b.max / 15) : null;
+  }
+  /** True when the item has no weight, or its band's top is within the crawler's enhanced STR x 15. */
+  function liftOk(rec, item) {
+    var b = band(item);
+    if (!b) return true;
+    return b.max !== undefined && b.max <= rec.stats.STR.enh * 15;
+  }
+
   /** The reducer half for the K ops: x is DCCActions' working object (x.r the crawler's record copy for crawler
       ops), h its helpers { addEntry, open, close }. Throws Error(code) to refuse. */
   function apply(x, op, h) {
@@ -979,6 +1008,9 @@ var DCCKit = (function () {
     notes: notes,
     hotlist: hotlist,
     traits: traits,
+    WEIGHTS: WEIGHTS,
+    liftOk: liftOk,
+    liftNeed: liftNeed,
     apply: apply,
     takeBack: takeBack,
     MAX_RECORD: MAX_RECORD,

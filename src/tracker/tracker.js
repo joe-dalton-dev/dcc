@@ -2424,11 +2424,12 @@ const kui = {
   menu: null, // the item id whose action menu is open (one at a time)
   menuFocus: null, // after the next render: 'acts' focuses the open menu's first action, else an item id's ⋯ button
   preview: null, // { type: 'equip' | 'give', itemId, slot, to }
-  add: { name: '', kind: 'gear', slot: 'none', qty: '1' },
+  add: { name: '', kind: 'gear', slot: 'none', qty: '1', weight: 'none' },
   code: '',
   pos: null, // the doll cell whose sheet is open (a slot id)
   posMsg: '',
   posName: '',
+  posWeight: 'none',
   posFit: '',
   adv: null, // the last check's result for this crawler: { rolls, learned }
   advMsg: '',
@@ -2520,7 +2521,23 @@ const KIT_SORTS = [
   ['type', 'Type'],
   ['effect', 'Effect'],
   ['bonus', 'Bonus'],
+  ['weight', 'Weight'],
 ];
+const bandRank = (it) => DCCKit.WEIGHTS.findIndex((w) => w.id === (it && it.weight));
+const bandName = (it) => (DCCKit.WEIGHTS.find((w) => w.id === (it && it.weight)) || {}).name || '';
+// Spec K3c decision (4): the reminder for an item this crawler can't lift, '' when it is fine
+function heavyText(c, it) {
+  if (!it || !it.weight || DCCKit.liftOk(c, it)) return '';
+  const need = DCCKit.liftNeed(it);
+  return need === null ? "Can't be lifted by anyone" : 'Too heavy to lift: needs STR ' + need;
+}
+function heavyMsg(c, it) {
+  if (!it || !it.weight || DCCKit.liftOk(c, it)) return '';
+  const need = DCCKit.liftNeed(it);
+  return need === null ? `${it.name}: can't be lifted by anyone` : `${it.name}: too heavy to lift (needs STR ${need})`;
+}
+const weightSelect = (id, tidName, key, cur) =>
+  `<div class="fld"><label for="${id}">Weight</label><select class="inp" id="${id}" data-kv="${key}" ${tid(tidName)}><option value="none"${cur === 'none' ? ' selected' : ''}>Not set</option>${DCCKit.WEIGHTS.map((w) => `<option value="${w.id}"${cur === w.id ? ' selected' : ''}>${esc(w.name)}</option>`).join('')}</select></div>`;
 const byText = (a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' });
 function kitSorted(c) {
   const by = kui.sort,
@@ -2534,6 +2551,8 @@ function kitSorted(c) {
           : byText(a.t.effects[0], b.t.effects[0]),
       bonus: (a, b) =>
         a.t.bonus === null || b.t.bonus === null ? (a.t.bonus === null) - (b.t.bonus === null) : b.t.bonus - a.t.bonus,
+      // Weight (spec K3c decision (5)): heaviest band first, none last
+      weight: (a, b) => bandRank(b.e.item) - bandRank(a.e.item),
     }[by];
   return rows.sort((a, b) => (cmp && cmp(a, b)) || name(a, b));
 }
@@ -2567,7 +2586,9 @@ function kitHtml(c) {
         e.qty > 1 ? '×' + e.qty : '',
         it.uses > 0 && e.left !== undefined ? `${e.left}/${it.uses} uses left` : '',
         traitText(t),
+        bandName(it),
       ].filter(Boolean),
+      heavy = heavyText(c, it),
       n = esc(it.name),
       id = esc(e.id),
       open = kui.menu === e.id,
@@ -2579,7 +2600,7 @@ function kitHtml(c) {
     const acts = open
       ? `<div class="kacts" id="kia-${id}" role="group" aria-label="Actions for ${n}" ${tid('kit-item-acts')}>${b('equip', 'Equip', canEquip)}${b('hot', 'Hotlist', e.at !== 'hot' && !full)}${b('pack', 'Pack', e.at !== 'pack')}${b('use', 'Use', canUse)}${b('give', 'Give', others)}${b('drop', 'Drop', true)}</div>`
       : '';
-    return `<div class="li kit-it${open ? ' open' : ''}${isWorn(e.at) ? ' worn' : ''}" ${tid('kit-item')} data-id="${id}"><div class="kit-tx"><span class="kit-nm" ${tid('kit-item-name')}>${n}</span><span class="sm mut kit-mt" ${tid('kit-item-meta')}>${meta.map(esc).join(' · ')}</span>${e.note ? `<span class="sm kit-no">${esc(e.note)}</span>` : ''}</div><button class="btn kit-mn" data-act="kit-menu" data-id="${id}" data-k="${id}" aria-label="Actions for ${n}" aria-expanded="${open}"${open ? ` aria-controls="kia-${id}"` : ''} ${tid('kit-item-menu')}>⋯</button>${acts}</div>`;
+    return `<div class="li kit-it${open ? ' open' : ''}${isWorn(e.at) ? ' worn' : ''}" ${tid('kit-item')} data-id="${id}"><div class="kit-tx"><span class="kit-nm" ${tid('kit-item-name')}>${n}</span><span class="sm mut kit-mt" ${tid('kit-item-meta')}>${meta.map(esc).join(' · ')}</span>${heavy ? `<span class="sm kit-hv" ${tid('kit-item-heavy')}>${esc(heavy)}</span>` : ''}${e.note ? `<span class="sm kit-no">${esc(e.note)}</span>` : ''}</div><button class="btn kit-mn" data-act="kit-menu" data-id="${id}" data-k="${id}" aria-label="Actions for ${n}" aria-expanded="${open}"${open ? ` aria-controls="kia-${id}"` : ''} ${tid('kit-item-menu')}>⋯</button>${acts}</div>`;
   };
   const sorted = kitSorted(c),
     sortSel = `<div class="ksort"><label for="ksort">Sort</label><select class="inp" id="ksort" data-kitsort="1" ${tid('kit-sort')}>${KIT_SORTS.map(([v, t]) => `<option value="${v}"${kui.sort === v ? ' selected' : ''}>${t}</option>`).join('')}</select></div>`;
@@ -2607,6 +2628,7 @@ function kitHtml(c) {
   <div class="fld"><label for="kan">Item name</label><input class="inp" id="kan" data-kv="add.name" ${tid('kit-add-name')} value="${esc(kui.add.name)}" maxlength="60" autocomplete="off"></div>
   <div class="g2"><div class="fld"><label for="kak">Kind</label><select class="inp" id="kak" data-kv="add.kind" ${tid('kit-add-kind')}>${DCCLibrary.ITEM_KINDS.map((x) => `<option value="${x}"${kui.add.kind === x ? ' selected' : ''}>${capWord(x)}</option>`).join('')}</select></div>
   <div class="fld"><label for="kaq">How many</label><input class="inp" id="kaq" inputmode="numeric" data-kv="add.qty" ${tid('kit-add-qty')} value="${esc(kui.add.qty)}"></div></div>
+  ${weightSelect('kaw', 'kit-add-weight', 'add.weight', kui.add.weight)}
   <div class="fld"><label for="kas">Worn on</label><select class="inp" id="kas" data-kv="add.slot" ${tid('kit-add-slot')}>${DCCLibrary.SLOTS.map((x) => `<option value="${x}"${kui.add.slot === x ? ' selected' : ''}>${x === 'none' ? 'Not worn' : esc(slotLabel(x, lay))}</option>`).join('')}</select></div>
   <button class="btn pri" data-act="kit-add" ${tid('kit-add-go')}>Add to the pack</button>
   <div class="fld"><label for="kac">Or paste an item share code</label><input class="inp" id="kac" data-kv="code" ${tid('kit-add-code')} value="${esc(kui.code)}" placeholder="DIT1.…" spellcheck="false" autocomplete="off"></div>
@@ -2689,6 +2711,7 @@ function kitPosHtml(c) {
   }
   <div class="h4"><h3>Type a new item</h3><span class="sm mut">Bronze, no bonuses</span></div>
   <div class="fld"><label for="kpn">Item name</label><input class="inp" id="kpn" list="kpdl" data-kv="posName" ${tid('kit-pos-name')} value="${esc(kui.posName)}" maxlength="60" autocomplete="off"><datalist id="kpdl">${hints.map((n) => `<option value="${esc(n)}"></option>`).join('')}</datalist></div>
+  ${weightSelect('kpw', 'kit-pos-weight', 'posWeight', kui.posWeight)}
   <button class="btn" data-act="kit-pos-add" ${tid('kit-pos-add')}>Add and wear</button>
   ${kui.posMsg ? `<div class="msg" role="alert" ${tid('kit-pos-msg')}>${esc(kui.posMsg)}</div>` : ''}
   </div></div></div>`;
@@ -2706,8 +2729,12 @@ function posAdd(c, slot) {
   const held = HELD.indexOf(slot) >= 0,
     kind = DCCKit.ACCESSORY_SLOTS.indexOf(slot) >= 0 ? 'accessory' : held ? 'weapon' : 'armour',
     item = { v: 1, name, kind, tier: 'bronze', slot: held ? 'held1' : slot };
+  if (DCCKit.WEIGHTS.some((w) => w.id === kui.posWeight)) item.weight = kui.posWeight;
+  const warn = heavyMsg(c, item);
   kitSend('pos', { type: 'itemAdd', cid: c.id, item }, (r) => {
     kui.posName = '';
+    kui.posWeight = 'none';
+    if (warn) kui.msg = warn;
     if (r.itemId) kitSend('pos', { type: 'equip', cid: c.id, itemId: r.itemId, slot });
   });
 }
@@ -2834,9 +2861,12 @@ function kitAct(a, ds) {
       if (p.type === 'equip') kitSend('kit', { type: 'equip', cid: c.id, itemId: p.itemId, slot: p.slot });
       else if (p.to) {
         const to = recs.find((r) => r.id === p.to);
-        kitSend('kit', { type: 'itemGive', cid: c.id, itemId: p.itemId, to: p.to }, () =>
-          toast('Given to ' + (to ? sname(to) : 'them')),
-        );
+        const given = kitOf(c).items.find((i) => i.id === p.itemId),
+          warn = to && given ? heavyMsg(to, given.item) : '';
+        kitSend('kit', { type: 'itemGive', cid: c.id, itemId: p.itemId, to: p.to }, () => {
+          toast('Given to ' + (to ? sname(to) : 'them'));
+          if (warn) kui.msg = warn;
+        });
       }
       return true;
     }
@@ -2856,8 +2886,11 @@ function kitAct(a, ds) {
       const slot = DCCLibrary.SLOTS.indexOf(kui.add.slot) > 0 ? kui.add.slot : 'none';
       const item = { v: 1, name, kind, tier: 'bronze' };
       if (slot !== 'none') item.slot = slot;
+      if (DCCKit.WEIGHTS.some((w) => w.id === kui.add.weight)) item.weight = kui.add.weight;
+      const warn = heavyMsg(c, item);
       kitSend('kit', { type: 'itemAdd', cid: c.id, item, qty }, () => {
-        kui.add = { name: '', kind, slot: 'none', qty: '1' };
+        kui.add = { name: '', kind, slot: 'none', qty: '1', weight: 'none' };
+        if (warn) kui.msg = warn;
       });
       return true;
     }
@@ -2868,8 +2901,10 @@ function kitAct(a, ds) {
         kui.msg = 'Not a valid item code';
         return true;
       }
+      const warn = heavyMsg(c, d.value);
       kitSend('kit', { type: 'itemAdd', cid: c.id, code }, () => {
         kui.code = '';
+        if (warn) kui.msg = warn;
       });
       return true;
     }
@@ -2877,7 +2912,8 @@ function kitAct(a, ds) {
       if (DOLL[ds.layout]) kitLayouts[c.id] = ds.layout;
       return true;
     case 'kit-pos':
-      if (own(SLOT_LABEL, ds.slot)) Object.assign(kui, { pos: ds.slot, posMsg: '', posName: '', posFit: '', msg: '' });
+      if (own(SLOT_LABEL, ds.slot))
+        Object.assign(kui, { pos: ds.slot, posMsg: '', posName: '', posWeight: 'none', posFit: '', msg: '' });
       return true;
     case 'kit-pos-close':
       kui.pos = null;
@@ -3047,7 +3083,7 @@ function kitInput(el) {
   if (b) {
     const o = a === 'preview' ? kui.preview : own(kui, a);
     if (o && typeof o === 'object') o[b] = v;
-  } else if (a === 'code' || a === 'advLearn' || a === 'posName' || a === 'posFit') kui[a] = v;
+  } else if (a === 'code' || a === 'advLearn' || a === 'posName' || a === 'posFit' || a === 'posWeight') kui[a] = v;
   if (a === 'posName') kui.posMsg = '';
   if (a === 'add' || a === 'code') kui.msg = '';
   return a === 'preview' || k === 'lvl.reason' || k === 'lvl.all';

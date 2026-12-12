@@ -92,6 +92,7 @@ Preview:
 | `item-kind-<kind>` | `weapon` `armour` `accessory` `consumable` `scroll` `gear` |
 | `item-tier-<tier>` | `bronze` … `celestial`, each showing its benefit count |
 | `item-slot` | select of the spec's slots |
+| `item-weight` | select: `Not set`, then the weight bands (`DCCKit.WEIGHTS`, spec K3c) |
 | `item-dr` `item-uses` | numbers |
 | `item-weapon` | the weapon section, rendered only for kind `weapon`: `item-w-skill` `item-w-stat` (select) `item-w-dmgstat` (select, with `None`) `item-w-die` `item-w-type` `item-w-range`, reminders `item-w-rem-input` `item-w-rem-add`, chips `item-w-rem-chip` (many) with `item-w-rem-remove` |
 | `item-benefits-count` | `Benefits · N of M` |

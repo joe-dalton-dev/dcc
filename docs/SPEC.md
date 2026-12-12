@@ -1525,6 +1525,23 @@ Joseph's feedback on the first doll: "the worn gear visual needs to be more grap
 - AC3. Sort by Name, Type, Effect and Bonus orders the rows as in decision (3); `+3 Cloak of Protection` sorts under Protection and as bonus 3.
 - AC4. K2-AC5 (accessibility, 44 px, light and dark, no sideways scroll, no console errors) holds.
 
+### K3c. Item weight bands (GM, 12 Dec 2026)
+
+Joseph: "item cap is good, add the weight field but we can use weight bands, light weight, medium, heavy, very heavy, and so on until you reach the max of 300, names like massive and unliftable could be included." Rule (doc 05): items in the inventory weigh nothing, but nothing goes in that the crawler can't lift; the lifting limit is Strength × 15 pounds (animals the same). 300 pounds is the lift at Strength 20.
+
+**Decisions (lead, GM may overrule):**
+
+- (1) `DCCKit.WEIGHTS`, in order, each `{ id, name, max }` (pounds; the band runs from the previous band's `max` + 1): `light` Light 15; `medium` Medium 45; `heavy` Heavy 90; `veryheavy` Very heavy 150; `massive` Massive 225; `colossal` Colossal 300; `unliftable` Unliftable (no `max`: over 300). Each band's top is a lift at Strength 1, 3, 6, 10, 15 and 20.
+- (2) An item record may carry `weight` (one of those ids); absent means not set (shown as nothing, never warned). `DCCLibrary.validateItem` accepts it and leaves it out when absent, so existing records, codes and goldens are unchanged. The library item editor, the tracker's Add an item form and the doll's type-in sheet get a Weight select (`Not set` first).
+- (3) `DCCKit.liftOk(rec, item)` → `true` when the item has no weight or its band's `max` ≤ the crawler's enhanced STR × 15; `false` otherwise (`unliftable` is always `false`). `DCCKit.liftNeed(item)` → the Strength the band's top needs (`ceil(max / 15)`), or `null` for no weight or `unliftable`.
+- (4) The app reminds; it doesn't enforce (like the other K rules): a too-heavy item can still be added, given or looted, but its Carried row shows a warning (`Too heavy to lift: needs STR 10` or `Can't be lifted by anyone`), the row's muted line shows the band name, and adding or giving one shows the same warning in `kit-msg`. The 100-item cap stays.
+- (5) Sorting Carried gains `Weight` (heaviest band first, then name; no weight last).
+
+- AC1. `WEIGHTS`, `liftOk` and `liftNeed` behave as in (1) and (3), including the band edges (STR 6 lifts Heavy, STR 5 does not) and enhanced STR from worn gear.
+- AC2. `validateItem` keeps a valid `weight`, refuses an unknown one, and omits it when absent; a typed item and a `DIT1.` code carry it.
+- AC3. Tracker: Weight selects in Add an item (`kit-add-weight`) and in the slot sheet (`kit-pos-weight`); the band name in `kit-item-meta`; `kit-item-heavy` warning on too-heavy rows; the add/give warning in `kit-msg`; `kit-sort` option `weight`. Library editor: a Weight select.
+- AC4. K2-AC5 holds (accessibility, 44 px, light and dark, no sideways scroll, no console errors).
+
 ## Workstream N: Credit, fan-project notice and the rules gate (GM, 11 Dec 2026)
 
 The GM asked for: a "brought to you by" credit under the product name, a notice that this is a free fan project with a link to buy the official rules, and a disclaimer with a checkbox where the user confirms they have bought the books. The game's title may appear in the notice and the gate only; every other content rule stands.

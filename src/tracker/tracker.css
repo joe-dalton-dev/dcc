@@ -1809,3 +1809,17 @@ hr.sp {
 .code-fold > div {
   padding: 10px 14px 14px;
 }
+
+/* Spec K3c: the too-heavy reminder on a Carried row: red bar, gold-on-dark warning line */
+.kit-hv {
+  display: block;
+  margin-top: 3px;
+  padding: 4px 8px;
+  border-left: 5px solid var(--red);
+  border-radius: 6px;
+  background: var(--bad);
+  color: light-dark(var(--deep), var(--gold));
+  font-weight: 700;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
