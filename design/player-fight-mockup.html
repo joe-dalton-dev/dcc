@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mockup: player Fight tab</title>
+<style>
+@font-face{font-family:Bungee;src:url(../dist/site/fonts/bungee-latin-400-normal.woff2)}
+@font-face{font-family:Barlow;font-weight:400;src:url(../dist/site/fonts/barlow-latin-400-normal.woff2)}
+@font-face{font-family:Barlow;font-weight:600;src:url(../dist/site/fonts/barlow-latin-600-normal.woff2)}
+@font-face{font-family:Barlow;font-weight:700;src:url(../dist/site/fonts/barlow-latin-700-normal.woff2)}
+@font-face{font-family:BarlowC;font-weight:700;src:url(../dist/site/fonts/barlow-condensed-latin-700-normal.woff2)}
+:root{color-scheme:dark;--bg:#150b0f;--ink:#f7eef0;--mut:#bda8af;--pan:#21141a;--line:#3c2731;--red:#d4163c;--gold:#ffc929;--gink:#2a1d00;--grn:#22b35e;--yel:#f2b705}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:400 15px/1.35 Barlow,sans-serif}
+h1,h2,h3{font-family:Bungee;font-weight:400;margin:0}
+.hdr{background:var(--red);padding:10px 14px}
+.hdr .r{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.hdr h1{font-size:22px}
+.hdr small{font-weight:600;opacity:.92}
+.live{border:2px solid #fff;border-radius:8px;padding:4px 8px;font:700 12px Barlow}
+.fight{position:sticky;top:0;z-index:5;background:#000;border-bottom:3px solid var(--gold);padding:8px 14px;display:flex;justify-content:space-between;align-items:center;gap:8px}
+.fight b{font-family:Bungee;font-weight:400;color:var(--gold);font-size:15px}
+.fight .step{font:700 13px Barlow;color:var(--mut)}
+.pips{display:flex;align-items:center;gap:6px;font:700 14px BarlowC}
+.pip{width:20px;height:20px;border-radius:50%;background:var(--red);border:2px solid var(--red)}
+.pip.o{background:transparent}
+main{padding:12px 14px 96px;display:grid;gap:12px}
+.card{background:var(--pan);border:2px solid var(--line);border-radius:12px;padding:12px}
+.lbl{font:700 12px Barlow;letter-spacing:.06em;text-transform:uppercase;color:var(--mut)}
+.me{display:grid;gap:8px}
+.hp{display:flex;align-items:baseline;justify-content:space-between}
+.hp .big{font-family:Bungee;font-size:30px}
+.band{background:var(--yel);color:#1a1200;border-radius:99px;padding:2px 8px;font:700 12px BarlowC}
+.bar{display:grid;grid-template-columns:repeat(10,1fr);gap:3px}
+.bar i{height:16px;border-radius:4px;background:var(--yel)}
+.bar i.x{background:transparent;border:2px dashed var(--line)}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.stats div{background:#0e0709;border-radius:8px;padding:6px 8px}
+.stats b{display:block;font-family:Bungee;font-size:17px;font-weight:400}
+.inc{border-color:var(--red);background:#2a0c14}
+.inc .row{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.inc p{margin:4px 0 0;font-weight:600}
+.btn{min-height:48px;border-radius:10px;border:2px solid var(--ink);background:transparent;color:var(--ink);font:700 16px Barlow;padding:6px 12px;display:flex;flex-direction:column;align-items:center;justify-content:center}
+.btn small{font-weight:600;font-size:12px;opacity:.85}
+.btn.red{background:var(--red);border-color:var(--red)}
+.btn.gold{background:var(--gold);border-color:var(--gold);color:var(--gink)}
+.qb{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.atk{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 12px}
+.atk b{font-size:17px}
+.atk .s{font:700 13px BarlowC;color:var(--mut)}
+.atk .btn{min-width:84px;font-size:18px}
+.ls{display:grid;gap:8px}
+.mob{display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}
+.mob:last-child{border:0}
+.mob .l{font-family:Bungee;color:var(--gold);margin-right:8px}
+.tag{border-radius:99px;padding:2px 8px;font:700 12px BarlowC;border:2px solid var(--line)}
+.tag.hi{background:var(--yel);color:#1a1200;border-color:var(--yel)}
+.tag.ok{background:var(--grn);color:#002a10;border-color:var(--grn)}
+.tag.down{text-decoration:line-through;opacity:.6}
+.party{display:flex;gap:6px;flex-wrap:wrap}
+.party span{border:2px solid var(--line);border-radius:99px;padding:6px 10px;font:700 13px Barlow;display:flex;gap:6px;align-items:center}
+.party span.me{border-color:var(--gold)}
+.dot{width:10px;height:10px;border-radius:50%;background:var(--grn)}
+.dot.y{background:var(--yel)}
+.more summary{list-style:none;display:flex;justify-content:space-between;align-items:center;min-height:44px;font-weight:700;border-bottom:1px solid var(--line)}
+.more summary:last-child{border:0}
+.more summary span{color:var(--mut);font-weight:600}
+.tabs{position:fixed;left:0;right:0;bottom:0;background:#000;border-top:2px solid var(--line);display:grid;grid-template-columns:repeat(4,1fr)}
+.tabs a{min-height:60px;display:flex;flex-direction:column;align-items:center;justify-content:center;font:700 13px Barlow;color:var(--mut);text-decoration:none}
+.tabs a.on{color:#fff;border-top:3px solid var(--red);background:#1b0d12}
+.tabs i{font-style:normal;font-size:18px}
+.note{color:var(--mut);font-size:13px;margin:0}
+.cols{display:grid;gap:12px}
+@media (min-width:900px){
+  .tabs{position:static;margin:12px 14px 0;border:2px solid var(--line);border-radius:12px}
+  .tabs a{flex-direction:row;gap:8px;min-height:48px}
+  main{padding-bottom:24px;grid-template-columns:300px 1fr 300px;align-items:start}
+  .cols{align-content:start}
+  .fight{position:sticky}
+}
+</style>
+</head>
+<body>
+<div class="hdr">
+  <div class="r"><h1>Crawler Marcus</h1><span class="live">Live ✓</span></div>
+  <div class="r"><small>Mud Pit party · Level 1 · Floor 1</small><small>You</small></div>
+</div>
+<div class="fight">
+  <div><b>Round 2</b> <span class="step">· Crawlers act</span></div>
+  <div class="pips"><span class="pip"></span><span class="pip o"></span>1 of 2 actions</div>
+</div>
+<nav class="tabs"><a class="on" href="#"><i>⚔</i>Fight</a><a href="#"><i>⬢</i>Roll</a><a href="#"><i>◈</i>Gear</a><a href="#"><i>✎</i>Sheet</a></nav>
+<main>
+  <div class="cols">
+    <section class="card me" aria-label="Marcus">
+      <div class="hp"><span><span class="big">12/20</span> <span class="lbl">health</span></span><span class="band">60% · yellow</span></div>
+      <div class="bar"><i></i><i></i><i></i><i></i><i></i><i></i><i class="x"></i><i class="x"></i><i class="x"></i><i class="x"></i></div>
+      <div class="stats"><div><span class="lbl">Mana</span><b>4/6</b></div><div><span class="lbl">Evade</span><b>d20+2</b></div><div><span class="lbl">DR</span><b>0</b></div></div>
+    </section>
+    <section class="card"><div class="lbl">Party</div><div class="party" style="margin-top:6px"><span class="me"><i class="dot y"></i>Marcus 60%</span><span><i class="dot"></i>Dana 100%</span><span><i class="dot"></i>Sam 80%</span></div></section>
+  </div>
+  <div class="cols">
+    <section class="card inc">
+      <div class="row"><div><div class="lbl" style="color:#ff9fb2">Coming at you</div><p>B · Mud Slime: Spit · Evade vs 14 · Acid</p></div><button class="btn red">Evade<small>d20+2</small></button></div>
+    </section>
+    <div class="qb"><button class="btn red">Take damage</button><button class="btn">Heal</button><button class="btn">Roll…<small>skill, stat</small></button></div>
+    <div class="ls">
+      <div class="card atk"><div><b>Unarmed Combat</b><div class="s">d20 +5 · 1d4 + 1d2 + 2 Bludgeoning</div></div><button class="btn gold">Roll</button></div>
+      <div class="card atk"><div><b>Fire Fingers</b><div class="s">spell · 3 mana · d20 +6 · 1d4 + 3 Fire</div></div><button class="btn gold">Cast</button></div>
+      <div class="card atk"><div><b>Heal</b><div class="s">spell · 1 mana · +2 slots · self only</div></div><button class="btn gold">Cast</button></div>
+    </div>
+    <p class="note">Undo last change · New round (GM runs rounds in a fight)</p>
+  </div>
+  <div class="cols">
+    <section class="card"><div class="lbl">Enemies</div>
+      <div class="mob"><span><span class="l">A</span>Cave Rat</span><span class="tag hi">Half or less</span></div>
+      <div class="mob"><span><span class="l">B</span>Mud Slime</span><span class="tag ok">Unhurt</span></div>
+      <div class="mob"><span><span class="l">C</span>Cave Rat</span><span class="tag down">Down</span></div>
+    </section>
+    <section class="card more">
+      <details><summary>Debuffs <span>1 · Blood Trail, 2 rounds ›</span></summary></details>
+      <details><summary>Reminders <span>none ›</span></summary></details>
+      <details><summary>AI Favor <span>1 ›</span></summary></details>
+      <details><summary>Standing modifier <span>none ›</span></summary></details>
+      <details><summary>Rest <span>short or long ›</span></summary></details>
+    </section>
+  </div>
+</main>
+</body>
+</html>

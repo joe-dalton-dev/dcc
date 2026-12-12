@@ -670,3 +670,7 @@ In this-device mode the viewer is the GM (stage 1), so the GM controls show.
 Builder: `sheet-code` (last step), `crawler-code` (many, `data-name`), `crawler-code-copy` (many) on the Party tab.
 Tracker: `crawler-code-card`, `crawler-code-top`, `crawler-code-top-copy` (Status tab), `crawler-code-fold` (in a party); `invite-strip`, `invite-strip-link`, `invite-strip-copy`, `invite-strip-new` (GM, every tab of `/p/<id>`).
 Board: `board-invite`, `board-invite-link`, `board-invite-copy`, `board-invite-new` (board header, GM).
+
+## Claimed player layout (spec Workstream W1)
+
+In a party, a player who has claimed a crawler gets four tabs: Fight (`tab-status`/`view-status`), Roll, Gear (`tab-kit`) and Sheet (`tab-edit`/`view-edit`); no Party or Log tab. New testids: `party-strip`, `party-strip-item` (`data-id`, `aria-current`) at the top of Fight; `recent-rolls`, `recent-roll-row`, `recent-rolls-empty`, `recent-rolls-all` (`aria-expanded`) on Roll. The player's `crawler-code-fold` moves to the bottom of Sheet. GM and `/tracker/` unchanged.
