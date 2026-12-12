@@ -426,6 +426,13 @@ def import_codes(page, codes):
 
 
 def select_crawler(page, name):
+    if not T(page, 'tab-party').count():
+        # W1-AC8: a claimed player has no Party tab; the party strip at the top of Fight selects the crawler (W1-AC3)
+        tab(page, 'status')
+        s = page.locator('[data-testid="party-strip-item"]').filter(has_text=name).first
+        s.wait_for(timeout=TIMEOUT)
+        s.click()
+        return
     tab(page, 'party')
     r = page.locator('[data-testid="party-row"]').filter(has_text=f'Crawler {name}').first
     r.wait_for(timeout=TIMEOUT)

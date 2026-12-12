@@ -197,8 +197,11 @@ def join_msg(p):
 
 
 def own_row_current(p, cid):
-    """J4: the player's own crawler's party-row has aria-current="true"."""
+    """J4: the player's own crawler's party-row has aria-current="true". W1-AC8: a claimed player has no Party tab, so
+    the same mark is read from the party strip item (party-strip-item, W1-AC3) when there is no row."""
     r = p.locator(f'[data-testid="party-row"][data-id="{cid}"]')
+    if r.count() == 0:
+        r = p.locator(f'[data-testid="party-strip-item"][data-id="{cid}"]')
     return r.count() > 0 and r.first.get_attribute('aria-current') == 'true'
 
 
