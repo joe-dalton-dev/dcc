@@ -71,6 +71,12 @@ const REJECTED = new Set([
   'dying',
   'not_found',
   'busy',
+  // Spec W2-B: no action left In combat, targets that don't suit the thing used, a spell or item not on the Hotlist
+  // In combat, no junk to pull out
+  'no_actions',
+  'targets',
+  'not_hot',
+  'no_junk',
 ]);
 // Rate: review-F4 decision 2 closes a socket after its third refusal within 60 s with 1008 (policy violation).
 const CLOSE = { signedOut: 4001, replaced: 4002, deleted: 4004, rate: 1008, tooBig: 1009, busy: 4029 };
@@ -1310,7 +1316,9 @@ export class Party {
     const fightOp = FIGHT_OPS.has(op.type);
     // floorSet (spec H8) changes every crawler, so it loads every crawler's log and undo
     const every = op.type === 'floorSet' ? crawlers.map((c) => c.rec.id) : [];
-    const cids = [op.cid, op.replace, op.to].concat(Array.isArray(op.cids) ? op.cids : [], every);
+    // act (spec W2-B) may heal, restore or debuff the crawlers it targets, and reads the fight for its mob targets
+    const acted = op.type === 'act' ? op.targets.filter((t) => t.kind === 'crawler').map((t) => t.id) : [];
+    const cids = [op.cid, op.replace, op.to].concat(Array.isArray(op.cids) ? op.cids : [], every, acted);
     for (let k = 0; k < cids.length; k++) {
       const cid = cids[k];
       if (cid in logs || !crawlers.some((c) => c.rec.id === cid)) continue;
@@ -1347,7 +1355,8 @@ export class Party {
         }
       }
     }
-    return { version: meta.version, name: meta.name, crawlers, logs, undo, fight: fightOp ? this.fight() : undefined };
+    const fight = fightOp || op.type === 'act' ? this.fight() : undefined;
+    return { version: meta.version, name: meta.name, crawlers, logs, undo, fight };
   }
 
   /** Write the difference between two states (entries the reducer kept are the same objects). */

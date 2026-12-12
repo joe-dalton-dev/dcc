@@ -1,4 +1,4 @@
-/* global DCCRules, DCCPlay, TextEncoder, TextDecoder, atob, btoa, module, require */
+/* global DCCRules, DCCPlay, DCCEffects, TextEncoder, TextDecoder, atob, btoa, module, require */
 /* DCC Crawler Tools: the GM's monster, item, encounter and loot library (DCCLibrary), spec workstream L, slice L1.
    Plain script, no imports, like the rules modules: defines the global DCCLibrary and also works under Node (require).
    Loaded after rules.js and play.js (the fifth file of dist/site/js/dcc-rules.js). Uses DCCPlay.applyDamage and
@@ -10,6 +10,10 @@ var DCCLibrary = (function () {
   'use strict';
   var R = typeof DCCRules !== 'undefined' ? DCCRules : require('../rules/rules.js');
   var P = typeof DCCPlay !== 'undefined' ? DCCPlay : require('../rules/play.js');
+  // DCCEffects loads before this file in dcc-rules.js; looked up when needed (W2-A AC1: a `use` debuff id)
+  function FX() {
+    return typeof DCCEffects !== 'undefined' ? DCCEffects : require('../rules/effects.js');
+  }
 
   // ---------------------------------------------------------------- constants (spec L "Interfaces", "Records")
 
@@ -477,7 +481,25 @@ var DCCLibrary = (function () {
 
   // ---------------------------------------------------------------- item (AC2, AC3)
 
-  var ITEM_KEYS = ['v', 'name', 'kind', 'tier', 'slot', 'weapon', 'dr', 'benefits', 'uses', 'description', 'weight'];
+  var ITEM_KEYS = [
+    'v',
+    'name',
+    'kind',
+    'tier',
+    'slot',
+    'weapon',
+    'dr',
+    'benefits',
+    'uses',
+    'description',
+    'weight',
+    'use',
+  ];
+  // Spec W2-A AC1: what an item does when used. effect is required; dice for heal, mana and damage; damageType for
+  // damage; area, debuff and rounds for damage and debuff (debuff and rounds: debuff only)
+  var USE_KEYS = ['effect', 'dice', 'damageType', 'targets', 'area', 'debuff', 'rounds'];
+  var USE_EFFECTS = ['heal', 'mana', 'damage', 'debuff'];
+  var USE_TARGETS = ['self', 'allies', 'enemies', 'any'];
   // Spec K3c: the weight band ids, in the order of DCCKit.WEIGHTS (kit.js loads after this file)
   var WEIGHT_IDS = ['light', 'medium', 'heavy', 'veryheavy', 'massive', 'colossal', 'unliftable'];
   var WEAPON_KEYS = ['skill', 'stat', 'dmgStat', 'die', 'type', 'range', 'reminders'];
@@ -553,7 +575,35 @@ var DCCLibrary = (function () {
     out.description = text(o, 'description', '', LIMITS.text, false, c);
     // Spec K3c: optional, left out when absent so existing records and codes are unchanged
     if (!absent(own(o, 'weight'))) out.weight = oneOf(o, 'weight', '', WEIGHT_IDS, false, '', c);
+    // Spec W2-A AC1: optional, left out when absent so existing records and codes are unchanged
+    if (!absent(own(o, 'use')) && shape(own(o, 'use'), 'use', USE_KEYS, c)) out.use = checkUse(own(o, 'use'), c);
     return out;
+  }
+  // A field the effect does not use is refused `unknown`, like weapon fields on an item that is not a weapon
+  function notFor(u, key, ok, c) {
+    if (!ok && !absent(own(u, key))) c.err(join('use', key), 'unknown');
+    return ok;
+  }
+  /** Spec W2-A AC1: an item's `use`, normalised: effect, targets (default by effect) and only the fields it uses. */
+  function checkUse(u, c) {
+    var effect = oneOf(u, 'effect', 'use', USE_EFFECTS, true, '', c),
+      out = { effect: effect },
+      dmg = effect === 'damage',
+      deb = effect === 'debuff';
+    // Without a known effect the other fields can't be judged: only the effect's own error is reported
+    if (!effect) return out;
+    if (notFor(u, 'dice', !deb, c)) out.dice = diceText(u, 'dice', 'use', true, c);
+    if (notFor(u, 'damageType', dmg, c) && !absent(own(u, 'damageType'))) {
+      out.damageType = text(u, 'damageType', 'use', LIMITS.short, false, c);
+    }
+    out.targets = oneOf(u, 'targets', 'use', USE_TARGETS, false, dmg || deb ? 'enemies' : 'allies', c);
+    if (notFor(u, 'area', dmg || deb, c)) out.area = bool(u, 'area', 'use', c);
+    if (notFor(u, 'debuff', deb, c)) out.debuff = oneOf(u, 'debuff', 'use', debuffIds(), true, '', c);
+    if (notFor(u, 'rounds', deb, c)) out.rounds = int(u, 'rounds', 'use', 0, 99, false, 0, c);
+    return out;
+  }
+  function debuffIds() {
+    return FX().CATALOGUE.map(idOf);
   }
   function idOf(t) {
     return t.id;
@@ -994,6 +1044,22 @@ var DCCLibrary = (function () {
     var when = str(own(b, 'when'));
     return when && when !== 'equipped' ? line + ' (when ' + when + ')' : line;
   }
+  var USE_DEFAULT_TARGETS = { heal: 'allies', mana: 'allies', damage: 'enemies', debuff: 'enemies' };
+  /** Spec W2-A AC2: an item's `use` as one short line ('heal 2d4', '1d4 piercing · area', 'Burned 2 rounds'); ''
+      when the item has no valid `use`. A target group other than the effect's default is named at the end. */
+  function useText(item) {
+    var v = validateItem(item);
+    var u = v.ok ? v.value.use : undefined;
+    if (!u) return '';
+    var head;
+    if (u.effect === 'heal' || u.effect === 'mana') head = u.effect + ' ' + u.dice;
+    else if (u.effect === 'damage') head = [u.dice, u.damageType].filter(Boolean).join(' ');
+    else head = FX().find(u.debuff).name + (u.rounds ? ' ' + u.rounds + (u.rounds === 1 ? ' round' : ' rounds') : '');
+    var parts = [head];
+    if (u.area) parts.push('area');
+    if (u.targets !== USE_DEFAULT_TARGETS[u.effect]) parts.push(u.targets);
+    return parts.join(' · ');
+  }
   /** Spec L "itemCard": plain strings for the item card preview (shown as text, never markup). */
   function itemCard(item) {
     var v = validateItem(item);
@@ -1018,7 +1084,7 @@ var DCCLibrary = (function () {
     } else {
       line2 = arr(own(it, 'benefits')).map(benefitLine).filter(Boolean).join(' · ');
     }
-    return {
+    var card = {
       title: str(own(it, 'name')),
       tier: tier ? tier.name : '',
       line1: line1.join(' · '),
@@ -1026,6 +1092,10 @@ var DCCLibrary = (function () {
       reminders: isPlain(w) ? strList(own(w, 'reminders')) : [],
       description: str(own(it, 'description')),
     };
+    // W2-A AC2: "When used", only on an item that has a `use`
+    var ut = useText(item);
+    if (ut) card.use = ut;
+    return card;
   }
 
   return {
@@ -1060,6 +1130,9 @@ var DCCLibrary = (function () {
     encode: encode,
     decode: decode,
     itemCard: itemCard,
+    useText: useText,
+    USE_EFFECTS: USE_EFFECTS,
+    USE_TARGETS: USE_TARGETS,
   };
 })();
 if (typeof module === 'object' && module.exports) module.exports = DCCLibrary;

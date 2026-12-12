@@ -1,4 +1,4 @@
-/* global DCCRules, DCCPlay, DCCEffects, DCCKit, DCCCombat */
+/* global DCCRules, DCCPlay, DCCEffects, DCCKit, DCCCombat, DCCLibrary */
 /* DCC Crawler Tools: shared play actions (DCCActions), spec workstream F2.
    Plain script, no imports, like rules.js and play.js: defines the global DCCActions and also works under Node (require).
    One reducer for both tracker modes: the party server applies client ops with it, and this-device mode runs the same
@@ -57,6 +57,9 @@ var DCCActions = (function () {
     'advance',
     'lootRoll',
     'levelUp',
+    // The player's Fight tab (spec W2-B): act on targets, and pull a junk item out of the inventory
+    'act',
+    'junkPull',
     // The party Floor (SPEC H8): the GM sets every crawler's Floor in one step
     'floorSet',
     // Fight ops (spec M, M1): GM only, applied by DCCCombat
@@ -642,7 +645,8 @@ var DCCActions = (function () {
     check(t && typeof t === 'object' && ints(t.base) && ints(t.rank));
     var i = entryIndex(x, op.logId),
       e = x.L[i];
-    check(e.roll && e.roll.attack && P.isHit(e.degree) && !e.roll.untrained);
+    // An act's roll (W2-B) was applied to the fight at once: its damage is never typed again
+    check(e.roll && e.roll.attack && P.isHit(e.degree) && !e.roll.untrained && !e.applied);
     lastCheck(x, i);
     writeDamage(x, i, { base: t.base.slice(), rank: t.rank.slice() });
     check(x.result.damage);
@@ -1411,9 +1415,11 @@ var DCCActions = (function () {
     'wealth',
     'advance',
     'lootRoll',
+    'junkPull',
   ].forEach(function (t) {
     CRAWLER[t] = kit;
   });
+  CRAWLER.act = act;
   var PARTY = {
     import: importOp,
     remove: remove,
@@ -1477,6 +1483,516 @@ var DCCActions = (function () {
     x.fightLog = out.log;
   }
 
+  // ---------------------------------------------------------------- act: one op for acting on targets (spec W2-B)
+  // Decisions (1)-(7) of spec W2: applied at once; to hit as the Roll tab (d20 + rank + stat mod + standing, debuffs'
+  // Disadvantage) against the first mob picked, whose Evade only the server knows; damage once, through
+  // DCCCombat.act (DCCLibrary.damageMob, as mobDamage); heals by health amount; costs as the rules state. A player's
+  // result and every log entry carry no mob Evade, DR or slot numbers (W2-B AC2): bands only. The GM's result adds
+  // them. The act's undo step is marked as the server's dice, so no player undoes it (decision (6)); the GM fixes
+  // mistakes with the fight tools.
+  var ACT_WHAT = ['attack', 'cast', 'item'];
+  function libMod() {
+    return typeof DCCLibrary !== 'undefined' ? DCCLibrary : require('../library/library.js');
+  }
+  function targetsOf(op) {
+    var t = op.targets;
+    check(Array.isArray(t) && t.length >= 1 && t.length <= 12);
+    var keys = t.map(function (g) {
+      check(g && typeof g === 'object' && !Array.isArray(g));
+      if (g.kind === 'mob') {
+        check(typeof g.letter === 'string' && g.id === undefined);
+        return 'mob:' + g.letter;
+      }
+      check(g.kind === 'crawler' && typeof g.id === 'string' && g.letter === undefined);
+      return 'crawler:' + g.id;
+    });
+    check(
+      keys.every(function (k, i) {
+        return keys.indexOf(k) === i;
+      }),
+    );
+    return t;
+  }
+  // The targets as found: mobs in the running fight and not down (decision (7): no fight, no enemy targets), crawlers
+  // in the party
+  function findTargets(x, list) {
+    var fight = x.s.fight;
+    return list.map(function (g) {
+      if (g.kind === 'crawler') {
+        var i = findIndex(x.s, g.id);
+        if (i < 0) fail('not_found');
+        return { kind: 'crawler', id: g.id, name: x.s.crawlers[i].rec.identity.name, self: g.id === x.cid };
+      }
+      if (!fight || !Array.isArray(fight.mobs)) fail('targets');
+      var m = fight.mobs.filter(function (mb) {
+        return mb.letter === g.letter;
+      })[0];
+      if (!m) fail('not_found');
+      if (m.down) fail('targets');
+      return { kind: 'mob', letter: m.letter, name: m.name, mob: m };
+    });
+  }
+  function kinds(ts, k) {
+    return ts.filter(function (t) {
+      return t.kind === k;
+    });
+  }
+  // The counts and groups a thing allows (decisions (3), (4)); anything else is refused `targets`
+  function allow(ok) {
+    if (!ok) fail('targets');
+  }
+  // Dice text (DCCLibrary dice) rolled with the server's dice; a Natural 20 doubles the dice count (decision (2))
+  function rollText(x, text, crit) {
+    var d = libMod().parseDice(text);
+    check(d.ok);
+    var n = d.count * (crit ? 2 : 1),
+      rolls = [];
+    for (var i = 0; i < n; i++) rolls.push(P.rollDie(d.die, x.rng));
+    var sum = rolls.reduce(function (a, v) {
+      return a + v;
+    }, d.bonus);
+    var die = n ? n + 'd' + d.die : '';
+    var t = (die ? die.replace(/^1d/, 'd') + ' [' + rolls.join(', ') + ']' : '') + (d.bonus ? ' ' + sgs(d.bonus) : '');
+    return { rolls: rolls, bonus: d.bonus, total: Math.max(0, sum), terms: t.trim() || String(d.bonus) };
+  }
+  function names(ts) {
+    return ts
+      .map(function (t) {
+        return t.kind === 'mob' ? t.letter + ' ' + t.name : t.name;
+      })
+      .join(', ');
+  }
+  // The to-hit roll (decision (2)): one d20 against the first mob picked; degree from the margin
+  function toHit(x, sj, against) {
+    var d = P.derive(x.r),
+      fx = FX.forcesDis(effectsOf(x.r), true);
+    var chk = P.check({
+      rank: sj.rank,
+      statMod: sj.statMod,
+      mod: 0,
+      standing: d.standing,
+      dis: fx.length > 0,
+      untrained: !!sj.untrained,
+      rng: x.rng,
+    });
+    return {
+      chk: chk,
+      fx: fx,
+      degree: autoDegree(chk.roll.kept, chk.total, against),
+      terms: termText(sj.terms, 0, d.standing),
+    };
+  }
+  // The plan for an attack (weapon or unarmed skill): exactly one enemy; a Hotlist weapon for that skill goes into a
+  // hand first, free (W2-B AC3)
+  function planAttack(x, op, ts) {
+    check(typeof op.name === 'string' && op.itemId === undefined);
+    var sk = findSkill(x.r, op.name);
+    if (!sk) fail('not_found');
+    check(sk.kind === 'Attack');
+    allow(ts.length === 1 && ts[0].kind === 'mob');
+    var equipped = kitMod().readyWeapon(x, x.r, sk.n);
+    var sj = subject(x.r, { kind: 'attack', name: sk.n });
+    var sp = dmgSpec(x.r, { name: sk.n, untrained: sj.untrained });
+    check(sp);
+    var info = P.attackInfo(x.r, sk);
+    return {
+      title: sj.title,
+      sj: sj,
+      kind: 'attack',
+      effect: 'damage',
+      equipped: equipped,
+      damage: function (g) {
+        return P.damage(
+          Object.assign({ crit: g === 'crit', amazing: g === 'amazing', floor: x.r.state.floor, rng: x.rng }, sp),
+        );
+      },
+      sp: sp,
+      type: info.dmgType || weaponType(x.r, sk.n),
+    };
+  }
+  // The damage type a held weapon for skill n names, when the book gives none
+  function weaponType(r, n) {
+    var e = (r.kit ? r.kit.items : []).filter(function (i) {
+      return /^held/.test(i.at) && i.item.weapon && i.item.weapon.skill.toLowerCase() === n.toLowerCase();
+    })[0];
+    return e ? e.item.weapon.type : '';
+  }
+  // The plan for a cast: on the Hotlist In combat; Heal is self only (decision (4)); an attack spell hits one or more
+  // enemies (decision (3))
+  function planCast(x, op, ts) {
+    check(typeof op.name === 'string' && op.itemId === undefined);
+    var sk = findSkill(x.r, op.name);
+    if (!sk) fail('not_found');
+    check(sk.kind === 'Spell');
+    if (x.r.state.inCombat && (x.r.kit ? x.r.kit.spells : []).indexOf(sk.n) < 0) fail('not_hot');
+    if (sk.n === 'Heal') {
+      allow(ts.length === 1 && ts[0].kind === 'crawler' && ts[0].self);
+      return { title: 'Heal', kind: 'spell', effect: 'heal', heal: true, mana: 1 };
+    }
+    allow(kinds(ts, 'crawler').length === 0);
+    var sj = subject(x.r, { kind: 'spell', name: sk.n });
+    var sp = dmgSpec(x.r, { name: sk.n });
+    check(sp);
+    return {
+      title: sj.title,
+      sj: sj,
+      kind: 'spell',
+      effect: 'damage',
+      mana: sj.mana,
+      damage: function (g) {
+        return P.damage(
+          Object.assign({ crit: g === 'crit', amazing: g === 'amazing', floor: x.r.state.floor, rng: x.rng }, sp),
+        );
+      },
+      sp: sp,
+      type: P.attackInfo(x.r, sk).dmgType,
+    };
+  }
+  // The plan for an item with a `use` (W2-A): its own targets and area (decisions (3), (4)); damage never on a crawler,
+  // mana never on a mob. A damaging item rolls to hit like an attack: d20 + DEX mod (a scroll: INT) + standing.
+  function planItem(x, op, ts) {
+    check(typeof op.itemId === 'string' && op.name === undefined);
+    var e = (x.r.kit ? x.r.kit.items : []).filter(function (i) {
+      return i.id === op.itemId;
+    })[0];
+    if (!e) fail('not_found');
+    var u = e.item.use;
+    check(u);
+    var mobs = kinds(ts, 'mob').length,
+      crs = kinds(ts, 'crawler');
+    var group = {
+      self:
+        !mobs &&
+        crs.every(function (t) {
+          return t.self;
+        }),
+      allies: !mobs,
+      enemies: !crs.length,
+      any: true,
+    }[u.targets];
+    allow(group && (u.area ? true : ts.length === 1));
+    allow(u.effect !== 'damage' || !crs.length);
+    allow(u.effect !== 'mana' || !mobs);
+    var fxc = u.effect === 'debuff' ? FX.find(u.debuff) : null;
+    allow(!fxc || !fxc.reminder || !mobs);
+    var plan = { title: e.item.name, kind: 'item', effect: u.effect, item: e.item, use: u };
+    if (u.effect === 'damage') {
+      var st = e.item.kind === 'scroll' ? 'INT' : 'DEX',
+        sm = statMod(x.r, st);
+      plan.sj = { title: e.item.name, rank: 0, statMod: sm, terms: [[sm, st]] };
+      plan.damage = function (g) {
+        var r = rollText(x, u.dice, g === 'crit'),
+          fl = g === 'amazing' ? x.r.state.floor : 0;
+        return {
+          total: r.total + fl,
+          terms: r.terms + (fl ? ' + ' + fl + ' Floor' : ''),
+          rolls: { base: r.rolls, rank: [] },
+          floorAdded: fl,
+        };
+      };
+      plan.type = u.damageType || '';
+    }
+    return plan;
+  }
+  // A crawler target's change: the actor's own record (x) or another crawler's (its own ver and log, no undo step,
+  // like a gift's receiver)
+  function onCrawler(x, t, fn) {
+    if (t.self) return fn(x);
+    var y = openOther(x, t.id);
+    y.noUndo = true;
+    var out = fn(y);
+    y.label = 'Act by ' + x.r.identity.name + ': ' + y.label;
+    closeCrawler(y);
+    return out;
+  }
+  function healCrawler(y, amount, slotsFixed) {
+    var sv = P.derive(y.r).slotValue,
+      slots = slotsFixed || (amount > 0 ? Math.min(10, Math.max(1, Math.floor(amount / sv))) : 0),
+      was = y.r.state.slotsLost;
+    if (slots && !tainted(y)) y.r = P.heal(y.r, slots, y.now);
+    slotEvents(y, was);
+    y.label = 'Heal ' + slots;
+    return { healed: was - y.r.state.slotsLost, slotsNow: 10 - y.r.state.slotsLost };
+  }
+  function act(x, op) {
+    check(oneOf(op.what, ACT_WHAT));
+    var ts = findTargets(x, targetsOf(op));
+    if (dying(x.r)) fail('dying');
+    x.ids = x.ids || { n: 0 };
+    var K = kitMod(),
+      gm = x.actor.role === 'gm';
+    var plan =
+      op.what === 'attack' ? planAttack(x, op, ts) : op.what === 'cast' ? planCast(x, op, ts) : planItem(x, op, ts);
+    if (plan.mana && x.r.state.mana < plan.mana) fail('mana');
+    var spent = { actions: K.spendAction(x.r), mana: plan.mana || 0, item: false };
+    if (plan.kind === 'item') {
+      K.spendItem(x.r, op.itemId);
+      spent.item = true;
+    }
+    if (plan.mana) x.r = P.spendMana(x.r, plan.mana, x.now);
+    var who = x.r.identity.name,
+      verb = plan.kind === 'item' ? 'Use ' : plan.kind === 'spell' ? 'Cast ' : 'Attack: ';
+    x.label = verb + plan.title + ' on ' + names(ts);
+    x.dice = true;
+    var res = (x.result = {
+      what: op.what,
+      name: plan.title,
+      effect: plan.effect,
+      spent: spent,
+      equipped: plan.equipped || null,
+      roll: null,
+      hit: null,
+      amount: null,
+      terms: '',
+      type: plan.type || '',
+      targets: [],
+    });
+    var parts = [],
+      line,
+      mobs = kinds(ts, 'mob'),
+      out = {};
+    if (plan.sj) out = rolled(x, plan, ts, mobs, parts, gm);
+    else out = applied(x, plan, ts, parts);
+    line = out.line;
+    var mobOut = {};
+    if (mobs.length) {
+      var fo = combat().act(
+        x.s.fight,
+        { type: 'act', line: line.slice(0, 400), who: who, parts: parts, applied: out.applied },
+        fightCtx(x),
+      );
+      x.s.fight = fo.fight;
+      x.fightLog = fo.log;
+      fo.result.mobs.forEach(function (m) {
+        put(mobOut, m.letter, m);
+      });
+      if (fo.result.bossDown) res.bossDown = fo.result.bossDown;
+    }
+    res.targets = ts.map(function (t) {
+      if (t.kind === 'crawler') return Object.assign({ kind: 'crawler', id: t.id, name: t.name }, out.crawlers[t.id]);
+      var m = mobOut[t.letter],
+        o = { kind: 'mob', letter: t.letter, name: t.name, band: m.band, down: m.down };
+      if (res.hit !== null) o.hit = res.hit;
+      if (m.debuff) o.debuff = m.debuff;
+      if (m.healed) o.healed = true;
+      // The GM sees the numbers (W2-B AC2): the working, slots lost by this act, slots lost now, Evade and DR
+      if (gm)
+        Object.assign(o, {
+          working: m.working || '',
+          slots: m.slots || 0,
+          slotsLost: m.slotsLost,
+          healedSlots: m.healed || 0,
+          evade: t.mob.evade,
+          dr: t.mob.dr,
+        });
+      return o;
+    });
+    // Each target's result in the log entries (bands only, so the feed shows it to everyone)
+    out.entries.forEach(function (e) {
+      e.act = {
+        what: op.what,
+        targets: res.targets.map(function (t) {
+          return t.kind === 'mob'
+            ? { kind: 'mob', letter: t.letter, name: t.name, band: t.band, down: t.down }
+            : { kind: 'crawler', id: t.id, name: t.name };
+        }),
+      };
+    });
+    var mobText = res.targets
+      .filter(function (t) {
+        return t.kind === 'mob' && (res.hit || plan.effect !== 'damage');
+      })
+      .map(function (t) {
+        return t.letter + ' ' + t.name + ': ' + (t.down ? 'down' : t.band);
+      });
+    if (!mobText.length) return;
+    if (out.last.kind === 'use') out.last.notes = out.last.notes.concat(mobText);
+    else out.last.terms = out.last.terms + ' → ' + mobText.join(', ');
+  }
+  function fightCtx(x) {
+    var ids = x.s.crawlers.map(function (c) {
+      return c.rec.id;
+    });
+    return {
+      rng: x.rng,
+      now: function () {
+        return x.now;
+      },
+      partySize: Math.max(1, ids.length),
+      crawlerIds: ids,
+    };
+  }
+  // An attack, a damaging cast or a damaging item: the d20 entry, and on a hit one damage roll for every mob picked
+  function rolled(x, plan, ts, mobs, parts, gm) {
+    var res = x.result,
+      first = mobs[0].mob,
+      h = toHit(x, plan.sj, first.evade),
+      chk = h.chk;
+    if (plan.sj.tick) findSkill(x.r, plan.sj.tick).tick = true;
+    endFx(x, 'rollAttack');
+    var hit = P.isHit(h.degree);
+    var e = addEntry(x, {
+      who: x.r.identity.name,
+      what: plan.title + ' → ' + names(ts),
+      kind: 'd20',
+      mode: chk.roll.mode,
+      dice: chk.roll.dice,
+      kept: chk.roll.kept,
+      first: null,
+      firstKept: null,
+      terms: h.terms,
+      total: chk.total,
+      degree: h.degree,
+      typed: false,
+      reroll: false,
+      mod: 0,
+      applied: true,
+      roll: {
+        kind: plan.kind === 'spell' ? 'spell' : 'attack',
+        name: plan.title,
+        untrained: !!plan.sj.untrained,
+        attack: true,
+        target: null,
+      },
+    });
+    if (h.fx.length) e.fx = h.fx;
+    res.logId = e.id;
+    res.hit = hit;
+    res.roll = {
+      dice: chk.roll.dice,
+      kept: chk.roll.kept,
+      mode: chk.roll.mode,
+      total: chk.total,
+      terms: h.terms,
+      degree: h.degree,
+      label: P.degreeLabel(h.degree),
+    };
+    if (h.fx.length) res.roll.fx = h.fx;
+    if (gm) res.roll.against = first.evade;
+    var line =
+      x.r.identity.name +
+      ': ' +
+      plan.title +
+      ' vs ' +
+      mobs[0].letter +
+      ' · d20 ' +
+      chk.roll.kept +
+      ' = ' +
+      chk.total +
+      ', ' +
+      P.degreeLabel(h.degree);
+    var out = { line: line, entries: [e], last: e, crawlers: {} };
+    if (!hit) {
+      // Natural 1 and Major Fail: a miss with a consequence the GM calls; the log says which degree it was
+      mobs.forEach(function (t) {
+        parts.push({ letter: t.letter });
+      });
+      return out;
+    }
+    var dm = plan.damage(h.degree);
+    var terms = dm.parts ? dmgTerms(dm, plan.sp) : dm.terms;
+    var de = addEntry(x, {
+      who: x.r.identity.name,
+      what: plan.title + ' damage',
+      kind: 'damage',
+      mode: '',
+      dice: [],
+      kept: null,
+      first: null,
+      firstKept: null,
+      terms: terms + (plan.type ? ' ' + plan.type : ''),
+      total: dm.total,
+      degree: '',
+      typed: false,
+      reroll: false,
+      mod: 0,
+      of: e.id,
+      rolls: dm.parts ? rollsOf(dm) : dm.rolls,
+      applied: true,
+    });
+    res.damageLogId = de.id;
+    res.amount = dm.total;
+    res.terms = terms;
+    mobs.forEach(function (t) {
+      parts.push({ letter: t.letter, damage: { amount: dm.total, type: plan.type || '' } });
+    });
+    out.entries.push(de);
+    out.last = de;
+    out.applied = de.id;
+    return out;
+  }
+  // No roll to hit: the Heal spell, and heal, mana and debuff items. One `use` entry says what was applied.
+  function applied(x, plan, ts, parts) {
+    var res = x.result,
+      u = plan.use || {},
+      roll = null,
+      notes = [],
+      crawlers = {};
+    if (plan.heal) res.amount = null;
+    else if (u.dice) {
+      roll = rollText(x, u.dice, false);
+      res.amount = roll.total;
+      res.terms = roll.terms;
+      notes.push(plan.effect + ' ' + roll.terms + ' = ' + roll.total);
+    }
+    var rounds = u.rounds ? u.rounds : undefined;
+    ts.forEach(function (t) {
+      if (t.kind === 'mob') {
+        var p = { letter: t.letter };
+        if (plan.effect === 'heal') p.heal = roll.total;
+        else p.debuff = { effect: u.debuff, rounds: rounds };
+        parts.push(p);
+        return;
+      }
+      var r = onCrawler(x, t, function (y) {
+        if (plan.heal) return healCrawler(y, 0, 2);
+        if (plan.effect === 'heal') return healCrawler(y, roll.total);
+        if (plan.effect === 'mana') {
+          var was = y.r.state.mana;
+          y.r = P.restoreMana(y.r, roll.total, y.now);
+          y.label = 'Restore ' + roll.total + ' mana';
+          return { mana: y.r.state.mana - was, manaNow: y.r.state.mana };
+        }
+        var c = FX.find(u.debuff);
+        effectAdd(y, { effect: u.debuff, rounds: c.reminder ? undefined : rounds });
+        return { debuff: c.name };
+      });
+      put(crawlers, t.id, r);
+      notes.push(
+        t.name +
+          ': ' +
+          (r.debuff ? r.debuff : r.mana !== undefined ? '+' + r.mana + ' mana' : '+' + plural(r.healed, 'slot')),
+      );
+    });
+    if (plan.heal) {
+      res.amount = 2;
+      res.terms = '2 slots';
+    }
+    var what = (plan.kind === 'spell' ? 'Cast ' : 'Used ') + plan.title + ' on ' + names(ts);
+    var e = addEntry(x, kitEntry(x.r.identity.name, what, notes, res.amount));
+    res.logId = e.id;
+    return { line: x.r.identity.name + ': ' + what, entries: [e], last: e, crawlers: crawlers };
+  }
+  function kitEntry(who, what, notes, total) {
+    return {
+      who: who,
+      what: what,
+      kind: 'use',
+      mode: '',
+      dice: [],
+      kept: null,
+      first: null,
+      firstKept: null,
+      terms: '',
+      total: total === null || total === undefined ? null : total,
+      degree: '',
+      typed: false,
+      reroll: false,
+      mod: 0,
+      notes: notes,
+    };
+  }
+
   /** Apply one op. Returns { state, changed: [cid], log: [entry], result } or throws Error(code) with no change. */
   function applyOp(state, op, ctx) {
     check(op && typeof op === 'object');
@@ -1499,7 +2015,10 @@ var DCCActions = (function () {
           f();
         });
     } else PARTY[t](x, op);
-    return { state: x.s, changed: x.changed, log: x.log, result: x.result };
+    var done = { state: x.s, changed: x.changed, log: x.log, result: x.result };
+    // An act on the fight (W2-B) returns the fight log lines it added, as fight ops do
+    if (x.fightLog) done.fightLog = x.fightLog;
+    return done;
   }
 
   /** A party state holding these records, each once, unclaimed, with an empty log and undo. */

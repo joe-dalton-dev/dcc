@@ -609,6 +609,51 @@ var DCCCombat = (function () {
     return back;
   }
 
+  // ---------------------------------------------------------------- a crawler's act (spec W2-B AC1)
+  // What DCCActions.applyOp's `act` does to the fight, already resolved there (dice rolled, targets checked):
+  // { line, who, parts: [{ letter, damage?: { amount, type }, heal?: amount, debuff?: { effect, rounds } }], applied? }
+  // `line` (the d20 and degree, or what was used) goes to the fight log first, then each mob's result. Damage goes
+  // through DCCLibrary.damageMob as mobDamage does (DR, resistances, down, Boss down); a heal amount is turned into
+  // slots by the mob's slot value (at least 1), as mobHeal; a debuff is added as mobEffectAdd. The result per mob
+  // carries the numbers the GM sees; DCCActions gives a player only the letter, name, band and down.
+  function actOn(x, op) {
+    check(isObj(op) && Array.isArray(op.parts) && op.parts.length <= LIMITS.targets && text(op.line, 400));
+    addLog(x, 'act', op.line);
+    var mobs = [],
+      bossDown = [];
+    op.parts.forEach(function (p) {
+      var m = findMob(x, p.letter);
+      check(!m.down);
+      var r = { letter: m.letter, name: m.name };
+      if (p.damage) {
+        var d = L.damageMob(m, p.damage.amount, p.damage.type);
+        m.slotsLost = Math.min(m.slots, m.slotsLost + d.slots);
+        addLog(x, 'damage', m.letter + ': ' + d.working + ' (' + op.who + ')');
+        r.working = d.working;
+        r.slots = d.slots;
+        if (m.slotsLost >= m.slots && markDown(x, m)) bossDown.push(m.letter);
+      }
+      if (p.heal !== undefined) {
+        var n = Math.min(40, Math.max(1, Math.floor(p.heal / m.slotValue)));
+        m.slotsLost = Math.max(0, m.slotsLost - n);
+        addLog(x, 'heal', m.letter + ': ' + plural(n, 'slot') + ' back (' + op.who + ')');
+        r.healed = n;
+      }
+      if (p.debuff) {
+        m.debuffs = E.add(m.debuffs, p.debuff.effect, { rounds: p.debuff.rounds });
+        r.debuff = E.find(p.debuff.effect).name;
+        addLog(x, 'edit', m.letter + ': ' + r.debuff + ' added (' + op.who + ')');
+      }
+      r.slotsLost = m.slotsLost;
+      r.band = band(m);
+      r.down = m.down;
+      mobs.push(r);
+    });
+    if (typeof op.applied === 'string') x.f.applied = x.f.applied.concat([op.applied]).slice(-LIMITS.applied);
+    x.result = { mobs: mobs };
+    if (bossDown.length) x.result.bossDown = bossDown;
+  }
+
   var APPLY = {
     fightStart: fightStart,
     fightStep: fightStep,
@@ -625,8 +670,8 @@ var DCCCombat = (function () {
     bossDone: bossDone,
   };
 
-  function run(fight, op, ctx) {
-    check(isObj(op) && typeof op.type === 'string' && HAS.call(APPLY, op.type));
+  function run(fight, op, ctx, table) {
+    check(isObj(op) && typeof op.type === 'string' && HAS.call(table, op.type));
     check(isObj(ctx));
     var t = op.type;
     var f = fight === null || fight === undefined ? null : clone(fight);
@@ -647,7 +692,7 @@ var DCCCombat = (function () {
       result: {},
     };
     var before = f && NO_UNDO.indexOf(t) < 0 ? snapshot(f) : null;
-    APPLY[t](x, op);
+    table[t](x, op);
     if (before) x.f.undo = f.undo.concat([before]).slice(-LIMITS.undo);
     return { fight: x.f, crawlers: x.crawlers, result: x.result, log: x.log };
   }
@@ -655,7 +700,17 @@ var DCCCombat = (function () {
   /** Apply one fight op. Throws only Error('invalid') or Error('not_found'), whatever the input. */
   function apply(fight, op, ctx) {
     try {
-      return run(fight, op, ctx);
+      return run(fight, op, ctx, APPLY);
+    } catch (e) {
+      throw new Error(e && e.message === 'not_found' ? 'not_found' : 'invalid');
+    }
+  }
+  /** Spec W2-B AC1: a crawler's act on the running fight (op as actOn above, type 'act'); an undo step for fightUndo
+      like every applied fight op. Called only by DCCActions.applyOp, never as a client op. Same errors as apply. */
+  function act(fight, op, ctx) {
+    try {
+      check(isObj(fight));
+      return run(fight, op, ctx, { act: actOn });
     } catch (e) {
       throw new Error(e && e.message === 'not_found' ? 'not_found' : 'invalid');
     }
@@ -670,6 +725,7 @@ var DCCCombat = (function () {
     apply: apply,
     playerView: playerView,
     newMob: newMob,
+    act: act,
   };
 })();
 if (typeof module === 'object' && module.exports) module.exports = DCCCombat;
