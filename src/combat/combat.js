@@ -139,6 +139,7 @@ var DCCCombat = (function () {
       }),
       special: v.special,
       loot: v.loot,
+      description: v.description,
       debuffs: [],
       note: '',
       actions: actions,

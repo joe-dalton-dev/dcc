@@ -573,3 +573,8 @@
     white-space: nowrap;
   }
 }
+/* Q2-AC2: the selected mob's description keeps its line breaks */
+.cb-desc {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

@@ -70,6 +70,7 @@ Form fields (inputs; numbers are `type="number"`):
 | `mon-attack-add`; per attack (many, `data-index`) `mon-attack` containing `mon-attack-name` `mon-attack-hit` `mon-attack-hit-f` `mon-attack-dmg` `mon-attack-dmg-f` `mon-attack-type` `mon-attack-shape` (select) `mon-attack-range` `mon-attack-splash` `mon-attack-debuff` `mon-attack-remove` | attacks |
 | `mon-special-add`; per rule (many) `mon-special` with `mon-special-name` `mon-special-text` `mon-special-remove` | special rules |
 | `mon-loot` | textarea |
+| `mon-description` | textarea, "Description" section with the hint "Only you see this. Players never do." (spec Q2-AC1; at most 2,000 characters) |
 
 Preview:
 
@@ -82,6 +83,8 @@ Preview:
 | `mon-preview-evade` `mon-preview-dr` `mon-preview-surprise` `mon-preview-move` | numbers at the chosen Floor (+F added) |
 | `mon-preview-stats` | `STR 3 (+2) · INT 2 (+1) · …` |
 | `mon-preview-attack` (many) | `<name> · Evade vs <hit> · <damage> <type> · <range>` at the Floor; a debuff adds a line `Major Fail or worse: <debuff>` |
+| `mon-preview-description` | the description, line breaks kept; only when not empty (spec Q2-AC1) |
+| `mon-share-none` | shown instead of the share button when the code would pass 8 KiB |
 | `mon-preview-board` | `On the combat board`: `<name> A  <slots>/<slots> slots · Evade <n> · DR <n>` from `mobFromMonster` |
 
 ## Items (`view-items`)

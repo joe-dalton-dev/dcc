@@ -1576,3 +1576,115 @@ test('L1-Interfaces itemCard gives plain strings for the item card preview', () 
   const a = ic(accepts(vItem(gearItem({ kind: 'armour', slot: 'torso', dr: 2, tier: 'celestial', uses: 0 }))));
   assert.match(a.tier, /celestial/i);
 });
+
+// ---------------------------------------------------------------- Workstream Q, Q1: monster descriptions (GM only)
+// Written from docs/SPEC.md "Workstream Q" before the code. The description text is invented, never from any book.
+// Readings: a description that is only spaces trims to ''; atFloor keeps the record's text as it is (no re-trim).
+
+const DESC = 'Rattles when it walks.\nHides in the vents on Floor 2.\n\nWeak to a firm kick.';
+const DESC_MARKUP = '<img src=x onerror=alert(1)>\n<script>alert("x")</script> & "quotes" \'single\'';
+
+test('Q1-AC1 LIMITS.description is 2,000', () => {
+  assert.equal(L().LIMITS.description, 2000);
+});
+
+test('Q1-AC1 validateMonster accepts a monster without description and gives description ""', () => {
+  const full = fullMonster();
+  assert.equal('description' in full, false, 'the fixture has no description');
+  assert.equal(accepts(vMon(full)).description, '');
+  assert.equal(accepts(vMon({ name: 'Brass Drone', kind: 'mob' })).description, '', 'the minimal record too');
+  assert.equal(accepts(vMon(fullMonster({ description: '' }))).description, '');
+});
+
+test('Q1-AC1 validateMonster keeps a description and trims it, line breaks inside kept', () => {
+  assert.equal(accepts(vMon(fullMonster({ description: DESC }))).description, DESC);
+  assert.equal(accepts(vMon(fullMonster({ description: `  \n ${DESC} \n\t ` }))).description, DESC);
+  assert.equal(accepts(vMon(fullMonster({ description: '   ' }))).description, '', 'only spaces trims to ""');
+  const input = fullMonster({ description: ` ${DESC} ` });
+  const before = clone(input);
+  vMon(input);
+  assert.deepEqual(input, before, 'the input is not changed');
+});
+
+test('Q1-AC1 validateMonster accepts a description of exactly 2,000 characters and refuses 2,001 (length)', () => {
+  const at = 'd'.repeat(1999) + '!';
+  assert.equal(at.length, 2000);
+  assert.equal(accepts(vMon(fullMonster({ description: at }))).description, at);
+  const lines = ('Brass Drone notes.\n'.repeat(105) + 'x'.repeat(5)).slice(0, 2000);
+  assert.equal(lines.length, 2000);
+  assert.equal(accepts(vMon(fullMonster({ description: lines }))).description, lines.trim());
+  refuses(vMon(fullMonster({ description: 'd'.repeat(2001) })), 'description', 'length');
+  refuses(vMon(fullMonster({ description: 'x'.repeat(1 << 20) })), 'description', 'length');
+});
+
+test('Q1-AC1 validateMonster refuses a description that is not a string (type)', () => {
+  for (const bad of [5, 0, true, false, ['Rattles'], { text: 'Rattles' }])
+    refuses(vMon(fullMonster({ description: bad })), 'description', 'type');
+});
+
+test('Q1-AC1 a description with markup is kept exactly as typed', () => {
+  assert.equal(accepts(vMon(fullMonster({ description: DESC_MARKUP }))).description, DESC_MARKUP);
+});
+
+test('Q1-AC1 description is a monster key only: unknown keys are still refused beside it', () => {
+  refuses(vMon(fullMonster({ description: DESC, colour: 'red' })), 'colour', 'unknown');
+  refuses(vMon(fullMonster({ notes: DESC })), 'notes', 'unknown');
+});
+
+test('Q1-AC2 atFloor(monster, floor).description is the record description at every Floor', () => {
+  const at = fn('atFloor');
+  const m = monster({ description: DESC });
+  const before = clone(m);
+  for (const floor of [1, 2, 99, 0]) assert.equal(at(m, floor).description, DESC, `Floor ${floor}`);
+  assert.deepEqual(m, before, 'the record is not changed');
+  assert.equal(at(monster({ description: DESC_MARKUP }), 1).description, DESC_MARKUP, 'markup as typed');
+});
+
+test('Q1-AC2 atFloor gives description "" when the record has none or it is not a string', () => {
+  const at = fn('atFloor');
+  assert.equal(at(monster(), 1).description, '', 'a validated monster without one');
+  const raw = fullMonster();
+  assert.equal(at(raw, 2).description, '', 'a raw record with no description key');
+  for (const bad of [5, null, true, ['Rattles'], { text: 'Rattles' }])
+    assert.equal(at(fullMonster({ description: bad }), 1).description, '', `description ${JSON.stringify(bad)}`);
+  for (const junk of [null, undefined, 7, 'Brass Drone', []])
+    assert.equal(at(junk, 1).description, '', `atFloor(${JSON.stringify(junk)})`);
+});
+
+test('Q1-AC3 a monster share code carries the description and decode round-trips it', () => {
+  for (const d of [DESC, DESC_MARKUP, 'One line.']) {
+    const rec = monster({ description: d });
+    const code = fn('encode')('monster', rec);
+    assert.equal(typeof code, 'string', 'a code is made');
+    assert.ok(code.startsWith('DMN1.'));
+    const json = JSON.parse(Buffer.from(code.slice(5), 'base64url').toString('utf8'));
+    assert.equal(json.description, d, 'the code JSON holds the description');
+    const back = fn('decode')(code);
+    assert.equal(back.ok, true, JSON.stringify(back).slice(0, 300));
+    assert.equal(back.value.description, d);
+    assert.deepEqual(clone(back.value), clone(rec), 'the whole record round-trips');
+  }
+});
+
+test('Q1-AC3 an old code without description decodes with description ""; a bad description is refused', () => {
+  const old = fn('decode')(`DMN1.${b64({ name: 'Brass Drone', kind: 'mob' })}`);
+  assert.equal(old.ok, true);
+  assert.equal(old.value.description, '');
+  const bad = fn('decode')(`DMN1.${b64({ name: 'Brass Drone', kind: 'mob', description: 42 })}`);
+  assert.deepEqual(clone(bad), { ok: false, code: 'invalid' });
+  const long = fn('decode')(`DMN1.${b64({ name: 'Brass Drone', kind: 'mob', description: 'd'.repeat(2001) })}`);
+  assert.deepEqual(clone(long), { ok: false, code: 'invalid' });
+});
+
+test('Q1-AC3 a monster whose code would pass 8 KiB has no code (encode gives null)', () => {
+  const rec = monster({ description: '€'.repeat(2000) });
+  assert.equal(rec.description.length, 2000, 'the record itself is valid');
+  assert.equal(fn('encode')('monster', rec), null);
+  const ok = monster({ description: 'd'.repeat(2000) });
+  const code = fn('encode')('monster', ok);
+  assert.ok(
+    typeof code === 'string' && code.length <= 8192,
+    `a 2,000-character ASCII description fits: ${code?.length}`,
+  );
+  assert.equal(fn('decode')(code).value.description, ok.description);
+});

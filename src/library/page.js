@@ -283,6 +283,7 @@
         attacks: [],
         special: [],
         loot: '',
+        description: '',
       };
     }
     if (kind === 'items') {
@@ -489,8 +490,10 @@
         const r = RANGES[key.indexOf('stat:') === 0 ? 'stat' : key];
         return lead(r ? label + ' goes from ' + fmtNum(r[0]) + ' to ' + fmtNum(r[1]) : label + ' is out of range');
       }
-      case 'length':
-        return lead((key === '' ? 'It' : label) + ' is too long: at most ' + (LONG[key] || 40) + ' characters');
+      case 'length': {
+        const cap = kind === 'monsters' && key === 'description' ? L.LIMITS.description : LONG[key] || 40;
+        return lead((key === '' ? 'It' : label) + ' is too long: at most ' + cap.toLocaleString('en') + ' characters');
+      }
       case 'enum':
         return lead('Pick a ' + label.toLowerCase());
       case 'duplicate':
@@ -995,6 +998,14 @@
               })
             : null,
         ),
+        // Q decisions: a record whose code would pass 8 KiB has no code, and the page says so
+        t.code && v.ok && !code
+          ? h('p', {
+              tid: t.p + '-share-none',
+              cls: 'sm mut',
+              text: 'Too big for a share code (over 8 KiB). Shorten the description to share it.',
+            })
+          : null,
         ed.id && ed.del
           ? h(
               'div',
@@ -1422,6 +1433,18 @@
           area('mon-loot', d.loot, (v) => (d.loot = v)),
         ),
       ),
+      // Q2-AC1: the GM's own description; GM-only, never sent to players
+      section(
+        'Description',
+        h('p', { cls: 'sm mut', attrs: { id: 'mon-description-hint' }, text: 'Only you see this. Players never do.' }),
+        fld(
+          'Description',
+          area('mon-description', d.description, (v) => (d.description = v), {
+            rows: 6,
+            placeholder: 'What it looks like, how it acts, what it wants',
+          }),
+        ),
+      ),
       actions('monsters'),
     );
   }
@@ -1522,6 +1545,9 @@
               h('p', { cls: 'sm', tid: 'mon-preview-special' }, h('b', { text: s.name + '. ' }), s.text),
             ),
             v.loot ? h('p', { cls: 'sm mut', tid: 'mon-preview-loot', text: 'Loot: ' + v.loot }) : null,
+            v.description.trim()
+              ? h('p', { cls: 'sm desc', tid: 'mon-preview-description', text: v.description.trim() })
+              : null,
             h(
               'div',
               { tid: 'mon-preview-board', cls: 'board' },

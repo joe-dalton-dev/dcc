@@ -84,6 +84,7 @@ var DCCLibrary = (function () {
     short: 40,
     text: 500,
     notes: 1000,
+    description: 2000,
     damageTypes: 8,
     attacks: 8,
     special: 8,
@@ -327,6 +328,7 @@ var DCCLibrary = (function () {
     'attacks',
     'special',
     'loot',
+    'description',
   ];
   var ATTACK_KEYS = ['name', 'hit', 'dmg', 'dmgF', 'type', 'shape', 'range', 'splash', 'debuff'];
 
@@ -401,6 +403,7 @@ var DCCLibrary = (function () {
       attacks: [],
       special: [],
       loot: '',
+      description: '',
     };
     // Damage types: none repeated within or across the three lists (case-insensitive)
     var seen = [];
@@ -453,6 +456,8 @@ var DCCLibrary = (function () {
       c,
     );
     out.loot = text(o, 'loot', '', LIMITS.text, false, c);
+    // Q1: the GM's own description, GM-only (never in DCCCombat.playerView)
+    out.description = text(o, 'description', '', LIMITS.description, false, c);
     return out;
   }
   /** AC2, AC3: a monster record -> { ok, value } or { ok: false, errors }. Required: name, kind. */
@@ -716,6 +721,7 @@ var DCCLibrary = (function () {
         return { name: str(own(s, 'name')), text: str(own(s, 'text')) };
       }),
       loot: str(own(m, 'loot')),
+      description: str(own(m, 'description')),
     };
   }
 

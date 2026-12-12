@@ -686,6 +686,8 @@ var DCCCombatBoard = (function () {
           '</ul>';
       }
       if (m.loot) h += '<p class="cb-sm"><b>Loot:</b> ' + esc(m.loot) + '</p>';
+      // Q2-AC2: the GM's own description (GM-only: playerView never carries it)
+      if (m.description) h += '<p class="cb-sm cb-desc" ' + tid('mob-description') + '>' + esc(m.description) + '</p>';
       if (m.note) h += '<p class="cb-sm"><b>Note:</b> ' + esc(m.note) + '</p>';
       h += debuffsHtml(m);
       h +=
