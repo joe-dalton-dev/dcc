@@ -1865,3 +1865,27 @@ hr.sp {
 .recent .btn {
   min-height: 44px;
 }
+
+/* spec W3: the GM's party code button in the header, and the folded invite card */
+.top .btn.hcode {
+  min-height: 44px;
+  padding: 4px 10px;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  line-height: 1.1;
+  font-size: 13px;
+}
+.top .btn.hcode small {
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  opacity: 0.9;
+}
+.invite-fold > summary {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+  font-weight: 700;
+}

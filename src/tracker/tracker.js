@@ -675,7 +675,7 @@ function render() {
   html($('tabs'), tabsHtml(c));
   html(
     $('main'),
-    `${pm ? inviteStripHtml() : ''}<div class="view" ${tid('view-' + ui.tab)} id="view">${{ party: partyHtml, status: statusHtml, roll: rollHtml, kit: kitHtml, log: logHtml, edit: editHtml }[ui.tab](c)}</div>`,
+    `${pm && ui.tab === 'party' ? inviteStripHtml() : ''}<div class="view" ${tid('view-' + ui.tab)} id="view">${{ party: partyHtml, status: statusHtml, roll: rollHtml, kit: kitHtml, log: logHtml, edit: editHtml }[ui.tab](c)}</div>`,
   );
   html(
     $('sheet'),
@@ -731,7 +731,7 @@ function restoreFocus(k) {
 function headerHtml(c) {
   const bad = pm ? !partyLive() : saveFailed || conflict;
   const chip = pm ? (partyLive() ? 'Live ✓' : 'Offline') : saveFailed || conflict ? 'Not saved!' : 'Saved ✓';
-  return `<div class="in"><div class="r1"><h1 ${tid('app-title')}>${c ? esc(dname(c)) : 'Party'}</h1><span class="hb"><span class="sv${bad ? ' bad' : ''}" ${tid('save-state')}>${chip}</span>${combatButtonHtml()}</span></div>
+  return `<div class="in"><div class="r1"><h1 ${tid('app-title')}>${c ? esc(dname(c)) : 'Party'}</h1><span class="hb"><span class="sv${bad ? ' bad' : ''}" ${tid('save-state')}>${chip}</span>${headerCodeHtml()}${combatButtonHtml()}</span></div>
   ${c ? `<div class="r1" ${tid('app-sub')}><small>#${esc(c.identity.no || '—')} · ${esc(c.identity.species || '—')} · ${esc(c.identity.size || '')}</small><small><b><span ${tid('status-level')}>Level ${c.state.level}</span> · <span ${tid('status-floor')}>Floor ${c.state.floor}</span></b></small></div>` : `<small>${recs.length} crawler${recs.length === 1 ? '' : 's'} ${pm ? 'in this party' : 'on this device'}</small>`}${pm && !pm.final ? partyBarHtml() : ''}</div>`;
 }
 function bannerHtml(c) {
@@ -1038,7 +1038,7 @@ function partyStripHtml(c) {
   return `<div class="party-strip" role="group" aria-label="Crawlers in the party" ${tid('party-strip')}>${recs
     .map((r) => {
       const d = P.derive(r);
-      return `<button class="ps-item${r.id === mine ? ' mine' : ''}" data-act="sel" data-id="${esc(r.id)}" data-name="${esc(r.id)}" aria-current="${r.id === c.id}" ${tid('party-strip-item')}><span class="ps-n">${esc(sname(r))}</span>${r.id === mine ? '<span class="ps-you">You</span>' : ''}<span class="band ${d.band}">${d.pct}%${r.state.dead ? ' · Dead' : dying(r) ? ' · Dying' : ''}</span></button>`;
+      return `<button class="ps-item${r.id === mine ? ' mine' : ''}" data-act="sel" data-id="${esc(r.id)}" data-name="${esc(r.id)}" aria-current="${r.id === c.id}" ${tid('party-strip-item')}><span class="ps-n">${esc(sname(r))}</span> ${r.id === mine ? '<span class="ps-you">You</span> ' : ''}<span class="band ${d.band}">${d.pct}%${r.state.dead ? ' · Dead' : dying(r) ? ' · Dying' : ''}</span></button>`;
     })
     .join('')}</div>`;
 }
@@ -3587,6 +3587,7 @@ document.addEventListener(
   'toggle',
   (e) => {
     const d = e.target;
+    if (d && d.dataset && d.dataset.fold === 'invite' && pm) pm.inviteOpen = d.open;
     if (d && d.dataset && d.dataset.cid) {
       if (d.open) ui.codeOpen = d.dataset.cid;
       else if (ui.codeOpen === d.dataset.cid) ui.codeOpen = null;
@@ -3967,15 +3968,31 @@ async function resetCode() {
 }
 async function copyCode() {
   if (!pm.code) return;
+  let blocked = false;
   try {
     await navigator.clipboard.writeText(pm.code);
     pm.codeMsg = { kind: 'ok', t: 'Party code copied.' };
+    pm.codeCopied = Date.now();
+    setTimeout(() => {
+      if (pm && pm.codeCopied && Date.now() - pm.codeCopied >= 2000) {
+        pm.codeCopied = 0;
+        render();
+      }
+    }, 2100);
   } catch (e) {
-    const el = document.querySelector('[data-testid="party-code"]');
-    if (el) window.getSelection().selectAllChildren(el);
+    blocked = true;
     pm.codeMsg = { kind: 'ok', t: 'Copying was blocked here. The code is selected: copy it yourself.' };
   }
   render();
+  if (blocked) {
+    // select after the render, which redraws the header
+    const el =
+      document.querySelector('[data-testid="invite-strip"][open] [data-testid="party-code"]') ||
+      document.querySelector('[data-testid="header-code-value"]') ||
+      document.querySelector('[data-testid="party-code"]');
+    if (el) window.getSelection().selectAllChildren(el);
+  }
+  toast(pm.codeMsg.t);
 }
 async function deleteParty() {
   pm.deleteAsk = false;
@@ -4180,11 +4197,17 @@ function inviteStripHtml() {
       ? `<p class="sm">The old code stops working. Players already in stay in.</p><div class="row"><button class="btn red" data-act="code-reset-confirm" ${tid('party-code-reset-confirm')}>Make a new code</button><button class="btn" data-act="code-reset-cancel" ${tid('party-code-reset-cancel')}>Keep this code</button></div>`
       : `<div class="row"><button class="btn" data-act="code-copy" ${tid('party-code-copy')} ${pm.code ? '' : 'disabled'}>Copy code</button><button class="btn" data-act="code-reset" ${tid('party-code-reset')}>New code</button></div>`
   }${cm ? `<div class="msg${cm.kind === 'ok' ? ' okm' : ''}" data-kind="${cm.kind}" role="status" ${tid('party-code-msg')}>${esc(cm.t)}</div>` : ''}</div>`;
-  return `<div class="card gold" ${tid('invite-strip')}><div class="h4"><b class="lbl">Invite players</b></div>${code}<div class="pinv">${
+  return `<details class="card gold invite-fold" ${tid('invite-strip')} data-fold="invite"${pm.inviteOpen ? ' open' : ''}><summary>Invite players</summary>${code}<div class="pinv">${
     pm.invite
       ? `<span class="lbl">Or share the invite link</span><code class="lnk" ${tid('invite-strip-link')}>${esc(pm.invite)}</code><p class="sm">Players open this link to join.</p><div class="row"><button class="btn" data-act="link-copy" data-v="invite" ${tid('invite-strip-copy')}>Copy invite link</button></div>`
       : `<p class="sm">This device has no invite link. Make a new one to share it (players then open the new one).</p><div class="row"><button class="btn" data-act="link-reset" data-v="invite" ${tid('invite-strip-new')}>New invite link</button></div>`
-  }</div>${lm ? `<div class="msg${lm.kind === 'ok' ? ' okm' : ''}" data-kind="${lm.kind}" role="status">${esc(lm.t)}</div>` : ''}</div>`;
+  }</div>${lm ? `<div class="msg${lm.kind === 'ok' ? ' okm' : ''}" data-kind="${lm.kind}" role="status">${esc(lm.t)}</div>` : ''}</details>`;
+}
+// Spec W3-AC1: the GM's party code, small, in the header; a tap copies it
+function headerCodeHtml() {
+  if (!pm || pm.final || !isGm()) return '';
+  const done = pm.codeCopied && Date.now() - pm.codeCopied < 2000;
+  return `<button class="btn hcode" data-act="code-copy" ${tid('header-code')} aria-label="Copy party code ${pm.code ? esc(pm.code) : ''}" ${pm.code ? '' : 'disabled'}><small class="num" ${tid('header-code-value')}>${pm.code ? esc(pm.code) : '····-····'}</small><span>${done ? 'Copied' : 'Copy code'}</span></button>`;
 }
 function partyBannerHtml() {
   let h = '';

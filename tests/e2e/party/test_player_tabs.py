@@ -211,7 +211,9 @@ def t_ac3():
     check('W1-AC3 ... nothing of the Fight view sits above it', first_top == [], first_top)
     check('W1-AC3 one party-strip-item per crawler in the party (3)', strip(pB).count() == 3, strip(pB).count())
     ids = [strip(pB).nth(i).get_attribute('data-id') for i in range(strip(pB).count())]
-    check('W1-AC3 each item carries the crawler\'s data-id (64 hex)', all(i and re.fullmatch(ID_RE, i) for i in ids), ids)
+    # lead: party crawler ids are short record ids, not 64-hex party ids; the spec asks only for the crawler's id
+    check('W1-AC3 each item carries the crawler\'s data-id (distinct, Marcus\'s among them)',
+          all(ids) and len(set(ids)) == len(ids) and S['marcus'] in ids, ids)
     texts = [(strip(pB).nth(i).text_content() or '') for i in range(strip(pB).count())]
     check('W1-AC3 each item shows the short name and a health percent',
           all(re.search(n, tx, re.I) and re.search(r'\d+\s*%', tx) for n, tx in zip(('Dana', 'Marcus', 'Sam'), sorted(texts, key=lambda s: s))) or
