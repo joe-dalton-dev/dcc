@@ -1510,6 +1510,21 @@ Joseph asked for a place for rings, nipple rings, piercings, capes, kneepads, sh
 - AC5. The Add an item form has a "Worn on" select (`Not worn` plus every slot).
 - AC6. K2-AC4 and K2-AC5 hold for the new screens (both modes; 390 px and 1200 px, light and dark, axe-core clean, 44 px targets, no sideways scroll, no console errors).
 
+### K3b. A more graphical doll, a compact Carried list and sorting (GM, 12 Dec 2026)
+
+Joseph's feedback on the first doll: "the worn gear visual needs to be more graphical, reduce the size of the boxes to just name the items. The carried section should just be a list with a … at the end of the listing with a set of options, like equip, hotlist, give, drop. The carried inventory should be sortable by name, item type, and effect, so a +3 cloak of protection should be sortable by both protection and +3."
+
+**Decisions (lead, GM may overrule):**
+
+- (1) The doll is a drawn figure: an inline SVG silhouette (a standing person for `biped`, a four-legged animal side view for `quadruped`) in the gold line style, with small slot boxes placed around it and a thin leader line from each box to its body spot. Boxes are small: a filled box shows only the item name(s) (one line, cut with an ellipsis); an empty box shows only the slot's short label, muted. Green/red stays on the box border and fill. The full `<label>: <names>` stays in the box's `aria-label` and `title`. Boxes stay at least 44 px tall. No item art. Placement uses CSS classes per slot and layout, never inline `style` (strict CSP).
+- (2) Carried is a plain list: one compact row per item with its name, a short muted line (kind, where it is, `×qty`), and a `⋯` button at the end that opens that row's menu of actions: Equip, Hotlist, Pack, Use, Give, Drop (same rules for disabled actions as before). One menu open at a time; Escape or a tap elsewhere closes it.
+- (3) Sorting Carried: `Name` (A–Z, the default), `Type` (item kind, then name), `Effect` (effect word, A–Z, then name; items with no effect last) and `Bonus` (biggest `+N` first, then name; items with no bonus last). An item's **effect words** and **bonus** come from its benefits (each benefit's line from `DCCLibrary`, e.g. the stat name or `Armour`/DR; bonus = its integer `x`; an item's `dr` counts as effect `Protection` with bonus `dr`) and, for typed items, from the name: a `+N` or `-N` in the name is the bonus, and the words after ` of ` are the effect (`+3 Cloak of Protection` → effect `Protection`, bonus 3). The row's muted line shows the effect and bonus when there are any (`Protection +3`). The sort is a view setting (kept for the page session).
+
+- AC1. The doll renders an `<svg>` figure for each layout; each `kit-pos` box shows only item names when filled and only the short label when empty; boxes don't overlap each other and stay inside the card at 390 px and 1200 px.
+- AC2. Carried rows show no action buttons until their `⋯` is pressed; the menu holds the six actions with the same enable rules as K2.
+- AC3. Sort by Name, Type, Effect and Bonus orders the rows as in decision (3); `+3 Cloak of Protection` sorts under Protection and as bonus 3.
+- AC4. K2-AC5 (accessibility, 44 px, light and dark, no sideways scroll, no console errors) holds.
+
 ## Workstream N: Credit, fan-project notice and the rules gate (GM, 11 Dec 2026)
 
 The GM asked for: a "brought to you by" credit under the product name, a notice that this is a free fan project with a link to buy the official rules, and a disclaimer with a checkbox where the user confirms they have bought the books. The game's title may appear in the notice and the gate only; every other content rule stands.
