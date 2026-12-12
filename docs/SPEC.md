@@ -1716,3 +1716,28 @@ The GM asked (12 Dec 2026): "the mob library needs to have a description of mons
 - AC1. Library monster form: a "Description" section with textarea `mon-description` (hint: "Only you see this. Players never do."), and the preview card shows it as `mon-preview-description` when not empty, line breaks kept.
 - AC2. Combat board: the selected mob's card (`mob-card`) shows the description as `mob-description` when not empty. The player's mob strip shows nothing new.
 - AC3. Hostile input: a description with `<img src=x onerror=…>` shows as text on both screens. Style as the rest (Bungee/Barlow, black/gold/red, light and dark, 44 px, axe clean at 390 and 1200 px, zero CSP violations, markup only through `DCCDom` or escaped).
+
+## Workstream W: The player's screen, fight first (GM, 12 Dec 2026)
+
+The GM (12 Dec 2026): "we need to consolidate the screens a bit to make it more useable". He chose "Four tabs, Fight first" for a player in a live party: Fight, Roll, Gear and Sheet, with the Party and Log tabs folded in. The Fight tab's own layout is being designed with the GM (W2, mockup `design/player-fight-mockup.html`); W1 is the tab structure and the other tabs. The GM's view, and `/tracker/` on this device, do not change.
+
+"Claimed player" below means: `/p/<id>`, the viewer is not the GM, and the viewer has claimed a crawler.
+
+### W1. Four tabs for a claimed player
+
+- AC1. A claimed player sees exactly four tabs, in this order: **Fight** (`tab-status`, view `view-status`), **Roll** (`tab-roll`), **Gear** (`tab-kit`) and **Sheet** (`tab-edit`, view `view-edit`). There is no `tab-party` and no `tab-log`. The Fight tab holds today's Status content until W2. The GM, a player who has not claimed yet, and `/tracker/` keep today's six tabs and labels.
+- AC2. A player who has not claimed sees the Party tab with the join box as today. Right after claiming, the page shows Fight. If the GM releases the crawler, the Party tab comes back and is shown.
+- AC3. Switching crawlers: the Fight tab starts with a party strip (`party-strip`): one button per crawler in the party (`party-strip-item`, `data-id`, `aria-current="true"` on the crawler shown), with the crawler's short name and health percent and band colour; the player's own crawler is marked "You". Selecting one shows that crawler (read-only when not theirs, as today). 44 px targets; it wraps at 390 px with no horizontal scroll.
+- AC4. The Popularity panel (`#pop-host`, spec P), which lives on the Party tab, shows for a claimed player at the bottom of the Fight tab when any crawler is on Floor 2 or above.
+- AC5. Roll tab: below the roll controls (and any result), a "Recent rolls" card (`recent-rolls`) shows the newest 5 rows of the party's whole roll feed (`recent-roll-row`, same row text as the Log), or "No rolls yet." (`recent-rolls-empty`). A button "All rolls" (`recent-rolls-all`, `aria-expanded`) opens today's full log in place (same markup and testids as `view-log`'s content: `log-filter-all`, `log-filter`, `log-row`, `log-empty`); pressed again it reads "Fewer rolls" and closes it. Open or closed is held in memory only.
+- AC6. Sheet tab: for a claimed player on their own crawler, the folded crawler code (`crawler-code-fold`, behaviour as V2-AC4) sits at the bottom of the Sheet tab and is not on Fight; the Edit tab's "Move … to another device" export box is not shown in this layout, so the code appears once. This amends V2-AC2 and V2-AC4 for a claimed player only; for the GM nothing changes.
+- AC7. Style as the rest: Bungee/Barlow, black/gold/red, light and dark, 44 px targets, the phone tab bar fits four tabs at 390 px; axe-core clean at 390 and 1200 px, light and dark; zero CSP violations; markup only through `DCCDom`.
+- AC8. Every existing suite still passes. Checks that drove a claimed player through `tab-party` or `tab-log`, or looked for the player's code fold on Status, are updated to the W1 layout (party strip, Roll's full log, Sheet); no check is dropped.
+
+### W3. The GM's invite: a party code button in the header, the invite card folded (GM, 12 Dec 2026)
+
+The GM (12 Dec 2026): "the invite players should start minimized and should be moved from the status section to a small code button next to the live/combat section just list the party code in small text at the top of the button and the button should copy the code." This amends V3-AC1 and the party code placement of Workstream J for `/p/<id>`; the DM board's strip (V3-AC2) does not change.
+
+- AC1. On `/p/<id>` the GM's header holds a small party code button (`header-code`) beside the Live chip and the Combat button: the party code in small text on top (`header-code-value`, `····-····` until it is known) and "Copy code" below. Tapping it copies the code (as `party-code-copy` does today: "Party code copied." in a status line, or the code is selected when the clipboard is blocked) and the button's lower line reads "Copied" until the next render after 2 seconds. 44 px tall; it fits the header at 390 px with no horizontal scroll. Players never see it.
+- AC2. The "Invite players" card (`invite-strip`, with every control and testid it has today) shows only on the Party tab, not on every tab, and it starts folded: a `<details>` whose `<summary>` reads "Invite players" (44 px). Opening it shows today's contents; while the page stays open an opened card stays open on re-render (memory only).
+- AC3. Every existing suite still passes; checks that expect the invite strip on every tab or open at once are updated to AC1/AC2, and none is dropped.

@@ -247,6 +247,9 @@ jobs:
       # Spec F4-AC2..AC8: two browser contexts against wrangler dev with the demo config (local only).
       - name: Party checks
         run: python tests/e2e/party/test_party.py
+      # Spec W1: the claimed player's four tabs, party strip, recent rolls and Sheet (its own wrangler dev)
+      - name: Player tabs checks (W1)
+        run: python tests/e2e/party/test_player_tabs.py
       # Spec M3: the combat board and the mob strip with a GM and a player device (its own wrangler dev)
       - name: Combat checks, party mode
         run: python tests/e2e/combat/test_combat.py --party
@@ -259,6 +262,9 @@ jobs:
           name: party-report
           path: |
             reports/test_party.json
+            reports/test_player_tabs.json
+            reports/player-tabs-wrangler.log
+            reports/player-tabs-shots/
             reports/party-wrangler.log
             reports/party-shots/
             reports/test_combat-party.json

@@ -253,8 +253,33 @@ def row(p, name):
     return p.locator('[data-testid="party-row"]').filter(has_text=f'Crawler {name}')
 
 
+def on_strip(p):
+    """W1-AC8: a claimed player has no Party tab (W1-AC1); crawlers are picked from the party strip on Fight (W1-AC3)."""
+    return T(p, 'tab-party').count() == 0 and T(p, 'tab-status').count() > 0
+
+
+def strip_items(p):
+    return p.locator('[data-testid="party-strip-item"]')
+
+
+def strip_pct(item):
+    m = re.search(r'(\d+)\s*%', item.text_content() or '')
+    return int(m.group(1)) if m else None
+
+
+def strip_name(item):
+    t = re.sub(r'\d+\s*%', ' ', item.text_content() or '')
+    return re.sub(r'\s+', ' ', re.sub(r'\bYou\b', ' ', t)).strip()
+
+
 def select(p, name):
     """Open a crawler's Status view: tap its name in the party list (not the row's centre, where `claim` may sit)."""
+    if on_strip(p):
+        tab(p, 'status')
+        it = strip_items(p).filter(has_text=name).first
+        it.wait_for(timeout=10000)
+        it.click()
+        return
     tab(p, 'party')
     r = row(p, name).first
     r.wait_for(timeout=10000)
@@ -264,7 +289,11 @@ def select(p, name):
 
 
 def rows(p):
-    """name -> health text, from the party list."""
+    """name -> health text, from the party list (W1-AC8: name -> percent text, from the party strip, for a claimed player)."""
+    if on_strip(p):
+        tab(p, 'status')
+        strip_items(p).first.wait_for(timeout=10000)
+        return {strip_name(strip_items(p).nth(i)): str(strip_pct(strip_items(p).nth(i))) for i in range(strip_items(p).count())}
     tab(p, 'party')
     out = {}
     for i in range(p.locator('[data-testid="party-row"]').count()):
@@ -275,7 +304,13 @@ def rows(p):
 
 
 def health(p, name):
-    return rows(p).get(name)
+    """The crawler's health as a percent string, read the same way on every device (party-row-band, or the strip)."""
+    if on_strip(p):
+        return rows(p).get(name)
+    tab(p, 'party')
+    r = row(p, name).first
+    m = re.search(r'(\d+)\s*%', txt(r.locator('[data-testid="party-row-band"]')) if r.count() else '')
+    return m.group(1) if m else None
 
 
 def hook(p, call):
@@ -348,8 +383,8 @@ def take_damage(p, name, amount):
 def open_party(ctx, url, ready=True):
     p = ctx.new_page()
     p.goto(url)
-    if ready:
-        p.locator('[data-testid="party-row"]').first.wait_for(timeout=15000)
+    if ready:  # W1-AC8: a claimed player's page shows the party strip, not the rows
+        p.locator('[data-testid="party-row"], [data-testid="party-strip-item"]').first.wait_for(timeout=15000)
     return p
 
 
@@ -650,7 +685,7 @@ def t_reconnect():
     ids = [i for i, t in op_ids(S['sentA'][n0:]) if t == 'adjust']
     check('F4-AC6 the unacknowledged op is resent with the same opId after the reconnect', len(ids) >= 2 and len(set(ids)) == 1, ids)
     pB.reload()
-    pB.locator('[data-testid="party-row"]').first.wait_for(timeout=15000)
+    pB.locator('[data-testid="party-row"], [data-testid="party-strip-item"]').first.wait_for(timeout=15000)  # W1-AC8
     select(pB, 'Dana')
     check('F4-AC6 the server holds the change once (after a reload)', num(txt(T(pB, 'ai-value'))) == v0 + 1, num(txt(T(pB, 'ai-value'))))
 
