@@ -2375,6 +2375,19 @@ details.invite-fold {
   min-height: 52px;
   border-top-color: var(--grn);
 }
+.ft-bar.res.ft-hasundo {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.ft-rt {
+  flex: 1;
+  margin: 0;
+}
+.btn.ft-undo {
+  flex: none;
+  min-width: 88px;
+}
 .ft-bar.res.bad,
 .ft-res.bad {
   border-top-color: var(--red);

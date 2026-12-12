@@ -497,7 +497,8 @@ var DCCLibrary = (function () {
   ];
   // Spec W2-A AC1: what an item does when used. effect is required; dice for heal, mana and damage; damageType for
   // damage; area, debuff and rounds for damage and debuff (debuff and rounds: debuff only)
-  var USE_KEYS = ['effect', 'dice', 'damageType', 'targets', 'area', 'debuff', 'rounds'];
+  // W2-D AC2: rank, a damage scroll's cast rank (1..15)
+  var USE_KEYS = ['effect', 'dice', 'damageType', 'targets', 'area', 'debuff', 'rounds', 'rank'];
   var USE_EFFECTS = ['heal', 'mana', 'damage', 'debuff'];
   var USE_TARGETS = ['self', 'allies', 'enemies', 'any'];
   // Spec K3c: the weight band ids, in the order of DCCKit.WEIGHTS (kit.js loads after this file)
@@ -576,7 +577,8 @@ var DCCLibrary = (function () {
     // Spec K3c: optional, left out when absent so existing records and codes are unchanged
     if (!absent(own(o, 'weight'))) out.weight = oneOf(o, 'weight', '', WEIGHT_IDS, false, '', c);
     // Spec W2-A AC1: optional, left out when absent so existing records and codes are unchanged
-    if (!absent(own(o, 'use')) && shape(own(o, 'use'), 'use', USE_KEYS, c)) out.use = checkUse(own(o, 'use'), c);
+    if (!absent(own(o, 'use')) && shape(own(o, 'use'), 'use', USE_KEYS, c))
+      out.use = checkUse(own(o, 'use'), c, out.kind);
     return out;
   }
   // A field the effect does not use is refused `unknown`, like weapon fields on an item that is not a weapon
@@ -585,7 +587,7 @@ var DCCLibrary = (function () {
     return ok;
   }
   /** Spec W2-A AC1: an item's `use`, normalised: effect, targets (default by effect) and only the fields it uses. */
-  function checkUse(u, c) {
+  function checkUse(u, c, kind) {
     var effect = oneOf(u, 'effect', 'use', USE_EFFECTS, true, '', c),
       out = { effect: effect },
       dmg = effect === 'damage',
@@ -600,6 +602,10 @@ var DCCLibrary = (function () {
     if (notFor(u, 'area', dmg || deb, c)) out.area = bool(u, 'area', 'use', c);
     if (notFor(u, 'debuff', deb, c)) out.debuff = oneOf(u, 'debuff', 'use', debuffIds(), true, '', c);
     if (notFor(u, 'rounds', deb, c)) out.rounds = int(u, 'rounds', 'use', 0, 99, false, 0, c);
+    // W2-D AC2: left out when absent (the server reads rank 1)
+    if (notFor(u, 'rank', dmg && kind === 'scroll', c) && !absent(own(u, 'rank'))) {
+      out.rank = int(u, 'rank', 'use', 1, 15, true, 1, c);
+    }
     return out;
   }
   function debuffIds() {
@@ -1058,6 +1064,7 @@ var DCCLibrary = (function () {
     var parts = [head];
     if (u.area) parts.push('area');
     if (u.targets !== USE_DEFAULT_TARGETS[u.effect]) parts.push(u.targets);
+    if (u.rank) parts.push('rank ' + u.rank);
     return parts.join(' · ');
   }
   /** Spec L "itemCard": plain strings for the item card preview (shown as text, never markup). */

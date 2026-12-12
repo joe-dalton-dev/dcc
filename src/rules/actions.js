@@ -292,6 +292,7 @@ var DCCActions = (function () {
     if (x.pair) step.pair = x.pair;
     // A step from the server's dice (advance, lootRoll, levelUp): no player may undo it (lead decision, review-K1 (4))
     if (x.dice) step.dice = true;
+    if (x.actStep) step.act = x.actStep;
     put(x.s.undo, rec.id, P.own(x.s.undo, rec.id).concat([step]).slice(-CAPS.undo));
   }
   // The record changed: stamp it, keep the old one for undo (F2-AC5), set ver (F2-AC3)
@@ -1021,6 +1022,7 @@ var DCCActions = (function () {
     x.result.undone = top.label;
     if (top.log) restoreLog(x, top.log);
     if (top.pair && typeof top.pair.itemId === 'string') undoGift(x, top.pair);
+    if (top.act) undoAct(x, top.act);
   }
   // Undoing a gift (lead decision, review-K1 (5)): take qty of itemId back out of the receiver's kit, with ver and no
   // undo step; `stale` when it no longer holds that many. A removed receiver is skipped. A pair without an itemId
@@ -1669,17 +1671,16 @@ var DCCActions = (function () {
       allies: !mobs,
       enemies: !crs.length,
       any: true,
-    }[u.targets];
+    }[u.effect === 'damage' && u.area ? 'any' : u.targets]; // W2-D AC3: an area blast hits friend or foe
     allow(group && (u.area ? true : ts.length === 1));
-    allow(u.effect !== 'damage' || !crs.length);
+    // W2-D AC3: area damage hits friend or foe, but the one roll needs a mob to be made against
+    allow(u.effect !== 'damage' || (u.area ? mobs > 0 : !crs.length));
     allow(u.effect !== 'mana' || !mobs);
     var fxc = u.effect === 'debuff' ? FX.find(u.debuff) : null;
     allow(!fxc || !fxc.reminder || !mobs);
     var plan = { title: e.item.name, kind: 'item', effect: u.effect, item: e.item, use: u };
+    if (u.effect === 'damage') plan.sj = itemSubject(x.r, e.item);
     if (u.effect === 'damage') {
-      var st = e.item.kind === 'scroll' ? 'INT' : 'DEX',
-        sm = statMod(x.r, st);
-      plan.sj = { title: e.item.name, rank: 0, statMod: sm, terms: [[sm, st]] };
       plan.damage = function (g) {
         var r = rollText(x, u.dice, g === 'crit'),
           fl = g === 'amazing' ? x.r.state.floor : 0;
@@ -1694,16 +1695,78 @@ var DCCActions = (function () {
     }
     return plan;
   }
+  // W2-D AC1, AC2 (GM 12 Dec 2026): a scroll casts at the rank written on it (d20 + use.rank + INT, rank 1 when
+  // absent); any other damaging item is thrown: d20 + Throwing rank + Throwing's stat (STR), untrained without it
+  function itemSubject(r, it) {
+    if (it.kind === 'scroll') {
+      var rk = isInt(it.use.rank, 1, 15) ? it.use.rank : 1,
+        im = statMod(r, 'INT');
+      return {
+        title: it.name,
+        rank: rk,
+        statMod: im,
+        terms: [
+          [rk, 'scroll rank'],
+          [im, 'INT'],
+        ],
+      };
+    }
+    var b = P.own(R.SKILLS, 'Throwing'),
+      st = b ? b[0] : 'STR',
+      sm = statMod(r, st),
+      sk = findSkill(r, 'Throwing'),
+      rank = sk ? sk.rk : 0;
+    return {
+      title: it.name + ' (Throwing' + (rank ? '' : ', untrained') + ')',
+      untrained: !rank,
+      tick: rank ? 'Throwing' : null,
+      rank: rank,
+      statMod: sm,
+      terms: [
+        [rank, 'Throwing'],
+        [sm, st],
+      ],
+    };
+  }
   // A crawler target's change: the actor's own record (x) or another crawler's (its own ver and log, no undo step,
   // like a gift's receiver)
   function onCrawler(x, t, fn) {
     if (t.self) return fn(x);
     var y = openOther(x, t.id);
     y.noUndo = true;
+    var was = y.c.rec;
     var out = fn(y);
     y.label = 'Act by ' + x.r.identity.name + ': ' + y.label;
     closeCrawler(y);
+    var now = x.s.crawlers[y.i];
+    if (x.actStep && now.rec !== was) x.actStep.others.push({ cid: t.id, rec: was, ver: now.ver });
     return out;
+  }
+  function lastFightLog(f) {
+    var L = f && Array.isArray(f.log) ? f.log : [];
+    return L.length ? L[L.length - 1].id : null;
+  }
+  // Undoing an act (GM 12 Dec 2026): only while nothing it touched has changed since, else `stale`. The fight goes back
+  // one undo step (the act's own, as fightUndo), the other crawlers to their records before it (new ver, no undo step)
+  function undoAct(x, a) {
+    if (a.fightLog) {
+      if (lastFightLog(x.s.fight) !== a.fightLog) fail('undo_late');
+      var fo = combat().apply(x.s.fight, { type: 'fightUndo' }, fightCtx(x));
+      x.s.fight = fo.fight;
+      x.fightLog = fo.log;
+    }
+    (Array.isArray(a.others) ? a.others : []).forEach(function (o) {
+      var i = findIndex(x.s, o.cid);
+      if (i < 0) return;
+      if (x.s.crawlers[i].ver !== o.ver) fail('undo_late');
+    });
+    (Array.isArray(a.others) ? a.others : []).forEach(function (o) {
+      if (findIndex(x.s, o.cid) < 0) return;
+      var y = openOther(x, o.cid);
+      y.noUndo = true;
+      y.r = clone(o.rec);
+      closeCrawler(y);
+    });
   }
   function healCrawler(y, amount, slotsFixed) {
     var sv = P.derive(y.r).slotValue,
@@ -1733,7 +1796,9 @@ var DCCActions = (function () {
     var who = x.r.identity.name,
       verb = plan.kind === 'item' ? 'Use ' : plan.kind === 'spell' ? 'Cast ' : 'Attack: ';
     x.label = verb + plan.title + ' on ' + names(ts);
-    x.dice = true;
+    // GM 12 Dec 2026: a player may undo their own last act. The step keeps what else it changed: the other crawlers'
+    // records as they were (and their ver after the act) and the fight log entry the act added (undoAct)
+    x.actStep = { others: [], fightLog: null };
     var res = (x.result = {
       what: op.what,
       name: plan.title,
@@ -1763,6 +1828,7 @@ var DCCActions = (function () {
       );
       x.s.fight = fo.fight;
       x.fightLog = fo.log;
+      x.actStep.fightLog = lastFightLog(x.s.fight);
       fo.result.mobs.forEach(function (m) {
         put(mobOut, m.letter, m);
       });
@@ -1833,7 +1899,7 @@ var DCCActions = (function () {
     var hit = P.isHit(h.degree);
     var e = addEntry(x, {
       who: x.r.identity.name,
-      what: plan.title + ' → ' + names(ts),
+      what: (plan.sj.title || plan.title) + ' → ' + names(ts),
       kind: 'd20',
       mode: chk.roll.mode,
       dice: chk.roll.dice,
@@ -1915,6 +1981,20 @@ var DCCActions = (function () {
     res.terms = terms;
     mobs.forEach(function (t) {
       parts.push({ letter: t.letter, damage: { amount: dm.total, type: plan.type || '' } });
+    });
+    // W2-D AC3: crawlers in an area take the same roll through their own DR (the damage op's path)
+    kinds(ts, 'crawler').forEach(function (t) {
+      var got = onCrawler(x, t, function (y) {
+        var keep = y.result,
+          lbl = y.label;
+        y.result = {};
+        hurt(y, dm.total, 'normal');
+        var r = { damage: dm.total, slots: y.result.slots, slotsNow: 10 - y.r.state.slotsLost };
+        y.result = keep;
+        if (y === x) y.label = lbl;
+        return r;
+      });
+      put(out.crawlers, t.id, got);
     });
     out.entries.push(de);
     out.last = de;

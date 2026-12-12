@@ -61,6 +61,7 @@ const OP_ID = /^[A-Za-z0-9_-]{8,40}$/;
 const FAIL_ROWS = 2000;
 const REJECTED = new Set([
   'stale',
+  'undo_late',
   'forbidden',
   'invalid',
   'too_big',
