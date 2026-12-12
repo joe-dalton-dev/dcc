@@ -1534,6 +1534,7 @@ The GM asked (11 Dec 2026, after Phase 3 went live) for the crawler codes and th
 - AC1. With a crawler open, the Status tab shows a "Crawler code" card (`crawler-code-card`) near the top with the crawler's `DCT1.` export code in a read-only field (`crawler-code-top`) and a Copy button (`crawler-code-top-copy`), with one line: "Paste this into a party's import box to bring this crawler." A record too big to export shows the existing "Too big to export" message instead.
 - AC2. The Edit tab's "Move … to another device" box stays as it is.
 - AC3. In a live party a player sees the card for their own crawler; a crawler they don't own shows no card (it is read-only to them). The GM sees it for every crawler.
+- AC4. (GM, 12 Dec 2026: "when a crawler is in a party hide the code at the bottom and minimize it so it doesn't show up".) In a live party (`/p/<id>`), the card moves to the bottom of the Status tab and starts folded: a `<details>` element (`crawler-code-fold`) whose `<summary>` reads "Show crawler code" (44 px target); opening it shows the same field and Copy button (`crawler-code-top`, `crawler-code-top-copy`). It starts folded on every render of a new crawler or page load; while the page stays on the same crawler an opened fold stays open (held in memory only). Outside a party (`/tracker/`) the card stays as AC1 (open, near the top).
 
 ### V3. Party invite, always in view for the GM
 
