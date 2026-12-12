@@ -12,6 +12,8 @@
 //     roles: ['gm'],               // who sees it: ⊆ ['gm', 'player'] (default ['gm'])
 //     apps: ['demo', 'table'],     // where: ⊆ ['demo', 'table'] (default both)
 //     order: 100,                  // lower first (default 100); the GM can reorder, kept on the device
+//     size: 'normal',              // 'normal' (one grid cell) or 'wide' (a whole row from 900 px); the GM can change
+//                                  // it (panel-wide), kept on the device; any panel can also go full screen
 //     mount(container, ctx) {      // container: the panel's own element (empty)
 //       const off = ctx.subscribe((state) => draw(state));
 //       draw(ctx.getState());
@@ -33,6 +35,7 @@ const DCCBoard = (() => {
   const ROLES = ['gm', 'player'];
   const APPS = ['demo', 'table'];
   const LAYOUT_KEY = 'dccBoard.v1.layout';
+  const SIZES = ['normal', 'wide'];
   const registry = []; // frozen panel definitions, registration order
   let active = null; // the running board
 
@@ -68,12 +71,15 @@ const DCCBoard = (() => {
     if (typeof panel.mount !== 'function') throw new TypeError(`DCCBoard: panel ${id} needs mount()`);
     const order = panel.order === undefined ? 100 : panel.order;
     if (typeof order !== 'number' || !Number.isFinite(order)) throw new TypeError(`DCCBoard: panel ${id}: bad order`);
+    const size = panel.size === undefined ? 'normal' : panel.size;
+    if (SIZES.indexOf(size) < 0) throw new TypeError(`DCCBoard: panel ${id}: size is 'normal' or 'wide'`);
     const def = Object.freeze({
       id,
       title: panel.title,
       roles: Object.freeze(subset(panel.roles, ROLES, ['gm'], 'roles')),
       apps: Object.freeze(subset(panel.apps, APPS, APPS, 'apps')),
       order,
+      size,
       mount: panel.mount,
     });
     registry.push(def);
@@ -82,13 +88,26 @@ const DCCBoard = (() => {
   }
 
   // ------------------------------------------------------------ layout (UI only, on this device)
+  // { order: [id], collapsed: [id], sizes: { id: 'wide' | 'normal' } } (spec H4, R1-AC4); anything unreadable is dropped
+  function emptyLayout() {
+    return { order: [], collapsed: [], sizes: {} };
+  }
   function readLayout(storage) {
-    const out = { order: [], collapsed: [] };
+    const out = emptyLayout();
     try {
       const v = JSON.parse(storage.getItem(LAYOUT_KEY));
       ['order', 'collapsed'].forEach((k) => {
         if (v && Array.isArray(v[k])) out[k] = v[k].filter((x) => typeof x === 'string' && ID.test(x)).slice(0, 100);
       });
+      const z = v && v.sizes;
+      if (z && typeof z === 'object' && !Array.isArray(z)) {
+        Object.keys(z)
+          .filter((k) => ID.test(k) && SIZES.indexOf(z[k]) >= 0)
+          .slice(0, 100)
+          .forEach((k) => {
+            out.sizes[k] = z[k];
+          });
+      }
     } catch (e) {}
     return out;
   }
@@ -109,10 +128,11 @@ const DCCBoard = (() => {
     try {
       storage = o.storage || window.localStorage;
     } catch (e) {}
-    const layout = storage ? readLayout(storage) : { order: [], collapsed: [] };
+    const layout = storage ? readLayout(storage) : emptyLayout();
     const entries = []; // { def, section, body, unmount, subs: Set, failed }, display order
     let stopped = false;
     let cached; // the frozen snapshot for the current store state (undefined: not made yet)
+    let full = null; // the entry shown full screen (R1-AC5), at most one; not kept across reloads
 
     DCCDom.html(root, `<div class="bgrid" ${tid('board-grid')}></div>`);
     const grid = root.firstElementChild;
@@ -196,12 +216,19 @@ const DCCBoard = (() => {
       });
     }
 
-    function sectionHtml(def, collapsed) {
+    const sizeOf = (def) =>
+      Object.prototype.hasOwnProperty.call(layout.sizes, def.id) ? layout.sizes[def.id] : def.size;
+    const isCollapsed = (def) => layout.collapsed.indexOf(def.id) >= 0;
+
+    function sectionHtml(def, collapsed, wide) {
       const b = `bp-${def.id}`;
-      return `<div class="bp-h"><h2 id="${b}-h">${esc(def.title)}</h2><div class="bp-tools">
-      <button class="btn bp-btn" data-act="up" aria-label="Move ${esc(def.title)} earlier" ${tid('panel-up')}>↑</button>
-      <button class="btn bp-btn" data-act="down" aria-label="Move ${esc(def.title)} later" ${tid('panel-down')}>↓</button>
-      <button class="btn bp-btn" data-act="collapse" aria-expanded="${!collapsed}" aria-controls="${b}-b" ${tid('panel-collapse')}>${collapsed ? 'Show' : 'Hide'}<span class="vh"> ${esc(def.title)}</span></button></div></div>
+      const t = esc(def.title);
+      return `<div class="bp-h"><h2 id="${b}-h">${t}</h2><div class="bp-tools">
+      <button class="btn bp-btn" data-act="up" aria-label="Move ${t} earlier" ${tid('panel-up')}>↑</button>
+      <button class="btn bp-btn" data-act="down" aria-label="Move ${t} later" ${tid('panel-down')}>↓</button>
+      <button class="btn bp-btn" data-act="collapse" aria-expanded="${!collapsed}" aria-controls="${b}-b" ${tid('panel-collapse')}>${collapsed ? 'Show' : 'Hide'}<span class="vh"> ${t}</span></button>
+      <button class="btn bp-btn bp-wide" data-act="wide" aria-pressed="${wide}" ${tid('panel-wide')}>${wide ? 'Narrow' : 'Wide'}<span class="vh"> ${t}</span></button>
+      <button class="btn bp-btn bp-full" data-act="full" aria-pressed="false" ${tid('panel-full')}>Full screen<span class="vh"> ${t}</span></button></div></div>
       <div class="bp-b" id="${b}-b"${collapsed ? ' hidden' : ''}></div>`;
     }
 
@@ -219,7 +246,9 @@ const DCCBoard = (() => {
       section.dataset.testid = 'board-panel';
       section.dataset.panel = def.id;
       section.setAttribute('aria-labelledby', `bp-${def.id}-h`);
-      DCCDom.html(section, sectionHtml(def, layout.collapsed.indexOf(def.id) >= 0));
+      const wide = sizeOf(def) === 'wide';
+      if (wide) section.dataset.size = 'wide';
+      DCCDom.html(section, sectionHtml(def, isCollapsed(def), wide));
       const e = { def, section, body: section.querySelector('.bp-b'), unmount: null, subs: new Set(), failed: false };
       let at = entries.findIndex((x) => compare(def, x.def) < 0);
       if (at < 0) at = entries.length;
@@ -257,7 +286,51 @@ const DCCBoard = (() => {
       save();
     }
 
-    // The shell's own buttons (collapse and move); a panel's clicks are its own
+    // Wide (R1-AC2): the section spans the grid's row from 900 px; the choice overrides the panel's default, both ways
+    function resize(e, btn) {
+      const wide = sizeOf(e.def) !== 'wide';
+      layout.sizes[e.def.id] = wide ? 'wide' : 'normal';
+      if (wide) e.section.dataset.size = 'wide';
+      else delete e.section.dataset.size;
+      btn.setAttribute('aria-pressed', String(wide));
+      btn.firstChild.textContent = wide ? 'Narrow' : 'Wide';
+      save();
+    }
+
+    // Full screen (R1-AC5): a fixed overlay over the window, one panel at a time, Escape or the button ends it
+    function fullBtn(e) {
+      return e.section.querySelector('[data-act="full"]');
+    }
+    function enterFull(e) {
+      if (full && full !== e) exitFull(full, false);
+      full = e;
+      e.section.dataset.full = 'true';
+      e.body.hidden = false;
+      const btn = fullBtn(e);
+      btn.setAttribute('aria-pressed', 'true');
+      btn.firstChild.textContent = 'Exit full screen';
+      document.body.classList.add('board-full');
+      e.body.scrollTop = 0;
+    }
+    function exitFull(e, focus) {
+      if (full !== e) return;
+      full = null;
+      delete e.section.dataset.full;
+      e.body.hidden = isCollapsed(e.def);
+      const btn = fullBtn(e);
+      btn.setAttribute('aria-pressed', 'false');
+      btn.firstChild.textContent = 'Full screen';
+      document.body.classList.remove('board-full');
+      if (focus) btn.focus();
+    }
+    function onKey(ev) {
+      if (ev.key !== 'Escape' || !full || ev.defaultPrevented) return;
+      ev.preventDefault();
+      exitFull(full, true);
+    }
+    document.addEventListener('keydown', onKey);
+
+    // The shell's own buttons (collapse, move, size, full screen); a panel's clicks are its own
     grid.addEventListener('click', (ev) => {
       const btn = ev.target.closest('.bp-tools button');
       if (!btn) return;
@@ -265,7 +338,11 @@ const DCCBoard = (() => {
       if (!e) return;
       const a = btn.dataset.act;
       if (a === 'collapse') toggle(e, btn);
-      else move(e, a === 'up' ? -1 : 1);
+      else if (a === 'wide') resize(e, btn);
+      else if (a === 'full') {
+        if (full === e) exitFull(e, true);
+        else enterFull(e);
+      } else move(e, a === 'up' ? -1 : 1);
     });
 
     // One subscription to the store for the whole board; each panel callback is isolated
@@ -290,6 +367,8 @@ const DCCBoard = (() => {
     function stop() {
       if (stopped) return;
       stopped = true;
+      if (full) exitFull(full, false);
+      document.removeEventListener('keydown', onKey);
       entries.forEach((e) => {
         e.done = true;
         e.subs.clear();

@@ -40,8 +40,10 @@ body.board-page {
   border: 2px solid var(--ink);
   border-radius: 14px;
   background: var(--bg);
-  overflow: hidden;
+  /* clip, not hidden: hidden would make the section a scroll box, and the combat scoreboard sticks to the window */
+  overflow: clip;
   display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
 }
 .bp-h {
   display: flex;
@@ -60,6 +62,8 @@ body.board-page {
 }
 .bp-tools {
   display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   gap: 6px;
 }
 .bp-btn {
@@ -74,6 +78,53 @@ body.board-page {
   gap: 12px;
 }
 .bp-b[hidden] {
+  display: none;
+}
+
+/* Panel sizes (spec R1): Wide spans the grid's row (from 900 px, where the grid has columns); Full screen covers the
+   window above the page header, its body scrolls inside, the page behind does not */
+.bp-btn[aria-pressed='true'] {
+  background: var(--gold);
+  color: var(--gink);
+}
+@media (max-width: 899px) {
+  .bp-wide {
+    display: none;
+  }
+}
+@media (min-width: 900px) {
+  .bp[data-size='wide'] {
+    grid-column: 1 / -1;
+  }
+}
+body.board-full {
+  overflow: hidden;
+}
+.bp[data-full='true'] {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  border: 0;
+  border-radius: 0;
+  height: 100vh;
+  height: 100dvh;
+}
+.bp[data-full='true'] > .bp-b {
+  overflow: auto;
+  overscroll-behavior: contain;
+  /* no top padding, so a sticky header inside (the combat scoreboard) meets the top edge with nothing showing above */
+  padding: 0 max(2vw, 12px) 24px;
+}
+.bp[data-full='true'] > .bp-b > :first-child {
+  margin-top: 12px;
+}
+.bp[data-full='true'] > .bp-h {
+  border-bottom-color: var(--red);
+}
+.bp[data-full='true'] .bp-tools [data-act='up'],
+.bp[data-full='true'] .bp-tools [data-act='down'],
+.bp[data-full='true'] .bp-tools [data-act='collapse'],
+.bp[data-full='true'] .bp-tools [data-act='wide'] {
   display: none;
 }
 
@@ -92,6 +143,12 @@ body.board-page {
 }
 .rcard.dying {
   border-color: var(--red);
+  /* tracker.css's .dying (the Status view's red banner) sets white, centred text: not on a roster card */
+  color: var(--ink);
+  text-align: left;
+  padding: 10px;
+  border-radius: 12px;
+  background: var(--pan);
 }
 .rc-top {
   display: flex;
