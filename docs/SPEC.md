@@ -1490,6 +1490,26 @@ The tracker gains a **Gear** tab, an **Advance** section on the edit view and a 
 | `src/rules/kit.js` | `scripts/coverage.mjs` (`npm run test:unit:kit`) | 95% lines and branches |
 | `src/kit/panel.js` and the new tracker code | Chromium V8 coverage from the tracker and party suites | 80% |
 
+### K3. Equipment slots: the paper doll (GM, 12 Dec 2026)
+
+Joseph asked for a place for rings, nipple rings, piercings, capes, kneepads, shoes, backpacks, sunglasses and other worn gear, shown as two pictures of slots (a two-legged body and a four-legged body), with each slot green when something is worn there and red when it is empty, using item names as text (no item art). It replaces the gear slot list on the Gear tab. Slot kinds come from doc 05 ("Gear slots": head, torso, arms, legs, feet, hands/holding; accessories up to 10: rings, amulets, tattoos, patches, piercings; one belt and one cape at most) and from Joseph's list. **No book items:** slots have generic names and item names are free text the player types.
+
+**Decisions (lead, under the GM's standing authority; the GM may overrule any of these):**
+
+- (1) New single slots `arms` (doc 05: bracers, elbow pads) and `back` (backpacks, quivers, saddlebags; not in doc 05, added from Joseph's list). New accessory slots `eyes` (sunglasses, goggles), `ears` (earrings), `cape` (capes, cloaks), `wrist` (bracelets, watches), `nipple` (nipple rings), `piercing` (other piercings), `knees` (kneepads, knee braces), `tail` (tail rings, ribbons). Accessories stay at most 10 together; at most one `waist` and, new, at most one `cape` (doc 05: one belt and one cape).
+- (2) The full lists: `SINGLE_SLOTS` = `head torso arms hands held1 held2 legs feet back`; `ACCESSORY_SLOTS` = `face eyes ears neck cape wrist ring nipple piercing waist knees tail other`. `DCCLibrary.SLOTS` = `none` then the same ids; the Worker's `slot` enum takes every slot id. Old records keep working (every old slot id stays).
+- (3) A typed-in item may name its slot (`slot` in the minimal item record); it still has no numbers (bronze, no benefits). Typing an item into an empty slot on the doll adds it and wears it there (two ops: `itemAdd`, then `equip`).
+- (4) Two layouts of the same slots, `biped` and `quadruped`, picked with a toggle; the default is `quadruped` for an animal crawler (`identity.animal`), else `biped`. The choice is a view setting only (kept for the page session, not saved in the record). The quadruped layout relabels: `arms` Front legs, `hands` Front paws, `held1` Mouth, `held2` Carried, `legs` Hind legs, `feet` Hind paws, `torso` Body, `back` Saddle, `neck` Collar, `wrist` Leg bands. The biped layout shows `tail` only when something is worn there.
+- (5) Filled (green) and empty (red) are also said in words and by the cell's `data-filled`, so colour is never the only signal.
+- (6) Each slot offers a short list of generic example item names (for example Sunglasses, Kneepads, Cape, Backpack) as suggestions while typing; nothing from the books.
+
+- AC1. Rules: `DCCKit.SINGLE_SLOTS`, `DCCKit.ACCESSORY_SLOTS`, `DCCLibrary.SLOTS` and the Worker `slot` enum are exactly the lists in decision (2). Equipping a second `cape` is `cap`, like a second `waist`; `sanitizeKit` moves an extra cape to the pack with a note. Every K1 rule holds for the new slots (an item goes only in its own slot; a full single slot's old item goes to the pack; the accessory cap counts the new accessories).
+- AC2. `itemAdd` with a typed item `{ v: 1, name, kind, tier: 'bronze', slot }` keeps the slot, and `equip` into that slot works.
+- AC3. Gear tab: the doll (`docs/KIT-UI.md`, "Equipment slots") replaces the old slot list. Every slot id appears once in the quadruped layout and once in the biped layout (except `tail` when empty); each cell shows its label and the name of every item worn there, or `Empty`; filled cells are green and empty cells red in light and dark mode.
+- AC4. Tapping a cell opens its sheet: what is worn there (each with Take off, back to the pack), the carried items that fit (Wear, through the existing Equip preview), and a name box with suggestions to type a new item and wear it there.
+- AC5. The Add an item form has a "Worn on" select (`Not worn` plus every slot).
+- AC6. K2-AC4 and K2-AC5 hold for the new screens (both modes; 390 px and 1200 px, light and dark, axe-core clean, 44 px targets, no sideways scroll, no console errors).
+
 ## Workstream N: Credit, fan-project notice and the rules gate (GM, 11 Dec 2026)
 
 The GM asked for: a "brought to you by" credit under the product name, a notice that this is a free fan project with a link to buy the official rules, and a disclaimer with a checkbox where the user confirms they have bought the books. The game's title may appear in the notice and the gate only; every other content rule stands.
