@@ -23,23 +23,24 @@
     </header>
     <main>
       <div class="tiles">
-        <section class="card games" aria-labelledby="parties-h">
-          <h2 id="parties-h">Your games</h2>
-          <p class="mut">
-            Pick a game to jump straight in: the DM board for games you run, the play screen for games you play in.
-          </p>
-          <div id="parties" data-testid="table-parties" aria-live="polite">
-            <p class="mut">Loading your games…</p>
-          </div>
+        <section class="card games dm" data-testid="table-dm" aria-labelledby="dm-h" hidden>
+          <h2 id="dm-h">Games you run</h2>
+          <p class="mut">Open the DM board for a game you run.</p>
+          <div id="dm-parties" data-testid="table-dm-parties" aria-live="polite"></div>
           <div class="gos">
             <div id="gm"></div>
           </div>
           <p id="msg" class="mut" data-testid="table-msg" role="status" aria-live="polite"></p>
         </section>
-        <section class="card" aria-labelledby="join-h">
-          <h2 id="join-h">Join a new game</h2>
+        <section class="card games play" data-testid="table-play" aria-labelledby="play-h">
+          <h2 id="play-h">Games you play in</h2>
+          <p class="mut">Play goes straight to your own crawler.</p>
+          <div id="play-parties" data-testid="table-play-parties" aria-live="polite">
+            <p class="mut">Loading your games…</p>
+          </div>
+          <h3 id="join-h" class="join-h">Join a new game</h3>
           <p class="mut">Type the party code your DM reads out.</p>
-          <form id="join-form" class="join-form" data-testid="table-join-form" novalidate>
+          <form id="join-form" class="join-form" data-testid="table-join-form" aria-labelledby="join-h" novalidate>
             <label for="join-code" class="lbl">Party code</label>
             <div class="join-row">
               <input

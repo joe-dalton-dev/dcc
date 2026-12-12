@@ -1,6 +1,6 @@
-/* The table home (spec H1-AC6, T1): the signed-in email's games from GET /api/me, each with one button straight in
-   (the DM board for a game the caller runs, the play screen for one they play in), "New party" for a GM only, and a
-   join-by-code form (the Join screen's rules, spec J2-AC2).
+/* The table home (spec H1-AC6, T1, S1): the signed-in email's games from GET /api/me in two sections, "Games you run"
+   (the DM board, plus "New party" for a GM only) and "Games you play in" (the play screen, plus a join-by-code form
+   with the Join screen's rules, spec J2-AC2).
    A classic script loaded after /js/dom.js. Markup reaches the page only through DCCDom.html, and every value from
    the server is escaped first, so a party name holding markup shows as text. Nothing is kept in storage. */
 /* global DCCDom, DCCLogout, document, fetch, location */
@@ -18,7 +18,6 @@
   }
 
   var ID = /^[0-9a-f]{64}$/;
-  var ROLE = { gm: 'GM', player: 'Player' };
   var ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
 
   function say(text, bad) {
@@ -27,44 +26,59 @@
     el.className = bad ? 'err' : 'mut';
   }
 
-  function renderParties(parties) {
+  function row(p) {
+    var gm = p.role === 'gm';
+    var id = esc(p.id);
+    // The GM opens the board (and can look at the play screen); a player opens the play screen on their own crawler (T2).
+    var open = gm
+      ? '<a class="go" data-testid="table-party-open" href="/b/' +
+        id +
+        '">Open the DM board</a>' +
+        '<a class="alt-link" data-testid="table-party-play" href="/p/' +
+        id +
+        '">Player screen</a>'
+      : '<a class="go" data-testid="table-party-open" href="/p/' + id + '?crawler=mine">Play</a>';
+    return (
+      '<li class="party" data-testid="table-party" data-party="' +
+      id +
+      '" data-role="' +
+      (gm ? 'gm' : 'player') +
+      '"><p class="name">' +
+      esc(p.name || 'Party') +
+      '</p><p class="acts">' +
+      open +
+      '</p></li>'
+    );
+  }
+
+  // Spec S1: games the caller runs go in the DM section (shown to a GM, or to anyone who runs a game), the rest in
+  // the player section, which is always shown and holds the join form.
+  function renderParties(parties, isGm) {
     var list = (parties || []).filter(function (p) {
       return p && ID.test(p.id);
     });
-    if (!list.length) {
-      DCCDom.html(
-        $('parties'),
-        '<p class="mut" data-testid="table-empty">No games yet. Type a party code below to join one, or ask your DM to add you.</p>',
-      );
-      return;
-    }
-    var rows = list.map(function (p) {
-      var gm = p.role === 'gm';
-      var id = esc(p.id);
-      // The GM opens the board (and can look at the play screen); a player opens the play screen on their own crawler (T2).
-      var open = gm
-        ? '<a class="go" data-testid="table-party-open" href="/b/' +
-          id +
-          '">Open the DM board</a>' +
-          '<a class="alt-link" data-testid="table-party-play" href="/p/' +
-          id +
-          '">Player screen</a>'
-        : '<a class="go" data-testid="table-party-open" href="/p/' + id + '?crawler=mine">Play</a>';
-      return (
-        '<li class="party" data-testid="table-party" data-party="' +
-        id +
-        '" data-role="' +
-        (gm ? 'gm' : 'player') +
-        '"><p class="name">' +
-        esc(p.name || 'Party') +
-        '</p><span class="role">' +
-        esc(ROLE[p.role] || 'Player') +
-        '</span><p class="acts">' +
-        open +
-        '</p></li>'
-      );
+    var runs = list.filter(function (p) {
+      return p.role === 'gm';
     });
-    DCCDom.html($('parties'), '<ul class="parties">' + rows.join('') + '</ul>');
+    var plays = list.filter(function (p) {
+      return p.role !== 'gm';
+    });
+    var dm = document.querySelector('[data-testid=table-dm]');
+    dm.hidden = !(isGm || runs.length);
+    DCCDom.html(
+      $('dm-parties'),
+      runs.length
+        ? '<ul class="parties">' + runs.map(row).join('') + '</ul>'
+        : '<p class="mut" data-testid="table-dm-empty">You don\u2019t run any games yet.' +
+            (isGm ? ' Start one with New party.' : '') +
+            '</p>',
+    );
+    DCCDom.html(
+      $('play-parties'),
+      plays.length
+        ? '<ul class="parties">' + plays.map(row).join('') + '</ul>'
+        : '<p class="mut" data-testid="table-empty">No games yet. Type a party code below to join one, or ask your DM to add you.</p>',
+    );
   }
 
   function load() {
@@ -77,7 +91,7 @@
         $('who').textContent = 'Signed in as ' + String(me.email || '');
         DCCLogout.known(true);
         DCCLogout.place(document.querySelector('header.top'));
-        renderParties(me.parties);
+        renderParties(me.parties, me.gm === true);
         // "New party" exists only for an email on the GM list (the server checks again on POST).
         if (me.gm === true) {
           DCCDom.html(
@@ -88,7 +102,10 @@
         }
       })
       .catch(function () {
-        DCCDom.html($('parties'), '<p class="err">Your games could not be loaded. Reload the page to try again.</p>');
+        DCCDom.html(
+          $('play-parties'),
+          '<p class="err">Your games could not be loaded. Reload the page to try again.</p>',
+        );
       });
   }
 
