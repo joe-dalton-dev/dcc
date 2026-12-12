@@ -1,0 +1,201 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mockup v2: player in combat</title>
+<style>
+@font-face{font-family:Bungee;src:url(../dist/site/fonts/bungee-latin-400-normal.woff2)}
+@font-face{font-family:Barlow;font-weight:400;src:url(../dist/site/fonts/barlow-latin-400-normal.woff2)}
+@font-face{font-family:Barlow;font-weight:600;src:url(../dist/site/fonts/barlow-latin-600-normal.woff2)}
+@font-face{font-family:Barlow;font-weight:700;src:url(../dist/site/fonts/barlow-latin-700-normal.woff2)}
+@font-face{font-family:BarlowC;font-weight:700;src:url(../dist/site/fonts/barlow-condensed-latin-700-normal.woff2)}
+:root{color-scheme:dark;--bg:#150b0f;--ink:#f7eef0;--mut:#bda8af;--pan:#21141a;--line:#3c2731;--red:#d4163c;--gold:#ffc929;--gink:#2a1d00;--grn:#22b35e;--yel:#f2b705}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:400 15px/1.3 Barlow,sans-serif}
+h2{font-family:Bungee;font-weight:400;margin:0;font-size:15px}
+.hdr{background:var(--red);padding:8px 12px;display:flex;justify-content:space-between;align-items:center}
+.hdr b{font-family:Bungee;font-weight:400;font-size:19px}
+.hdr small{display:block;font-weight:600;font-size:12px}
+.hp{text-align:right}
+.hp b{font-size:22px}
+.round{background:#000;border-bottom:3px solid var(--gold);padding:6px 12px;display:flex;justify-content:space-between;align-items:center;font:700 13px Barlow}
+.round b{font-family:Bungee;font-weight:400;color:var(--gold)}
+.pips{display:flex;gap:5px;align-items:center}
+.pip{width:16px;height:16px;border-radius:50%;background:var(--red)}
+.pip.o{background:transparent;border:2px solid var(--red)}
+main{padding:10px 12px 76px;display:grid;gap:10px}
+.lbl{font:700 11px Barlow;letter-spacing:.07em;text-transform:uppercase;color:var(--mut)}
+.hot{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+.it{background:var(--pan);border:2px solid var(--gold);border-radius:10px;min-height:60px;padding:6px;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;font:700 13px/1.1 Barlow}
+.it small{font:700 11px BarlowC;color:var(--mut);margin-top:3px}
+.it .q{position:absolute}
+.it.sel{background:var(--gold);color:var(--gink)}
+.it.sel small{color:var(--gink)}
+.it.empty{border-style:dashed;border-color:var(--line);color:var(--mut);font-weight:600}
+.two{display:grid;grid-template-columns:1.25fr 1fr;gap:10px;align-items:start}
+.acts{display:grid;gap:8px}
+.act{background:var(--pan);border:2px solid var(--ink);border-radius:12px;min-height:64px;padding:8px 10px;display:flex;flex-direction:column;justify-content:center;text-align:left;font:700 16px/1.15 Barlow;color:var(--ink)}
+.act small{font:700 12px BarlowC;color:var(--mut);margin-top:2px}
+.act.atk{border-color:var(--gold)}
+.act.sel{background:var(--gold);color:var(--gink);border-color:var(--gold)}
+.act.sel small{color:var(--gink)}
+.act.dmg{background:var(--red);border-color:var(--red)}
+.act.dmg small{color:#ffd9e0}
+.side{display:grid;gap:8px}
+.card{background:var(--pan);border:2px solid var(--line);border-radius:12px;padding:8px 10px}
+.row{display:flex;justify-content:space-between;align-items:center;gap:6px;min-height:34px;border-bottom:1px solid var(--line);font-weight:700;font-size:14px}
+.row:last-child{border:0}
+.tag{border-radius:99px;padding:1px 7px;font:700 11px BarlowC;white-space:nowrap}
+.g{background:var(--grn);color:#002a10}.y{background:var(--yel);color:#1a1200}.r{background:var(--red);color:#fff}.d{border:2px solid var(--line);text-decoration:line-through;color:var(--mut)}
+.L{font-family:Bungee;color:var(--gold);font-weight:400;margin-right:4px}
+.inc{border-color:var(--red);background:#2a0c14;font-size:13px;font-weight:600}
+.inc b{color:#ff9fb2}
+/* target picker sheet */
+.sheet{position:fixed;left:0;right:0;bottom:0;background:#0d0608;border-top:3px solid var(--gold);border-radius:16px 16px 0 0;padding:14px 14px 18px;display:grid;gap:10px;box-shadow:0 -12px 40px #000c}
+.sheet h3{font-family:Bungee;font-weight:400;margin:0;font-size:17px;color:var(--gold)}
+.sheet p{margin:0;color:var(--mut);font-size:13px}
+.tg{display:flex;align-items:center;gap:10px;min-height:48px;border:2px solid var(--line);border-radius:10px;padding:6px 10px;font-weight:700}
+.tg i{width:24px;height:24px;border:2px solid var(--ink);border-radius:6px;flex:none;display:grid;place-items:center;font-style:normal;font-size:16px}
+.tg.on{border-color:var(--gold)}
+.tg.on i{background:var(--gold);color:var(--gink);border-color:var(--gold)}
+.tg.off{opacity:.45}
+.tg .tag{margin-left:auto}
+.grp{display:grid;gap:6px}
+.btns{display:grid;grid-template-columns:1fr 2fr;gap:8px}
+.btn{min-height:52px;border-radius:12px;border:2px solid var(--ink);background:transparent;color:var(--ink);font:700 16px Barlow;display:flex;flex-direction:column;align-items:center;justify-content:center}
+.btn small{font-size:12px;font-weight:600}
+.btn.gold{background:var(--gold);border-color:var(--gold);color:var(--gink);font-family:Bungee;font-weight:400}
+.dim{position:fixed;inset:0;background:#0008}
+.tabs{position:fixed;left:0;right:0;bottom:0;background:#000;border-top:2px solid var(--line);display:grid;grid-template-columns:repeat(4,1fr)}
+.tabs a{min-height:56px;display:flex;flex-direction:column;align-items:center;justify-content:center;font:700 12px Barlow;color:var(--mut);text-decoration:none}
+.tabs a.on{color:#fff;border-top:3px solid var(--red);background:#1b0d12}
+body.tgt .row.t{border:2px solid var(--line);border-radius:10px;padding:4px 8px;margin:4px 0;min-height:46px}
+body.tgt .row.t.on{border-color:var(--gold);background:#3a2a00}
+body.tgt .row.t .ck{display:inline-grid}
+.ck{display:none;width:22px;height:22px;border:2px solid var(--ink);border-radius:6px;place-items:center;margin-right:6px;font-size:14px;vertical-align:middle}
+.row.t.on .ck{background:var(--gold);border-color:var(--gold);color:var(--gink)}
+body.tgt .row.t.off{opacity:.4}
+body.tgt .card.tc{border-color:var(--gold)}
+.bar{display:none;position:fixed;left:0;right:0;bottom:56px;background:#0d0608;border-top:3px solid var(--gold);padding:8px 12px;gap:8px;grid-template-columns:1fr 2fr}
+body.tgt .bar{display:grid}
+body.tgt main{padding-bottom:150px}
+.hint{display:none;color:var(--gold);font:700 12px Barlow;margin-bottom:4px}
+body.tgt .hint{display:block}
+body:not(.pick) .sheet,body:not(.pick) .dim{display:none}
+.res{border-color:var(--gold)}
+.inv{display:grid;gap:6px}
+.ih{display:flex;gap:6px;flex-wrap:wrap}
+.ih span{border:2px solid var(--line);border-radius:10px;padding:6px 10px;font-weight:700;font-size:13px}
+.ih span b{color:var(--gold)}
+.iv{display:flex;align-items:center;justify-content:space-between;gap:8px;background:var(--pan);border:2px solid var(--line);border-radius:10px;padding:6px 8px;min-height:56px}
+.iv b{display:block;font-size:14px}
+.iv small{font:700 12px BarlowC;color:var(--mut)}
+.iv .bb{display:flex;gap:6px;flex:none}
+.sb{min-height:44px;min-width:64px;border:2px solid var(--ink);border-radius:8px;display:flex;flex-direction:column;align-items:center;justify-content:center;font:700 13px/1.05 Barlow;padding:2px 8px}
+.sb small{font:600 10px Barlow;color:var(--mut)}
+.note2{color:var(--mut);font-size:12px;margin:0}
+@media (min-width:900px){.inv-l{display:grid;grid-template-columns:1fr 1fr;gap:6px}}
+.acts>.lbl{grid-column:1/-1}
+body.tgt .row.t{flex-wrap:nowrap}
+@media (max-width:899px){body.tgt .row.t .tag{display:none}}
+@media (min-width:900px){
+  main{max-width:1100px;margin:0 auto;padding-bottom:24px}
+  .hot{grid-template-columns:repeat(8,1fr)}
+  .two{grid-template-columns:1.4fr 1fr}
+  .acts{grid-template-columns:1fr 1fr}
+  .tabs{position:static;max-width:1100px;margin:10px auto 0;border:2px solid var(--line);border-radius:12px}
+  .tabs a{flex-direction:row;gap:6px;min-height:46px}
+  .sheet{left:50%;right:auto;bottom:auto;top:120px;transform:translateX(-50%);width:460px;border:3px solid var(--gold);border-radius:16px}
+}
+</style>
+</head>
+<body>
+<div class="hdr"><div><b>Crawler Marcus</b><small>Mud Pit party · Level 1 · Floor 1</small></div><div class="hp"><b style="font-family:Bungee;font-weight:400">12/20</b><small>Mana 4/6 · Evade d20+2 · DR 0</small></div></div>
+<div class="round"><span><b>Round 2</b> · your turn</span><span class="pips"><span class="pip"></span><span class="pip o"></span>1 of 2 actions</span></div>
+<main>
+  <section>
+    <div class="lbl" style="margin-bottom:5px">Hotlist · tap to use</div>
+    <div class="hot">
+      <div class="it" id="potion">Healing Potion<small>×2 · heal 2d4</small></div>
+      <div class="it">Smoke Bomb<small>×1 · blind 1 rd</small></div>
+      <div class="it">Throwing Knife<small>×3 · 1d4 pierce</small></div>
+      <div class="it">Short Sword<small>1d6 slash · swap free</small></div>
+    </div>
+  </section>
+  <div class="two">
+    <section class="acts">
+      <div class="lbl">Attacks and spells</div>
+      <div class="act atk">Unarmed Combat<small>d20 +5 · 1d4+1d2+2 bludgeon</small></div>
+      <div class="act atk">Short Sword<small>d20 +5 · 1d6+2 slash · swaps in free</small></div>
+      <div class="act atk" id="fb">Fireball<small>spell · 3 mana · 2d6 fire · area</small></div>
+      <div class="act atk">Heal<small>spell · 1 mana · +2 slots</small></div>
+      <div class="act">Evade<small>d20 +2 · first one free</small></div>
+      <div class="act">Skill or stat check<small>opens Roll</small></div>
+      <div class="act dmg">I took damage<small>type it in</small></div>
+    </section>
+    <section class="side">
+      <div class="card inc"><b>Coming at you:</b> B Mud Slime, Spit, Evade vs 14, Acid</div>
+      <div class="card tc"><div class="hint">Tap the enemies Fireball hits</div><div class="lbl">Enemies</div>
+        <div class="row t on"><span><span class="ck">✓</span><span class="L">A</span>Cave Rat</span><span class="tag y">Half</span></div>
+        <div class="row t on"><span><span class="ck">✓</span><span class="L">B</span>Mud Slime</span><span class="tag g">Unhurt</span></div>
+        <div class="row t"><span><span class="ck"></span><span class="L">C</span>Cave Rat</span><span class="tag g">Unhurt</span></div>
+        <div class="row t off"><span><span class="ck"></span><span class="L">D</span>Cave Rat</span><span class="tag d">Down</span></div>
+      </div>
+      <div class="card tc"><div class="lbl">Party</div>
+        <div class="row t"><span><span class="ck"></span>Marcus (you)</span><span class="tag y">60%</span></div>
+        <div class="row t"><span><span class="ck"></span>Dana</span><span class="tag r">30%</span></div>
+        <div class="row t"><span><span class="ck"></span>Sam</span><span class="tag g">100%</span></div>
+      </div>
+      <div class="card"><div class="row"><span>Debuffs</span><span class="tag d" style="text-decoration:none">none</span></div><div class="row"><span>AI Favor</span><span>1</span></div></div>
+    </section>
+  </div>
+  <section class="inv">
+    <div class="lbl">Inventory</div>
+    <div class="ih"><span>Hand 1: <b>Fists</b></span><span>Hand 2: <b>empty</b></span><span>Hotlist 4/10</span><span>Gold 120</span><span>Junk 14</span></div>
+    <div class="inv-l">
+      <div class="iv"><div><b>Iron Pipe</b><small>weapon · 1d6 bludgeon · Medium</small></div><div class="bb"><div class="sb">To hand<small>1 action</small></div><div class="sb">Hotlist<small>1 action</small></div></div></div>
+      <div class="iv"><div><b>Bandages ×3</b><small>consumable · heal 1d4</small></div><div class="bb"><div class="sb">Hotlist<small>1 action</small></div></div></div>
+      <div class="iv"><div><b>Rope, 50 ft</b><small>gear · Light</small></div><div class="bb"><div class="sb">To hand<small>1 action</small></div><div class="sb">Hotlist<small>1 action</small></div></div></div>
+      <div class="iv"><div><b>Junk</b><small>spend 1 point to pull out a household item</small></div><div class="bb"><div class="sb">Pull out<small>1 pt · 1 action</small></div></div></div>
+    </div>
+    <p class="note2">In a fight, Retrieve (pack to hand or Hotlist) costs 1 action; a Hotlist weapon swaps in free with an Attack. Out of combat it's free.</p>
+  </section>
+</main>
+<div class="bar"><div class="btn">Cancel</div><div class="btn gold">Cast Fireball on 2<small style="font-family:Barlow">3 mana · roll d20 +6, then 2d6 fire</small></div></div>
+<nav class="tabs"><a class="on" href="#">⚔ Fight</a><a href="#">⬢ Roll</a><a href="#">◈ Gear</a><a href="#">✎ Sheet</a></nav>
+<div class="dim"></div>
+<div class="sheet" id="s-fb">
+  <h3>Fireball · pick targets</h3>
+  <p>Area spell: pick every enemy it hits. One damage roll, applied to each (their DR still counts). Costs 3 mana and 1 action.</p>
+  <div class="grp">
+    <div class="tg on"><i>✓</i><span class="L">A</span>Cave Rat<span class="tag y">Half</span></div>
+    <div class="tg on"><i>✓</i><span class="L">B</span>Mud Slime<span class="tag g">Unhurt</span></div>
+    <div class="tg"><i></i><span class="L">C</span>Cave Rat<span class="tag g">Unhurt</span></div>
+    <div class="tg off"><i></i><span class="L">D</span>Cave Rat<span class="tag d">Down</span></div>
+  </div>
+  <div class="btns"><div class="btn">Cancel</div><div class="btn gold">Cast on 2<small style="font-family:Barlow">roll d20 +6, then 2d6 fire</small></div></div>
+</div>
+<div class="sheet" id="s-pot">
+  <h3>Healing Potion · who drinks it?</h3>
+  <p>Heals 2d4. Uses 1 action and 1 of your 2 potions.</p>
+  <div class="grp">
+    <div class="lbl">You</div>
+    <div class="tg on"><i>●</i>Marcus (you)<span class="tag y">60%</span></div>
+    <div class="lbl">Party</div>
+    <div class="tg"><i></i>Dana<span class="tag r">30%</span></div>
+    <div class="tg"><i></i>Sam<span class="tag g">100%</span></div>
+    <div class="lbl">Enemies</div>
+    <div class="tg"><i></i><span class="L">A</span>Cave Rat<span class="tag y">Half</span></div>
+    <div class="tg"><i></i><span class="L">B</span>Mud Slime<span class="tag g">Unhurt</span></div>
+  </div>
+  <div class="btns"><div class="btn">Cancel</div><div class="btn gold">Use on Marcus</div></div>
+</div>
+<script>
+const s = location.hash.slice(1);
+if (s === 'tgt') { document.body.classList.add('tgt'); document.getElementById('fb').classList.add('sel'); }
+else if (s) { document.body.classList.add('pick'); document.querySelectorAll('.sheet').forEach(e => { if (e.id !== 's-' + s) e.style.display = 'none'; });
+  if (s === 'fb') document.getElementById('fb').classList.add('sel'); if (s === 'pot') document.getElementById('potion').classList.add('sel'); }
+</script>
+</body>
+</html>
