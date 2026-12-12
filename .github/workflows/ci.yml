@@ -172,6 +172,8 @@ jobs:
           python "tests/e2e/$PAGE/test_$PAGE.py" "$target" || status=1
           # Spec G1-AC5: the guided tour, served from dist/site like the site suite.
           if [ "$PAGE" = site ]; then python tests/e2e/site/test_tour.py dist/site || status=1; fi
+          # Spec W2-A AC2: the "When used" section of the Library item editor and the Gear tab's Add an item form.
+          if [ "$PAGE" = library ]; then python tests/e2e/library/test_library_use.py dist/library.html dist/tracker.html || status=1; fi
           # Spec Workstream N: the credit, the fan-project notice and the rules gate, served from dist/site.
           if [ "$PAGE" = site ]; then python tests/e2e/site/test_notice.py dist/site || status=1; fi
           # Spec P: debuffs, roll feed and Popularity
@@ -250,6 +252,9 @@ jobs:
       # Spec W1: the claimed player's four tabs, party strip, recent rolls and Sheet (its own wrangler dev)
       - name: Player tabs checks (W1)
         run: python tests/e2e/party/test_player_tabs.py
+      # Spec W2: the claimed player's Fight tab (targets, confirm bar, item sheet, inventory; its own wrangler dev)
+      - name: Player Fight tab checks (W2)
+        run: python tests/e2e/party/test_player_fight.py
       # Spec M3: the combat board and the mob strip with a GM and a player device (its own wrangler dev)
       - name: Combat checks, party mode
         run: python tests/e2e/combat/test_combat.py --party
@@ -265,6 +270,9 @@ jobs:
             reports/test_player_tabs.json
             reports/player-tabs-wrangler.log
             reports/player-tabs-shots/
+            reports/test_player_fight.json
+            reports/player-fight-wrangler.log
+            reports/player-fight-shots/
             reports/party-wrangler.log
             reports/party-shots/
             reports/test_combat-party.json
