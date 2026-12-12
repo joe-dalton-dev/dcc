@@ -427,6 +427,54 @@ def t_ac3():
     check('W2-C AC3 the sheet closes (Escape or its close button)', T(pB, 'fight-item-sheet').count() == 0)
 
 
+# ------------------------------------------------------------------ W2-E undo an act, no mob strip on Fight
+def pips_left(p):
+    return T(p, 'action-pips').first.get_attribute('data-left')
+
+
+def t_w2e():
+    pA, pB = S['pA'], S['pB']
+    tab(pB, 'status')
+    T(pB, 'fight-action').first.wait_for(timeout=10000)
+    # W2-E AC4: the mob strip is hidden on the Fight tab while a fight runs, and shown on Roll (M3-AC5 applies there)
+    check('W2-E AC4 a claimed player on the Fight tab does not see the mob strip while a fight runs',
+          entry_list(pB, 'fight-enemy').count() == 2 and not shown(T(pB, 'mob-strip')), T(pB, 'mob-strip').count())
+    tab(pB, 'roll')
+    wait_for(lambda: shown(T(pB, 'mob-strip')), 8, page=pB)
+    check('W2-E AC4 on the Roll tab the mob strip shows', shown(T(pB, 'mob-strip')))
+    tab(pB, 'status')
+    # an action to spend: start a new round when none is left
+    T(pB, 'action-pips').first.wait_for(timeout=5000)
+    if pips_left(pB) == '0':
+        if T(pB, 'new-round').count() == 0:
+            T(pB, 'fight-more').filter(has_text=re.compile(r'^\s*round', re.I)).first.click()
+        T(pB, 'new-round').first.click()
+        wait_for(lambda: pips_left(pB) != '0', 5, page=pB)
+    left0 = int(pips_left(pB))
+    h0 = mob_health(pA, 'B')
+    act_named(pB, 'Unarmed Combat').click()
+    wait_for(lambda: targets(pB).count() > 0, 5, page=pB)
+    enemy_targets(pB).nth(1).click()
+    click_confirm(pB)
+    # the result bar shows the Undo button beside the result
+    T(pB, 'fight-undo').first.wait_for(timeout=10000)
+    check('W2-E AC3 after the player\'s own act the result bar shows an Undo button (fight-undo)', shown(T(pB, 'fight-undo')))
+    wait_for(lambda: pips_left(pB) == str(left0 - 1), 8, page=pB)
+    out = read_outcome(txt(result_node(pB)))
+    check('W2-E AC3 the act spent one action before the undo', pips_left(pB) == str(left0 - 1), (left0, pips_left(pB)))
+    T(pB, 'fight-undo').first.click()
+    wait_for(lambda: pips_left(pB) == str(left0), 10, page=pB)
+    check('W2-E AC2 tapping Undo gives the action back (action-pips data-left)', pips_left(pB) == str(left0), (left0, pips_left(pB)))
+    TP.synced(pA, pB)
+    seen = []
+    # one read per poll, kept: the board opens and closes on each read
+    wait_for(lambda: seen.append(mob_health(pA, 'B')) or seen[-1] == h0, 15, page=pA)
+    check('W2-E AC2 the GM\'s mob health is back to what it was before the act (%s)' % out, bool(seen) and seen[-1] == h0,
+          (out, h0, seen))
+    check('W2-E AC3 the Undo button goes away with the result', wait_for(lambda: T(pB, 'fight-undo').count() == 0, 10, page=pB),
+          T(pB, 'fight-undo').count())
+
+
 # ------------------------------------------------------------------ AC5 inventory
 def t_ac5():
     pA, pB = S['pA'], S['pB']
@@ -563,6 +611,7 @@ def main():
                 section('W2-C AC4', t_ac4)
                 section('W2-C AC1', t_ac1)
                 section('W2-C AC2', t_ac2)
+                section('W2-E', t_w2e)
                 section('W2-C AC3', t_ac3)
                 section('W2-C AC5', t_ac5)
                 section('W2-C AC6', t_ac6)
