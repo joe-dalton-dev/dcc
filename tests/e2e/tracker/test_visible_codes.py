@@ -16,6 +16,9 @@ VT1 The one line on the card is looked for as text inside crawler-code-card.
 VT2 On a party page a crawler is opened by tapping its name in the party list, as in the party suite.
 VT3 "Every tab": every element with a data-testid starting `tab-` and role=tab (or inside a tablist).
 VT4 With no invite link on the device, the strip's text says so ("no invite link" or "this device" or "new invite link").
+VT6 (V2-AC4) In a party the card is `<details data-testid="crawler-code-fold">` with a summary "Show crawler code"; the
+    code field and Copy are looked for only after the summary is clicked. "At the bottom" = no other visible data-testid
+    element in the same tab panel starts below the fold's top. The old crawler-code-card testid is not required in a party.
 VT5 A player is one who joined by the invite link (no GM cookie). Their own crawler is the one they claimed.
 """
 import sys, os, re, json, subprocess, atexit
@@ -175,6 +178,57 @@ def open_crawler(p, name):
     tab(p, 'status')
 
 
+def fold_of(p):
+    return T(p, 'crawler-code-fold')
+
+
+def fold_is_open(p):
+    f = fold_of(p)
+    return bool(f.count() and f.first.evaluate('(e) => e.open'))
+
+
+def open_fold(p):
+    """Open the fold by tapping its summary (the way a person would)."""
+    f = fold_of(p)
+    if f.count() and not fold_is_open(p):
+        f.first.locator('summary').first.click()
+    return fold_is_open(p)
+
+
+def no_code_for(p):
+    return (not V.shown(T(p, 'crawler-code-card')) and not V.shown(fold_of(p)) and T(p, 'crawler-code-top').count() == 0
+            and T(p, 'crawler-code-fold').count() == 0)
+
+
+def fold_checks(p, who, name, expect_copy=True):
+    """V2-AC4 on the open crawler of a party page: folded at the bottom, opens to the code, Copy equals clipboard."""
+    fold = fold_of(p)
+    check(f'V2-AC4 {who}: {name} has a folded crawler-code-fold on the Status tab',
+          fold.count() == 1 and V.shown(fold) and fold.first.evaluate('(e) => e.tagName === "DETAILS"'), fold.count())
+    if not fold.count():
+        return None
+    check(f'V2-AC4 {who}: the fold starts closed and the code field is not visible ({name})',
+          not fold_is_open(p) and not V.shown(T(p, 'crawler-code-top')), fold_is_open(p))
+    sm = fold.first.locator('summary').first
+    check(f'V2-AC4 {who}: the summary reads "Show crawler code" ({name})', re.search(r'show crawler code', V.txt(sm), re.I), V.txt(sm))
+    check(f'V2-AC4 {who}: the summary is at least 44 px tall ({name})', V.height_of(sm) >= 43.5, V.height_of(sm))
+    below = fold.first.evaluate("""(e) => {
+        const panel = e.closest('[role=tabpanel]') || e.parentElement; const top = e.getBoundingClientRect().top;
+        return [...panel.querySelectorAll('[data-testid]')].filter((x) => !e.contains(x) && !x.contains(e)
+          && x.getClientRects().length && x.getBoundingClientRect().top > top + 1).map((x) => x.getAttribute('data-testid'));
+    }""")
+    check(f'V2-AC4 {who}: the fold is at the bottom of the Status tab, after the other content ({name})', not below, below[:6])
+    open_fold(p)
+    top = T(p, 'crawler-code-top')
+    fv = V.field(top) if top.count() else None
+    check(f'V2-AC4 {who}: opening the fold shows crawler-code-top with a DCT1. code ({name})',
+          V.shown(top) and fv and fv['value'].startswith('DCT1.') and fv['readonly'] and fv['selectable'], fv)
+    cp = T(p, 'crawler-code-top-copy')
+    clip = V.clip_after(p, cp) if V.shown(cp) else ''
+    check(f'V2-AC4 {who}: Copy in the fold equals the code shown and the clipboard ({name})', fv and clip == fv['value'], (clip[:30], (fv or {}).get('value', '')[:30]))
+    return fv
+
+
 def t_party_gm(b):
     base = S['base']
     A = V.new_ctx(R, b, base, 'gm')
@@ -213,9 +267,23 @@ def t_party_gm(b):
     # V2-AC3: the GM sees the code card for every crawler
     for name in ('Dana', 'Marcus', 'Sam'):
         open_crawler(p, name)
-        c = T(p, 'crawler-code-top')
-        fv = V.field(c) if c.count() else None
-        check(f'V2-AC3 the GM sees the Crawler code card for {name}', V.shown(T(p, 'crawler-code-card')) and fv and fv['value'].startswith('DCT1.'), fv)
+        # before: the open card (crawler-code-card) was shown at once; after (V2-AC4): a closed fold, code after opening it
+        fv = fold_checks(p, 'GM', name)
+        check(f'V2-AC3 the GM sees the crawler code (in the fold) for {name}', fv and fv['value'].startswith('DCT1.'), fv)
+        if name == 'Dana':
+            S['dana_code'] = fv and fv['value']
+            # opened fold, then another own crawler: starts folded again
+            open_fold(p)
+            open_crawler(p, 'Marcus')
+            check('V2-AC4 GM: switching to another crawler starts folded', fold_of(p).count() == 1 and not fold_is_open(p), fold_is_open(p))
+            open_crawler(p, 'Dana')
+            check('V2-AC4 GM: going back to the first crawler starts folded again', fold_of(p).count() == 1 and not fold_is_open(p), fold_is_open(p))
+    open_crawler(p, 'Dana')
+    open_fold(p)
+    p.reload()
+    p.locator('[data-testid="party-row"]').first.wait_for(timeout=15000)
+    open_crawler(p, 'Dana')
+    check('V2-AC4 GM: after a reload the fold starts folded', fold_of(p).count() == 1 and not fold_is_open(p) and not V.shown(T(p, 'crawler-code-top')), fold_is_open(p))
     # V3-AC4: the secret is in no URL, path or query
     sec = inv['secret'] if inv else 'x' * 30
     check('V3-AC4 the invite secret is in no page URL and no request URL of the GM device',
@@ -238,7 +306,7 @@ def t_party_player(b):
     check('V3-AC1 the invite secret is not on the player\'s page', inv['secret'] not in p.content(), None)
     # not their crawler yet: no card
     open_crawler(p, 'Dana')
-    check('V2-AC3 a player has no code card on a crawler they do not own (Dana, unclaimed)', not V.shown(T(p, 'crawler-code-card')) and T(p, 'crawler-code-top').count() == 0, T(p, 'crawler-code-card').count())
+    check('V2-AC3 a player has no code card or fold on a crawler they do not own (Dana, unclaimed)', no_code_for(p), T(p, 'crawler-code-card').count())
     # claim Dana: their own crawler now has the card; another does not
     tab(p, 'party')
     dana = p.locator('[data-testid="party-row"]').filter(has_text='Dana').first
@@ -246,11 +314,13 @@ def t_party_player(b):
     (claim.first if claim.count() else p.locator(f'[data-testid="claim"][data-id="{dana.get_attribute("data-id")}"]').first).click()
     V.wait_for(lambda: 'Dana' in V.txt(T(p, 'party-role')), 10, page=p)
     open_crawler(p, 'Dana')
-    c = T(p, 'crawler-code-top')
-    fv = V.field(c) if c.count() else None
-    check('V2-AC3 VT5 a player sees the card for their own crawler (Dana, claimed)', V.shown(T(p, 'crawler-code-card')) and fv and fv['value'].startswith('DCT1.'), fv)
+    fv = fold_checks(p, 'player', 'Dana (own)')
+    check('V2-AC3 VT5 a player sees the code (in the fold) for their own crawler (Dana, claimed)', fv and fv['value'].startswith('DCT1.'), fv)
+    check('V2-AC4 the player sees the same code as the GM did for Dana', fv and fv['value'] == S.get('dana_code'), None)
     open_crawler(p, 'Marcus')
-    check('V2-AC3 a player has no card on a crawler they do not own (Marcus)', not V.shown(T(p, 'crawler-code-card')) and T(p, 'crawler-code-top').count() == 0, T(p, 'crawler-code-card').count())
+    check('V2-AC3 a player has no card or fold on a crawler they do not own (Marcus)', no_code_for(p), T(p, 'crawler-code-card').count())
+    open_crawler(p, 'Dana')
+    check('V2-AC4 player: back on their own crawler the fold starts folded', fold_of(p).count() == 1 and not fold_is_open(p), fold_is_open(p))
     for t in tab_names(p):
         tab(p, t)
         if T(p, 'invite-strip').count():
@@ -322,7 +392,20 @@ def t_party_quality(b):
                 small = [i for i in ('invite-strip-copy',) if V.height_of(T(p, i)) < 43.5]
                 check(f'V4-AC1 the strip\'s Copy button is at least 44 px tall on the {t} tab ({tag})', not small, V.height_of(T(p, 'invite-strip-copy')))
                 v = V.axe(p)
-                check(f'V4-AC2 axe clean on /p/<id> {t} tab with strip and card ({tag})', not v, '; '.join(v)[:500])
+                check(f'V4-AC2 axe clean on /p/<id> {t} tab with strip and fold closed ({tag})', not v, '; '.join(v)[:500])
+                if t == 'status':
+                    sm = fold_of(p).first.locator('summary').first if fold_of(p).count() else None
+                    check(f'V2-AC4 the fold summary is at least 44 px tall ({tag})', sm is not None and V.height_of(sm) >= 43.5, None)
+                    open_fold(p)
+                    top = T(p, 'crawler-code-top')
+                    f2 = V.field(top) if V.shown(top) else None
+                    check(f'V4-AC1 V2-AC4 the opened code wraps inside its field ({tag})', f2 is not None and not f2['overflowX'] and
+                          top.first.evaluate('(e) => e.getBoundingClientRect().right <= document.documentElement.clientWidth + 1'), f2)
+                    ok2, sw2 = V.no_sideways(p)
+                    check(f'V4-AC1 Status tab with the fold open has no horizontal scroll ({tag})', ok2, sw2)
+                    check(f'V4-AC1 the Copy button in the fold is at least 44 px tall ({tag})', V.height_of(T(p, 'crawler-code-top-copy')) >= 43.5, V.height_of(T(p, 'crawler-code-top-copy')))
+                    v = V.axe(p)
+                    check(f'V4-AC2 axe clean on /p/<id> status tab with the fold open ({tag})', not v, '; '.join(v)[:500])
             G.close()
 
 
