@@ -207,7 +207,8 @@ body {
   bottom: 0;
   z-index: 20;
   display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
   border-top: 2px solid var(--line);
   background: var(--pan);
 }
@@ -1822,4 +1823,45 @@ hr.sp {
   font-weight: 700;
   line-height: 1.25;
   overflow-wrap: anywhere;
+}
+
+/* Spec W1: the claimed player's party strip on Fight, and the Recent rolls card on Roll */
+.party-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.ps-item {
+  flex: 1 1 120px;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  padding: 6px 10px;
+  border: 2px solid var(--line);
+  border-radius: 12px;
+  background: var(--pan);
+  color: var(--ink);
+  text-align: left;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+.ps-item[aria-current='true'] {
+  border-color: light-dark(var(--gink), var(--gold));
+  background: color-mix(in srgb, var(--gold) 28%, var(--bg));
+  box-shadow: inset 0 -4px 0 var(--red);
+}
+.ps-you {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--blk);
+  color: var(--gold);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.recent .btn {
+  min-height: 44px;
 }

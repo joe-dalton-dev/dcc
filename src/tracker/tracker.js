@@ -668,6 +668,7 @@ function render() {
   }
   const c = cur();
   if (ui.tab !== 'party' && ui.tab !== 'log' && !c) ui.tab = 'party';
+  if (claimedPlayer() && (ui.tab === 'party' || ui.tab === 'log') && c) ui.tab = 'status';
   html($('hdr'), headerHtml(c));
   DCCLogout.place($('hdr'));
   html($('banner'), bannerHtml(c));
@@ -749,14 +750,21 @@ function bannerHtml(c) {
   return h;
 }
 function tabsHtml(c) {
-  const T = [
-    ['party', '☰', 'Party'],
-    ['status', '♥', 'Status'],
-    ['roll', '⬢', 'Roll'],
-    ['kit', '', 'Gear'],
-    ['log', '≡', 'Log'],
-    ['edit', '✎', 'Edit'],
-  ];
+  const T = claimedPlayer()
+    ? [
+        ['status', '⚔', 'Fight'],
+        ['roll', '⬢', 'Roll'],
+        ['kit', '', 'Gear'],
+        ['edit', '✎', 'Sheet'],
+      ]
+    : [
+        ['party', '☰', 'Party'],
+        ['status', '♥', 'Status'],
+        ['roll', '⬢', 'Roll'],
+        ['kit', '', 'Gear'],
+        ['log', '≡', 'Log'],
+        ['edit', '✎', 'Edit'],
+      ];
   return T.map(
     ([k, i, l]) =>
       `<button role="tab" aria-selected="${ui.tab === k}" data-act="tab" data-v="${k}" ${tid('tab-' + k)} ${!c && (k === 'status' || k === 'roll' || k === 'kit' || k === 'edit') ? 'disabled' : ''}><i aria-hidden="true"${i ? '' : ' class="ico-' + k + '"'}>${i}</i>${l}</button>`,
@@ -970,7 +978,7 @@ function next() {
         if (q.join) {
           pm.joinText = '';
           pm.joinMsg = null;
-          ui.tab = 'party';
+          ui.tab = 'status';
           toast(`You are ${sname(recs.find((r) => r.id === id) || q.rec)}`);
         }
         go();
@@ -1024,6 +1032,16 @@ function crawlerCodeCard(c, fold) {
     return `<details class="card code-fold" ${tid('crawler-code-fold')} data-cid="${esc(c.id)}"${ui.codeOpen === c.id ? ' open' : ''}><summary>Show crawler code</summary><div ${tid('crawler-code-card')}>${body}</div></details>`;
   return `<div class="card" ${tid('crawler-code-card')}><div class="h4"><b class="lbl">Crawler code</b></div>${body}</div>`;
 }
+// Spec W1-AC3: one button per crawler at the top of Fight; the player's own is marked You
+function partyStripHtml(c) {
+  const mine = myCrawler();
+  return `<div class="party-strip" role="group" aria-label="Crawlers in the party" ${tid('party-strip')}>${recs
+    .map((r) => {
+      const d = P.derive(r);
+      return `<button class="ps-item${r.id === mine ? ' mine' : ''}" data-act="sel" data-id="${esc(r.id)}" data-name="${esc(r.id)}" aria-current="${r.id === c.id}" ${tid('party-strip-item')}><span class="ps-n">${esc(sname(r))}</span>${r.id === mine ? '<span class="ps-you">You</span>' : ''}<span class="band ${d.band}">${d.pct}%${r.state.dead ? ' · Dead' : dying(r) ? ' · Dying' : ''}</span></button>`;
+    })
+    .join('')}</div>`;
+}
 function statusHtml(c) {
   const d = P.derive(c),
     st = c.state,
@@ -1040,6 +1058,8 @@ function statusHtml(c) {
   else if (dying(c))
     h += `<div class="dying" role="status" ${tid('dying-banner')}><h2>Dying</h2><div class="cd" ${tid('dying-count')}>${st.dying}</div><p>rounds left · countdown started at CON mod (${sg(d.mods.CON)})</p><div class="u-jc row"><button class="btn gold" data-act="dying-tick" ${tid('dying-tick')}>Clean Up tick<small>&nbsp;countdown −1</small></button></div></div>`;
   if (!pm) h += crawlerCodeCard(c, false);
+  const cp = claimedPlayer();
+  if (cp) h = partyStripHtml(c) + h;
   h += `<div class="cols st-cols"><div class="col">${healthHtml(c, d)}
   <div class="tiles">
     <div class="tile"><small>Mana</small><b ${tid('mana-now')}>${st.mana}/${mx}</b>${manaDots}</div>
@@ -1085,7 +1105,7 @@ function statusHtml(c) {
     })
     .join('')}</div>
   <p class="sm mut">Skills and stat checks: Roll tab. ${c.skills.length} skills, ${c.skills.filter((s) => s.tick).length} ticked.</p>
-  </div></div>${pm ? crawlerCodeCard(c, true) : ''}`;
+  </div></div>${cp ? (recs.some((r) => r.state.floor >= 2) ? '<div id="pop-host"></div>' : '') : pm ? crawlerCodeCard(c, true) : ''}`;
   return h;
 }
 // ---------------------------------------------------------------- debuffs (spec P1, P2; docs/TRACKER-UI.md "Status additions")
@@ -1436,7 +1456,19 @@ function rollHtml(c) {
   }
   if (rs.note) setup += `<p class="msg gm" ${tid('roll-note')}>${esc(rs.note)}</p>`;
   const result = res && res.cid === c.id ? resultHtml(c) : '';
-  return `<div class="cols roll-cols"><div class="col">${setup}</div><div class="col res-col">${result || '<p class="sm mut">Pick what to roll, set Advantage, Disadvantage and a modifier, then roll (or type a physical die). With no target the GM calls the degree and you tap it.</p>'}</div></div>`;
+  return `<div class="cols roll-cols"><div class="col">${setup}</div><div class="col res-col">${result || '<p class="sm mut">Pick what to roll, set Advantage, Disadvantage and a modifier, then roll (or type a physical die). With no target the GM calls the degree and you tap it.</p>'}</div></div>${claimedPlayer() ? recentRollsHtml() : ''}`;
+}
+// Spec W1-AC5: the newest 5 rolls of the party's whole feed under the roll controls; All rolls opens the full log
+function recentRollsHtml() {
+  const open = !!ui.rollsAll;
+  const rows = DCCFeedView.rows(panelState(), '').slice(0, 5);
+  return `<section class="card recent" aria-labelledby="rr-h" ${tid('recent-rolls')}><div class="h4"><h2 id="rr-h">Recent rolls</h2><button class="btn" data-act="recent-rolls-all" aria-expanded="${open}" ${tid('recent-rolls-all')}>${open ? 'Fewer rolls' : 'All rolls'}</button></div>${
+    open
+      ? logHtml()
+      : rows.length
+        ? `<div class="lg">${rows.map((e) => DCCFeedView.rowHtml(e, 'recent-roll-row')).join('')}</div>`
+        : `<p class="msg gm" ${tid('recent-rolls-empty')}>No rolls yet.</p>`
+  }</section>`;
 }
 // Debuffs forcing Disadvantage on this roll (P1-AC3, P2-AC3): names, from the current crawler's list
 function fxDis(sj) {
@@ -2123,12 +2155,16 @@ function editHtml(c) {
   ${ui.addSkill.msg ? `<div class="msg" ${tid('add-skill-msg')}>${esc(ui.addSkill.msg)}</div>` : ''}
   <button class="btn pri" data-act="add-skill" ${tid('add-skill-go')}>Add${ui.addSkill.name ? ' ' + esc(ui.addSkill.name) : ''} at Rank ${esc(ui.addSkill.rank || '1')}</button></div>
   <button class="btn col" data-act="undo" ${tid('edit-undo')} ${last ? '' : 'disabled'}>Undo<small>${last ? esc(last.label) : 'nothing yet'}</small></button>
-  <div class="h4"><h3>Move ${esc(sname(c))} to another device</h3></div>
+  ${
+    claimedPlayer()
+      ? ''
+      : `<div class="h4"><h3>Move ${esc(sname(c))} to another device</h3></div>
   <div class="fld"><label for="exc">Export code</label><textarea class="inp" id="exc" readonly ${tid('export-code')}>${esc(exportOf(c))}</textarea></div>
   <div class="row"><button class="btn pri" data-act="export-copy" ${tid('export-copy')}>Copy</button>${ui.exportMsg ? `<span class="sm" ${tid('export-msg')} role="status">${esc(ui.exportMsg)}</span>` : ''}</div>
-  <p class="sm mut">Carries stats, skills, health, mana, AI Favor, DR, standing, ticks, tried-untrained and reminders. The roll log stays here. On the new device: Party → paste.</p>
+  <p class="sm mut">Carries stats, skills, health, mana, AI Favor, DR, standing, ticks, tried-untrained and reminders. The roll log stays here. On the new device: Party → paste.</p>`
+  }
   ${pm && !isGm() ? '' : ui.removeAsk ? `<div class="card warn"><p><b>Remove ${esc(dname(c))} and their roll log from ${pm ? 'the party' : 'this device'}?</b> This can't be undone; copy the export code first if unsure.</p><div class="g2"><button class="btn red" data-act="remove-confirm" ${tid('remove-confirm')}>Remove</button><button class="btn" data-act="remove-cancel" ${tid('remove-cancel')}>Cancel</button></div></div>` : `<button class="btn red" data-act="remove" ${tid('remove-crawler')}>Remove ${esc(sname(c))} from ${pm ? 'the party' : 'this device'}…</button>`}
-  </div></div>`;
+  </div></div>${claimedPlayer() ? crawlerCodeCard(c, true) : ''}`;
   return h;
 }
 // Manual edits (B15) are `edit` ops on a closed list of fields; nothing is sent when the value doesn't change
@@ -3504,6 +3540,9 @@ function act(a, el) {
     case 'log-filter':
       ui.logFilter = ds.id;
       break;
+    case 'recent-rolls-all':
+      ui.rollsAll = !ui.rollsAll;
+      break;
     case 'conflict-reload':
       location.reload();
       return;
@@ -3678,6 +3717,8 @@ const myCrawler = () => {
   const y = pm && pm.store && pm.store.you();
   return y ? y.crawlerId : null;
 };
+// Spec W1: a player in a live party who has claimed a crawler gets four tabs (Fight, Roll, Gear, Sheet)
+const claimedPlayer = () => !!pm && !pm.final && !isGm() && !!myCrawler() && recs.some((r) => r.id === myCrawler());
 const partyLive = () => !!pm && !!pm.store && pm.store.status() === 'open' && !pm.final;
 // The viewer may change this crawler: everyone in this-device mode; in a party the GM, or the player who claimed it
 const mayAct = (c) => !pm || (!!c && (isGm() || myCrawler() === c.id));
@@ -3720,6 +3761,15 @@ function syncParty() {
   if (st) {
     pm.landed = true;
     pm.mine = mine;
+    // Spec W1-AC2: claiming lands on Fight; a release brings the Party tab back
+    const cl = claimedPlayer();
+    if (pm.cl !== undefined && cl !== pm.cl && !isGm()) {
+      if (cl) {
+        ui.cur = mine;
+        ui.tab = 'status';
+      } else ui.tab = 'party';
+    }
+    pm.cl = cl;
   }
   if (!ui.cur && recs.length) ui.cur = myCrawler() || recs[0].id;
 }
@@ -4019,13 +4069,11 @@ function partyAct(a, ds) {
       return true;
     case 'claim': {
       const id = ds.id;
-      // From the join screen (H5, reading J4) the Party view stays open with the player's own row current; the F4
-      // claim button opens the crawler's Status
-      const join = ds.join === '1';
+      // Spec W1-AC2: a claim, from the join screen or the party row, lands on Fight
       doOp({ type: 'claim', cid: id }, () => {
         const r = recs.find((x) => x.id === id);
         ui.cur = id;
-        ui.tab = join ? 'party' : 'status';
+        ui.tab = 'status';
         res = null;
         if (r) toast(`You are ${sname(r)}`);
       });
@@ -4169,6 +4217,7 @@ function linksHtml() {
 // Controls that change state: disabled while not Live, and on a crawler this player didn't claim (read-only)
 const FREE_ACTS = new Set([
   'tab',
+  'recent-rolls-all',
   'sel',
   'log-filter',
   'roll-kind',
