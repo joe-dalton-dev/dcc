@@ -230,14 +230,15 @@ def t_demo_party_strip(b):
     p = A.new_page()
     p.goto(f'{base}/p/{pid}')
     p.locator('[data-testid="party-row"]').first.wait_for(timeout=15000)
-    V.wait_for(lambda: V.shown(T(p, 'party-code')), 15, page=p)
+    V.wait_for(lambda: V.shown(T(p, 'party-code')) and code_of(p, 'party-code') is not None, 15, page=p)
     ids = ('invite-strip', 'party-code', 'party-code-copy', 'party-code-reset', 'invite-strip-link')
     code = strip_checks(p, pid, 'demo party page', ids, A.requests)
     S['dcode'] = code
     if code:
         # a reload fetches it again and shows the same code
         p.reload()
-        V.wait_for(lambda: V.shown(T(p, 'party-code')), 15, page=p)
+        # the strip shows a placeholder (····-····) until GET .../code answers: wait for the code itself
+        V.wait_for(lambda: V.shown(T(p, 'party-code')) and code_of(p, 'party-code') is not None, 15, page=p)
         check('J2-AC1 demo party page: after a reload the same code is fetched again', same_code(code_of(p, 'party-code'), code), code_of(p, 'party-code'))
         # every tab: the strip is on every tab of /p/<id>, so the code is too
         tabs = p.evaluate("""() => [...document.querySelectorAll('[data-testid^="tab-"]')].map((e) => e.getAttribute('data-testid').slice(4))""")
@@ -259,7 +260,7 @@ def t_demo_board(b):
     p = A.new_page()
     p.goto(f'{base}/b/{pid}')
     board_ready(p)
-    V.wait_for(lambda: V.shown(T(p, 'board-party-code')), 15, page=p)
+    V.wait_for(lambda: V.shown(T(p, 'board-party-code')) and code_of(p, 'board-party-code') is not None, 15, page=p)
     ids = ('board-invite', 'board-party-code', 'board-party-code-copy', 'board-party-code-reset', 'board-invite-link')
     code = strip_checks(p, pid, 'demo board', ids, A.requests)
     check('J2-AC1 demo board: it shows the same code as the party page', same_code(code, S.get('dcode')), (code, S.get('dcode')))
