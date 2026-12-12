@@ -724,6 +724,24 @@ def t_items(page):
         check('L2-AC3 no weapon section and no reminders on a gear card', T(page, 'item-weapon').count() == 0
               and page.locator('[data-testid="item-card-reminder"]').count() == 0)
         check('L2-AC3 "My items · 2"', ntxt(T(page, 'item-count')) == 'My items · 2', ntxt(T(page, 'item-count')))
+    # K3c-AC3: the Weight select on the item editor (docs/LIBRARY-UI.md item-weight), next to item-slot
+    new_form(page, 'item')
+    wsel = T(page, 'item-weight')
+    wopts = wsel.first.evaluate('e => [...e.options].map(o => o.textContent.trim())') if wsel.count() else []
+    bands = [w['name'] for w in page.evaluate('DCCKit.WEIGHTS')]
+    check('K3c-AC3 item-weight offers Not set first, then the seven weight bands', wopts == ['Not set'] + bands, wopts)
+    check('K3c-AC3 item-weight starts on Not set', wsel.count() == 1 and wsel.first.evaluate('e => e.selectedIndex') == 0)
+    fill_item(page, {'name': 'Stone Slab', 'kind': 'gear', 'tier': 'bronze'})
+    choose(wsel, 'Heavy')
+    row = save(page, 'item')
+    check('K3c-AC3 a saved item keeps weight "heavy"', row is not None and row['value'].get('weight') == 'heavy', row and row['value'])
+    row_named(page, 'item', 'Stone Slab').first.click()
+    check('K3c-AC3 reopening the item shows Heavy chosen in item-weight',
+          T(page, 'item-weight').first.evaluate('e => e.options[e.selectedIndex].textContent.trim()') == 'Heavy')
+    new_form(page, 'item')
+    fill_item(page, {'name': 'Loose Feather', 'kind': 'gear', 'tier': 'bronze'})
+    row = save(page, 'item')
+    check('K3c-AC3 an item saved with Not set has no weight key', row is not None and 'weight' not in row['value'], row and row['value'])
 
 
 # ------------------------------------------------------------------ L2-AC4 encounters

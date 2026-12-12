@@ -39,16 +39,26 @@ var DCCLibrary = (function () {
   var SLOTS = [
     'none',
     'head',
-    'face',
-    'neck',
     'torso',
+    'arms',
     'hands',
     'held1',
     'held2',
-    'waist',
     'legs',
     'feet',
+    'back',
+    'face',
+    'eyes',
+    'ears',
+    'neck',
+    'cape',
+    'wrist',
     'ring',
+    'nipple',
+    'piercing',
+    'waist',
+    'knees',
+    'tail',
     'other',
   ];
   var STATUSES = ['ready', 'in_play', 'done'];
@@ -467,7 +477,9 @@ var DCCLibrary = (function () {
 
   // ---------------------------------------------------------------- item (AC2, AC3)
 
-  var ITEM_KEYS = ['v', 'name', 'kind', 'tier', 'slot', 'weapon', 'dr', 'benefits', 'uses', 'description'];
+  var ITEM_KEYS = ['v', 'name', 'kind', 'tier', 'slot', 'weapon', 'dr', 'benefits', 'uses', 'description', 'weight'];
+  // Spec K3c: the weight band ids, in the order of DCCKit.WEIGHTS (kit.js loads after this file)
+  var WEIGHT_IDS = ['light', 'medium', 'heavy', 'veryheavy', 'massive', 'colossal', 'unliftable'];
   var WEAPON_KEYS = ['skill', 'stat', 'dmgStat', 'die', 'type', 'range', 'reminders'];
   var BENEFIT_KEYS = ['kind', 'stat', 'skill', 'text', 'x', 'when'];
   var PERCENT = /^[+-]?\d{1,3}%$/;
@@ -539,6 +551,8 @@ var DCCLibrary = (function () {
     );
     out.uses = int(o, 'uses', '', 0, 99, false, 0, c);
     out.description = text(o, 'description', '', LIMITS.text, false, c);
+    // Spec K3c: optional, left out when absent so existing records and codes are unchanged
+    if (!absent(own(o, 'weight'))) out.weight = oneOf(o, 'weight', '', WEIGHT_IDS, false, '', c);
     return out;
   }
   function idOf(t) {
@@ -943,16 +957,26 @@ var DCCLibrary = (function () {
   var SLOT_NAMES = {
     none: '',
     head: 'Head',
-    face: 'Face',
-    neck: 'Neck',
     torso: 'Torso',
+    arms: 'Arms',
     hands: 'Hands',
     held1: 'One hand',
     held2: 'Two hands',
-    waist: 'Waist',
     legs: 'Legs',
     feet: 'Feet',
+    back: 'Back',
+    face: 'Face',
+    eyes: 'Eyes',
+    ears: 'Ears',
+    neck: 'Neck',
+    cape: 'Cape',
+    wrist: 'Wrists',
     ring: 'Ring',
+    nipple: 'Nipple rings',
+    piercing: 'Piercings',
+    waist: 'Waist',
+    knees: 'Knees',
+    tail: 'Tail',
     other: 'Other',
   };
   function signed(x) {
@@ -1013,6 +1037,7 @@ var DCCLibrary = (function () {
     THREATS: THREATS,
     SHAPES: SHAPES,
     SLOTS: SLOTS,
+    WEIGHT_IDS: WEIGHT_IDS,
     STATUSES: STATUSES,
     BENEFIT_TABLES: BENEFIT_TABLES,
     LIMITS: LIMITS,

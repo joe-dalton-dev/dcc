@@ -1396,6 +1396,41 @@ Two new fight ops (GM only, party ops; `DCCCombat.OPS`, `DCCActions.OPS`, schema
 | `src/worker/party/object.js` | Vitest (Workers runtime) | unchanged |
 | `src/combat/board.js`, `strip.js` | Chromium V8 coverage from `tests/e2e/combat/` | 80% |
 
+## Workstream R: A combat tile that grows, and a fight readable at a glance (GM, 12 Dec 2026)
+
+Source: Joseph, 12 Dec 2026: "the combat tile needs to have the ability to increase its size it is currently locked horizontaly and is basically unusable. The design should have good ux for a gm to track what is going on." Today every DM board panel is one grid cell (a third of the page from 1400 px), and the combat board picks its two-column layout from the *viewport* width (`@media (min-width: 900px)`), so in a narrow cell it squeezes two columns and the mob table into a few hundred pixels. Two slices, built together: **R1** (the board shell can widen any panel and show one full screen) and **R2** (the combat board's in-fight layout, sized from its own width).
+
+### Decisions (lead, under the GM's standing authority; the GM may overrule)
+
+- Sizing lives in the board shell, for every panel, not only combat: "Wide" (the panel takes a whole row of the grid) and "Full screen" (the panel covers the window). A panel may ask to start wide; the combat panel does. The GM's choice is kept on the device like order and collapse.
+- Full screen is a page overlay (fixed, covering the window), not the browser Fullscreen API: it works the same on phones and needs no permission. It is not kept across reloads.
+- The combat board lays itself out from its own width (CSS container queries), so the same code works in a narrow cell, a wide row, full screen and the tracker's Combat panel.
+- In a fight the GM sees, without scrolling sideways and before any detail: round and step, every mob's health, Evade, DR, actions left, debuffs and declarations, and every crawler's health, Dying, debuffs and the mob actions aimed at them. Details (the selected mob's card, hit, declare, debuff editor) sit beside that overview when there is room, under it when there isn't.
+- Every M3 and M4 testid keeps its meaning (the mob "table" may become tiles; `mob-row` and its children stay).
+
+### R1. Panel sizes on the DM board
+
+- AC1. Each `board-panel` header gets two more buttons in `.bp-tools`: `panel-wide` (text "Wide" / "Narrow", `aria-pressed`) and `panel-full` (text "Full screen" / "Exit full screen", `aria-pressed`), each with a visually hidden panel title like the collapse button, each at least 44 px. `panel-wide` is hidden (`display: none`) while the grid has one column (below 900 px); `panel-full` is always shown.
+- AC2. Wide: the section gets `data-size="wide"` and spans every grid column (`grid-column: 1 / -1`) at 900 px and up; below 900 px nothing changes. Toggling it back removes `data-size`. The panel stays mounted (no unmount, no new mount).
+- AC3. A panel definition may set `size: 'wide'` (default `'normal'`; anything else is a `TypeError` at register). The combat panel registers `size: 'wide'`.
+- AC4. The layout key `dccBoard.v1.layout` gains `"sizes": { "<panel id>": "wide" | "normal" }` (ids checked as for `order`; other values ignored; at most 100 entries). A GM's choice overrides the panel's default, both ways, and is kept across reloads. Old values without `sizes` still read.
+- AC5. Full screen: the section gets `data-full="true"` and covers the window (`position: fixed; inset: 0`, above the page header), its body scrolls inside it, the page behind does not scroll (`body.board-full`). At most one panel is full screen; turning on another turns the first off. "Exit full screen" (`panel-full`, then `aria-pressed="false"`) and the Escape key end it, and focus goes back to that panel's `panel-full`. In full screen `panel-up`, `panel-down`, `panel-collapse` and `panel-wide` are hidden. A collapsed panel opened full screen shows its body while full screen and is collapsed again after. Not kept across reloads. The panel stays mounted.
+- AC6. Never a sideways scroll at 390, 900, 1200 and 1680 px, in normal, wide and full screen; axe-core clean in light and dark.
+- AC7. TRACKER-UI.md "DM board" lists the new testids, `data-size`, `data-full` and the `sizes` key.
+
+### R2. The combat board at a glance
+
+- AC1. Layout from the board's own width: the board root (`.cb`) is a size container (`container-type: inline-size`). The in-fight layout has three regions in this order in the DOM: the overview of mobs (`fight-mobs`), the selected mob's detail (`fight-detail`: `mob-card`, the hit panel, the declare panel, the debuffs; present only with a mob selected) and the crawlers (`fight-crawlers`). Below 700 px of board width they stack (mobs, detail, crawlers). From 700 px: two columns, mobs then crawlers on the left, detail on the right. From 1100 px: three columns, mobs | detail | crawlers. No viewport media query decides the fight layout.
+- AC2. Scoreboard (`fight-head`) at the top of the fight, sticky at the top of the panel when the panel scrolls (full screen) and of the window otherwise: `combat-round` ("Round N", large), the five `combat-step`s as one row of segments with the current one marked as today, `combat-next` as the main button, `combat-undo`, `combat-end`, and a summary line `fight-summary` with the counts "N of M mobs standing" and "K declared" (mob actions declared and not yet resolved this round), plus "X Dying" when any crawler in the fight is Dying. Text, not colour only.
+- AC3. Mob tiles: each `mob-row` (with `data-letter`, as today) is a tile in a responsive grid (`repeat(auto-fill, minmax(220px, 1fr))`) showing the letter badge, `mob-name`, kind and size, a health bar of the mob's slots (`mob-bar`, `role="img"`, `aria-label` "Health n of m slots"), `mob-health` text as today, `mob-evade`, `mob-dr`, `mob-actions` ("n left" actions this round), `mob-debuffs` with `mob-debuff` chips, and `mob-declared`. The whole tile header is the `mob-select` button (`aria-pressed` on the selected one). A down mob's tile is dimmed, its name struck through, and it sorts after the standing mobs. Health bar colours follow the crawlers' bands (green ≥ 70%, yellow 40–69%, red below), plus the text.
+- AC4. Crawler list: `fight-crawler` per crawler in the party (`data-cid`), showing the name, a 10-slot health bar `fight-crawler-health` (role img, aria-label "Health n of 10 slots, p percent", band colour as the roster), mana `fight-crawler-mana` ("a/b mana"), `fight-crawler-dying` ("Dying N" or "Dead") when it applies, the crawler's debuffs `fight-crawler-effects` (names, from `rec.state.effects`, "None" when empty), and `fight-crawler-targeted`: every declared mob action this round that names the crawler ("A Claw · Evade vs 5", or "· 7 dmg" once rolled), or "Not targeted". Read-only (the roster and tracker keep the crawler actions).
+- AC5. The start form, reinforcements, boss level-up and the existing M3/M4 behaviour and testids are unchanged; at below 700 px the board looks and works as the stacked version of the same layout. Black, gold and red, Bungee and Barlow, 44 px targets, light and dark; zero CSP violations; markup only through `ctx.dom.html` with typed values escaped.
+- AC6. Coverage gates unchanged (board.js and strip.js 80% from the combat browser suite; src/board/*.js 80% from the board suite).
+
+### R tests
+
+Browser, written from this section before the code by the test writer: in `tests/e2e/board/test_board.py` (R1 on the demo board: buttons, wide spanning the row at 1200 and 1680 px, kept across reload, the combat panel wide by default and a GM override to narrow kept, full screen covering the window, Escape and focus return, one at a time, no sideways scroll at 390/900/1200/1680, axe in light and dark, panels not remounted) and in `tests/e2e/combat/test_combat.py` (R2: the three regions and their order, column counts measured by bounding boxes at board widths under 700, 700–1099 and 1100+ (on the tracker page by setting the viewport, and on the board at 1680 wide and full screen), the scoreboard texts, mob tile fields, down mob sorting last, crawler list fields with a Dying crawler and a targeted crawler, no sideways scroll).
+
 ## Workstream K: Gear, advancement and loot in play (plan Phase 4c)
 
 Source: the plan, Phase 4 ("session-end advancement; inventory, own items and loot"); doc 07 section 5 ("give to a crawler's Inventory, Hotlist or equipped slot, with the sheet changes shown first"; "session-end advancement and +1 level, untrained Rank 1 gains"); doc 02 section 8 (how crawlers grow); doc 05 sections 5 and 6 (Inventory, Hotlist, gear slots, wealth, scrolls); doc 06 section 8 and doc 02 (levels from bosses); doc 12; workstream L (the item and loot-table records). Built as a parallel workstream (Joseph, 11 Dec 2026). Two slices: **K1** (rules module, ops, Worker validation and authorisation) and **K2** (tracker screens and the GM loot panel).
@@ -1489,6 +1524,58 @@ The tracker gains a **Gear** tab, an **Advance** section on the edit view and a 
 |---|---|---|
 | `src/rules/kit.js` | `scripts/coverage.mjs` (`npm run test:unit:kit`) | 95% lines and branches |
 | `src/kit/panel.js` and the new tracker code | Chromium V8 coverage from the tracker and party suites | 80% |
+
+### K3. Equipment slots: the paper doll (GM, 12 Dec 2026)
+
+Joseph asked for a place for rings, nipple rings, piercings, capes, kneepads, shoes, backpacks, sunglasses and other worn gear, shown as two pictures of slots (a two-legged body and a four-legged body), with each slot green when something is worn there and red when it is empty, using item names as text (no item art). It replaces the gear slot list on the Gear tab. Slot kinds come from doc 05 ("Gear slots": head, torso, arms, legs, feet, hands/holding; accessories up to 10: rings, amulets, tattoos, patches, piercings; one belt and one cape at most) and from Joseph's list. **No book items:** slots have generic names and item names are free text the player types.
+
+**Decisions (lead, under the GM's standing authority; the GM may overrule any of these):**
+
+- (1) New single slots `arms` (doc 05: bracers, elbow pads) and `back` (backpacks, quivers, saddlebags; not in doc 05, added from Joseph's list). New accessory slots `eyes` (sunglasses, goggles), `ears` (earrings), `cape` (capes, cloaks), `wrist` (bracelets, watches), `nipple` (nipple rings), `piercing` (other piercings), `knees` (kneepads, knee braces), `tail` (tail rings, ribbons). Accessories stay at most 10 together; at most one `waist` and, new, at most one `cape` (doc 05: one belt and one cape).
+- (2) The full lists: `SINGLE_SLOTS` = `head torso arms hands held1 held2 legs feet back`; `ACCESSORY_SLOTS` = `face eyes ears neck cape wrist ring nipple piercing waist knees tail other`. `DCCLibrary.SLOTS` = `none` then the same ids; the Worker's `slot` enum takes every slot id. Old records keep working (every old slot id stays).
+- (3) A typed-in item may name its slot (`slot` in the minimal item record); it still has no numbers (bronze, no benefits). Typing an item into an empty slot on the doll adds it and wears it there (two ops: `itemAdd`, then `equip`).
+- (4) Two layouts of the same slots, `biped` and `quadruped`, picked with a toggle; the default is `quadruped` for an animal crawler (`identity.animal`), else `biped`. The choice is a view setting only (kept for the page session, not saved in the record). The quadruped layout relabels: `arms` Front legs, `hands` Front paws, `held1` Mouth, `held2` Carried, `legs` Hind legs, `feet` Hind paws, `torso` Body, `back` Saddle, `neck` Collar, `wrist` Leg bands. The biped layout shows `tail` only when something is worn there.
+- (5) Filled (green) and empty (red) are also said in words and by the cell's `data-filled`, so colour is never the only signal.
+- (6) Each slot offers a short list of generic example item names (for example Sunglasses, Kneepads, Cape, Backpack) as suggestions while typing; nothing from the books.
+
+- AC1. Rules: `DCCKit.SINGLE_SLOTS`, `DCCKit.ACCESSORY_SLOTS`, `DCCLibrary.SLOTS` and the Worker `slot` enum are exactly the lists in decision (2). Equipping a second `cape` is `cap`, like a second `waist`; `sanitizeKit` moves an extra cape to the pack with a note. Every K1 rule holds for the new slots (an item goes only in its own slot; a full single slot's old item goes to the pack; the accessory cap counts the new accessories).
+- AC2. `itemAdd` with a typed item `{ v: 1, name, kind, tier: 'bronze', slot }` keeps the slot, and `equip` into that slot works.
+- AC3. Gear tab: the doll (`docs/KIT-UI.md`, "Equipment slots") replaces the old slot list. Every slot id appears once in the quadruped layout and once in the biped layout (except `tail` when empty); each cell shows its label and the name of every item worn there, or `Empty`; filled cells are green and empty cells red in light and dark mode.
+- AC4. Tapping a cell opens its sheet: what is worn there (each with Take off, back to the pack), the carried items that fit (Wear, through the existing Equip preview), and a name box with suggestions to type a new item and wear it there.
+- AC5. The Add an item form has a "Worn on" select (`Not worn` plus every slot).
+- AC6. K2-AC4 and K2-AC5 hold for the new screens (both modes; 390 px and 1200 px, light and dark, axe-core clean, 44 px targets, no sideways scroll, no console errors).
+
+### K3b. A more graphical doll, a compact Carried list and sorting (GM, 12 Dec 2026)
+
+Joseph's feedback on the first doll: "the worn gear visual needs to be more graphical, reduce the size of the boxes to just name the items. The carried section should just be a list with a … at the end of the listing with a set of options, like equip, hotlist, give, drop. The carried inventory should be sortable by name, item type, and effect, so a +3 cloak of protection should be sortable by both protection and +3."
+
+**Decisions (lead, GM may overrule):**
+
+- (1) The doll is a drawn figure: an inline SVG silhouette (a standing person for `biped`, a four-legged animal side view for `quadruped`) in the gold line style, with small slot boxes placed around it and a thin leader line from each box to its body spot. Boxes are small: a filled box shows only the item name(s) (one line, cut with an ellipsis); an empty box shows only the slot's short label, muted. Green/red stays on the box border and fill. The full `<label>: <names>` stays in the box's `aria-label` and `title`. Boxes stay at least 44 px tall. No item art. Placement uses CSS classes per slot and layout, never inline `style` (strict CSP).
+- (2) Carried is a plain list: one compact row per item with its name, a short muted line (kind, where it is, `×qty`), and a `⋯` button at the end that opens that row's menu of actions: Equip, Hotlist, Pack, Use, Give, Drop (same rules for disabled actions as before). One menu open at a time; Escape or a tap elsewhere closes it.
+- (3) Sorting Carried: `Name` (A–Z, the default), `Type` (item kind, then name), `Effect` (effect word, A–Z, then name; items with no effect last) and `Bonus` (biggest `+N` first, then name; items with no bonus last). An item's **effect words** and **bonus** come from its benefits (each benefit's line from `DCCLibrary`, e.g. the stat name or `Armour`/DR; bonus = its integer `x`; an item's `dr` counts as effect `Protection` with bonus `dr`) and, for typed items, from the name: a `+N` or `-N` in the name is the bonus, and the words after ` of ` are the effect (`+3 Cloak of Protection` → effect `Protection`, bonus 3). The row's muted line shows the effect and bonus when there are any (`Protection +3`). The sort is a view setting (kept for the page session).
+
+- AC1. The doll renders an `<svg>` figure for each layout; each `kit-pos` box shows only item names when filled and only the short label when empty; boxes don't overlap each other and stay inside the card at 390 px and 1200 px.
+- AC2. Carried rows show no action buttons until their `⋯` is pressed; the menu holds the six actions with the same enable rules as K2.
+- AC3. Sort by Name, Type, Effect and Bonus orders the rows as in decision (3); `+3 Cloak of Protection` sorts under Protection and as bonus 3.
+- AC4. K2-AC5 (accessibility, 44 px, light and dark, no sideways scroll, no console errors) holds.
+
+### K3c. Item weight bands (GM, 12 Dec 2026)
+
+Joseph: "item cap is good, add the weight field but we can use weight bands, light weight, medium, heavy, very heavy, and so on until you reach the max of 300, names like massive and unliftable could be included." Rule (doc 05): items in the inventory weigh nothing, but nothing goes in that the crawler can't lift; the lifting limit is Strength × 15 pounds (animals the same). 300 pounds is the lift at Strength 20.
+
+**Decisions (lead, GM may overrule):**
+
+- (1) `DCCKit.WEIGHTS`, in order, each `{ id, name, max }` (pounds; the band runs from the previous band's `max` + 1): `light` Light 15; `medium` Medium 45; `heavy` Heavy 90; `veryheavy` Very heavy 150; `massive` Massive 225; `colossal` Colossal 300; `unliftable` Unliftable (no `max`: over 300). Each band's top is a lift at Strength 1, 3, 6, 10, 15 and 20.
+- (2) An item record may carry `weight` (one of those ids); absent means not set (shown as nothing, never warned). `DCCLibrary.validateItem` accepts it and leaves it out when absent, so existing records, codes and goldens are unchanged. The library item editor, the tracker's Add an item form and the doll's type-in sheet get a Weight select (`Not set` first).
+- (3) `DCCKit.liftOk(rec, item)` → `true` when the item has no weight or its band's `max` ≤ the crawler's enhanced STR × 15; `false` otherwise (`unliftable` is always `false`). `DCCKit.liftNeed(item)` → the Strength the band's top needs (`ceil(max / 15)`), or `null` for no weight or `unliftable`.
+- (4) The app reminds; it doesn't enforce (like the other K rules): a too-heavy item can still be added, given or looted, but its Carried row shows a warning (`Too heavy to lift: needs STR 10` or `Can't be lifted by anyone`), the row's muted line shows the band name, and adding or giving one shows the same warning in `kit-msg`. The 100-item cap stays.
+- (5) Sorting Carried gains `Weight` (heaviest band first, then name; no weight last).
+
+- AC1. `WEIGHTS`, `liftOk` and `liftNeed` behave as in (1) and (3), including the band edges (STR 6 lifts Heavy, STR 5 does not) and enhanced STR from worn gear.
+- AC2. `validateItem` keeps a valid `weight`, refuses an unknown one, and omits it when absent; a typed item and a `DIT1.` code carry it.
+- AC3. Tracker: Weight selects in Add an item (`kit-add-weight`) and in the slot sheet (`kit-pos-weight`); the band name in `kit-item-meta`; `kit-item-heavy` warning on too-heavy rows; the add/give warning in `kit-msg`; `kit-sort` option `weight`. Library editor: a Weight select.
+- AC4. K2-AC5 holds (accessibility, 44 px, light and dark, no sideways scroll, no console errors).
 
 ## Workstream N: Credit, fan-project notice and the rules gate (GM, 11 Dec 2026)
 

@@ -43,6 +43,25 @@ R6  A player's page "contains no mob slots, DR or Evade numbers": Velvet Gear's 
     appear in the player's page text or in any attribute value, nor its damage dice "1d4+1".
 R7  "Struck through" for a down mob in the strip: computed text-decoration line-through on `strip-mob` or an element
     in it, or an <s>/<del> element in it.
+
+Workstream R2 (section t_r2, run at the 1200 px pass in every mode; written from SPEC "Workstream R" before the code):
+RR1 "fight-detail present only with a mob selected": the board selects the first standing mob by itself today (no
+    deselect control), so only the presence with a selection and its contents are checked.
+RR2 The layout is read from the bounding boxes of fight-mobs, fight-detail and fight-crawlers and compared with the
+    band of the measured content width of the board root `.cb` (< 700 stacked: each below the last, same left;
+    700-1099: detail right of mobs, crawlers under mobs at the same left; >= 1100: mobs | detail | crawlers side by
+    side). The tracker viewports 390, 950 and 1500 px are chosen so the Combat panel lands in each band (with the
+    1180 px panel cap); all three bands must be seen.
+RR3 "One row of segments": the five combat-steps share a top edge at 1200 px.
+RR4 "The whole tile header is the mob-select button": mob-select holds the mob's name.
+RR5 Tiles in repeat(auto-fill, minmax(220px, 1fr)): each tile is at least 220 px wide where the board is.
+RR6 "Struck through": computed line-through on mob-name, inside it or on an ancestor within the tile, or <s>/<del>.
+    "Dimmed": opacity below 1 or a CSS filter on the mob-row or one of its direct children.
+RR7 Mana "a/b": a = rec.state.mana, b = the record's INT enhanced score (max mana) when the record carries it.
+RR8 The target line carries the mob letter, the attack name and "Evade vs N" (then "N dmg" once rolled); the
+    separators are not checked. Dying is made with the tracker's damage op through window.__dccTracker.panelCtx()
+    (40 damage, DR 0: 13 slots on Rex, capped at 10 -> Dying at CON mod 3), a debuff with its effectAdd op.
+RR9 "K declared" counts declarations not yet resolved; a rolled but not applied declaration still counts.
 """
 import sys, os, re, json, time, signal, socket, shutil, base64, secrets, tempfile, subprocess, traceback, atexit
 import urllib.request, urllib.error
@@ -1689,6 +1708,282 @@ def t_q_board(page):
     else:
         check('Q2-AC2 a reinforcement (D) joins the fight', False, ntxt(board(page))[:300])
     check('Q2-AC3 N1 the board with a description has no sideways scroll', no_hscroll(page))
+# ------------------------------------------------------------------ R2 the combat board at a glance (GM, 12 Dec 2026)
+# SPEC Workstream R, R2-AC1..AC5, this-device (readings RR1-RR9 in the docstring). Fight: Test Ambush (A Test Mob,
+# 1 action, 3 slots, Evade 11, DR 1, Claw "Evade vs 5"; B Brass Drone, Elite, 2 actions with 2 crawlers, 2 slots).
+R2_SCOPE = '[data-testid="combat-board"]'
+R2_REGIONS_JS = """(scope) => { const root = document.querySelector(scope); if (!root) return null;
+    const cb = root.querySelector('.cb'); let width = null, ctype = null;
+    if (cb) { const cs = getComputedStyle(cb); ctype = cs.containerType;
+        width = cb.clientWidth - parseFloat(cs.paddingLeft || 0) - parseFloat(cs.paddingRight || 0); }
+    const names = ['fight-head', 'fight-mobs', 'fight-detail', 'fight-crawlers'];
+    const els = {}; const out = { width, ctype, rects: {}, order: [] };
+    names.forEach((n) => { const e = root.querySelector(`[data-testid="${n}"]`); if (e) { els[n] = e;
+        const r = e.getBoundingClientRect(); out.rects[n] = { l: r.left, t: r.top, r: r.right, b: r.bottom, w: r.width, h: r.height }; } });
+    out.order = Object.keys(els).sort((a, b) => (els[a].compareDocumentPosition(els[b]) & Node.DOCUMENT_POSITION_FOLLOWING) ? -1 : 1);
+    return out; }"""
+
+
+def r2_regions(page):
+    return page.evaluate(R2_REGIONS_JS, R2_SCOPE)
+
+
+def r2_band(width):
+    return None if width is None else ('stacked' if width < 700 else 'two' if width < 1100 else 'three')
+
+
+def r2_layout(g):
+    """RR2: 'stacked', 'two' or 'three' from the region boxes (None when it matches none)."""
+    if not g:
+        return None
+    r = g['rects']
+    m, d, c = r.get('fight-mobs'), r.get('fight-detail'), r.get('fight-crawlers')
+    if not (m and d and c):
+        return None
+    if m['b'] <= d['t'] + 2 and d['b'] <= c['t'] + 2 and abs(m['l'] - d['l']) <= 4 and abs(m['l'] - c['l']) <= 4:
+        return 'stacked'
+    if d['l'] >= m['r'] - 2 and c['t'] >= m['b'] - 2 and abs(c['l'] - m['l']) <= 4 and d['t'] < m['b']:
+        return 'two'
+    if m['r'] <= d['l'] + 2 and d['r'] <= c['l'] + 2 and d['t'] < m['b'] and c['t'] < m['b']:
+        return 'three'
+    return None
+
+
+def r2_crawler(page, cid):
+    return page.locator(f'[data-testid="fight-crawler"][data-cid="{cid}"]')
+
+
+def r2_in_crawler(page, cid, t):
+    return r2_crawler(page, cid).locator(f'[data-testid="{t}"]')
+
+
+def r2_summary(page):
+    return ntxt(T(page, 'fight-summary'))
+
+
+def r2_letters(page):
+    return page.evaluate("""() => [...document.querySelectorAll('[data-testid="mob-row"]')].map((e) => e.getAttribute('data-letter'))""")
+
+
+def r2_struck(loc):
+    """RR6: line-through on mob-name, on an element inside it, or on an ancestor up to its mob-row; or <s>/<del>."""
+    return loc.count() > 0 and loc.first.evaluate("""(e) => { const lt = (x) => getComputedStyle(x).textDecorationLine.includes('line-through');
+        if ([e, ...e.querySelectorAll('*')].some(lt) || e.querySelector('s, del') || e.closest('s, del')) return true;
+        const row = e.closest('[data-testid="mob-row"]');
+        for (let x = e.parentElement; x && row && row.contains(x); x = x.parentElement) if (lt(x)) return true;
+        return false; }""")
+
+
+def r2_dimmed(loc):
+    """RR6: a dimmed tile: opacity below 1 or a filter on the mob-row (or its direct children)."""
+    return loc.count() > 0 and loc.first.evaluate("""(e) => [e, ...e.children].some((x) => { const c = getComputedStyle(x);
+        return parseFloat(c.opacity) < 1 || (c.filter && c.filter !== 'none'); })""")
+
+
+def r2_send(page, op):
+    return page.evaluate("""async (op) => { try { const r = await window.__dccTracker.panelCtx().send(op); return { ok: true, r }; }
+        catch (e) { return { ok: false, err: e && e.message }; } }""", op)
+
+
+def r2_measure(page, label, seen):
+    reg = r2_regions(page)
+    got, want = r2_layout(reg), r2_band(reg and reg['width'])
+    seen.add(got if got == want else None)
+    check(f'R2-AC1 RR2 tracker {label}: the fight layout follows the board\'s own width (<700 stacked, <1100 two, else three)',
+          got is not None and got == want, (got, want, reg))
+    check(f'R2-AC1 tracker {label}: fight-head, fight-mobs, fight-detail, fight-crawlers in this DOM order',
+          reg and reg['order'] == ['fight-head', 'fight-mobs', 'fight-detail', 'fight-crawlers'], reg and reg['order'])
+    return reg, got
+
+
+def t_r2(page):
+    fresh_local(page)
+    rex, marcus = rec_named(page, 'Rex'), rec_named(page, 'Marcus')
+    open_board(page)
+    if not start_fight(page, encounter=ID['enc']):
+        raise RuntimeError('no fight')
+    # ---- AC1 regions
+    reg = r2_regions(page)
+    check('R2-AC1 the board root (.cb) is a size container (container-type inline-size)',
+          reg and reg['ctype'] == 'inline-size', reg and reg['ctype'])
+    for t in ('fight-head', 'fight-mobs', 'fight-detail', 'fight-crawlers'):
+        check(f'R2-AC1 the fight has one {t}', board(page).locator(f'[data-testid="{t}"]').count() == 1,
+              board(page).locator(f'[data-testid="{t}"]').count())
+    fm, fd = T(page, 'fight-mobs'), T(page, 'fight-detail')
+    check('R2-AC1 fight-mobs holds every mob-row', fm.locator('[data-testid="mob-row"]').count() == 2
+          and page.locator('[data-testid="mob-row"]').count() == 2, fm.locator('[data-testid="mob-row"]').count())
+    select_mob(page, 'A')
+    check('R2-AC1 RR1 with a mob selected fight-detail holds mob-card, the hit panel, the declare panel and the debuffs',
+          all(fd.locator(f'[data-testid="{t}"]').count() >= 1 for t in ('mob-card', 'hit-apply', 'declare-btn', 'mob-effect-add')),
+          {t: fd.locator(f'[data-testid="{t}"]').count() for t in ('mob-card', 'hit-apply', 'declare-btn', 'mob-effect-add')})
+    check('R2-AC1 fight-detail shows the selected mob (Test Mob)', 'Test Mob' in ntxt(fd.locator('[data-testid="mob-card"]')),
+          ntxt(fd)[:200])
+    # ---- AC1 layout by bounding boxes at several viewports
+    seen = set()
+    for w in (390, 950, 1500, 1200):
+        page.set_viewport_size({'width': w, 'height': 900})
+        page.wait_for_timeout(300)
+        r2_measure(page, f'at {w} px', seen)
+        check(f'R2-AC5 tracker at {w} px: no sideways scroll in a fight', no_hscroll(page),
+              page.evaluate('[document.documentElement.scrollWidth, document.documentElement.clientWidth]'))
+        page.screenshot(path=f'{SHOTS}/r2-fight-{w}.png', full_page=True)
+    check('R2-AC1 RR2 the tracker shows all three layouts across 390, 950 and 1500 px (stacked, two, three)',
+          {'stacked', 'two', 'three'} <= seen, seen)
+    page.set_viewport_size({'width': 1200, 'height': 900})
+    page.wait_for_timeout(200)
+    # ---- AC2 the scoreboard
+    head = T(page, 'fight-head')
+    for t, n in (('combat-round', 1), ('combat-step', 5), ('combat-next', 1), ('combat-undo', 1), ('combat-end', 1), ('fight-summary', 1)):
+        check(f'R2-AC2 fight-head holds {n} {t}', head.locator(f'[data-testid="{t}"]').count() == n,
+              head.locator(f'[data-testid="{t}"]').count())
+    check('R2-AC2 combat-round reads "Round 1"', ntxt(head.locator('[data-testid="combat-round"]')) == 'Round 1',
+          ntxt(head.locator('[data-testid="combat-round"]')))
+    check('R2-AC2 the current step is marked as today (aria-current="step" on step 1)', step_now(page) == 1, step_now(page))
+    tops = page.evaluate("""() => [...document.querySelectorAll('[data-testid="fight-head"] [data-testid="combat-step"]')]
+        .map((e) => Math.round(e.getBoundingClientRect().top))""")
+    check('R2-AC2 RR3 at 1200 px the five steps are one row of segments (same top)', len(tops) == 5 and max(tops) - min(tops) <= 2, tops)
+    pos = head.first.evaluate('(e) => getComputedStyle(e).position') if head.count() else None
+    check('R2-AC2 fight-head is sticky (position: sticky)', pos == 'sticky', pos)
+    s = r2_summary(page)
+    check('R2-AC2 fight-summary says "2 of 2 mobs standing"', '2 of 2 mobs standing' in s, s)
+    check('R2-AC2 fight-summary says "0 declared" before any declaration', '0 declared' in s, s)
+    check('R2-AC2 no "Dying" in fight-summary while no crawler is Dying', 'Dying' not in s, s)
+    # ---- AC3 mob tiles
+    for letter, name, slots, left, ev, dr in (('A', 'Test Mob', 3, 1, 11, 1), ('B', 'Brass Drone', 2, 2, 14, 2)):
+        row = mob_row(page, letter)
+        bar = in_row(page, letter, 'mob-bar')
+        check(f'R2-AC3 tile {letter}: mob-bar with role img and aria-label "Health {slots} of {slots} slots"',
+              bar.count() == 1 and bar.first.get_attribute('role') == 'img'
+              and bar.first.get_attribute('aria-label') == f'Health {slots} of {slots} slots',
+              bar.count() and (bar.first.get_attribute('role'), bar.first.get_attribute('aria-label')))
+        check(f'R2-AC3 tile {letter}: mob-health as today ({slots}/{slots} slots · 100%)', health_of(page, letter) == f'{slots}/{slots} slots · 100%',
+              health_of(page, letter))
+        check(f'R2-AC3 tile {letter}: mob-evade {ev} and mob-dr {dr}', num(ntxt(in_row(page, letter, 'mob-evade'))) == ev
+              and num(ntxt(in_row(page, letter, 'mob-dr'))) == dr, [ntxt(in_row(page, letter, t)) for t in ('mob-evade', 'mob-dr')])
+        a = ntxt(in_row(page, letter, 'mob-actions'))
+        check(f'R2-AC3 tile {letter}: mob-actions "{left} left"', re.search(rf'\b{left} left\b', a), a)
+        check(f'R2-AC3 tile {letter}: mob-debuffs and mob-declared are on the tile',
+              in_row(page, letter, 'mob-debuffs').count() == 1 and in_row(page, letter, 'mob-declared').count() == 1)
+        sel = in_row(page, letter, 'mob-select')
+        check(f'R2-AC3 RR4 tile {letter}: the tile header is the mob-select button (it holds the name {name})',
+              sel.count() == 1 and name in ntxt(sel), ntxt(sel))
+        check(f'R2-AC3 tile {letter}: the name (mob-name) and letter badge show', name in ntxt(in_row(page, letter, 'mob-name'))
+              and re.search(rf'(^|\s){letter}(\s|$)', ntxt(row)), ntxt(row)[:160])
+        w = row.first.bounding_box()['width'] if row.count() else 0
+        check(f'R2-AC3 RR5 tile {letter} is at least 220 px wide at 1200 px (minmax(220px, 1fr))', w >= 219, w)
+    check('R2-AC3 tiles show kind and size (Test Mob: Medium; Brass Drone: Elite, Petite)',
+          'medium' in ntxt(mob_row(page, 'A')).lower() and 'elite' in ntxt(mob_row(page, 'B')).lower()
+          and 'petite' in ntxt(mob_row(page, 'B')).lower(), [ntxt(mob_row(page, x))[:120] for x in 'AB'])
+    check('R2-AC3 aria-pressed: A selected, B not', in_row(page, 'A', 'mob-select').first.get_attribute('aria-pressed') == 'true'
+          and in_row(page, 'B', 'mob-select').first.get_attribute('aria-pressed') == 'false')
+    in_row(page, 'B', 'mob-select').first.click()
+    wait_until(page, lambda: 'Brass Drone' in ntxt(T(page, 'mob-card')), 3000)
+    check('R2-AC3 selecting B moves aria-pressed and the detail to Brass Drone',
+          in_row(page, 'B', 'mob-select').first.get_attribute('aria-pressed') == 'true'
+          and in_row(page, 'A', 'mob-select').first.get_attribute('aria-pressed') == 'false'
+          and 'Brass Drone' in ntxt(T(page, 'fight-detail').locator('[data-testid="mob-card"]')), ntxt(T(page, 'mob-card'))[:120])
+    vals = [v for v, _ in options(T(page, 'mob-effect-select')) if v]
+    if vals:
+        add_debuff(page, 'B', vals[0])
+    check('R2-AC3 a debuff on B shows as a mob-debuff chip in its tile', debuffs_of(page, 'B').count() >= 1, ntxt(mob_row(page, 'B')))
+    # ---- AC4 crawler list, before any declaration
+    for r in (rex, marcus):
+        check(f'R2-AC4 one fight-crawler for {r["identity"]["name"]} (data-cid)', r2_crawler(page, r['id']).count() == 1,
+              r2_crawler(page, r['id']).count())
+    check('R2-AC4 fight-crawler only inside fight-crawlers, one per crawler in the party',
+          T(page, 'fight-crawlers').locator('[data-testid="fight-crawler"]').count() == len(recs(page))
+          == page.locator('[data-testid="fight-crawler"]').count(), page.locator('[data-testid="fight-crawler"]').count())
+    for r in (rex, marcus):
+        nm, cid, st = r['identity']['name'], r['id'], rec_named(page, r['identity']['name'])['state']
+        now = 10 - st['slotsLost']
+        hb = r2_in_crawler(page, cid, 'fight-crawler-health')
+        check(f'R2-AC4 {nm}: the name shows', nm in ntxt(r2_crawler(page, cid)), ntxt(r2_crawler(page, cid))[:120])
+        check(f'R2-AC4 {nm}: fight-crawler-health role img, aria-label "Health {now} of 10 slots, {now * 10} percent"',
+              hb.count() == 1 and hb.first.get_attribute('role') == 'img'
+              and hb.first.get_attribute('aria-label') == f'Health {now} of 10 slots, {now * 10} percent',
+              hb.count() and (hb.first.get_attribute('role'), hb.first.get_attribute('aria-label')))
+        mx = (((rec_named(page, nm).get('stats') or {}).get('INT') or {}).get('enh'))
+        mt = ntxt(r2_in_crawler(page, cid, 'fight-crawler-mana'))
+        mm = re.search(r'(\d+)\s*/\s*(\d+)\s*mana', mt)
+        check(f'R2-AC4 RR7 {nm}: fight-crawler-mana "a/b mana" (a = mana now, b = max mana)',
+              mm and int(mm.group(1)) == st['mana'] and (mx is None or int(mm.group(2)) == mx), (mt, st['mana'], mx))
+        check(f'R2-AC4 {nm}: no fight-crawler-dying while not Dying', not shown(r2_in_crawler(page, cid, 'fight-crawler-dying')),
+              ntxt(r2_in_crawler(page, cid, 'fight-crawler-dying')))
+        check(f'R2-AC4 {nm}: fight-crawler-effects says "None"', ntxt(r2_in_crawler(page, cid, 'fight-crawler-effects')) == 'None'
+              or ntxt(r2_in_crawler(page, cid, 'fight-crawler-effects')).endswith('None'),
+              ntxt(r2_in_crawler(page, cid, 'fight-crawler-effects')))
+        check(f'R2-AC4 {nm}: fight-crawler-targeted says "Not targeted"',
+              'Not targeted' in ntxt(r2_in_crawler(page, cid, 'fight-crawler-targeted')),
+              ntxt(r2_in_crawler(page, cid, 'fight-crawler-targeted')))
+    # a debuff on Marcus
+    r = r2_send(page, {'type': 'effectAdd', 'cid': marcus['id'], 'effect': 'held'})
+    wait_until(page, lambda: 'Held' in ntxt(r2_in_crawler(page, marcus['id'], 'fight-crawler-effects')), 4000)
+    check('R2-AC4 a debuff on Marcus (Held, from rec.state.effects) shows in fight-crawler-effects',
+          'Held' in ntxt(r2_in_crawler(page, marcus['id'], 'fight-crawler-effects')) and r['ok'],
+          (r, ntxt(r2_in_crawler(page, marcus['id'], 'fight-crawler-effects'))))
+    # ---- a declaration aimed at Marcus
+    declare(page, 'A', '0', [marcus['id']])
+    tg = ntxt(r2_in_crawler(page, marcus['id'], 'fight-crawler-targeted'))
+    check('R2-AC4 RR8 Marcus is targeted: "A Claw · Evade vs 5"', re.search(r'\bA\b', tg) and 'Claw' in tg and 'Evade vs 5' in tg
+          and 'Not targeted' not in tg, tg)
+    check('R2-AC4 Rex is still "Not targeted"', 'Not targeted' in ntxt(r2_in_crawler(page, rex['id'], 'fight-crawler-targeted')),
+          ntxt(r2_in_crawler(page, rex['id'], 'fight-crawler-targeted')))
+    s = r2_summary(page)
+    check('R2-AC2 fight-summary says "1 declared" after one declaration', '1 declared' in s, s)
+    a = ntxt(in_row(page, 'A', 'mob-actions'))
+    check('R2-AC3 tile A: mob-actions "0 left" after its one declaration', re.search(r'\b0 left\b', a), a)
+    d = ntxt(in_row(page, 'A', 'mob-declared'))
+    check('R2-AC3 tile A: mob-declared names Claw and Marcus', 'Claw' in d and 'Marcus' in d, d)
+    set_rng(page, [], 0.5)
+    T(page, 'decl-roll').first.click()
+    wait_until(page, lambda: num(ntxt(T(page, 'decl-total'))) is not None, 5000)
+    total = num(ntxt(T(page, 'decl-total')))
+    page.evaluate('window.__dccTracker.setRng(null)')
+    wait_until(page, lambda: 'dmg' in ntxt(r2_in_crawler(page, marcus['id'], 'fight-crawler-targeted')), 3000)
+    tg = ntxt(r2_in_crawler(page, marcus['id'], 'fight-crawler-targeted'))
+    check(f'R2-AC4 once rolled the target line reads "A Claw · {total} dmg"', total is not None and re.search(rf'\b{total} dmg\b', tg)
+          and 'Claw' in tg, (total, tg))
+    s = r2_summary(page)
+    check('R2-AC2 RR9 a rolled, not yet applied declaration still counts as declared ("1 declared")', '1 declared' in s, s)
+    # ---- Rex Dying
+    r = r2_send(page, {'type': 'damage', 'cid': rex['id'], 'amount': 40, 'mode': 'normal', 'dr': 0})
+    wait_until(page, lambda: rec_named(page, 'Rex')['state'].get('dying') is not None, 4000)
+    dy = rec_named(page, 'Rex')['state'].get('dying')
+    check('R2 setup: Rex is Dying (40 damage through the tracker\'s damage op)', r['ok'] and dy is not None, (r, dy))
+    wait_until(page, lambda: shown(r2_in_crawler(page, rex['id'], 'fight-crawler-dying')), 4000)
+    check(f'R2-AC4 Rex: fight-crawler-dying "Dying {dy}"', ntxt(r2_in_crawler(page, rex['id'], 'fight-crawler-dying')) == f'Dying {dy}',
+          ntxt(r2_in_crawler(page, rex['id'], 'fight-crawler-dying')))
+    hb = r2_in_crawler(page, rex['id'], 'fight-crawler-health')
+    check('R2-AC4 Rex: fight-crawler-health "Health 0 of 10 slots, 0 percent"',
+          hb.count() == 1 and hb.first.get_attribute('aria-label') == 'Health 0 of 10 slots, 0 percent',
+          hb.count() and hb.first.get_attribute('aria-label'))
+    s = r2_summary(page)
+    check('R2-AC2 fight-summary says "1 Dying" with Rex Dying', re.search(r'\b1 Dying\b', s), s)
+    # ---- AC3 a downed mob: dimmed, struck through, sorted last
+    hit(page, 'A', source='', amount=20, mode='auto')
+    wait_until(page, lambda: health_of(page, 'A').startswith('Defeated'), 4000)
+    check('R2-AC3 Test Mob is down (Defeated round 1)', health_of(page, 'A').startswith('Defeated'), health_of(page, 'A'))
+    check('R2-AC3 a down mob sorts after the standing mobs (tile order B, A)', r2_letters(page) == ['B', 'A'], r2_letters(page))
+    check('R2-AC3 RR6 the down mob\'s name is struck through', r2_struck(in_row(page, 'A', 'mob-name')))
+    check('R2-AC3 RR6 the down mob\'s tile is dimmed', r2_dimmed(mob_row(page, 'A')))
+    bar = in_row(page, 'A', 'mob-bar')
+    check('R2-AC3 the down mob\'s mob-bar reads "Health 0 of 3 slots"', bar.count() == 1
+          and bar.first.get_attribute('aria-label') == 'Health 0 of 3 slots', bar.count() and bar.first.get_attribute('aria-label'))
+    s = r2_summary(page)
+    check('R2-AC2 fight-summary says "1 of 2 mobs standing" after A is down', '1 of 2 mobs standing' in s, s)
+    hit(page, 'B', source='', amount=5, mode='auto')
+    bar = in_row(page, 'B', 'mob-bar')
+    hp = health_parts(health_of(page, 'B'))
+    check('R2-AC3 a hit mob\'s bar follows its slots ("Health n of 2 slots" = mob-health)',
+          hp and bar.count() == 1 and bar.first.get_attribute('aria-label') == f'Health {hp[0]} of {hp[1]} slots',
+          (health_of(page, 'B'), bar.count() and bar.first.get_attribute('aria-label')))
+    for w in (390, 1200):
+        page.set_viewport_size({'width': w, 'height': 900})
+        page.wait_for_timeout(300)
+        check(f'R2-AC5 at {w} px with a down mob, a Dying crawler and a target: no sideways scroll', no_hscroll(page),
+              page.evaluate('[document.documentElement.scrollWidth, document.documentElement.clientWidth]'))
+        page.screenshot(path=f'{SHOTS}/r2-glance-{w}.png', full_page=True)
+    page.set_viewport_size({'width': 1200, 'height': 900})
     end_fight(page)
     close_board(page)
 
@@ -1808,6 +2103,9 @@ def local_sections(browser, vp):
     section('M4-AC4', t_boss, page)
     section('M4-AC5', t_pending, page)
     section('Q2-AC2', t_q_board, page)
+    if vp[0] == 1200:
+        section('R2', t_r2, page)
+        page.set_viewport_size({'width': vp[0], 'height': vp[1]})
     if SERVED:
         section('M4-AC5 library', t_library_handoff, page)
         page.goto(URL)

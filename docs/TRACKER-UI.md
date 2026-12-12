@@ -442,6 +442,8 @@ gold and red, Bungee and Barlow, light and dark from the system setting, 44 px t
 | `board-panel` (many) | one `section` per mounted panel, `data-panel=<id>`, in display order. It holds an `h2` heading (the panel's `title`), a collapse button and the panel's own container |
 | `panel-collapse` (many) | inside each `board-panel`: hides or shows the panel's container (`aria-expanded`, `aria-controls`). The panel stays mounted while collapsed |
 | `panel-up` `panel-down` (many) | inside each `board-panel`: move it one place earlier or later. The first panel's `panel-up` and the last one's `panel-down` are `disabled` |
+| `panel-wide` (many) | inside each `board-panel` (spec R1): text `Wide` / `Narrow` (plus the panel title, visually hidden), `aria-pressed`. Pressed, the section gets `data-size="wide"` and spans every grid column (`grid-column: 1 / -1`) from 900 px; again, `data-size` is removed. Hidden (`display: none`) below 900 px, where the grid has one column. The panel stays mounted |
+| `panel-full` (many) | inside each `board-panel` (spec R1): text `Full screen` / `Exit full screen` (plus the panel title, visually hidden), `aria-pressed`. Pressed, the section gets `data-full="true"` and covers the window (`position: fixed; inset: 0`, above the page header); its body scrolls inside it and the page behind does not (`body.board-full`). At most one panel is full screen: turning on another turns the first off. The button again or the Escape key ends it, and focus goes back to that panel's `panel-full`. In full screen `panel-up`, `panel-down`, `panel-collapse` and `panel-wide` are hidden; a collapsed panel shows its body while full screen and is collapsed again after. Not kept across reloads. The panel stays mounted |
 | `panel-error` (many) | replaces a panel's container when its `mount` or one of its `subscribe` callbacks threw: `This panel stopped working` … `reload the page`. The panel is unmounted; the other panels keep working |
 | `board-gm-only` | shown to a player instead of the GM panels: `The DM board is for the GM`, with a link (`board-player-link`) to `/p/<partyId>` |
 | `party-name` | in the header: the party's name (plain text; markup shows as text) |
@@ -449,10 +451,13 @@ gold and red, Bungee and Barlow, light and dark from the system setting, 44 px t
 | `board-tracker` | in the header: link to the tracker for this party, `/p/<partyId>` |
 | `signed-out` `party-missing` `party-busy` `party-error` | full-page notices, as the tracker's (replace the board). Each links to `/tracker/` (`party-home`). A signed-out device, and on the table a non-member (the API answers 404 so a party's existence is not revealed), see `signed-out` |
 
-Layout: one column below 900 px, two columns from 900 px, three from 1400 px; never a sideways scroll. Collapsed
-panels and the order are kept in `localStorage` key `dccBoard.v1.layout`, JSON
-`{ "order": [<panel id>, …], "collapsed": [<panel id>, …] }` (UI only, no game data; an unreadable value is ignored).
-A panel not named in `order` goes after the named ones, by its `order` field.
+Layout: one column below 900 px, two columns from 900 px, three from 1400 px; never a sideways scroll (also with a
+panel wide or full screen). Collapsed panels, the order and the sizes are kept in `localStorage` key
+`dccBoard.v1.layout`, JSON `{ "order": [<panel id>, …], "collapsed": [<panel id>, …], "sizes": { "<panel id>": "wide"
+| "normal" } }` (UI only, no game data; an unreadable value is ignored; `sizes` keys are checked as `order` ids, other
+values are ignored, at most 100 entries; a value without `sizes` still reads). A panel not named in `order` goes after
+the named ones, by its `order` field. A panel's size is the GM's choice in `sizes` when there is one (both ways), else
+the panel's own `size`. Full screen is never kept.
 
 Opening `/b/<partyId>`: any fragment is removed with `history.replaceState` at once (the board takes no link). The
 page asks `GET /api/parties/<id>/me`: 200 opens the board with that role; 401 or 403 → `signed-out`; 404 →
@@ -461,10 +466,11 @@ page asks `GET /api/parties/<id>/me`: 200 opens the board with that role; 401 or
 
 ### Panel contract (`DCCBoard`, `src/board/board.js`)
 
-- `DCCBoard.register(panel)`: `panel` is `{ id, title, roles, apps, order, mount }`. `id` matches
+- `DCCBoard.register(panel)`: `panel` is `{ id, title, roles, apps, order, size, mount }`. `id` matches
   `^[a-z][a-z0-9-]{1,30}$` and is unique (a duplicate throws); `title` a non-empty string (≤ 60); `roles` ⊆
   `['gm','player']`, non-empty (default `['gm']`); `apps` ⊆ `['demo','table']`, non-empty (default both); `order` a
-  finite number (default 100; lower comes first, ties by registration). Anything else throws. A panel registered after
+  finite number (default 100; lower comes first, ties by registration); `size` `'normal'` (default) or `'wide'` (the
+panel starts wide, spec R1-AC3; anything else is a `TypeError`). Anything else throws. A panel registered after
   the board started is mounted at once if it matches.
 - `DCCBoard.panels()`: the registered panels (frozen definitions), in registration order.
 - `DCCBoard.start(root, store, opts)`: `opts` `{ role, app, partyId }`; `store` is a party store (`state()`,
@@ -548,8 +554,34 @@ which the board page loads (with `/library/stores.js` and `/combat/board.css`) b
 board's `ctx` on with `library` added: `DCCBoard.library()`, the API store on `/api/library` (the GM's D1 library) on
 the table and this device's store on the demo, one per running board. The combat adapter gives no `openEvade` (the
 board then sends the Evade itself) and `preselect: null`. The board's `getState()` carries the party store's `fight`
-(the role's view, or null). Titles: `Combat` (order 25) and `Give loot` (order 50; the loot panel's own region is
-`Loot`). The tracker's own Combat button and loot panel stay as they are. The table serves `/combat/` and `/kit/`.
+(the role's view, or null). Titles: `Combat` (order 25, `size: 'wide'`: it starts as a whole row, spec R1-AC3; the
+GM's `panel-wide` choice overrides that and is kept) and `Give loot` (order 50; the loot panel's own region is
+`Loot`).
+
+#### The fight at a glance (spec R2; the combat board on the board, in full screen and in the tracker's Combat panel)
+
+The board root `.cb` is a size container (`container-type: inline-size`, name `cb`); the fight is laid out from its
+own width, never the viewport's: below 700 px the regions stack (mobs, detail, crawlers); from 700 px two columns
+(mobs then crawlers on the left, detail on the right); from 1100 px three (mobs | detail | crawlers). Every M3 and M4
+testid keeps its meaning.
+
+| testid | What |
+|---|---|
+| `fight-head` | the scoreboard, sticky at the top of the window (or of the full-screen panel): `combat-round` (`Round N`, large), the five `combat-step` as one row of segments (current one `aria-current="step"`), `combat-next` (main button), `combat-undo`, `combat-end`, and `fight-summary` |
+| `fight-summary` | `N of M mobs standing`, `K declared` (mob actions declared this round, not yet cleared by Clean Up), and `X Dying` when any crawler is Dying (not dead) |
+| `fight-mobs` | region 1: the mob tiles (`repeat(auto-fill, minmax(220px, 1fr))`), standing mobs first, then the down ones, each in letter order; and `combat-reinforce` |
+| `mob-row` (many) | a tile, `data-letter`, `data-band` (`DCCCombat.band`). Its header is the `mob-select` button (`aria-pressed`) with the letter, `mob-name`, kind and size. Then `mob-bar`, `mob-health` (as M3), `mob-evade`, `mob-dr`, `mob-actions`, `mob-debuffs` (`mob-debuff` chips) and `mob-declared` (one line per declaration, or `Nothing declared`). A down mob's tile is dimmed, its name struck through |
+| `mob-bar` (many) | `role="img"`, `aria-label` `Health n of m slots`; one segment a slot (a mob over 20 slots shows its share in 20); class `green` (≥ 70%), `yellow` (40–69%), `red` (below), `dead` (down) |
+| `mob-actions` (many) | `n left`: the mob's actions left this round |
+| `fight-detail` | region 2, only with a mob selected: `mob-card` (with its debuffs), the hit panel and the declare panel |
+| `fight-crawlers` | region 3, read-only: one `fight-crawler` per crawler in the party |
+| `fight-crawler` (many) | `data-cid`; the name, health percent, and: |
+| `fight-crawler-health` | ten segments, `role="img"`, `aria-label` `Health n of 10 slots, p percent`, `data-band` (`DCCPlay.derive` band, as the roster) |
+| `fight-crawler-mana` | `a/b mana` |
+| `fight-crawler-dying` | `Dying N` or `Dead`; only when one applies |
+| `fight-crawler-effects` | the crawler's debuffs (`rec.state.effects`, names with stacks and rounds), or `None` |
+| `fight-crawler-targeted` | every declared mob action this round naming the crawler: `A Claw · Evade vs 5`, plus `· 7 dmg` once rolled; or `Not targeted` |
+ The tracker's own Combat button and loot panel stay as they are. The table serves `/combat/` and `/kit/`.
 
 ### Board panels `feed` and `pop` (GM, both apps; Phase 4a on the board, integrator)
 

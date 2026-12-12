@@ -54,6 +54,29 @@ B11 A panel's thrown error is the board's to catch: no uncaught page error. Cons
     own errors (h4 ... boom) are allowed; any other console error fails N8 as in the party suite.
 B12 A player opening /b/<id> sees board-gm-only (with a link to /p/<id>) and no GM panel (roster, members). Whether a
     player also gets panels whose roles include 'player' is not checked (the spec does not say).
+
+Workstream R (SPEC "Workstream R"; sections t_r1 and t_r2_board, written from the spec before the code). Readings:
+RB1 "Hidden" for a header button: computed display none on it or an ancestor (Playwright is_visible() false).
+    "At least 44 px": its bounding box is at least 43.5 x 43.5 CSS px. The visually hidden title: the button's
+    textContent holds the panel's title (as the collapse button's .vh span does today).
+RB2 "Spans every grid column": the section's bounding box has the board-grid's left edge and width (2 px slack);
+    a normal panel at 1200 px (2 columns) is under 60% of the grid width, at 1680 px (3 columns) under 40%.
+RB3 Toggling a normal panel back to Narrow may store "normal" or drop its entry from "sizes"; the combat panel's
+    override to narrow must be stored (it has to beat the panel's default), as "normal".
+RB4 "Covers the window": the section's bounding box is the viewport (2 px slack), and the point at the top middle
+    of the window (over the page header) belongs to the section. "The page behind does not scroll": body has class
+    board-full and body or html computes overflow(-y) hidden (or clip).
+RB5 "Stays mounted": window.__h4.mounts["h4-probe"] stays 1 with no unmount counted, mounted() is unchanged, and for
+    the combat panel an expando put on its `.cb` element is still there (the same element, not a new mount).
+RB6 "No sideways scroll": document.scrollingElement.scrollWidth <= clientWidth (+1). "Wide" for this check: every
+    panel set wide through dccBoard.v1.layout "sizes" and a reload; "full": the roster full screen.
+RB7 A second panel's panel-full is pressed while the first covers the window by a DOM click (el.click()), since the
+    first panel lies over it; the spec's "turning on another turns the first off" is what is checked.
+RB8 R2 on the board (t_r2_board): the fight layout is read from bounding boxes of fight-mobs, fight-detail and
+    fight-crawlers inside the combat panel, and the band expected from the measured content width of its `.cb`
+    (< 700 stacked, 700-1099 two columns, >= 1100 three). At 1680 px the wide combat panel must reach 1100 px and
+    the narrow one (a third of the grid) must be under 700: the same viewport, two layouts, so no viewport query
+    decides it.
 """
 import sys, os, re, json, time, signal, socket, shutil, base64, secrets, tempfile, subprocess, traceback, copy, atexit
 import urllib.request, urllib.error
@@ -1348,6 +1371,508 @@ def t_leave():
     check('H4-AC4 B4 after the unmounts, subscribers() is 0', any(r.get('subs') == 0 for r in recs), recs)
 
 
+# ------------------------------------------------------------------ R1 panel sizes on the DM board (GM, 12 Dec 2026)
+# SPEC Workstream R, R1-AC1..AC6 (readings RB1-RB7 in the docstring).
+R1_BTNS_JS = """() => [...document.querySelectorAll('[data-testid="board-panel"]')].map((s) => {
+    const h = s.querySelector('h2, h3, h4, [role="heading"]');
+    const one = (t) => { const b = s.querySelector(`[data-testid="${t}"]`); if (!b) return null;
+        const r = b.getBoundingClientRect(); const cs = getComputedStyle(b);
+        return { inTools: !!b.closest('.bp-tools'), text: b.textContent.replace(/\\s+/g, ' ').trim(),
+                 pressed: b.getAttribute('aria-pressed'), w: r.width, h: r.height, display: cs.display,
+                 shown: r.width > 0 && r.height > 0 && cs.visibility !== 'hidden' }; };
+    return { id: s.getAttribute('data-panel'), title: h ? h.textContent.trim() : '', size: s.getAttribute('data-size'),
+             full: s.getAttribute('data-full'), wide: one('panel-wide'), fullBtn: one('panel-full') }; })"""
+
+
+def r1_btns(p):
+    return p.evaluate(R1_BTNS_JS)
+
+
+def r1_btn(p, pid, tid):
+    return box(p, pid).locator(f'[data-testid="{tid}"]').first
+
+
+def r1_rect(loc):
+    return loc.first.evaluate('(e) => { const r = e.getBoundingClientRect(); return { l: r.left, t: r.top, w: r.width, h: r.height }; }')
+
+
+def r1_grid(p):
+    return r1_rect(T(p, 'board-grid'))
+
+
+def r1_spans(p, pid):
+    g, s = r1_grid(p), r1_rect(box(p, pid))
+    return abs(s['l'] - g['l']) <= 2 and abs(s['w'] - g['w']) <= 2, (round(s['l']), round(s['w']), round(g['l']), round(g['w']))
+
+
+def r1_layout(p):
+    raw = p.evaluate("() => localStorage.getItem('dccBoard.v1.layout')")
+    try:
+        return json.loads(raw) if raw else {}
+    except Exception:  # noqa: BLE001
+        return {'unreadable': raw}
+
+
+def r1_sizes(p):
+    v = r1_layout(p).get('sizes')
+    return v if isinstance(v, dict) else {}
+
+
+def r1_set_layout(p, value):
+    if value is None:
+        p.evaluate("() => localStorage.removeItem('dccBoard.v1.layout')")
+    else:
+        p.evaluate("(v) => localStorage.setItem('dccBoard.v1.layout', v)", json.dumps(value))
+
+
+def r1_reload(p, probe=True):
+    p.reload()
+    T(p, 'board').first.wait_for(timeout=15000)
+    if probe:
+        wait_for(lambda: h4(p, 'H.ctx !== null && H.mounts["h4-probe"] >= 1'), 15, page=p)
+    wait_for(lambda: p.locator('[data-testid="roster-card"]').count() >= 3, 15, page=p)
+    wait_for(lambda: box(p, 'combat').locator('.cb').count() > 0, 10, page=p)
+    p.wait_for_timeout(300)
+
+
+def r1_size(p, w, h=900):
+    p.set_viewport_size({'width': w, 'height': h})
+    p.wait_for_timeout(300)
+
+
+def r1_hscroll(p):
+    v = p.evaluate('() => { const s = document.scrollingElement || document.documentElement; return [s.scrollWidth, s.clientWidth]; }')
+    return v[0] <= v[1] + 1, v
+
+
+def r1_mark_cb(p):
+    return box(p, 'combat').locator('.cb').first.evaluate('(e) => { e.__r1mark = 1; return true; }') \
+        if box(p, 'combat').locator('.cb').count() else False
+
+
+def r1_cb_same(p):
+    loc = box(p, 'combat').locator('.cb')
+    return loc.count() == 1 and loc.first.evaluate('(e) => e.__r1mark === 1')
+
+
+def r1_full_ids(p):
+    return p.evaluate("""() => [...document.querySelectorAll('[data-testid="board-panel"][data-full="true"]')]
+        .map((s) => s.getAttribute('data-panel'))""")
+
+
+def r1_body_full(p):
+    return p.evaluate('() => document.body.classList.contains("board-full")')
+
+
+def r1_active(p):
+    return p.evaluate("""() => { const a = document.activeElement; const s = a && a.closest('[data-testid="board-panel"]');
+        return a ? { tid: a.getAttribute('data-testid'), panel: s ? s.getAttribute('data-panel') : null } : null; }""")
+
+
+def r1_click(p, pid, tid):
+    """RB7: a DOM click, for a button another full screen panel may lie over."""
+    r1_btn(p, pid, tid).evaluate('(e) => e.click()')
+    p.wait_for_timeout(250)
+
+
+def r1_cards_visible(p):
+    return any(c.is_visible() for c in p.locator('[data-testid="roster-card"]').all())
+
+
+def t_r1():
+    pid, A = need('pid', 'a party'), need('A', 'the GM context')
+    gm = A.storage_state()
+    L = new_ctx('r1', vp=(1200, 900), state=gm)
+    L.set_default_timeout(10000)
+    p = open_board(L, pid)
+    r1_set_layout(p, None)
+    r1_reload(p)
+    # ---- AC1: the buttons
+    bt = r1_btns(p)
+    check('R1-AC1 every board-panel has panel-wide and panel-full in its .bp-tools',
+          bt and all(b['wide'] and b['fullBtn'] and b['wide']['inTools'] and b['fullBtn']['inTools'] for b in bt),
+          [(b['id'], bool(b['wide']), bool(b['fullBtn'])) for b in bt])
+    ok_txt = all(b['wide'] and b['fullBtn'] and (
+        (b['size'] == 'wide' and b['wide']['text'].startswith('Narrow') and b['wide']['pressed'] == 'true')
+        or (b['size'] != 'wide' and b['wide']['text'].startswith('Wide') and b['wide']['pressed'] == 'false')) for b in bt)
+    check('R1-AC1 panel-wide reads "Wide" (aria-pressed false) on a normal panel and "Narrow" (true) on a wide one', ok_txt,
+          [(b['id'], b['size'], b['wide'] and (b['wide']['text'], b['wide']['pressed'])) for b in bt])
+    check('R1-AC1 panel-full reads "Full screen" with aria-pressed false',
+          all(b['fullBtn'] and b['fullBtn']['text'].startswith('Full screen') and b['fullBtn']['pressed'] == 'false' for b in bt),
+          [(b['id'], b['fullBtn'] and (b['fullBtn']['text'], b['fullBtn']['pressed'])) for b in bt])
+    check('R1-AC1 RB1 panel-wide and panel-full each carry the panel title (visually hidden text)',
+          all(b['wide'] and b['fullBtn'] and b['title'] and b['title'] in b['wide']['text'] and b['title'] in b['fullBtn']['text']
+              for b in bt), [(b['id'], b['title'], b['wide'] and b['wide']['text']) for b in bt])
+    check('R1-AC1 RB1 panel-wide and panel-full are at least 44 px at 1200 px',
+          all(b['wide'] and b['fullBtn'] and min(b['wide']['w'], b['wide']['h'], b['fullBtn']['w'], b['fullBtn']['h']) >= 43.5
+              for b in bt), [(b['id'], b['wide'] and (round(b['wide']['w']), round(b['wide']['h'])),
+                              b['fullBtn'] and (round(b['fullBtn']['w']), round(b['fullBtn']['h']))) for b in bt])
+    for w in (390, 899):
+        r1_size(p, w, 800)
+        bt = r1_btns(p)
+        check(f'R1-AC1 RB1 at {w} px (one column) panel-wide is display none on every panel',
+              bt and all(b['wide'] and not b['wide']['shown'] for b in bt) and all(
+                  not r1_btn(p, b['id'], 'panel-wide').is_visible() for b in bt),
+              [(b['id'], b['wide'] and b['wide']['display']) for b in bt])
+        check(f'R1-AC1 at {w} px panel-full is shown and at least 44 px on every panel',
+              bt and all(b['fullBtn'] and b['fullBtn']['shown'] and min(b['fullBtn']['w'], b['fullBtn']['h']) >= 43.5 for b in bt),
+              [(b['id'], b['fullBtn'] and (round(b['fullBtn']['w']), round(b['fullBtn']['h']))) for b in bt])
+    r1_size(p, 900)
+    bt = r1_btns(p)
+    check('R1-AC1 at 900 px panel-wide is shown on every panel', bt and all(b['wide'] and b['wide']['shown'] for b in bt),
+          [(b['id'], b['wide'] and b['wide']['display']) for b in bt])
+
+    # ---- AC3 and AC2: defaults, the combat panel wide, Wide on a normal panel
+    r1_size(p, 1200)
+    m0 = sorted(hook(p, 'mounted') or [])
+    check('R1-AC2 a normal panel has no data-size (h4-probe, roster)',
+          box(p, 'h4-probe').get_attribute('data-size') is None and box(p, 'roster').get_attribute('data-size') is None)
+    g = r1_grid(p)
+    check('R1-AC2 RB2 a normal panel at 1200 px is one cell (under 60% of the grid width)',
+          r1_rect(box(p, 'h4-probe'))['w'] < 0.6 * g['w'], (r1_rect(box(p, 'h4-probe')), g))
+    check('R1-AC3 the combat panel starts wide (data-size="wide", no layout stored)',
+          box(p, 'combat').get_attribute('data-size') == 'wide', box(p, 'combat').get_attribute('data-size'))
+    ok, d = r1_spans(p, 'combat')
+    check('R1-AC2 RB2 the wide combat panel spans the whole grid row at 1200 px', ok, d)
+    reg = p.evaluate("""() => { const out = {};
+        try { DCCBoard.register({ id: 'r1-bad-size', title: 'Test bad size', size: 'huge', mount() { return () => {}; } }); out.bad = 'no error'; }
+        catch (e) { out.bad = e instanceof TypeError ? 'TypeError' : String(e && e.name); }
+        try { DCCBoard.register({ id: 'r1-normal', title: 'Test normal size', size: 'normal', order: 2001, mount(c) { c.textContent = 'Test normal panel'; return () => {}; } }); out.normal = 'ok'; }
+        catch (e) { out.normal = String(e && e.message); }
+        try { DCCBoard.register({ id: 'r1-wide', title: 'Test wide size', size: 'wide', order: 2002, mount(c) { c.textContent = 'Test wide panel'; return () => {}; } }); out.wide = 'ok'; }
+        catch (e) { out.wide = String(e && e.message); }
+        out.listed = DCCBoard.panels().map((x) => x.id).filter((i) => i.startsWith('r1-'));
+        return out; }""")
+    check('R1-AC3 a size other than wide or normal is a TypeError at register (and the panel is not registered)',
+          reg['bad'] == 'TypeError' and 'r1-bad-size' not in reg['listed'], reg)
+    check('R1-AC3 size "normal" and "wide" register', reg['normal'] == 'ok' and reg['wide'] == 'ok', reg)
+    p.wait_for_timeout(300)
+    check('R1-AC3 a panel registered with size "wide" starts wide; size "normal" does not',
+          box(p, 'r1-wide').get_attribute('data-size') == 'wide' and box(p, 'r1-normal').get_attribute('data-size') is None,
+          (box(p, 'r1-wide').get_attribute('data-size'), box(p, 'r1-normal').get_attribute('data-size')))
+    r1_mark_cb(p)
+    wb = r1_btn(p, 'h4-probe', 'panel-wide')
+    wb.click()
+    p.wait_for_timeout(300)
+    check('R1-AC2 Wide sets data-size="wide" on the section', box(p, 'h4-probe').get_attribute('data-size') == 'wide',
+          box(p, 'h4-probe').get_attribute('data-size'))
+    check('R1-AC1 the pressed panel-wide reads "Narrow" with aria-pressed true',
+          wb.get_attribute('aria-pressed') == 'true' and wb.inner_text().strip().startswith('Narrow'),
+          (wb.get_attribute('aria-pressed'), wb.inner_text()))
+    ok, d = r1_spans(p, 'h4-probe')
+    check('R1-AC2 RB2 the wide panel spans every grid column at 1200 px (grid-column 1 / -1)', ok, d)
+    check('R1-AC4 the choice is kept in dccBoard.v1.layout "sizes" ("h4-probe": "wide")',
+          r1_sizes(p).get('h4-probe') == 'wide', r1_layout(p))
+    check('R1-AC2 RB5 widening does not remount the panel (h4-probe mounted once, no unmount)',
+          h4(p, 'H.mounts["h4-probe"]') == 1 and not h4(p, 'H.unmounts["h4-probe"]')
+          and sorted(hook(p, 'mounted') or []) == sorted(m0 + ['r1-normal', 'r1-wide']),
+          (h4(p, 'H.mounts'), h4(p, 'H.unmounts'), hook(p, 'mounted')))
+    r1_size(p, 1680, 1000)
+    ok, d = r1_spans(p, 'h4-probe')
+    check('R1-AC2 RB2 the wide panel spans every grid column at 1680 px', ok, d)
+    ok, d = r1_spans(p, 'combat')
+    check('R1-AC2 RB2 the wide combat panel spans every grid column at 1680 px', ok, d)
+    g = r1_grid(p)
+    check('R1-AC2 RB2 a normal panel at 1680 px is one cell (under 40% of the grid width)',
+          r1_rect(box(p, 'roster'))['w'] < 0.4 * g['w'], (r1_rect(box(p, 'roster')), g))
+    r1_size(p, 390, 800)
+    ws = {b['id']: round(r1_rect(box(p, b['id']))['w']) for b in r1_btns(p)}
+    check('R1-AC2 below 900 px a wide panel is as wide as the others (nothing changes)',
+          ws and max(ws.values()) - min(ws.values()) <= 2, ws)
+    r1_size(p, 1200)
+    r1_reload(p)
+    check('R1-AC4 after a reload the panel is still wide', box(p, 'h4-probe').get_attribute('data-size') == 'wide'
+          and r1_spans(p, 'h4-probe')[0], box(p, 'h4-probe').get_attribute('data-size'))
+    check('R1-AC4 ... and the combat panel still wide by default', box(p, 'combat').get_attribute('data-size') == 'wide')
+    r1_mark_cb(p)
+    wb = r1_btn(p, 'h4-probe', 'panel-wide')
+    wb.click()
+    p.wait_for_timeout(300)
+    check('R1-AC2 Narrow removes data-size', box(p, 'h4-probe').get_attribute('data-size') is None
+          and wb.get_attribute('aria-pressed') == 'false' and wb.inner_text().strip().startswith('Wide'),
+          (box(p, 'h4-probe').get_attribute('data-size'), wb.get_attribute('aria-pressed'), wb.inner_text()))
+    check('R1-AC4 RB3 narrowing a normal panel stores "normal" or drops its entry',
+          r1_sizes(p).get('h4-probe') in (None, 'normal'), r1_layout(p))
+    check('R1-AC2 RB5 narrowing does not remount the panel', h4(p, 'H.mounts["h4-probe"]') == 1
+          and not h4(p, 'H.unmounts["h4-probe"]'), (h4(p, 'H.mounts'), h4(p, 'H.unmounts')))
+    # the GM overrides the combat panel's default
+    cw = r1_btn(p, 'combat', 'panel-wide')
+    cw.click()
+    p.wait_for_timeout(300)
+    check('R1-AC4 the GM can narrow the combat panel (no data-size, panel-wide "Wide", aria-pressed false)',
+          box(p, 'combat').get_attribute('data-size') is None and cw.get_attribute('aria-pressed') == 'false',
+          (box(p, 'combat').get_attribute('data-size'), cw.get_attribute('aria-pressed')))
+    check('R1-AC4 RB3 the override is stored ("combat": "normal")', r1_sizes(p).get('combat') == 'normal', r1_layout(p))
+    check('R1-AC2 RB5 narrowing the combat panel keeps its mount (same .cb element)', r1_cb_same(p))
+    r1_reload(p)
+    check('R1-AC4 after a reload the combat panel stays narrow (the GM override beats the default)',
+          box(p, 'combat').get_attribute('data-size') is None and r1_rect(box(p, 'combat'))['w'] < 0.6 * r1_grid(p)['w'],
+          box(p, 'combat').get_attribute('data-size'))
+    r1_btn(p, 'combat', 'panel-wide').click()
+    p.wait_for_timeout(300)
+    r1_reload(p)
+    check('R1-AC4 widening it again is kept too', box(p, 'combat').get_attribute('data-size') == 'wide', r1_layout(p))
+    # other values ignored, old values still read
+    r1_set_layout(p, {'order': [], 'collapsed': [], 'sizes': {'h4-probe': 'huge', 'roster': 'wide', 'Bad Id!': 'wide', 'members': 7}})
+    n_err = len(ERRORS)
+    r1_reload(p)
+    check('R1-AC4 "sizes" values other than wide/normal are ignored; a valid one is applied',
+          box(p, 'h4-probe').get_attribute('data-size') is None and box(p, 'members').get_attribute('data-size') is None
+          and box(p, 'roster').get_attribute('data-size') == 'wide' and len(ERRORS) == n_err,
+          ([box(p, i).get_attribute('data-size') for i in ('h4-probe', 'members', 'roster')], ERRORS[n_err:]))
+    r1_set_layout(p, {'order': [], 'collapsed': ['roster']})
+    r1_reload(p)
+    check('R1-AC4 an old value without "sizes" still reads (roster collapsed, combat wide by default)',
+          box(p, 'roster').locator('[data-testid="panel-collapse"]').first.get_attribute('aria-expanded') == 'false'
+          and box(p, 'combat').get_attribute('data-size') == 'wide' and box(p, 'roster').get_attribute('data-size') is None,
+          r1_layout(p))
+    r1_set_layout(p, None)
+    r1_reload(p)
+
+    # ---- AC5: full screen
+    m0 = sorted(hook(p, 'mounted') or [])
+    fb = r1_btn(p, 'roster', 'panel-full')
+    fb.click()
+    p.wait_for_timeout(300)
+    sec = box(p, 'roster')
+    check('R1-AC5 Full screen sets data-full="true" and body.board-full',
+          sec.get_attribute('data-full') == 'true' and r1_body_full(p), (sec.get_attribute('data-full'), r1_body_full(p)))
+    check('R1-AC1 the pressed panel-full reads "Exit full screen" with aria-pressed true',
+          fb.get_attribute('aria-pressed') == 'true' and fb.inner_text().strip().startswith('Exit full screen'),
+          (fb.get_attribute('aria-pressed'), fb.inner_text()))
+    r = r1_rect(sec)
+    check('R1-AC5 RB4 the full screen panel covers the window (its box is the viewport)',
+          abs(r['l']) <= 2 and abs(r['t']) <= 2 and abs(r['w'] - 1200) <= 2 and abs(r['h'] - 900) <= 2, r)
+    check('R1-AC5 RB4 it lies above the page header (the top middle of the window is the panel)',
+          p.evaluate("""() => { const e = document.elementFromPoint(innerWidth / 2, 4);
+              return !!(e && e.closest('[data-testid="board-panel"][data-panel="roster"]')); }"""))
+    check('R1-AC5 RB4 the page behind does not scroll (body or html overflow hidden)',
+          p.evaluate("""() => [document.body, document.documentElement].some((e) => { const c = getComputedStyle(e);
+              return /hidden|clip/.test(c.overflowY) || /hidden|clip/.test(c.overflow); })"""))
+    hid = {t: r1_btn(p, 'roster', t).is_visible() for t in ('panel-up', 'panel-down', 'panel-collapse', 'panel-wide')}
+    check('R1-AC5 in full screen panel-up, panel-down, panel-collapse and panel-wide are hidden', not any(hid.values()), hid)
+    check('R1-AC5 ... and panel-full is shown', fb.is_visible())
+    ok, sw = r1_hscroll(p)
+    check('R1-AC6 RB6 no sideways scroll at 1200 px with a panel full screen', ok, sw)
+    r1_click(p, 'h4-probe', 'panel-full')
+    check('R1-AC5 RB7 at most one full screen panel: turning on another turns the first off',
+          r1_full_ids(p) == ['h4-probe'] and r1_btn(p, 'roster', 'panel-full').get_attribute('aria-pressed') == 'false',
+          r1_full_ids(p))
+    p.keyboard.press('Escape')
+    p.wait_for_timeout(300)
+    check('R1-AC5 Escape ends full screen (no data-full, no body.board-full)', r1_full_ids(p) == [] and not r1_body_full(p),
+          (r1_full_ids(p), r1_body_full(p)))
+    a = r1_active(p)
+    check('R1-AC5 after Escape focus is back on that panel\'s panel-full', a == {'tid': 'panel-full', 'panel': 'h4-probe'}, a)
+    check('R1-AC5 ... whose aria-pressed is false again', r1_btn(p, 'h4-probe', 'panel-full').get_attribute('aria-pressed') == 'false')
+    fb.click()
+    p.wait_for_timeout(300)
+    fb.click()
+    p.wait_for_timeout(300)
+    a = r1_active(p)
+    check('R1-AC5 "Exit full screen" ends it and focus stays on that panel\'s panel-full',
+          r1_full_ids(p) == [] and not r1_body_full(p) and fb.get_attribute('aria-pressed') == 'false'
+          and a == {'tid': 'panel-full', 'panel': 'roster'}, (r1_full_ids(p), a))
+    # a collapsed panel opened full screen
+    col = r1_btn(p, 'roster', 'panel-collapse')
+    col.click()
+    p.wait_for_timeout(300)
+    was_hidden = not r1_cards_visible(p)
+    fb.click()
+    p.wait_for_timeout(300)
+    check('R1-AC5 a collapsed panel opened full screen shows its body', was_hidden and r1_cards_visible(p),
+          (was_hidden, r1_cards_visible(p)))
+    p.keyboard.press('Escape')
+    p.wait_for_timeout(300)
+    check('R1-AC5 ... and is collapsed again after', col.get_attribute('aria-expanded') == 'false' and not r1_cards_visible(p),
+          col.get_attribute('aria-expanded'))
+    col.click()
+    p.wait_for_timeout(300)
+    # the combat panel full screen keeps its mount
+    r1_mark_cb(p)
+    r1_btn(p, 'combat', 'panel-full').click()
+    p.wait_for_timeout(300)
+    r = r1_rect(box(p, 'combat'))
+    check('R1-AC5 the combat panel full screen covers the window', abs(r['w'] - 1200) <= 2 and abs(r['h'] - 900) <= 2, r)
+    check('R1-AC5 RB5 full screen keeps the combat panel mounted (same .cb element)', r1_cb_same(p))
+    p.keyboard.press('Escape')
+    p.wait_for_timeout(300)
+    check('R1-AC5 RB5 after full screen the combat panel is still the same mount, and back to wide',
+          r1_cb_same(p) and box(p, 'combat').get_attribute('data-size') == 'wide')
+    check('R1-AC5 RB5 full screen did not remount any panel', h4(p, 'H.mounts["h4-probe"]') == 1
+          and not h4(p, 'H.unmounts["h4-probe"]') and sorted(hook(p, 'mounted') or []) == m0,
+          (h4(p, 'H.mounts'), hook(p, 'mounted')))
+    fb.click()
+    p.wait_for_timeout(300)
+    r1_reload(p)
+    check('R1-AC5 full screen is not kept across a reload', r1_full_ids(p) == [] and not r1_body_full(p), r1_full_ids(p))
+
+    # ---- AC6: no sideways scroll, normal / wide / full
+    ids = [b['id'] for b in r1_btns(p)]
+    for w in (390, 900, 1200, 1680):
+        r1_size(p, w, 800)
+        for mode in ('normal', 'wide', 'full'):
+            if mode == 'normal':
+                r1_set_layout(p, {'order': [], 'collapsed': [], 'sizes': {i: 'normal' for i in ids}})
+            elif mode == 'wide':
+                r1_set_layout(p, {'order': [], 'collapsed': [], 'sizes': {i: 'wide' for i in ids}})
+            r1_reload(p)
+            if mode == 'full':
+                r1_btn(p, 'roster', 'panel-full').click()
+                p.wait_for_timeout(300)
+            ok, sw = r1_hscroll(p)
+            check(f'R1-AC6 RB6 no sideways scroll at {w} px ({mode})', ok and (mode != 'full' or r1_full_ids(p) == ['roster']),
+                  (sw, r1_full_ids(p)))
+            if mode == 'full':
+                p.screenshot(path=f'{SHOTS}/r1-full-{w}.png')
+                p.keyboard.press('Escape')
+    r1_set_layout(p, None)
+    L.close()
+
+    # ---- AC6: axe in light and dark (the board as users get it), wide and full screen
+    if not AXE:
+        check('R1-AC6 axe-core available', False)
+        return
+    for scheme in ('light', 'dark'):
+        G = new_ctx(f'r1-axe-{scheme}', vp=(1200, 900), scheme=scheme, state=gm, probe=False)
+        g = G.new_page()
+        g.goto(f'{S["base"]}/b/{pid}')
+        T(g, 'board').first.wait_for(timeout=15000)
+        r1_set_layout(g, {'order': [], 'collapsed': [], 'sizes': {'roster': 'wide'}})
+        r1_reload(g, probe=False)
+        v = axe(g)
+        check(f'R1-AC6 axe: the board with wide panels has no violations ({scheme})', not v, '; '.join(v)[:700])
+        r1_btn(g, 'roster', 'panel-full').click()
+        g.wait_for_timeout(300)
+        v = axe(g)
+        check(f'R1-AC6 axe: the board with a panel full screen has no violations ({scheme})',
+              not v and r1_full_ids(g) == ['roster'], ('; '.join(v)[:700], r1_full_ids(g)))
+        g.screenshot(path=f'{SHOTS}/r1-axe-full-{scheme}.png')
+        G.close()
+
+
+# ------------------------------------------------------------------ R2 on the board: the fight layout in a wide and full panel
+R2_MON = {'v': 1, 'name': 'Pewter Moth', 'where': 'Test Hall', 'kind': 'mob', 'size': 2, 'type': 'Construct',
+          'level': 1, 'hb': {'slots': 2, 'each': 2}, 'dr': {'n': 0, 'f': False}, 'surprise': {'n': 1, 'f': False},
+          'evade': {'n': 8, 'f': False}, 'move': {'ft': 30, 'step': False, 'note': ''},
+          'stats': {'STR': 1, 'INT': 1, 'CON': 1, 'DEX': 2, 'CHA': 1}, 'resist': [], 'vuln': [], 'immune': [],
+          'attacks': [{'name': 'Flutter', 'hit': {'n': 3, 'f': False}, 'dmg': '1d4', 'dmgF': False, 'type': 'Slashing',
+                       'shape': 'single', 'range': 'Melee', 'splash': False, 'debuff': ''}],
+          'special': [], 'loot': 'Pewter dust'}
+
+R2_REGIONS_JS = """(scope) => { const root = document.querySelector(scope); if (!root) return null;
+    const cb = root.querySelector('.cb'); let width = null, ctype = null;
+    if (cb) { const cs = getComputedStyle(cb); ctype = cs.containerType;
+        width = cb.clientWidth - parseFloat(cs.paddingLeft || 0) - parseFloat(cs.paddingRight || 0); }
+    const names = ['fight-head', 'fight-mobs', 'fight-detail', 'fight-crawlers'];
+    const els = {}; const out = { width, ctype, rects: {}, order: [] };
+    names.forEach((n) => { const e = root.querySelector(`[data-testid="${n}"]`); if (e) { els[n] = e;
+        const r = e.getBoundingClientRect(); out.rects[n] = { l: r.left, t: r.top, r: r.right, b: r.bottom, w: r.width, h: r.height }; } });
+    out.order = Object.keys(els).sort((a, b) => (els[a].compareDocumentPosition(els[b]) & Node.DOCUMENT_POSITION_FOLLOWING) ? -1 : 1);
+    return out; }"""
+
+
+def r2_band(width):
+    return None if width is None else ('stacked' if width < 700 else 'two' if width < 1100 else 'three')
+
+
+def r2_layout(g):
+    """RB8: 'stacked', 'two' or 'three' from the region boxes (None when it matches none)."""
+    if not g:
+        return None
+    r = g['rects']
+    m, d, c = r.get('fight-mobs'), r.get('fight-detail'), r.get('fight-crawlers')
+    if not (m and d and c):
+        return None
+    if m['b'] <= d['t'] + 2 and d['b'] <= c['t'] + 2 and abs(m['l'] - d['l']) <= 4 and abs(m['l'] - c['l']) <= 4:
+        return 'stacked'
+    if d['l'] >= m['r'] - 2 and c['t'] >= m['b'] - 2 and abs(c['l'] - m['l']) <= 4 and d['t'] < m['b']:
+        return 'two'
+    if m['r'] <= d['l'] + 2 and d['r'] <= c['l'] + 2 and d['t'] < m['b'] and c['t'] < m['b']:
+        return 'three'
+    return None
+
+
+def r2_end_board(g, cb):
+    """End the board's fight (R2 of test_combat: a confirm button may follow combat-end)."""
+    if r1_full_ids(g):
+        g.keyboard.press('Escape')
+    if cb.locator('[data-testid="mob-row"]').count() == 0:
+        return
+    T(g, 'combat-end').first.click()
+    g.wait_for_timeout(300)
+    if cb.locator('[data-testid="mob-row"]').count():
+        b = cb.locator('button').filter(has_text=re.compile(r'^\s*(End|Yes)', re.I))
+        for i in range(b.count()):
+            if b.nth(i).get_attribute('data-testid') != 'combat-end' and b.nth(i).is_visible():
+                b.nth(i).click()
+                break
+    check('R2 the board fight ends (combat-end)', wait_for(lambda: cb.locator('[data-testid="mob-row"]').count() == 0, 5, page=g))
+
+
+def t_r2_board():
+    pid, A = need('pid', 'a party'), need('A', 'the GM context')
+    G = new_ctx('r2-board', vp=(1680, 1000), state=A.storage_state(), probe=False)
+    G.set_default_timeout(10000)
+    g = watch_ws(G.new_page())
+    g.goto(f'{S["base"]}/b/{pid}')
+    T(g, 'board').first.wait_for(timeout=15000)
+    r1_set_layout(g, None)
+    made = g.evaluate("""async (mon) => { const L = DCCBoard.library(); if (!L) return null;
+        const a = await L.monsters.create(mon); return !!(a && a.ok); }""", R2_MON)
+    check('R2 setup: an invented monster is put in the device library', made, made)
+    r1_reload(g, probe=False)
+    cb = box(g, 'combat')
+    opt = cb.locator('[data-testid="combat-monster"] option').filter(has_text='Pewter Moth')
+    wait_for(lambda: opt.count() >= 1, 10, page=g)
+    enc = cb.locator('[data-testid="combat-encounter"]')
+    if enc.count() and enc.first.evaluate('(e) => [...e.options].some((o) => o.value === "")'):
+        enc.first.select_option('')
+    cb.locator('[data-testid="combat-monster"]').first.select_option(opt.first.get_attribute('value'))
+    cb.locator('[data-testid="combat-count"]').first.fill('2')
+    T(g, 'combat-start-btn').first.click()
+    ok = wait_for(lambda: cb.locator('[data-testid="mob-row"]').count() == 2, 10, page=g)
+    if not check('R2 setup: a fight with 2 mobs runs on the board', ok, txt(cb)[:300]):
+        G.close()
+        return
+    try:
+        scope = '[data-testid="board-panel"][data-panel="combat"]'
+        for label, w, h, full, wide in (('wide at 1680', 1680, 1000, False, True), ('narrow at 1680', 1680, 1000, False, False),
+                                        ('full screen at 1200', 1200, 900, True, True), ('full screen at 1680', 1680, 1000, True, True)):
+            r1_size(g, w, h)
+            for want_on, tid in (((cb.get_attribute('data-size') == 'wide') != wide, 'panel-wide'), (full, 'panel-full')):
+                if not want_on:
+                    continue
+                if not check(f'R2-AC1 board ({label}): the combat panel has {tid} (R1)',
+                             box(g, 'combat').locator(f'[data-testid="{tid}"]').count() == 1):
+                    continue
+                r1_btn(g, 'combat', tid).click()
+                g.wait_for_timeout(400)
+            reg = g.evaluate(R2_REGIONS_JS, scope)
+            got, want = r2_layout(reg), r2_band(reg and reg['width'])
+            check(f'R2-AC1 board ({label}): fight-mobs, fight-detail and fight-crawlers in this DOM order',
+                  reg and [n for n in reg['order'] if n != 'fight-head'] == ['fight-mobs', 'fight-detail', 'fight-crawlers'],
+                  reg and reg['order'])
+            check(f'R2-AC1 RB8 board ({label}): the layout follows the board\'s own width (<700 stacked, <1100 two, else three)',
+                  got is not None and got == want, (got, want, reg))
+            if label == 'wide at 1680':
+                check('R2-AC1 RB8 the wide combat panel at 1680 px is three columns (mobs | detail | crawlers)', got == 'three', (got, reg))
+            if label == 'narrow at 1680':
+                check('R2-AC1 RB8 the narrow combat panel at 1680 px (one cell) stacks: no viewport query decides the layout',
+                      got == 'stacked', (got, reg))
+            if full:
+                check(f'R2-AC1 board ({label}): the full screen combat panel lays out in three columns', got == 'three', (got, reg))
+            ok, sw = r1_hscroll(g)
+            check(f'R2-AC1 R1-AC6 board ({label}): no sideways scroll', ok, sw)
+            g.screenshot(path=f'{SHOTS}/r2-board-{re.sub(r"[^a-z0-9]+", "-", label)}.png')
+            if full and r1_full_ids(g):
+                g.keyboard.press('Escape')
+                g.wait_for_timeout(300)
+    finally:
+        r2_end_board(g, cb)
+    G.close()
+
+
 # ------------------------------------------------------------------ main
 def main():
     print('# test_board.py (SPEC H4) against wrangler dev, demo config', flush=True)
@@ -1383,6 +1908,8 @@ def main():
                 section('H4-AC2 player', t_player)
                 section('H4-AC3 layout', t_layout)
                 section('H4-AC8 axe', t_axe)
+                section('R1 panel sizes', t_r1)
+                section('R2 board fight layout', t_r2_board)
                 if 'pb' in S:
                     section('H4-AC4 leave', t_leave)
             try:

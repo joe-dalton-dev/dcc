@@ -120,8 +120,23 @@ const F_OPS = [
   'claim',
   'rename',
 ];
-const SINGLE = ['head', 'torso', 'hands', 'held1', 'held2', 'legs', 'feet'];
-const ACCESSORY = ['face', 'neck', 'waist', 'ring', 'other'];
+// K3 decision (2): the full slot lists (every old id stays).
+const SINGLE = ['head', 'torso', 'arms', 'hands', 'held1', 'held2', 'legs', 'feet', 'back'];
+const ACCESSORY = [
+  'face',
+  'eyes',
+  'ears',
+  'neck',
+  'cape',
+  'wrist',
+  'ring',
+  'nipple',
+  'piercing',
+  'waist',
+  'knees',
+  'tail',
+  'other',
+];
 const REJECTED = [
   'stale',
   'forbidden',

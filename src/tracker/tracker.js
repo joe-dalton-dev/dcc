@@ -676,11 +676,32 @@ function render() {
     $('main'),
     `${pm ? inviteStripHtml() : ''}<div class="view" ${tid('view-' + ui.tab)} id="view">${{ party: partyHtml, status: statusHtml, roll: rollHtml, kit: kitHtml, log: logHtml, edit: editHtml }[ui.tab](c)}</div>`,
   );
-  html($('sheet'), sheet && c ? sheetHtml(c) : kui.preview && c && ui.tab === 'kit' ? kitPreviewHtml(c) : '');
+  html(
+    $('sheet'),
+    sheet && c
+      ? sheetHtml(c)
+      : kui.preview && c && ui.tab === 'kit'
+        ? kitPreviewHtml(c)
+        : kui.pos && c && ui.tab === 'kit'
+          ? kitPosHtml(c)
+          : '',
+  );
   hostPanels();
   lockControls();
   combatSync();
   restoreFocus(fk);
+  kitMenuFocus();
+}
+// After the ⋯ button opens a menu, its first action that can apply takes focus; after Escape, the ⋯ button again
+function kitMenuFocus() {
+  const f = kui.menuFocus;
+  kui.menuFocus = null;
+  if (!f || ui.tab !== 'kit') return;
+  const el =
+    f === 'acts'
+      ? document.querySelector('[data-testid="kit-item-acts"] button:not([disabled])')
+      : [...document.querySelectorAll('[data-testid="kit-item-menu"]')].find((x) => x.dataset.id === f);
+  if (el) el.focus({ preventScroll: true });
 }
 // Which of several controls with one testid had focus: a panel control's own key, else its row's name
 const nameKey = (x) => x.dataset.k || x.dataset.name || x.closest('[data-name]')?.dataset.name || null;
@@ -2230,28 +2251,186 @@ function logHtml() {
 // ---------------------------------------------------------------- 7 gear, advancement and loot (spec K2, docs/KIT-UI.md)
 // Every change is a K op through doOp (LocalStore here, the party store in a party), so undo, ver and the log work as
 // for every other change. Refusals show in words in kit-msg, adv-msg or lvl-msg (never only a toast).
+// Slot labels per layout (spec K3 decision (4), docs/KIT-UI.md "Equipment slots"): the biped's, and the quadruped's
+// own where it differs
 const SLOT_LABEL = {
   head: 'Head',
-  torso: 'Torso',
-  hands: 'Hands',
-  held1: 'Held 1',
-  held2: 'Held 2',
-  legs: 'Legs',
-  feet: 'Feet',
   face: 'Face',
+  eyes: 'Eyes',
+  ears: 'Ears',
   neck: 'Neck',
+  cape: 'Cape',
+  back: 'Back',
+  torso: 'Torso',
+  arms: 'Arms',
+  wrist: 'Wrists',
+  hands: 'Hands',
+  held1: 'Hand 1',
+  held2: 'Hand 2',
+  ring: 'Rings',
+  nipple: 'Nipple rings',
+  piercing: 'Piercings',
   waist: 'Waist',
-  ring: 'Ring',
+  legs: 'Legs',
+  knees: 'Knees',
+  feet: 'Feet',
+  tail: 'Tail',
   other: 'Other',
+};
+const QUAD_LABEL = {
+  face: 'Muzzle',
+  neck: 'Collar',
+  back: 'Saddle',
+  torso: 'Body',
+  arms: 'Front legs',
+  wrist: 'Leg bands',
+  hands: 'Front paws',
+  held1: 'Mouth',
+  held2: 'Carried',
+  legs: 'Hind legs',
+  feet: 'Hind paws',
+};
+const slotLabel = (slot, layout) => (layout === 'quadruped' && own(QUAD_LABEL, slot)) || own(SLOT_LABEL, slot) || slot;
+// The doll (spec K3b decision (1)): a drawn figure with small slot boxes in a left and a right column of 11 rows each,
+// and a thin leader line from each box to its body spot. The figure's units are the doll's own box: 100 wide, 170
+// tall (the SVG stretches to the doll, and tracker.css places box row i at (i + 0.5) / 11 of the height, on the left
+// or right, `box` wide), so lines and boxes always meet; `sx` narrows the drawing (and its spots) about x = 50. Rows are ordered so that no two leader lines cross. The biped
+// stands facing us; the quadruped stands sideways, head end left. The biped's tail row stays empty while no tail is worn.
+const DOLL_ROWS = 11,
+  DOLL_H = 170;
+const DOLL_FIG = {
+  biped: {
+    box: 31,
+    sx: 0.9, // drawn 10% narrower about the centre line, so the boxes can be wider
+    sy: 1,
+    cy: 85,
+    L: ['head', 'eyes', 'face', 'back', 'arms', 'torso', 'hands', 'held1', 'legs', 'tail', 'feet'],
+    R: ['ears', 'piercing', 'cape', 'neck', 'nipple', 'wrist', 'ring', 'held2', 'waist', 'knees', 'other'],
+    spot: {
+      head: [47, 9],
+      eyes: [46.6, 16.5],
+      face: [47.5, 23.5],
+      back: [38.5, 39],
+      arms: [33.3, 58],
+      torso: [45, 68],
+      hands: [31.2, 91],
+      held1: [34.5, 97.5],
+      legs: [43.5, 108],
+      tail: [50, 100],
+      feet: [40.5, 163],
+      ears: [58.2, 18.5],
+      piercing: [52.8, 21.3],
+      cape: [62.5, 37],
+      neck: [53.5, 30],
+      nipple: [55.5, 46],
+      wrist: [68.6, 85],
+      ring: [69.3, 92],
+      held2: [66.5, 97.5],
+      waist: [59.6, 82],
+      knees: [55.6, 124],
+      other: [56.5, 142],
+    },
+    shadow: [50, 167, 15, 1.8],
+    back: [],
+    body: [
+      'M43,14.4 c-2.8,-0.4 -3.4,1.4 -3.4,3.1 s0.6,3.5 3.4,3.1 z',
+      'M57,14.4 c2.8,-0.4 3.4,1.4 3.4,3.1 s-0.6,3.5 -3.4,3.1 z',
+      'M46,25.66 L45.8,31 C42,32 38,32.5 35.5,35 C33.5,37 33,40 32.8,44 L31.6,64 L30.8,84 C30,88 30,93 31.5,96 C32.8,98.5 35.2,98 35.4,95.5 L35.6,86 L36.4,66 L37.6,47 C38.8,58 40.6,68 41.2,77 C40,81 39.4,85 39.6,90 L40.8,122 L42.2,155 C41,158 37.6,160 37.6,163.5 C37.6,165.5 39,166 41,166 L47,166 L47.4,156 L48,123 L49.2,96 Q50,94.5 50.8,96 L52,123 L52.6,156 L53,166 L59,166 C61,166 62.4,165.5 62.4,163.5 C62.4,160 59,158 57.8,155 L59.2,122 L60.4,90 C60.6,85 60,81 58.8,77 C59.4,68 61.2,58 62.4,47 L63.6,66 L64.4,86 L64.6,95.5 C64.8,98 67.2,98.5 68.5,96 C70,93 70,88 69.2,84 L68.4,64 L67.2,44 C67,40 66.5,37 64.5,35 C62,32.5 58,32 54.2,31 L54,25.66 A8,10 0 0 1 46,25.66 Z',
+      'M50,7 a8,10 0 1 0 0.01,0 Z',
+    ],
+    marks: ['M41.4,77.6 Q50,80.2 58.6,77.6'],
+  },
+  quadruped: {
+    box: 27,
+    sx: 1,
+    sy: 1.25, // drawn taller about y = cy: a long-legged animal, so the figure fills more of the doll
+    cy: 84,
+    L: ['ears', 'head', 'eyes', 'face', 'piercing', 'held1', 'neck', 'arms', 'waist', 'wrist', 'hands'],
+    R: ['cape', 'torso', 'back', 'tail', 'held2', 'other', 'legs', 'knees', 'feet', 'nipple', 'ring'],
+    spot: {
+      ears: [40, 57],
+      head: [41.5, 62.5],
+      eyes: [37.2, 64.4],
+      face: [33.5, 66.6],
+      piercing: [30.2, 68.4],
+      held1: [32.6, 71.3],
+      neck: [43.4, 69.5],
+      arms: [44, 95],
+      waist: [49, 88.5],
+      wrist: [44, 104],
+      hands: [44.3, 112.6],
+      cape: [50, 74],
+      torso: [53, 81],
+      back: [58, 73.6],
+      tail: [69.6, 65.5],
+      held2: [61.5, 79.5],
+      other: [57, 84],
+      legs: [63.8, 90],
+      knees: [64.8, 99],
+      feet: [65.2, 112.6],
+      nipple: [56.5, 89],
+      ring: [61.8, 112.6],
+    },
+    shadow: [53, 122.4, 19, 1.8],
+    // The far legs, drawn first, behind the body, in a walking stance
+    back: [
+      'M49.4,89.6 C50.4,95 51.6,102 52.8,110.6 C53.4,112.6 54.4,113.6 55.6,113.6 L57.4,113.6 C58.2,113.6 58.2,112.6 57.2,111.8 L55.8,110.4 C55,103 54,96 53.6,89.4 Z',
+      'M56.2,89 C56.4,94 56.2,99 55.4,103.4 L54.6,111 C54.4,112.8 53.6,113.6 52.4,113.6 L50.6,113.6 C49.8,113.6 49.8,112.6 50.8,112 L51.6,110.8 L52.2,103 C52.6,98 52.4,93 52.4,89.2 Z',
+    ],
+    body: [
+      'M29.8,68.5 C29.9,66.8 31.4,65.6 33.4,65 L35.4,64.2 C36.4,62.4 37.2,61.2 38.4,60.4 L40.2,53.8 L43.2,59.6 C44,60.2 44.4,61 44.6,61.8 C46,66 47.4,69.6 50,71.6 C54,72 58,72.2 61,72.4 C62.6,72.6 64,73 64.8,73.8 C65.4,74.2 65.8,74.6 66,75 C68,72 69.4,68 70.2,63.6 C70.8,63.4 71.4,63.8 71.3,64.6 C70.6,69 69,73.4 67,77.2 C67.8,80.6 67.6,84.4 66.4,87 C66.6,91 66.8,95 66.6,99 L66,111.4 C66.4,113.2 65.6,113.8 64.6,113.8 L61,113.8 C60.2,113.8 60.2,112.6 61.2,112 L61.6,111.6 L62.4,100 C62.4,97 61.8,94 60.8,92 C60.4,91 59.8,90.2 59,89.6 C56,88.4 52,89.6 48.6,90.4 C48,94 47.6,97 47.4,100 L47,111.4 C47.4,113.2 46.6,113.8 45.6,113.8 L42.2,113.8 C41.4,113.8 41.4,112.6 42.4,112 L43,111.6 L43.2,100 C43.2,97 42.8,94.4 42.2,92 C40.4,88 39.8,83 40.2,79 C39.6,76 38,74.2 36,73.2 C34.2,72.4 32.4,71.6 31.2,70.8 C30.2,70.2 29.6,69.6 29.8,68.5 Z',
+    ],
+    marks: ['M31.4,70.6 Q33,70.4 34.6,69.4'],
+    eye: [37.2, 64.4],
+  },
+};
+// The doll's boxes in reading order (row by row, left then right): the DOM order, so Tab follows the figure top down
+const DOLL = {};
+Object.keys(DOLL_FIG).forEach((k) => {
+  const f = DOLL_FIG[k];
+  DOLL[k] = f.L.flatMap((s, i) => [s, f.R[i]]);
+});
+// Generic example names per slot, offered while typing (spec K3 decision (6)): plain nouns, nothing from the books
+const SLOT_HINTS = {
+  head: ['Helmet', 'Hat', 'Bandana', 'Hood', 'Headband'],
+  face: ['Mask', 'Visor', 'Veil', 'Face paint'],
+  eyes: ['Sunglasses', 'Goggles', 'Eyepatch', 'Monocle'],
+  ears: ['Earrings', 'Ear cuff', 'Earmuffs'],
+  neck: ['Collar', 'Necklace', 'Scarf', 'Amulet', 'Pendant'],
+  cape: ['Cape', 'Cloak', 'Poncho'],
+  back: ['Backpack', 'Quiver', 'Saddlebags', 'Satchel'],
+  torso: ['Vest', 'Jacket', 'Chest plate', 'Harness', 'Shirt'],
+  arms: ['Bracers', 'Elbow pads', 'Arm guards', 'Sleeves'],
+  wrist: ['Bracelet', 'Watch', 'Wristband', 'Leg band'],
+  hands: ['Gloves', 'Mittens', 'Gauntlets', 'Paw pads'],
+  held1: ['Torch', 'Shield', 'Lantern', 'Walking stick', 'Frying pan'],
+  held2: ['Torch', 'Shield', 'Lantern', 'Walking stick', 'Frying pan'],
+  ring: ['Ring', 'Toe ring', 'Thumb ring'],
+  nipple: ['Nipple ring', 'Nipple bar'],
+  piercing: ['Nose ring', 'Eyebrow stud', 'Lip ring', 'Tongue stud'],
+  waist: ['Belt', 'Sash', 'Tool belt'],
+  legs: ['Trousers', 'Leggings', 'Shin guards', 'Skirt'],
+  knees: ['Kneepads', 'Knee brace'],
+  feet: ['Boots', 'Sandals', 'Sneakers', 'Socks'],
+  tail: ['Tail ribbon', 'Tail ring', 'Tail bow'],
+  other: ['Patch', 'Tattoo', 'Badge', 'Charm'],
 };
 const HELD = ['held1', 'held2'];
 const capWord = (t) => (t ? t.charAt(0).toUpperCase() + t.slice(1) : '');
 const kui = {
   cid: null,
   msg: '',
+  sort: 'name', // the Carried list's order (spec K3b decision (3)): a view setting for this page session
+  menu: null, // the item id whose action menu is open (one at a time)
+  menuFocus: null, // after the next render: 'acts' focuses the open menu's first action, else an item id's ⋯ button
   preview: null, // { type: 'equip' | 'give', itemId, slot, to }
-  add: { name: '', kind: 'gear', qty: '1' },
+  add: { name: '', kind: 'gear', slot: 'none', qty: '1', weight: 'none' },
   code: '',
+  pos: null, // the doll cell whose sheet is open (a slot id)
+  posMsg: '',
+  posName: '',
+  posWeight: 'none',
+  posFit: '',
   adv: null, // the last check's result for this crawler: { rolls, learned }
   advMsg: '',
   advLearn: '',
@@ -2265,8 +2444,14 @@ function kitFor(c) {
   Object.assign(kui, {
     cid: c.id,
     msg: '',
+    menu: null,
+    menuFocus: null,
     preview: null,
     code: '',
+    pos: null,
+    posMsg: '',
+    posName: '',
+    posFit: '',
     adv: null,
     advMsg: '',
     advLearn: '',
@@ -2276,13 +2461,18 @@ function kitFor(c) {
 }
 const kitOf = (c) => c.kit || DCCKit.empty();
 const isWorn = (at) => !!own(SLOT_LABEL, at);
+// The doll's layout: a view setting for this page only (spec K3 decision (4)), by crawler; quadruped for an animal
+const kitLayouts = {};
+const kitLayout = (c) => own(kitLayouts, c.id) || (c.identity && c.identity.animal ? 'quadruped' : 'biped');
+// An item fits a slot: its own slot, or either hand for a held item (as DCCKit.equip checks)
+const fitsSlot = (it, slot) => it.slot === slot || (HELD.indexOf(it.slot) >= 0 && HELD.indexOf(slot) >= 0);
 // A refusal code in words, by op (docs/KIT-UI.md: kit-msg, adv-msg, lvl-msg)
 function kitRefusal(op, code, c) {
   if (code === null || code === undefined) return 'Not saved: this crawler changed in another tab.';
   const t = op.type;
   if (code === 'cap') {
     if (t === 'stow' || t === 'hotSpell') return 'Hotlist is full';
-    if (t === 'equip') return 'No room: at most 10 accessories, and one belt (waist)';
+    if (t === 'equip') return 'No room: at most 10 accessories, one belt and one cape';
     if (t === 'itemGive') return "The other crawler's kit is full (100 items)";
     if (t === 'advance') return 'The sheet already holds 100 skills';
     return 'The kit is full (100 items)';
@@ -2309,6 +2499,7 @@ function kitSend(area, op, ok) {
   const c = cur();
   const set = (t, kind) => {
     if (area === 'kit') kui.msg = t;
+    else if (area === 'pos') kui.posMsg = t;
     else if (area === 'adv') kui.advMsg = t;
     else kui.lvlMsg = t ? { kind, t } : null;
   };
@@ -2323,6 +2514,54 @@ function kitSend(area, op, ok) {
   );
 }
 
+// The Carried list's order (spec K3b decision (3)): Name A-Z; Type (kind, then name); Effect (first effect word A-Z,
+// then name, none last); Bonus (biggest first, then name, none last). Ties keep the kit's own order.
+const KIT_SORTS = [
+  ['name', 'Name'],
+  ['type', 'Type'],
+  ['effect', 'Effect'],
+  ['bonus', 'Bonus'],
+  ['weight', 'Weight'],
+];
+const bandRank = (it) => DCCKit.WEIGHTS.findIndex((w) => w.id === (it && it.weight));
+const bandName = (it) => (DCCKit.WEIGHTS.find((w) => w.id === (it && it.weight)) || {}).name || '';
+// Spec K3c decision (4): the reminder for an item this crawler can't lift, '' when it is fine
+function heavyText(c, it) {
+  if (!it || !it.weight || DCCKit.liftOk(c, it)) return '';
+  const need = DCCKit.liftNeed(it);
+  return need === null ? "Can't be lifted by anyone" : 'Too heavy to lift: needs STR ' + need;
+}
+function heavyMsg(c, it) {
+  if (!it || !it.weight || DCCKit.liftOk(c, it)) return '';
+  const need = DCCKit.liftNeed(it);
+  return need === null ? `${it.name}: can't be lifted by anyone` : `${it.name}: too heavy to lift (needs STR ${need})`;
+}
+const weightSelect = (id, tidName, key, cur) =>
+  `<div class="fld"><label for="${id}">Weight</label><select class="inp" id="${id}" data-kv="${key}" ${tid(tidName)}><option value="none"${cur === 'none' ? ' selected' : ''}>Not set</option>${DCCKit.WEIGHTS.map((w) => `<option value="${w.id}"${cur === w.id ? ' selected' : ''}>${esc(w.name)}</option>`).join('')}</select></div>`;
+const byText = (a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' });
+function kitSorted(c) {
+  const by = kui.sort,
+    rows = kitOf(c).items.map((e, i) => ({ e, i, t: DCCKit.traits(e.item) })),
+    name = (a, b) => byText(a.e.item.name, b.e.item.name) || a.i - b.i,
+    cmp = {
+      type: (a, b) => byText(capWord(a.e.item.kind), capWord(b.e.item.kind)),
+      effect: (a, b) =>
+        !a.t.effects.length || !b.t.effects.length
+          ? !a.t.effects.length - !b.t.effects.length
+          : byText(a.t.effects[0], b.t.effects[0]),
+      bonus: (a, b) =>
+        a.t.bonus === null || b.t.bonus === null ? (a.t.bonus === null) - (b.t.bonus === null) : b.t.bonus - a.t.bonus,
+      // Weight (spec K3c decision (5)): heaviest band first, none last
+      weight: (a, b) => bandRank(b.e.item) - bandRank(a.e.item),
+    }[by];
+  return rows.sort((a, b) => (cmp && cmp(a, b)) || name(a, b));
+}
+// An item's effect and bonus as the row's muted line shows them: 'Protection +3', 'STR, Dodge +2', '+1'
+function traitText(t) {
+  const b = t.bonus === null ? '' : t.bonus < 0 ? '−' + -t.bonus : '+' + t.bonus;
+  return [t.effects.join(', '), b].filter(Boolean).join(' ');
+}
+
 function kitHtml(c) {
   kitFor(c);
   const k = kitOf(c),
@@ -2335,28 +2574,36 @@ function kitHtml(c) {
     spells = c.skills.filter((s) => s.kind === 'Spell');
   const money = (f, label) =>
     `<div class="fld"><label for="kit-${f}">${label}</label><div class="stp"><button aria-label="${label} minus 1" data-act="kit-w" data-f="${f}" data-d="-1" ${tid('kit-' + f + '-minus')}${k[f] <= 0 ? ' disabled' : ''}>−</button><input id="kit-${f}" inputmode="numeric" data-kitw="${f}" ${tid('kit-' + f)} value="${k[f]}"><button aria-label="${label} plus 1" data-act="kit-w" data-f="${f}" data-d="1" ${tid('kit-' + f + '-plus')}${k[f] >= L[f] ? ' disabled' : ''}>+</button></div></div>`;
-  const slotRow = (slot, e) =>
-    `<div class="li kslot" ${tid('kit-slot')} data-slot="${slot}"><span class="sm mut">${SLOT_LABEL[slot]}</span><strong>${e ? esc(e.item.name) : '<span class="mut">Empty</span>'}</strong></div>`;
-  const itemRow = (e) => {
+  const lay = kitLayout(c);
+  const itemRow = ({ e, t }) => {
     const it = e.item,
+      where = e.at === 'pack' ? 'Pack' : e.at === 'hot' ? 'Hotlist' : 'Worn: ' + slotLabel(e.at, lay),
       tier = (DCCLibrary.TIERS.find((x) => x.id === it.tier) || { name: it.tier }).name,
-      where = e.at === 'pack' ? 'Pack' : e.at === 'hot' ? 'Hotlist' : 'Worn: ' + (own(SLOT_LABEL, e.at) || e.at),
       meta = [
         tier,
         capWord(it.kind),
         where,
         e.qty > 1 ? '×' + e.qty : '',
         it.uses > 0 && e.left !== undefined ? `${e.left}/${it.uses} uses left` : '',
+        traitText(t),
+        bandName(it),
       ].filter(Boolean),
+      heavy = heavyText(c, it),
       n = esc(it.name),
+      id = esc(e.id),
+      open = kui.menu === e.id,
       dis = (ok) => (ok ? '' : ' disabled'),
       b = (a, label, ok) =>
-        `<button class="btn" data-act="kit-${a}" data-id="${esc(e.id)}" aria-label="${label} ${n}" ${tid('kit-item-' + a)}${dis(ok)}>${label}</button>`;
+        `<button class="btn" data-act="kit-${a}" data-id="${id}" aria-label="${label} ${n}" ${tid('kit-item-' + a)}${dis(ok)}>${label}</button>`;
     const canEquip = it.slot !== 'none' && (HELD.indexOf(it.slot) >= 0 || e.at !== it.slot),
       canUse = it.kind === 'consumable' || it.kind === 'scroll' || it.uses > 0;
-    return `<div class="li kit-it" ${tid('kit-item')} data-id="${esc(e.id)}"><div><strong>${n}</strong><span class="sm mut">${meta.map(esc).join(' · ')}</span>${e.note ? `<span class="sm">${esc(e.note)}</span>` : ''}</div>
-    <div class="kacts">${b('equip', 'Equip', canEquip)}${b('hot', 'Hotlist', e.at !== 'hot' && !full)}${b('pack', 'Pack', e.at !== 'pack')}${b('use', 'Use', canUse)}${b('give', 'Give', others)}${b('drop', 'Drop', true)}</div></div>`;
+    const acts = open
+      ? `<div class="kacts" id="kia-${id}" role="group" aria-label="Actions for ${n}" ${tid('kit-item-acts')}>${b('equip', 'Equip', canEquip)}${b('hot', 'Hotlist', e.at !== 'hot' && !full)}${b('pack', 'Pack', e.at !== 'pack')}${b('use', 'Use', canUse)}${b('give', 'Give', others)}${b('drop', 'Drop', true)}</div>`
+      : '';
+    return `<div class="li kit-it${open ? ' open' : ''}${isWorn(e.at) ? ' worn' : ''}" ${tid('kit-item')} data-id="${id}"><div class="kit-tx"><span class="kit-nm" ${tid('kit-item-name')}>${n}</span><span class="sm mut kit-mt" ${tid('kit-item-meta')}>${meta.map(esc).join(' · ')}</span>${heavy ? `<span class="sm kit-hv" ${tid('kit-item-heavy')}>${esc(heavy)}</span>` : ''}${e.note ? `<span class="sm kit-no">${esc(e.note)}</span>` : ''}</div><button class="btn kit-mn" data-act="kit-menu" data-id="${id}" data-k="${id}" aria-label="Actions for ${n}" aria-expanded="${open}"${open ? ` aria-controls="kia-${id}"` : ''} ${tid('kit-item-menu')}>⋯</button>${acts}</div>`;
   };
+  const sorted = kitSorted(c),
+    sortSel = `<div class="ksort"><label for="ksort">Sort</label><select class="inp" id="ksort" data-kitsort="1" ${tid('kit-sort')}>${KIT_SORTS.map(([v, t]) => `<option value="${v}"${kui.sort === v ? ' selected' : ''}>${t}</option>`).join('')}</select></div>`;
   return `<div class="cols"><div class="col"><div class="panel-h"><h2>Gear · ${esc(sname(c))}</h2><span class="sv">Only worn gear changes numbers</span></div>
   ${kui.msg ? `<div class="msg" role="alert" ${tid('kit-msg')}>${esc(kui.msg)}</div>` : ''}
   <div class="g2">${money('gold', 'Gold')}${money('junk', 'Junk')}</div>
@@ -2372,25 +2619,124 @@ function kitHtml(c) {
           .join('')}</div>`
       : ''
   }</div>
-  <div class="card"><div class="h4"><h3>Gear slots</h3><span class="sm mut" ${tid('kit-acc-count')}>Accessories ${acc.length}/${L.accessories}</span></div>
-  <div class="ls">${DCCKit.SINGLE_SLOTS.map((s) =>
-    slotRow(
-      s,
-      k.items.find((e) => e.at === s),
-    ),
-  ).join('')}${acc.map((e) => slotRow(e.at, e)).join('')}</div></div>
+  ${dollHtml(c, k, lay, acc.length)}
   ${notes.length ? `<div class="card"><div class="h4"><h3>Gear notes</h3></div><ul class="kls">${notes.map((t) => `<li ${tid('kit-note')}>${esc(t)}</li>`).join('')}</ul></div>` : ''}
   </div><div class="col">
-  <div class="h4"><h3>Carried (${k.items.length})</h3></div>
-  ${k.items.length ? `<div class="ls">${k.items.map(itemRow).join('')}</div>` : `<p class="msg gm" ${tid('kit-empty')}>Nothing carried yet</p>`}
+  <div class="h4 kch"><h3>Carried (${k.items.length})</h3>${sortSel}</div>
+  ${k.items.length ? `<div class="ls kls2">${sorted.map(itemRow).join('')}</div>` : `<p class="msg gm" ${tid('kit-empty')}>Nothing carried yet</p>`}
   <div class="card"><div class="h4"><h3>Add an item</h3><span class="sm mut">Bronze tier</span></div>
   <div class="fld"><label for="kan">Item name</label><input class="inp" id="kan" data-kv="add.name" ${tid('kit-add-name')} value="${esc(kui.add.name)}" maxlength="60" autocomplete="off"></div>
   <div class="g2"><div class="fld"><label for="kak">Kind</label><select class="inp" id="kak" data-kv="add.kind" ${tid('kit-add-kind')}>${DCCLibrary.ITEM_KINDS.map((x) => `<option value="${x}"${kui.add.kind === x ? ' selected' : ''}>${capWord(x)}</option>`).join('')}</select></div>
   <div class="fld"><label for="kaq">How many</label><input class="inp" id="kaq" inputmode="numeric" data-kv="add.qty" ${tid('kit-add-qty')} value="${esc(kui.add.qty)}"></div></div>
+  ${weightSelect('kaw', 'kit-add-weight', 'add.weight', kui.add.weight)}
+  <div class="fld"><label for="kas">Worn on</label><select class="inp" id="kas" data-kv="add.slot" ${tid('kit-add-slot')}>${DCCLibrary.SLOTS.map((x) => `<option value="${x}"${kui.add.slot === x ? ' selected' : ''}>${x === 'none' ? 'Not worn' : esc(slotLabel(x, lay))}</option>`).join('')}</select></div>
   <button class="btn pri" data-act="kit-add" ${tid('kit-add-go')}>Add to the pack</button>
   <div class="fld"><label for="kac">Or paste an item share code</label><input class="inp" id="kac" data-kv="code" ${tid('kit-add-code')} value="${esc(kui.code)}" placeholder="DIT1.…" spellcheck="false" autocomplete="off"></div>
   <button class="btn" data-act="kit-code" ${tid('kit-add-code-go')}>Add from the code</button></div>
   </div></div>`;
+}
+// The paper doll (spec K3 and K3b, docs/KIT-UI.md "Equipment slots"): the figure, and one small box per slot, green
+// when worn, red when empty. A filled box names only the worn items; an empty one only the slot's short label.
+const r1 = (v) => Math.round(v * 100) / 100;
+function figureHtml(lay, on) {
+  const f = DOLL_FIG[lay],
+    [sx, sy, srx, sry] = f.shadow,
+    path = (d, c) => `<path class="${c}" d="${d}"/>`;
+  const lines = ['L', 'R']
+    .map((side) =>
+      f[side]
+        .map((slot, i) => {
+          if (!own(on, slot)) return '';
+          const [x0, y0] = f.spot[slot],
+            x = r1(50 + (x0 - 50) * f.sx),
+            y = r1(f.cy + (y0 - f.cy) * f.sy),
+            ax = side === 'L' ? f.box : 100 - f.box,
+            ay = r1(((i + 0.5) / DOLL_ROWS) * DOLL_H),
+            bx = side === 'L' ? ax + 1.6 : ax - 1.6,
+            st = on[slot] === 'on' ? 'on' : 'off';
+          return `<polyline class="kln ${st}" points="${ax},${ay} ${bx},${ay} ${x},${y}"/><circle class="kdot ${st}" cx="${x}" cy="${y}" r="1.25"/>`;
+        })
+        .join(''),
+    )
+    .join('');
+  return `<svg class="kfig" viewBox="0 0 100 ${DOLL_H}" preserveAspectRatio="none" aria-hidden="true" focusable="false" ${tid('kit-figure')}><defs><radialGradient id="kglow" cx="50%" cy="50%" r="50%"><stop offset="0" class="kg0"/><stop offset="1" class="kg1"/></radialGradient></defs><ellipse class="kglow" cx="50" cy="${lay === 'biped' ? 88 : 84}" rx="34" ry="${lay === 'biped' ? 86 : 48}"/><ellipse class="kshad" cx="${sx}" cy="${sy}" rx="${srx}" ry="${sry}"/><g transform="translate(${r1(50 - 50 * f.sx)},${r1(f.cy - f.cy * f.sy)}) scale(${f.sx},${f.sy})">${f.back.map((d) => path(d, 'kfs far')).join('')}${f.body.map((d) => path(d, 'kfs')).join('')}${f.marks.map((d) => path(d, 'kmk')).join('')}${f.eye ? `<circle class="keye" cx="${f.eye[0]}" cy="${f.eye[1]}" r="0.75"/>` : ''}</g>${lines}</svg>`;
+}
+function dollHtml(c, k, lay, accN) {
+  const f = DOLL_FIG[lay],
+    on = {};
+  const cell = (slot) => {
+    const worn = k.items.filter((e) => e.at === slot);
+    if (slot === 'tail' && lay === 'biped' && !worn.length) return '';
+    const label = slotLabel(slot, lay),
+      names = worn.map((e) => e.item.name),
+      filled = names.length > 0,
+      side = f.L.indexOf(slot) >= 0 ? 'L' : 'R',
+      row = f[side].indexOf(slot),
+      say = label + ': ' + (filled ? names.join(', ') : 'empty');
+    on[slot] = filled ? 'on' : 'off';
+    return `<button class="kp ${filled ? 'on' : 'off'} k${side} r${row}" data-act="kit-pos" data-slot="${slot}" data-filled="${filled}" aria-label="${esc(say)}" title="${esc(say)}" ${tid('kit-pos')}>${filled ? `<span class="kpn">${names.map(esc).join(', ')}</span>` : `<span class="kpl">${esc(label)}</span>`}</button>`;
+  };
+  const cells = DOLL[lay].map(cell).join('');
+  const tog = (v, t) =>
+    `<button aria-pressed="${lay === v}" data-act="kit-layout" data-layout="${v}" ${tid('kit-layout')}>${t}</button>`;
+  return `<div class="card kdcard"><div class="h4"><h3>Worn gear</h3><span class="sm mut" ${tid('kit-acc-count')}>Accessories ${accN}/${DCCKit.LIMITS.accessories}</span></div>
+  <div class="u-segfit seg" role="group" aria-label="Body shape">${tog('biped', 'Two legs')}${tog('quadruped', 'Four legs')}</div>
+  <div class="kdoll" data-layout="${lay}" ${tid('kit-doll')}>${figureHtml(lay, on)}${cells}</div>
+  <p class="sm mut">Green: something is worn there. Red: empty. Tap a box to wear or take off.</p></div>`;
+}
+// The carried items (pack or Hotlist) that fit a slot
+function posFits(c, slot) {
+  return kitOf(c).items.filter((e) => (e.at === 'pack' || e.at === 'hot') && fitsSlot(e.item, slot));
+}
+// A doll cell's sheet: what is worn there, the carried items that fit, and a name box to type a new one
+function kitPosHtml(c) {
+  const slot = kui.pos,
+    lay = kitLayout(c),
+    label = slotLabel(slot, lay),
+    worn = kitOf(c).items.filter((e) => e.at === slot),
+    fit = posFits(c, slot),
+    hints = own(SLOT_HINTS, slot) || [];
+  if (fit.length && !fit.some((e) => e.id === kui.posFit)) kui.posFit = fit[0].id;
+  return `<div class="ov" data-act="kit-ov"><div class="sh" role="dialog" aria-modal="true" aria-labelledby="kpsh" ${tid('kit-pos-sheet')}><div class="ah"><h2 id="kpsh">${esc(label)}</h2><button class="btn" data-act="kit-pos-close" aria-label="Close" ${tid('kit-pos-close')}>✕</button></div><div class="pc">
+  ${
+    worn.length
+      ? `<div class="ls">${worn.map((e) => `<div class="li kpi" ${tid('kit-pos-item')} data-id="${esc(e.id)}"><strong>${esc(e.item.name)}</strong><button class="btn" data-act="kit-pos-off" data-id="${esc(e.id)}" aria-label="Take off ${esc(e.item.name)}" ${tid('kit-pos-off')}>Take off</button></div>`).join('')}</div>`
+      : `<p class="sm mut">Nothing worn here.</p>`
+  }
+  <div class="h4"><h3>Wear something carried</h3></div>
+  ${
+    fit.length
+      ? `<div class="fld"><label for="kpf">Carried items that fit</label><select class="inp" id="kpf" data-kv="posFit" ${tid('kit-pos-fit')}>${fit.map((e) => `<option value="${esc(e.id)}"${kui.posFit === e.id ? ' selected' : ''}>${esc(e.item.name)}${e.qty > 1 ? ' ×' + e.qty : ''}</option>`).join('')}</select></div><button class="btn pri" data-act="kit-pos-wear" ${tid('kit-pos-wear')}>Wear</button>`
+      : `<p class="sm mut" ${tid('kit-pos-none')}>Nothing carried fits here</p>`
+  }
+  <div class="h4"><h3>Type a new item</h3><span class="sm mut">Bronze, no bonuses</span></div>
+  <div class="fld"><label for="kpn">Item name</label><input class="inp" id="kpn" list="kpdl" data-kv="posName" ${tid('kit-pos-name')} value="${esc(kui.posName)}" maxlength="60" autocomplete="off"><datalist id="kpdl">${hints.map((n) => `<option value="${esc(n)}"></option>`).join('')}</datalist></div>
+  ${weightSelect('kpw', 'kit-pos-weight', 'posWeight', kui.posWeight)}
+  <button class="btn" data-act="kit-pos-add" ${tid('kit-pos-add')}>Add and wear</button>
+  ${kui.posMsg ? `<div class="msg" role="alert" ${tid('kit-pos-msg')}>${esc(kui.posMsg)}</div>` : ''}
+  </div></div></div>`;
+}
+// Add and wear (spec K3 decision (3)): itemAdd a typed item naming this slot, then equip it here
+function posAdd(c, slot) {
+  if (!slot) return;
+  const name = String(kui.posName || '')
+    .trim()
+    .slice(0, 60);
+  if (!name) {
+    kui.posMsg = 'Type the item name first';
+    return;
+  }
+  const held = HELD.indexOf(slot) >= 0,
+    kind = DCCKit.ACCESSORY_SLOTS.indexOf(slot) >= 0 ? 'accessory' : held ? 'weapon' : 'armour',
+    item = { v: 1, name, kind, tier: 'bronze', slot: held ? 'held1' : slot };
+  if (DCCKit.WEIGHTS.some((w) => w.id === kui.posWeight)) item.weight = kui.posWeight;
+  const warn = heavyMsg(c, item);
+  kitSend('pos', { type: 'itemAdd', cid: c.id, item }, (r) => {
+    kui.posName = '';
+    kui.posWeight = 'none';
+    if (warn) kui.msg = warn;
+    if (r.itemId) kitSend('pos', { type: 'equip', cid: c.id, itemId: r.itemId, slot });
+  });
 }
 // What giving an item away does to the sheet: unequipping it first (a pack or Hotlist item changes nothing)
 function giveEffects(c, itemId) {
@@ -2435,7 +2781,9 @@ function kitPreviewHtml(c) {
       ? `<div class="fld"><label for="ksp">Which hand</label><select class="inp" id="ksp" data-kv="preview.slot" ${tid('kit-slot-pick')}>${HELD.filter(
           (s) => s !== e.at,
         )
-          .map((s) => `<option value="${s}"${p.slot === s ? ' selected' : ''}>${SLOT_LABEL[s]}</option>`)
+          .map(
+            (s) => `<option value="${s}"${p.slot === s ? ' selected' : ''}>${esc(slotLabel(s, kitLayout(c)))}</option>`,
+          )
           .join('')}</select></div>`
       : ''
   }
@@ -2457,7 +2805,13 @@ function kitAct(a, ds) {
   if (!c) return false;
   kitFor(c);
   const e = kitOf(c).items.find((i) => i.id === ds.id);
+  // An action from a row's menu closes the menu (spec K3b decision (2))
+  if (/^kit-(equip|give|hot|pack|use|drop)$/.test(a)) kui.menu = null;
   switch (a) {
+    case 'kit-menu':
+      kui.menu = e && kui.menu !== e.id ? e.id : null;
+      kui.menuFocus = kui.menu ? 'acts' : ds.id;
+      return true;
     case 'kit-w': {
       const f = ds.f,
         was = kitOf(c)[f],
@@ -2507,9 +2861,12 @@ function kitAct(a, ds) {
       if (p.type === 'equip') kitSend('kit', { type: 'equip', cid: c.id, itemId: p.itemId, slot: p.slot });
       else if (p.to) {
         const to = recs.find((r) => r.id === p.to);
-        kitSend('kit', { type: 'itemGive', cid: c.id, itemId: p.itemId, to: p.to }, () =>
-          toast('Given to ' + (to ? sname(to) : 'them')),
-        );
+        const given = kitOf(c).items.find((i) => i.id === p.itemId),
+          warn = to && given ? heavyMsg(to, given.item) : '';
+        kitSend('kit', { type: 'itemGive', cid: c.id, itemId: p.itemId, to: p.to }, () => {
+          toast('Given to ' + (to ? sname(to) : 'them'));
+          if (warn) kui.msg = warn;
+        });
       }
       return true;
     }
@@ -2526,8 +2883,14 @@ function kitAct(a, ds) {
       }
       const qty = clamp(toInt(kui.add.qty, 1), 1, DCCKit.LIMITS.qty);
       const kind = DCCLibrary.ITEM_KINDS.indexOf(kui.add.kind) >= 0 ? kui.add.kind : 'gear';
-      kitSend('kit', { type: 'itemAdd', cid: c.id, item: { v: 1, name, kind, tier: 'bronze' }, qty }, () => {
-        kui.add = { name: '', kind, qty: '1' };
+      const slot = DCCLibrary.SLOTS.indexOf(kui.add.slot) > 0 ? kui.add.slot : 'none';
+      const item = { v: 1, name, kind, tier: 'bronze' };
+      if (slot !== 'none') item.slot = slot;
+      if (DCCKit.WEIGHTS.some((w) => w.id === kui.add.weight)) item.weight = kui.add.weight;
+      const warn = heavyMsg(c, item);
+      kitSend('kit', { type: 'itemAdd', cid: c.id, item, qty }, () => {
+        kui.add = { name: '', kind, slot: 'none', qty: '1', weight: 'none' };
+        if (warn) kui.msg = warn;
       });
       return true;
     }
@@ -2538,11 +2901,40 @@ function kitAct(a, ds) {
         kui.msg = 'Not a valid item code';
         return true;
       }
+      const warn = heavyMsg(c, d.value);
       kitSend('kit', { type: 'itemAdd', cid: c.id, code }, () => {
         kui.code = '';
+        if (warn) kui.msg = warn;
       });
       return true;
     }
+    case 'kit-layout':
+      if (DOLL[ds.layout]) kitLayouts[c.id] = ds.layout;
+      return true;
+    case 'kit-pos':
+      if (own(SLOT_LABEL, ds.slot))
+        Object.assign(kui, { pos: ds.slot, posMsg: '', posName: '', posWeight: 'none', posFit: '', msg: '' });
+      return true;
+    case 'kit-pos-close':
+      kui.pos = null;
+      return true;
+    case 'kit-pos-off':
+      if (e) kitSend('pos', { type: 'stow', cid: c.id, itemId: e.id, to: 'pack' });
+      return true;
+    case 'kit-pos-wear': {
+      const slot = kui.pos,
+        fit = posFits(c, slot),
+        w = fit.find((i) => i.id === kui.posFit) || fit[0];
+      if (w) {
+        kui.pos = null;
+        kui.msg = '';
+        kui.preview = { type: 'equip', itemId: w.id, slot };
+      }
+      return true;
+    }
+    case 'kit-pos-add':
+      posAdd(c, kui.pos);
+      return true;
     case 'adv':
       advGo(c, ds.v === 'floor' ? 'floor' : 'session');
       return true;
@@ -2691,7 +3083,8 @@ function kitInput(el) {
   if (b) {
     const o = a === 'preview' ? kui.preview : own(kui, a);
     if (o && typeof o === 'object') o[b] = v;
-  } else if (a === 'code' || a === 'advLearn') kui[a] = v;
+  } else if (a === 'code' || a === 'advLearn' || a === 'posName' || a === 'posFit' || a === 'posWeight') kui[a] = v;
+  if (a === 'posName') kui.posMsg = '';
   if (a === 'add' || a === 'code') kui.msg = '';
   return a === 'preview' || k === 'lvl.reason' || k === 'lvl.all';
 }
@@ -2704,6 +3097,7 @@ function act(a, el) {
   if (a === 'kit-ov') {
     if (el !== evTarget) return;
     kui.preview = null;
+    kui.pos = null;
     render();
     return;
   }
@@ -2724,6 +3118,8 @@ function act(a, el) {
       ui.tab = ds.v;
       ui.removeAsk = false;
       kui.preview = null;
+      kui.pos = null;
+      kui.menu = null;
       if (ds.v === 'party' && kitPanel()) kitPanel().refresh();
       saveUi();
       window.scrollTo(0, 0);
@@ -3138,8 +3534,14 @@ let evTarget = null;
 document.addEventListener('click', (e) => {
   evTarget = e.target;
   const el = e.target.closest('[data-act]');
-  if (!el || el.disabled) return;
-  act(el.dataset.act, el);
+  // A tap outside the open item menu (and its ⋯ button) closes it (spec K3b decision (2))
+  const shut =
+    kui.menu !== null &&
+    !e.target.closest('[data-testid="kit-item-acts"], [data-act="kit-menu"], #sheet') &&
+    e.target.isConnected;
+  if (shut) kui.menu = null;
+  if (el && !el.disabled) act(el.dataset.act, el);
+  if (shut) render();
 });
 // V2-AC4: remember an open crawler-code fold (memory only) so re-renders keep it
 document.addEventListener(
@@ -3218,6 +3620,10 @@ document.addEventListener('change', (e) => {
   if (ds.kitw) {
     kitWealthTo(ds.kitw, el.value);
     render();
+  } else if (ds.kitsort) {
+    kui.sort = KIT_SORTS.some(([v]) => v === el.value) ? el.value : 'name';
+    kui.menu = null;
+    render();
   } else if (ds.edit) {
     editField(ds.edit, el.value);
     render();
@@ -3250,6 +3656,14 @@ document.addEventListener('change', (e) => {
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && sheet) {
     sheet = null;
+    render();
+  } else if (e.key === 'Escape' && (kui.preview || kui.pos) && ui.tab === 'kit') {
+    kui.preview = null;
+    kui.pos = null;
+    render();
+  } else if (e.key === 'Escape' && kui.menu && ui.tab === 'kit') {
+    kui.menuFocus = kui.menu;
+    kui.menu = null;
     render();
   }
 });
@@ -3793,6 +4207,9 @@ const FREE_ACTS = new Set([
   'show-toggle',
   'kit-cancel',
   'kit-ov',
+  'kit-layout',
+  'kit-pos',
+  'kit-pos-close',
 ]);
 const PARTY_VIEW_OPS = new Set([
   'claim',
@@ -3802,6 +4219,7 @@ const PARTY_VIEW_OPS = new Set([
   'dup-replace',
   'dup-keep',
   'cw-confirm',
+  'kit-menu',
 ]);
 function lockControls() {
   if (!pm || pm.final) return;
@@ -3814,7 +4232,7 @@ function lockControls() {
     )
     .forEach((el) => {
       const a = el.dataset.act || '';
-      if (FREE_ACTS.has(a) || el.readOnly || (el.dataset.live || '').indexOf('rs.') === 0) return;
+      if (FREE_ACTS.has(a) || el.dataset.kitsort || el.readOnly || (el.dataset.live || '').indexOf('rs.') === 0) return;
       if (ui.tab === 'party' && !el.closest('#sheet')) {
         if (!live && PARTY_VIEW_OPS.has(a)) el.disabled = true;
         return;
@@ -4076,6 +4494,10 @@ window.__dccTracker = {
     const r = recs.find((x) => x.id === (id || ui.cur));
     return r ? clone(r.kit || DCCKit.empty()) : null;
   },
+  // docs/KIT-UI.md "Equipment slots": the doll's layout shown for the current crawler
+  kitLayout: () => (cur() ? kitLayout(cur()) : null),
+  // docs/KIT-UI.md (K3b): the item ids of the kit-item rows, in the order shown
+  kitOrder: () => (cur() ? kitSorted(cur()).map((x) => x.e.id) : []),
   setLibrary: (lib) => {
     panelLib = lib || null;
     return kitPanel() ? kitPanel().setLibrary(panelLib) : undefined;
