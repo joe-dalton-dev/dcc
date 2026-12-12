@@ -610,6 +610,16 @@ test('L1-AC2 validateItem accepts the minimal record (name, kind, tier) for ever
     'feet',
     'ring',
     'other',
+    'arms',
+    'back',
+    'eyes',
+    'ears',
+    'cape',
+    'wrist',
+    'nipple',
+    'piercing',
+    'knees',
+    'tail',
   ])
     accepts(vItem(gearItem({ slot })), slot);
 });
@@ -623,7 +633,7 @@ test('L1-AC2 validateItem refuses missing required fields', () => {
 test('L1-AC2 validateItem refuses enum, range, length and type violations', () => {
   refuses(vItem(gearItem({ kind: 'robot' })), 'kind', 'enum');
   refuses(vItem(gearItem({ tier: 'iron' })), 'tier', 'enum');
-  refuses(vItem(gearItem({ slot: 'tail' })), 'slot', 'enum');
+  refuses(vItem(gearItem({ slot: 'shoulder' })), 'slot', 'enum');
   refuses(vItem(gearItem({ dr: 21 })), 'dr', 'range');
   refuses(vItem(gearItem({ dr: -1 })), 'dr', 'range');
   refuses(vItem(gearItem({ dr: '1' })), 'dr', 'type');

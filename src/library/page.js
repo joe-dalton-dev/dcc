@@ -241,6 +241,16 @@
     feet: 'Feet',
     ring: 'Ring',
     other: 'Other',
+    arms: 'Arms',
+    back: 'Back',
+    eyes: 'Eyes',
+    ears: 'Ears',
+    cape: 'Cape',
+    wrist: 'Wrists',
+    nipple: 'Nipple rings',
+    piercing: 'Piercings',
+    knees: 'Knees',
+    tail: 'Tail',
   };
   const SHAPE_NAMES = { single: 'Single target', cone: 'Cone', line: 'Line', burst: 'Burst', aura: 'Aura' };
   const WHEN_NAMES = { equipped: 'When equipped', carried: 'When carried', used: 'When used' };

@@ -52,6 +52,8 @@ const SHAPES = {
   equip: [
     { itemId: 'k1', slot: 'head' },
     { itemId: 'k1', slot: 'held2' },
+    { itemId: 'k1', slot: 'eyes' },
+    { itemId: 'k1', slot: 'back' },
   ],
   stow: [
     { itemId: 'k1', to: 'pack' },

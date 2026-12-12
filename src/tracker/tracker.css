@@ -1447,21 +1447,80 @@ hr.sp {
 .tb button i.ico-kit::before {
   content: '◈';
 }
+/* Spec K3b decision (2): Carried is a compact list. One row per item: the name, a short muted line, and a ⋯ button
+   at the end that opens the row's actions below it (one menu open at a time). */
+.kch {
+  align-items: center;
+}
+.ksort {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.ksort label {
+  font:
+    400 12px/1 Bungee,
+    Impact,
+    sans-serif;
+  letter-spacing: 0.04em;
+  color: var(--mut);
+}
+.ksort select {
+  width: auto;
+  min-width: 128px;
+  padding: 8px 10px;
+}
 .kit-it {
-  grid-template-columns: minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) 44px;
+  gap: 4px 8px;
+  min-height: 52px;
+  padding: 4px 4px 4px 12px;
 }
-.kit-it > div:first-child {
+.kit-it.worn {
+  border-left: 6px solid var(--grn);
+  padding-left: 8px;
+}
+.kit-it.open {
+  border-color: light-dark(var(--gink), var(--gold));
+}
+.kit-tx {
   display: grid;
-  gap: 2px;
+  gap: 1px;
+  padding: 4px 0;
 }
-.kit-it strong,
-.kslot strong {
+.kit-nm {
+  font-weight: 700;
+  font-size: 16px;
+  line-height: 1.2;
   overflow-wrap: anywhere;
 }
+.kit-mt,
+.kit-no {
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+.kit-mn {
+  width: 44px;
+  padding: 0;
+  font-size: 22px;
+  line-height: 1;
+  font-weight: 700;
+  border-color: transparent;
+  background: transparent;
+}
+.kit-mn[aria-expanded='true'] {
+  background: var(--gold);
+  border-color: var(--gink);
+  color: var(--gink);
+}
 .kacts {
+  grid-column: 1 / -1;
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 6px;
+  margin: 2px 4px 4px -4px;
+  padding-top: 8px;
+  border-top: 2px dashed var(--line);
 }
 @media (min-width: 560px) {
   .kacts {
@@ -1472,9 +1531,205 @@ hr.sp {
   padding: 6px 4px;
   font-size: 14px;
 }
-.kslot {
-  grid-template-columns: 70px minmax(0, 1fr);
+/* Spec K3b decision (1): the paper doll is a drawn figure (an inline SVG, gold line on a soft spotlight) with small
+   slot boxes in a left and a right column of 11 rows, and a thin leader line from each box to its body spot. The SVG
+   is stretched to the doll's box (100 x 170 units), and these rules put box row i at (i + 0.5) / 11 of the height,
+   31% wide (27% for four legs): the same numbers as DOLL_FIG in tracker.js, so lines and boxes meet. Green border
+   and fill when something is worn there, red dashed when empty; the box says it in words too. */
+.kdcard {
+  --kgold: light-dark(#946a00, var(--gold));
+}
+.kdoll {
+  position: relative;
+  width: 100%;
+  max-width: 500px;
+  margin: 4px auto 0;
+  aspect-ratio: 100 / 170;
+}
+@media (max-width: 379px) {
+  .kdoll {
+    aspect-ratio: 100 / 195;
+  }
+}
+.kfig {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+.kfig .kg0 {
+  stop-color: var(--gold);
+  stop-opacity: 0.2;
+}
+.kfig .kg1 {
+  stop-color: var(--gold);
+  stop-opacity: 0;
+}
+.kfig .kglow {
+  fill: url(#kglow);
+}
+.kfig .kshad {
+  fill: var(--ink);
+  opacity: 0.14;
+}
+.kfig .kfs {
+  fill: color-mix(in srgb, var(--gold) 14%, var(--pan));
+  stroke: var(--kgold);
+  stroke-width: 2.25px;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+.kfig .kfs.far {
+  fill: color-mix(in srgb, var(--gold) 10%, var(--pan));
+  stroke-opacity: 0.55;
+}
+.kfig .kmk {
+  fill: none;
+  stroke: var(--kgold);
+  stroke-width: 1.5px;
+  stroke-linecap: round;
+  stroke-opacity: 0.7;
+  vector-effect: non-scaling-stroke;
+}
+.kfig .keye {
+  fill: var(--kgold);
+}
+.kfig .kln {
+  fill: none;
+  stroke: var(--kgold);
+  stroke-width: 1.25px;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+.kfig .kln.off {
+  stroke-opacity: 0.45;
+  stroke-dasharray: 3 3;
+}
+.kfig .kdot {
+  stroke-width: 1.5px;
+  vector-effect: non-scaling-stroke;
+}
+.kfig .kdot.on {
+  fill: var(--grn);
+  stroke: var(--pan);
+}
+.kfig .kdot.off {
+  fill: var(--pan);
+  stroke: var(--hred);
+}
+.kp {
+  position: absolute;
+  z-index: 1;
+  width: 31%;
+  height: 44px;
+  transform: translateY(-50%);
+  display: flex;
+  align-items: center;
+  padding: 0 7px;
+  border-radius: 9px;
+  border: 2px solid;
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+}
+.kdoll[data-layout='quadruped'] .kp {
+  width: 27%;
+}
+.kp.kL {
+  left: 0;
+  justify-content: flex-end;
+  text-align: right;
+}
+.kp.kR {
+  right: 0;
+  justify-content: flex-start;
+  text-align: left;
+}
+.kp.r0 {
+  top: 4.5455%;
+}
+.kp.r1 {
+  top: 13.6364%;
+}
+.kp.r2 {
+  top: 22.7273%;
+}
+.kp.r3 {
+  top: 31.8182%;
+}
+.kp.r4 {
+  top: 40.9091%;
+}
+.kp.r5 {
+  top: 50%;
+}
+.kp.r6 {
+  top: 59.0909%;
+}
+.kp.r7 {
+  top: 68.1818%;
+}
+.kp.r8 {
+  top: 77.2727%;
+}
+.kp.r9 {
+  top: 86.3636%;
+}
+.kp.r10 {
+  top: 95.4545%;
+}
+.kp.on {
+  border-color: var(--grn);
+  background: var(--ok);
+}
+.kp.off {
+  border-color: var(--hred);
+  border-style: dashed;
+  background: var(--bad);
+}
+@media (hover: hover) {
+  .kp:hover {
+    box-shadow: 0 0 0 2px var(--kgold);
+  }
+}
+.kpn,
+.kpl {
+  display: block;
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.kpn {
+  font-weight: 700;
+  font-size: 13.5px;
+  line-height: 1.2;
+}
+.kpl {
+  font:
+    400 10.5px/1.2 Bungee,
+    Impact,
+    sans-serif;
+  letter-spacing: 0.02em;
+  color: var(--mut);
+}
+@media (min-width: 560px) {
+  .kpn {
+    font-size: 15px;
+  }
+  .kpl {
+    font-size: 11.5px;
+  }
+}
+.kpi {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
   min-height: 44px;
+}
+.kpi strong {
+  overflow-wrap: anywhere;
 }
 .kls {
   margin: 0;
