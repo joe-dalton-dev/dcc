@@ -1435,6 +1435,7 @@ def t_party(pw, server):
     btn.first.click()
     wait_until(pB, lambda: T(pB, 'claim').count() == 0, 10000)
     party_synced(pA, pB)
+    tab(pB, 'roll')  # W2-E AC4: the strip shows off the Fight tab
     dana = rec_named(pA, 'Dana')
     check('M3-AC1 the GM in party mode has the Combat button', shown(T(pA, 'combat-open')))
     check('M3-AC5 the player has no Combat button and no board', T(pB, 'combat-open').count() == 0 or not shown(T(pB, 'combat-open')))
@@ -2051,6 +2052,7 @@ def t_q_party(pw, server):
             btn.first.click()
             wait_until(pB, lambda: T(pB, 'claim').count() == 0, 10000)
         party_synced(pA, pB)
+        tab(pB, 'roll')  # W2-E AC4: the strip shows off the Fight tab
         if not check('Q2-AC2 party: the GM starts a fight with described monsters', q_start(pA),
                      [ntxt(T(pA, 'combat-error')), ntxt(board(pA))[:300]]):
             return

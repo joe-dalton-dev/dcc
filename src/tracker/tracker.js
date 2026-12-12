@@ -442,6 +442,7 @@ const REFUSED = {
   dying: "A Dying crawler can't do that.",
   cap: 'That is over the limit.',
   forbidden: "That isn't allowed here.",
+  undo_late: 'Too late to undo: the fight or a target changed since.',
 };
 // `then(out)` runs once the op has applied (at once in this-device mode; after the server's answer in party mode),
 // `fail(err)` when it was refused. In this-device mode doOp returns the outcome (null when refused); in party mode
@@ -1149,7 +1150,7 @@ function useText(u) {
     const d = FX.find(u.debuff);
     t = String(d ? d.name : u.debuff || 'debuff').toLowerCase() + (u.rounds ? ' ' + u.rounds + ' rd' : '');
   } else return '';
-  return t + (u.area ? ' · area' : '');
+  return t + (u.area ? ' · area' : '') + (u.rank ? ' · rank ' + u.rank : '');
 }
 // The same effect as a sentence, for the item sheet: "Heals 2d4.", "Deals 1d4 piercing to every target picked."
 function useSentence(u) {
@@ -1163,7 +1164,9 @@ function useSentence(u) {
   return `Puts ${d ? d.name : u.debuff} on${u.area ? ' every target picked' : ' the target'}${r}.`;
 }
 const USE_TARGETS_DEFAULT = (e) => (e === 'heal' || e === 'mana' ? 'allies' : 'enemies');
-const useTargets = (u) => (u && u.targets) || USE_TARGETS_DEFAULT(u && u.effect);
+// W2-D AC3: an area damage item hits friend or foe, whatever its target group says
+const useTargets = (u) =>
+  u && u.effect === 'damage' && u.area ? 'any' : (u && u.targets) || USE_TARGETS_DEFAULT(u && u.effect);
 // A drink (decision (5)): a consumable that heals or restores mana; drinking more than one every other round brings
 // the rules' sickness, which is a reminder only, never a block. (The item word itself is on the content denylist.)
 const isDrink = (it) => it.kind === 'consumable' && !!it.use && (it.use.effect === 'heal' || it.use.effect === 'mana');
@@ -1262,7 +1265,9 @@ function targetRules(c, sel) {
     const g = useTargets(sel.use);
     return {
       mob: (l) => (g === 'enemies' || g === 'any') && liveMob(l),
-      crawler: (id) => g === 'any' || g === 'allies' || (g === 'self' && id === c.id),
+      crawler: (id) =>
+        (sel.use.effect !== 'damage' || !!sel.use.area) &&
+        (g === 'any' || g === 'allies' || (g === 'self' && id === c.id)),
       multi: !!sel.use.area,
     };
   }
@@ -1356,10 +1361,11 @@ const ACT_REFUSED = {
   not_hot: 'Put it on the Hotlist first.',
   cap: 'That is over the limit.',
   no_junk: 'No junk left.',
+  undo_late: 'Too late to undo: the fight or a target changed since.',
 };
-function fightResult(text, ok) {
+function fightResult(text, ok, canUndo) {
   clearTimeout(fui.resultT);
-  fui.result = { text, ok };
+  fui.result = { text, ok, undo: !!canUndo };
   fui.resultT = setTimeout(() => {
     fui.result = null;
     if (ui.tab === 'status') render();
@@ -1376,7 +1382,7 @@ function sendAct(c, op, label) {
       fui.picks = [];
       fui.item = null;
       fui.itemPicks = [];
-      fightResult(actText(out && out.result, label + ': done'), true);
+      fightResult(actText(out && out.result, label + ': done'), true, true);
     },
     (code) => {
       fui.busy = false;
@@ -1439,7 +1445,7 @@ function fightAct(a, ds) {
       fui.itemPicks =
         valid.length === 1
           ? valid.slice()
-          : e.item.use && useTargets(e.item.use) !== 'enemies'
+          : e.item.use && e.item.use.effect !== 'damage' && useTargets(e.item.use) !== 'enemies'
             ? [{ kind: 'crawler', id: c.id }]
             : [];
       return true;
@@ -1486,6 +1492,12 @@ function fightAct(a, ds) {
       if (e) fightKit(c, { type: 'stow', cid: c.id, itemId: e.id, to: 'hot' }, e.item.name + ' on the Hotlist');
       return true;
     }
+    case 'fight-undo':
+      // GM 12 Dec 2026: a player may undo their own last attack, cast or item use
+      clearTimeout(fui.resultT);
+      fui.result = null;
+      undo();
+      return true;
     case 'fight-junk-pull':
       fui.junkAsk = !fui.junkAsk;
       return true;
@@ -1657,7 +1669,7 @@ function fightMoreHtml(c, d) {
   const roundBody = `<div class="h4"><h3>Actions this round</h3><button class="tg" aria-pressed="${!!st.inCombat}" data-act="combat" ${tid('combat-toggle')}>In combat</button></div>
   <div class="g2"><button class="btn" data-act="new-round" ${tid('new-round')}>New round</button><button class="btn col" data-act="extra" ${tid('extra-action')} ${st.aiFavor < 1 || st.extraBought || cantAct(c) ? 'disabled' : ''}>+1 action<small>costs 1 AI Favor, no attack</small></button></div>
   <div class="qb"><button class="btn" data-act="open-rest" ${tid('open-rest')}>Rest</button><button class="btn col" data-act="undo" ${tid('undo')} ${last ? '' : 'disabled'}>Undo<small ${tid('undo-label')}>${last ? esc(last.label) : 'nothing yet'}</small></button></div>
-  <p class="sm mut">Undo doesn't reverse an attack, a cast or an item used on targets: the GM fixes those.</p>`;
+  <p class="sm mut">Undo takes back your last change, an attack, cast or item use included, while nothing it touched has changed since.</p>`;
   return `<section class="card ft-card ft-more" aria-label="Debuffs, reminders, AI Favor and standing">
   ${row('fx', 'Debuffs', fxN ? esc((st.effects || []).map(fxName).join(', ')) : '<span class="ft-tag none">none</span>', 'fight-debuffs')}${panel('fx', effectsHtml(c))}
   ${row('rem', 'Reminders', remN ? String(remN) : '<span class="ft-tag none">none</span>')}${panel('rem', remindersHtml(c))}
@@ -1701,7 +1713,9 @@ function fightInventoryHtml(c) {
 }
 function fightBarHtml(c) {
   if (fui.result && !fui.sel)
-    return `<div class="ft-bar res${fui.result.ok ? '' : ' bad'}" role="status" ${tid('fight-result')}>${esc(fui.result.text)}</div>`;
+    return fui.result.undo
+      ? `<div class="ft-bar res ft-hasundo"><p class="ft-rt" role="status" ${tid('fight-result')}>${esc(fui.result.text)}</p><button class="btn ft-undo" data-act="fight-undo" ${tid('fight-undo')}>Undo</button></div>`
+      : `<div class="ft-bar res${fui.result.ok ? '' : ' bad'}" role="status" ${tid('fight-result')}>${esc(fui.result.text)}</div>`;
   if (!fui.sel) return '';
   const t = confirmText(c, fui.sel, fui.picks);
   return `<div class="ft-bar" role="group" aria-label="Confirm" ${tid('fight-bar')}>${fui.result ? `<p class="ft-res${fui.result.ok ? '' : ' bad'}" role="status" ${tid('fight-result')}>${esc(fui.result.text)}</p>` : ''}<button class="btn" data-act="fight-cancel" ${tid('fight-cancel')}>Cancel</button><button class="btn gold ft-go" data-act="fight-confirm" ${tid('fight-confirm')}${fui.picks.length && !fui.busy ? '' : ' disabled'}><span>${esc(t.label)}</span><small>${esc(t.sub)}</small></button></div>`;
@@ -3161,7 +3175,16 @@ const SLOT_HINTS = {
 };
 const HELD = ['held1', 'held2'];
 // Spec W2-A AC2: the Add an item form's "When used" fields (kui.add.u*)
-const USE_BLANK = () => ({ uEffect: '', uDice: '', uType: '', uTargets: '', uArea: false, uDebuff: '', uRounds: '' });
+const USE_BLANK = () => ({
+  uEffect: '',
+  uDice: '',
+  uType: '',
+  uTargets: '',
+  uArea: false,
+  uDebuff: '',
+  uRounds: '',
+  uRank: '',
+});
 const capWord = (t) => (t ? t.charAt(0).toUpperCase() + t.slice(1) : '');
 const kui = {
   cid: null,
@@ -3330,6 +3353,8 @@ function addUseHtml() {
     h += `<div class="fld"><label for="kud">Dice</label><input class="inp" id="kud" data-kv="add.uDice" ${tid('kit-add-use-dice')} value="${esc(a.uDice)}" maxlength="12" placeholder="${e === 'damage' ? '1d6+2' : '2d4'}" autocomplete="off"></div>`;
   if (e === 'damage')
     h += `<div class="fld"><label for="kuy">Damage type</label><input class="inp" id="kuy" data-kv="add.uType" ${tid('kit-add-use-type')} value="${esc(a.uType)}" maxlength="40" placeholder="Piercing" autocomplete="off"></div>`;
+  if (e === 'damage' && a.kind === 'scroll')
+    h += `<div class="fld"><label for="kuk">Scroll rank (blank: 1)</label><input class="inp" id="kuk" inputmode="numeric" data-kv="add.uRank" ${tid('kit-add-use-rank')} value="${esc(a.uRank)}" placeholder="1"></div>`;
   if (e === 'debuff')
     h += `<div class="fld"><label for="kub">Debuff</label><select class="inp" id="kub" data-kv="add.uDebuff" ${tid('kit-add-use-debuff')}>${opt(
       FX.CATALOGUE.map((d) => [d.id, d.name]),
@@ -3361,6 +3386,8 @@ function addUse(a) {
       .trim()
       .slice(0, 40);
     if (t) u.damageType = t;
+    // W2-D AC2: a damage scroll's cast rank, 1..15 (blank: rank 1, left out)
+    if (a.kind === 'scroll' && String(a.uRank).trim() !== '') u.rank = clamp(toInt(a.uRank, 1), 1, 15);
   }
   if (e === 'damage' || e === 'debuff') u.area = !!a.uArea;
   if (e === 'debuff') {
@@ -5291,6 +5318,9 @@ function combatSync() {
     combat.strip = null;
   }
   if (wantStrip && !combat.strip) combat.strip = DCCMobStrip.mount($('mobstrip'), combatCtx('player'));
+  // GM 12 Dec 2026: the Fight tab has its own Enemies list, so a claimed player doesn't see the strip there too
+  const ms = $('mobstrip');
+  if (ms) ms.hidden = claimedPlayer() && ui.tab === 'status';
 }
 
 // ---------------------------------------------------------------- panels (spec P3-AC3, P5-AC3)

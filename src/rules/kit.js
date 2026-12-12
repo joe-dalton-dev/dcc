@@ -823,10 +823,8 @@ var DCCKit = (function () {
       scroll = it.kind === 'scroll',
       whole = scroll || it.kind === 'consumable';
     check(whole || it.uses > 0);
-    if (r.state.inCombat) {
-      check(r.state.actions > 0);
-      r.state.actions--;
-    }
+    // W2-D AC4: one action In combat, refused no_actions at 0 like every other combat cost
+    spendAction(r);
     if (whole) e.qty--;
     else if (--e.left === 0) {
       e.left = it.uses;

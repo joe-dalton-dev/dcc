@@ -61,6 +61,7 @@ const OP_ID = /^[A-Za-z0-9_-]{8,40}$/;
 const FAIL_ROWS = 2000;
 const REJECTED = new Set([
   'stale',
+  'undo_late',
   'forbidden',
   'invalid',
   'too_big',
@@ -210,10 +211,12 @@ function fitFight(fight) {
 // of keys), so the tag can't be mistaken for one.
 const STEP_TAG = 'undo-step/2';
 function stepRow(step) {
-  if (!step.pair && !step.dice) return step.rec;
+  if (!step.pair && !step.dice && !step.act) return step.rec;
   const row = { k: STEP_TAG, rec: step.rec };
   if (step.pair) row.pair = step.pair;
   if (step.dice) row.dice = true;
+  // W2-E: an act's step keeps the fight log entry it added and the other crawlers' records before it
+  if (step.act) row.act = step.act;
   return row;
 }
 // Tolerant of rows written before the tag: an untagged { rec, pair } (the old two-sided gift step) loads as a plain
@@ -224,6 +227,7 @@ function stepOf(saved, label, by) {
     step.rec = saved.rec;
     if (saved.pair) step.pair = saved.pair;
     if (saved.dice === true) step.dice = true;
+    if (saved.act && typeof saved.act === 'object' && Array.isArray(saved.act.others)) step.act = saved.act;
   } else if (Object.keys(saved).sort().join() === 'pair,rec') step.rec = saved.rec;
   return step;
 }
@@ -1314,6 +1318,7 @@ export class Party {
     this.seqs = new Map();
     this.partial = new Set();
     const fightOp = FIGHT_OPS.has(op.type);
+    let undoAct = false;
     // floorSet (spec H8) changes every crawler, so it loads every crawler's log and undo
     const every = op.type === 'floorSet' ? crawlers.map((c) => c.rec.id) : [];
     // act (spec W2-B) may heal, restore or debuff the crawlers it targets, and reads the fight for its mob targets
@@ -1341,6 +1346,11 @@ export class Party {
         });
       const top = undo[cid][undo[cid].length - 1];
       if (op.type === 'undo' && top && top.pair) cids.push(top.pair.cid);
+      // W2-E: undoing an act also puts back the fight and the other crawlers it changed
+      if (op.type === 'undo' && top && top.act && k === 0) {
+        undoAct = true;
+        top.act.others.forEach((o) => cids.push(o.cid));
+      }
     }
     if (fightOp) {
       for (const c of crawlers) {
@@ -1355,7 +1365,7 @@ export class Party {
         }
       }
     }
-    const fight = fightOp || op.type === 'act' ? this.fight() : undefined;
+    const fight = fightOp || op.type === 'act' || undoAct ? this.fight() : undefined;
     return { version: meta.version, name: meta.name, crawlers, logs, undo, fight };
   }
 

@@ -334,6 +334,7 @@
     area: false,
     debuff: '',
     rounds: undefined,
+    rank: undefined,
   });
   const USE_EFFECTS = [
     ['', 'None'],
@@ -351,7 +352,7 @@
   const useTargetsDefault = (effect) => (effect === 'heal' || effect === 'mana' ? 'allies' : 'enemies');
   const useDebuffs = () => (typeof DCCEffects === 'object' && DCCEffects ? DCCEffects.CATALOGUE : []);
   /** The record's `use` from the form, or undefined for None. */
-  function useRecord(u) {
+  function useRecord(u, kind) {
     if (!u || !u.effect) return undefined;
     const e = u.effect,
       out = { effect: e, targets: u.targets || useTargetsDefault(e) };
@@ -362,6 +363,8 @@
       out.debuff = u.debuff || (useDebuffs()[0] || {}).id || '';
       if (u.rounds !== undefined) out.rounds = u.rounds;
     }
+    // W2-D AC2: a damage scroll's cast rank (left out when blank: rank 1)
+    if (e === 'damage' && kind === 'scroll' && u.rank !== undefined) out.rank = u.rank;
     return out;
   }
   /** The one-line summary of an item's `use` (spec W2-A AC2): "heal 2d4", "1d4 piercing · area", "blind 1 rd". */
@@ -375,7 +378,7 @@
       const d = useDebuffs().find((x) => x.id === u.debuff);
       t = (d ? d.name : u.debuff || 'debuff').toLowerCase() + (u.rounds ? ' ' + u.rounds + ' rd' : '');
     } else return '';
-    return t + (u.area ? ' · area' : '');
+    return t + (u.area ? ' · area' : '') + (u.rank ? ' · rank ' + u.rank : '');
   }
 
   /** An editor: the record being edited (draft), its id and version once saved, and the form's own state. */
@@ -438,7 +441,7 @@
       }),
     });
     if (d.kind === 'weapon') r.weapon = ed.weapon;
-    const use = useRecord(ed.use);
+    const use = useRecord(ed.use, d.kind);
     if (use) r.use = use;
     return r;
   }
@@ -1970,6 +1973,12 @@
                 u.debuff || (deb[0] || {}).id || '',
                 (v) => (u.debuff = v),
               ),
+            )
+          : null,
+        e === 'damage' && ed.draft && ed.draft.kind === 'scroll'
+          ? fld(
+              'Scroll rank (blank: 1)',
+              numIn('item-use-rank', u.rank, (v) => (u.rank = v), { min: 1, max: 15, blank: 'zero' }),
             )
           : null,
         e === 'debuff'

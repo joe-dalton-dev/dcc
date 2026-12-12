@@ -139,6 +139,8 @@ const ACCESSORY = [
 ];
 const REJECTED = [
   'stale',
+  // W2-B and W2-D AC4: no action left In combat
+  'no_actions',
   'forbidden',
   'invalid',
   'too_big',
@@ -1186,7 +1188,8 @@ test('K1-AC3 itemUse: anything else is invalid; an unknown item not_found', () =
   refuse(st, cop(st, 'itemUse', DANA, { itemId: 'knone' }), 'not_found');
 });
 
-test('K1-AC3 itemUse in combat spends an action; with no actions left it is invalid', () => {
+// Lead: W2-D AC4 (GM 12 Dec 2026) makes itemUse's refusal at 0 actions `no_actions`, like every other combat cost
+test('K1-AC3 W2-D AC4 itemUse in combat spends an action; with no actions left it is refused no_actions', () => {
   const e = ent(LOZENGE, { qty: 3 });
   const st = partyWith([e], {}, (r) => {
     r.state.inCombat = true;
@@ -1194,7 +1197,7 @@ test('K1-AC3 itemUse in combat spends an action; with no actions left it is inva
   });
   const out = step(st, 'itemUse', DANA, { itemId: e.id });
   assert.equal(rec(out.state, DANA).state.actions, 0);
-  refuse(out.state, cop(out.state, 'itemUse', DANA, { itemId: e.id }), 'invalid');
+  refuse(out.state, cop(out.state, 'itemUse', DANA, { itemId: e.id }), 'no_actions');
   const calm = partyWith([e], {}, (r) => {
     r.state.inCombat = false;
     r.state.actions = 0;
