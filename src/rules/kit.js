@@ -556,6 +556,31 @@ var DCCKit = (function () {
       return b.id === id;
     })[0].name;
   }
+  // K3b decision (3): an item's effect words and bonus, for sorting the Carried list and its muted line. From each
+  // benefit (its stat, skill or text; a dr benefit is Protection) with its whole x, the item's dr (Protection, bonus
+  // dr) and its name: a +N or -N there is a bonus, the words after " of " an effect ("+3 Cloak of Protection").
+  // Effect words are kept once each (any case), in that order; the bonus is the biggest whole one found, else null.
+  function traits(item) {
+    var it = item || {},
+      name = String(it.name || ''),
+      out = { effects: [], bonus: null };
+    function add(word, x) {
+      var w = String(word || '').trim();
+      if (w && out.effects.map(low).indexOf(low(w)) < 0) out.effects.push(w);
+      if (Number.isInteger(x) && x !== 0 && (out.bonus === null || x > out.bonus)) out.bonus = x;
+    }
+    (Array.isArray(it.benefits) ? it.benefits : []).forEach(function (b) {
+      if (b.kind === 'dr') add('Protection', Number.isInteger(b.x) && b.x !== 0 ? b.x : 1);
+      else add(b.stat || b.skill || b.text, b.x);
+    });
+    if (it.dr > 0) add('Protection', it.dr);
+    var n = /(?:^|\s)([+\-\u2212]\d+)(?=\s|$)/.exec(name),
+      of = / of (.+)$/i.exec(name);
+    if (n) add('', Number(n[1].replace('\u2212', '-')));
+    if (of) add(of[1].replace(/\s+[+\-\u2212]\d+$/, ''));
+    return out;
+  }
+
   /** Gear notes: each equipped item's benefits that change no number and its weapon reminders, and every item's
       carried benefits, each prefixed by the item name. */
   function notes(rec) {
@@ -953,6 +978,7 @@ var DCCKit = (function () {
     effects: effects,
     notes: notes,
     hotlist: hotlist,
+    traits: traits,
     apply: apply,
     takeBack: takeBack,
     MAX_RECORD: MAX_RECORD,

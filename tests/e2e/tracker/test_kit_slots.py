@@ -272,8 +272,8 @@ def t_filled_empty(page):
     fresh(page, [1])
     gear(page, 'Rex')
     cell = pos(page, 'eyes')
-    check('K3-AC3 K3 decision 5: an empty cell reads Empty, data-filled=false, class off',
-          'Empty' in txt(cell) and cell.first.get_attribute('data-filled') == 'false'
+    check('K3-AC3 K3 decision 5: an empty cell shows only its short label (K3b), data-filled=false, class off',
+          txt(cell).strip() == 'Eyes' and cell.first.get_attribute('data-filled') == 'false'
           and 'off' in (cell.first.get_attribute('class') or '').split() and 'on' not in (cell.first.get_attribute('class') or '').split(),
           (txt(cell), cell.first.get_attribute('data-filled'), cell.first.get_attribute('class')))
     check('K3-AC3 an empty cell is a button whose aria-label is "<label>: empty"',
@@ -309,7 +309,7 @@ def t_filled_empty(page):
     close_sheet(page)
     e = entry(kit(page), 'Sunglasses')
     check('K3-AC4 Take off moves it to the pack (stow), the cell is empty again',
-          e is not None and e['at'] == 'pack' and pos(page, 'eyes').first.get_attribute('data-filled') == 'false' and 'Empty' in txt(pos(page, 'eyes')),
+          e is not None and e['at'] == 'pack' and pos(page, 'eyes').first.get_attribute('data-filled') == 'false' and 'Sunglasses' not in txt(pos(page, 'eyes')),
           (e, pos(page, 'eyes').first.get_attribute('data-filled')))
     # an empty name is refused in words
     open_cell(page, 'ears')
@@ -361,6 +361,7 @@ def t_wear_and_cape(page):
     # an accessory worn through the old Equip button lands in the same cell (tail shows in biped once filled)
     check('K3-AC3 biped: tail still hidden while empty', pos(page, 'tail').count() == 0)
     t = add_item(page, TAIL_RING)
+    page.locator(f'[data-testid="kit-item"][data-id="{t["id"]}"] [data-testid="kit-item-menu"]').first.click()  # K3b
     page.locator(f'[data-testid="kit-item"][data-id="{t["id"]}"] [data-testid="kit-item-equip"]').first.click()
     T(page, 'kit-preview-ok').click()
     check('K3-AC3 biped: tail is shown once something is worn there, filled and named',

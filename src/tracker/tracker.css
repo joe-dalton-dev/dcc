@@ -1447,20 +1447,80 @@ hr.sp {
 .tb button i.ico-kit::before {
   content: '◈';
 }
+/* Spec K3b decision (2): Carried is a compact list. One row per item: the name, a short muted line, and a ⋯ button
+   at the end that opens the row's actions below it (one menu open at a time). */
+.kch {
+  align-items: center;
+}
+.ksort {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.ksort label {
+  font:
+    400 12px/1 Bungee,
+    Impact,
+    sans-serif;
+  letter-spacing: 0.04em;
+  color: var(--mut);
+}
+.ksort select {
+  width: auto;
+  min-width: 128px;
+  padding: 8px 10px;
+}
 .kit-it {
-  grid-template-columns: minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) 44px;
+  gap: 4px 8px;
+  min-height: 52px;
+  padding: 4px 4px 4px 12px;
 }
-.kit-it > div:first-child {
+.kit-it.worn {
+  border-left: 6px solid var(--grn);
+  padding-left: 8px;
+}
+.kit-it.open {
+  border-color: light-dark(var(--gink), var(--gold));
+}
+.kit-tx {
   display: grid;
-  gap: 2px;
+  gap: 1px;
+  padding: 4px 0;
 }
-.kit-it strong {
+.kit-nm {
+  font-weight: 700;
+  font-size: 16px;
+  line-height: 1.2;
   overflow-wrap: anywhere;
 }
+.kit-mt,
+.kit-no {
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+.kit-mn {
+  width: 44px;
+  padding: 0;
+  font-size: 22px;
+  line-height: 1;
+  font-weight: 700;
+  border-color: transparent;
+  background: transparent;
+}
+.kit-mn[aria-expanded='true'] {
+  background: var(--gold);
+  border-color: var(--gink);
+  color: var(--gink);
+}
 .kacts {
+  grid-column: 1 / -1;
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 6px;
+  margin: 2px 4px 4px -4px;
+  padding-top: 8px;
+  border-top: 2px dashed var(--line);
 }
 @media (min-width: 560px) {
   .kacts {
@@ -1471,135 +1531,154 @@ hr.sp {
   padding: 6px 4px;
   font-size: 14px;
 }
-/* Spec K3: the paper doll. Three columns; the biped's body slots stack in the centre column inside a gold-bordered
-   silhouette, the quadruped stands sideways (head end left, tail end right, a gold body band, legs and paws below).
-   Each cell is green when something is worn there and red when empty, and says so in words too. */
+/* Spec K3b decision (1): the paper doll is a drawn figure (an inline SVG, gold line on a soft spotlight) with small
+   slot boxes in a left and a right column of 11 rows, and a thin leader line from each box to its body spot. The SVG
+   is stretched to the doll's box (100 x 170 units), and these rules put box row i at (i + 0.5) / 11 of the height,
+   31% wide (27% for four legs): the same numbers as DOLL_FIG in tracker.js, so lines and boxes meet. Green border
+   and fill when something is worn there, red dashed when empty; the box says it in words too. */
+.kdcard {
+  --kgold: light-dark(#946a00, var(--gold));
+}
 .kdoll {
   position: relative;
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 6px;
-  margin-top: 10px;
+  width: 100%;
+  max-width: 500px;
+  margin: 4px auto 0;
+  aspect-ratio: 100 / 170;
 }
-.kdoll::before {
-  content: '';
-  border: 3px solid var(--gold);
+@media (max-width: 379px) {
+  .kdoll {
+    aspect-ratio: 100 / 195;
+  }
+}
+.kfig {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
   pointer-events: none;
 }
-.kdoll[data-layout='biped'] {
-  grid-template-areas:
-    'eyes head ears'
-    'piercing face cape'
-    'arms neck back'
-    'wrist torso nipple'
-    'hands waist ring'
-    'held1 legs held2'
-    'other knees tail'
-    '. feet .';
+.kfig .kg0 {
+  stop-color: var(--gold);
+  stop-opacity: 0.2;
 }
-.kdoll[data-layout='biped']::before {
-  grid-column: 2;
-  grid-row: 1 / -1;
-  margin: -4px -3px;
-  border-radius: 48px 48px 18px 18px;
+.kfig .kg1 {
+  stop-color: var(--gold);
+  stop-opacity: 0;
 }
-.kdoll[data-layout='quadruped'] {
-  grid-template-areas:
-    'ears neck piercing'
-    'head cape tail'
-    'eyes back held2'
-    'face torso ring'
-    'held1 nipple other'
-    'arms waist legs'
-    'wrist . knees'
-    'hands . feet';
+.kfig .kglow {
+  fill: url(#kglow);
 }
-.kdoll[data-layout='quadruped']::before {
-  grid-column: 1 / -1;
-  grid-row: 2 / 6;
-  margin: -3px -4px;
-  border-radius: 40px 18px 18px 40px;
+.kfig .kshad {
+  fill: var(--ink);
+  opacity: 0.14;
 }
-.kp[data-slot='head'] {
-  grid-area: head;
+.kfig .kfs {
+  fill: color-mix(in srgb, var(--gold) 14%, var(--pan));
+  stroke: var(--kgold);
+  stroke-width: 2.25px;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
 }
-.kp[data-slot='face'] {
-  grid-area: face;
+.kfig .kfs.far {
+  fill: color-mix(in srgb, var(--gold) 10%, var(--pan));
+  stroke-opacity: 0.55;
 }
-.kp[data-slot='eyes'] {
-  grid-area: eyes;
+.kfig .kmk {
+  fill: none;
+  stroke: var(--kgold);
+  stroke-width: 1.5px;
+  stroke-linecap: round;
+  stroke-opacity: 0.7;
+  vector-effect: non-scaling-stroke;
 }
-.kp[data-slot='ears'] {
-  grid-area: ears;
+.kfig .keye {
+  fill: var(--kgold);
 }
-.kp[data-slot='neck'] {
-  grid-area: neck;
+.kfig .kln {
+  fill: none;
+  stroke: var(--kgold);
+  stroke-width: 1.25px;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
 }
-.kp[data-slot='cape'] {
-  grid-area: cape;
+.kfig .kln.off {
+  stroke-opacity: 0.45;
+  stroke-dasharray: 3 3;
 }
-.kp[data-slot='back'] {
-  grid-area: back;
+.kfig .kdot {
+  stroke-width: 1.5px;
+  vector-effect: non-scaling-stroke;
 }
-.kp[data-slot='torso'] {
-  grid-area: torso;
+.kfig .kdot.on {
+  fill: var(--grn);
+  stroke: var(--pan);
 }
-.kp[data-slot='arms'] {
-  grid-area: arms;
-}
-.kp[data-slot='wrist'] {
-  grid-area: wrist;
-}
-.kp[data-slot='hands'] {
-  grid-area: hands;
-}
-.kp[data-slot='held1'] {
-  grid-area: held1;
-}
-.kp[data-slot='held2'] {
-  grid-area: held2;
-}
-.kp[data-slot='ring'] {
-  grid-area: ring;
-}
-.kp[data-slot='nipple'] {
-  grid-area: nipple;
-}
-.kp[data-slot='piercing'] {
-  grid-area: piercing;
-}
-.kp[data-slot='waist'] {
-  grid-area: waist;
-}
-.kp[data-slot='legs'] {
-  grid-area: legs;
-}
-.kp[data-slot='knees'] {
-  grid-area: knees;
-}
-.kp[data-slot='feet'] {
-  grid-area: feet;
-}
-.kp[data-slot='tail'] {
-  grid-area: tail;
-}
-.kp[data-slot='other'] {
-  grid-area: other;
+.kfig .kdot.off {
+  fill: var(--pan);
+  stroke: var(--hred);
 }
 .kp {
-  position: relative;
+  position: absolute;
   z-index: 1;
-  min-height: 56px;
-  display: grid;
-  align-content: center;
-  gap: 2px;
-  padding: 6px 6px;
-  border-radius: 10px;
+  width: 31%;
+  height: 44px;
+  transform: translateY(-50%);
+  display: flex;
+  align-items: center;
+  padding: 0 7px;
+  border-radius: 9px;
   border: 2px solid;
   color: var(--ink);
   font: inherit;
-  text-align: left;
   cursor: pointer;
+}
+.kdoll[data-layout='quadruped'] .kp {
+  width: 27%;
+}
+.kp.kL {
+  left: 0;
+  justify-content: flex-end;
+  text-align: right;
+}
+.kp.kR {
+  right: 0;
+  justify-content: flex-start;
+  text-align: left;
+}
+.kp.r0 {
+  top: 4.5455%;
+}
+.kp.r1 {
+  top: 13.6364%;
+}
+.kp.r2 {
+  top: 22.7273%;
+}
+.kp.r3 {
+  top: 31.8182%;
+}
+.kp.r4 {
+  top: 40.9091%;
+}
+.kp.r5 {
+  top: 50%;
+}
+.kp.r6 {
+  top: 59.0909%;
+}
+.kp.r7 {
+  top: 68.1818%;
+}
+.kp.r8 {
+  top: 77.2727%;
+}
+.kp.r9 {
+  top: 86.3636%;
+}
+.kp.r10 {
+  top: 95.4545%;
 }
 .kp.on {
   border-color: var(--grn);
@@ -1610,36 +1689,38 @@ hr.sp {
   border-style: dashed;
   background: var(--bad);
 }
+@media (hover: hover) {
+  .kp:hover {
+    box-shadow: 0 0 0 2px var(--kgold);
+  }
+}
+.kpn,
 .kpl {
-  font:
-    400 11px/1.1 Bungee,
-    Impact,
-    sans-serif;
-  letter-spacing: 0.03em;
-  overflow-wrap: anywhere;
-}
-.kp.on .kpl {
-  color: var(--grn);
-}
-.kp.off .kpl {
-  color: var(--hredt);
+  display: block;
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .kpn {
   font-weight: 700;
-  font-size: 13px;
+  font-size: 13.5px;
   line-height: 1.2;
-  overflow-wrap: anywhere;
 }
-.kp.off .kpn {
-  font-weight: 600;
+.kpl {
+  font:
+    400 10.5px/1.2 Bungee,
+    Impact,
+    sans-serif;
+  letter-spacing: 0.02em;
   color: var(--mut);
 }
 @media (min-width: 560px) {
-  .kpl {
-    font-size: 12px;
-  }
   .kpn {
-    font-size: 14px;
+    font-size: 15px;
+  }
+  .kpl {
+    font-size: 11.5px;
   }
 }
 .kpi {

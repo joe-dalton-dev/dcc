@@ -291,7 +291,12 @@ def row(page, e):
 
 
 def act(page, e, action):
-    return row(page, e).locator(f'[data-testid="kit-item-{action}"]').first
+    """K3b: the row's actions stay hidden until its kit-item-menu (the ellipsis button) is pressed."""
+    r = row(page, e)
+    a = r.locator(f'[data-testid="kit-item-{action}"]').first
+    if not (a.count() and a.is_visible()):
+        r.locator('[data-testid="kit-item-menu"]').first.click()
+    return a
 
 
 def disabled(loc):
@@ -372,7 +377,9 @@ def t_gear_basics(page):
     biped_ids = ['head', 'torso', 'arms', 'hands', 'held1', 'held2', 'legs', 'feet', 'back', 'face', 'eyes', 'ears', 'neck', 'cape',
                  'wrist', 'ring', 'nipple', 'piercing', 'waist', 'knees', 'other']  # K3: tail is hidden while empty (biped)
     check('K3-AC3 K2-AC1 the doll has one kit-pos cell per slot id (no tail while empty), each once', sorted(slots) == sorted(biped_ids), slots)
-    check('K3-AC3 K2-AC1 every slot reads Empty', all('Empty' in t for t in texts(T(page, 'kit-pos'))), texts(T(page, 'kit-pos')))
+    check('K3b-AC1 K2-AC1 every slot is empty (data-filled false, aria-label ends in empty)',
+          all(T(page, 'kit-pos').nth(i).get_attribute('data-filled') == 'false' and (T(page, 'kit-pos').nth(i).get_attribute('aria-label') or '').endswith(': empty')
+              for i in range(T(page, 'kit-pos').count())), texts(T(page, 'kit-pos')))
     # gold and junk, -/+ and typed
     T(page, 'kit-gold-plus').click()
     check('K2-AC1 kit-gold-plus adds 1 gold', kit(page)['gold'] == 1 and T(page, 'kit-gold').first.input_value() == '1', kit(page)['gold'])
@@ -478,9 +485,9 @@ def t_gear_equip(page):
     T(page, 'kit-preview-ok').click()
     act(page, entry(kit(page), 'Tin Visor'), 'pack').click()
     r = cur(page)
-    check('K2-AC1 Pack unequips and takes the bonus back exactly (STR 5, DR 0, head Empty)',
+    check('K2-AC1 Pack unequips and takes the bonus back exactly (STR 5, DR 0, head empty)',
           entry(kit(page), 'Tin Visor')['at'] == 'pack' and r['stats']['STR']['enh'] == 5 and r['state']['dr'] == 0
-          and 'Empty' in txt(D(page, 'kit-pos', 'head', 'data-slot')), (r['stats']['STR'], r['state']['dr'], txt(D(page, 'kit-pos', 'head', 'data-slot'))))
+          and D(page, 'kit-pos', 'head', 'data-slot').first.get_attribute('data-filled') == 'false' and 'Tin Visor' not in txt(D(page, 'kit-pos', 'head', 'data-slot')), (r['stats']['STR'], r['state']['dr'], txt(D(page, 'kit-pos', 'head', 'data-slot'))))
     tab(page, 'edit')
     check('K2-AC1 the edit view is back to STR 5', T(page, 'edit-stat-STR-enh').first.input_value() == '5', T(page, 'edit-stat-STR-enh').first.input_value())
     # an accessory with a note-only benefit
