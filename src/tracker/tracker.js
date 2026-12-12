@@ -336,6 +336,7 @@ const ui = {
   healMsg: '',
   exportMsg: '',
   codeMsg: '',
+  codeOpen: null,
   addSkill: { name: '', stat: '?', rank: '1', msg: '' },
   rem: { kind: 'Minor Injury', text: '' },
   fx: { kind: FX.CATALOGUE[0].id, text: '', rounds: '' },
@@ -990,14 +991,17 @@ function healthHtml(c, d) {
   <div class="legend"><span><i class="u-bggrn"></i>green 100–70%</span><span><i class="u-bgyel"></i>yellow 60–40%</span><span><i class="u-bghred"></i>red 30–0%</span><span>▨ lost</span></div>`;
 }
 // Spec V2: the crawler's DCT1 export code, in view at the top of Status (a player sees it only for their own crawler)
-function crawlerCodeCard(c) {
+function crawlerCodeCard(c, fold) {
   if (pm && !mayAct(c)) return '';
   const code = exportOf(c);
-  return `<div class="card" ${tid('crawler-code-card')}><div class="h4"><b class="lbl">Crawler code</b></div><p class="sm mut">Paste this into a party's import box to bring this crawler.</p>${
+  const body = `<p class="sm mut">Paste this into a party's import box to bring this crawler.</p>${
     code
       ? `<label class="vh" for="cct">Crawler code</label><textarea class="inp" id="cct" readonly rows="3" ${tid('crawler-code-top')}>${esc(code)}</textarea><div class="row"><button class="btn pri" data-act="code-top-copy" ${tid('crawler-code-top-copy')}>Copy code</button>${ui.codeMsg ? `<span class="sm" role="status">${esc(ui.codeMsg)}</span>` : ''}</div>`
       : `<p class="sm" role="status">${esc(TOO_BIG)}</p>`
-  }</div>`;
+  }`;
+  if (fold)
+    return `<details class="card code-fold" ${tid('crawler-code-fold')} data-cid="${esc(c.id)}"${ui.codeOpen === c.id ? ' open' : ''}><summary>Show crawler code</summary><div ${tid('crawler-code-card')}>${body}</div></details>`;
+  return `<div class="card" ${tid('crawler-code-card')}><div class="h4"><b class="lbl">Crawler code</b></div>${body}</div>`;
 }
 function statusHtml(c) {
   const d = P.derive(c),
@@ -1014,7 +1018,7 @@ function statusHtml(c) {
     h += `<div class="dying" role="status" ${tid('dead-banner')}><h2>Countdown over</h2><p>The Dying countdown reached 0: ${esc(sname(c))} is dead. The GM has the final word; Undo still works.</p></div>`;
   else if (dying(c))
     h += `<div class="dying" role="status" ${tid('dying-banner')}><h2>Dying</h2><div class="cd" ${tid('dying-count')}>${st.dying}</div><p>rounds left · countdown started at CON mod (${sg(d.mods.CON)})</p><div class="u-jc row"><button class="btn gold" data-act="dying-tick" ${tid('dying-tick')}>Clean Up tick<small>&nbsp;countdown −1</small></button></div></div>`;
-  h += crawlerCodeCard(c);
+  if (!pm) h += crawlerCodeCard(c, false);
   h += `<div class="cols st-cols"><div class="col">${healthHtml(c, d)}
   <div class="tiles">
     <div class="tile"><small>Mana</small><b ${tid('mana-now')}>${st.mana}/${mx}</b>${manaDots}</div>
@@ -1060,7 +1064,7 @@ function statusHtml(c) {
     })
     .join('')}</div>
   <p class="sm mut">Skills and stat checks: Roll tab. ${c.skills.length} skills, ${c.skills.filter((s) => s.tick).length} ticked.</p>
-  </div></div>`;
+  </div>${pm ? crawlerCodeCard(c, true) : ''}</div>`;
   return h;
 }
 // ---------------------------------------------------------------- debuffs (spec P1, P2; docs/TRACKER-UI.md "Status additions")
@@ -2737,6 +2741,7 @@ function act(a, el) {
       ui.healMsg = '';
       ui.exportMsg = '';
       ui.codeMsg = '';
+      ui.codeOpen = null;
       saveUi();
       window.scrollTo(0, 0);
       break;
@@ -3136,6 +3141,18 @@ document.addEventListener('click', (e) => {
   if (!el || el.disabled) return;
   act(el.dataset.act, el);
 });
+// V2-AC4: remember an open crawler-code fold (memory only) so re-renders keep it
+document.addEventListener(
+  'toggle',
+  (e) => {
+    const d = e.target;
+    if (d && d.dataset && d.dataset.cid) {
+      if (d.open) ui.codeOpen = d.dataset.cid;
+      else if (ui.codeOpen === d.dataset.cid) ui.codeOpen = null;
+    }
+  },
+  true,
+);
 // Live fields: update the model; redraw only the readouts that depend on them
 document.addEventListener('input', (e) => {
   if (e.target.dataset && e.target.dataset.kv) {
