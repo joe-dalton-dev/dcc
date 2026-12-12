@@ -19,6 +19,7 @@ this page):
      in the page or not visible.
   R4 A party name holding markup shows as text: no element is created from it and no script in it runs.
   R5 The page links to the builder (/builder/) and the library (/library/) (SPEC H "Interfaces").
+  T1 (table home, one click into your games) is the block of checks whose ids start with "T1-AC"; see t_t1 below.
   R6 With the rest of the site: zero CSP violations, zero console errors, nothing from another origin, axe-core
      clean at 390 and 1200 px in light and dark, no sideways scroll at 390 px, "New party" at least 44 px tall.
 """
@@ -58,6 +59,7 @@ HOSTILE_ME = {'email': 'player@example.test', 'gm': False, 'parties': [
 EMPTY_ME = {'email': 'new@example.test', 'gm': False, 'parties': []}
 
 passed, failed, ERRORS = [], [], []
+REQS = []  # requests to /api/* seen by the last open_page: {key, body, ctype}
 
 
 def check(cid, cond, detail=''):
@@ -97,12 +99,14 @@ def open_page(browser, base, me, vp=(1200, 900), scheme='light', tag='table', by
     ctx = browser.new_context(viewport={'width': vp[0], 'height': vp[1]}, color_scheme=scheme, bypass_csp=bypass_csp)
     v8cov.track(ctx)
     outside, api = [], []
+    REQS.clear()
 
     def route(r):
         url = r.request.url
         if url.startswith(base + '/api/'):
             key = f'{r.request.method} {url[len(base):]}'
             api.append(key)
+            REQS.append({'key': key, 'body': r.request.post_data, 'ctype': r.request.headers.get('content-type', '')})
             got = (answers or {}).get(key)
             if got == 'abort':
                 r.abort()
@@ -294,6 +298,171 @@ def t_axe(browser, base, vp, scheme):
     ctx.close()
 
 
+JOIN_ID = 'b' * 64
+CODE_RE = re.compile(r'^[A-Z0-9]{4}-[A-Z0-9]{4}$')
+
+
+def join_parts(p):
+    return (p.locator('form[data-testid=table-join-form]'), p.locator('input[data-testid=table-join-code]'),
+            p.locator('button[data-testid=table-join-go]'), p.locator('p[data-testid=table-join-msg]'))
+
+
+def t_t1_rows(browser, base, vp, me, who):
+    tag = f'{who}@{vp[0]}'
+    ctx, p, resp, outside, api = open_page(browser, base, me, vp, 'light', f't1-{tag}')
+    try:
+        p.locator('li[data-testid=table-party]').first.wait_for(timeout=5000)
+    except Exception:  # noqa: BLE001
+        pass
+    rows = p.locator('li[data-testid=table-party]')
+    check(f'T1-AC1 {tag}: one li[data-testid=table-party] per party', rows.count() == len(me['parties']), rows.count())
+    for party in me['parties']:
+        pid, role = party['id'], party['role']
+        row = p.locator(f'li[data-testid=table-party][data-party="{pid}"]')
+        check(f'T1-AC1 {tag}: row for {role} party has data-party and data-role="{role}"',
+              row.count() == 1 and row.get_attribute('data-role') == role, row.count())
+        if row.count() != 1:
+            continue
+        check(f'T1-AC4 {tag}: the row shows the party name as text ({role})', party['name'] in row.inner_text(), row.inner_text())
+        op = row.locator('a[data-testid=table-party-open]')
+        want_href, want_text = (f'/b/{pid}', 'Open the DM board') if role == 'gm' else (f'/p/{pid}', 'Play')
+        check(f'T1-AC2 {tag}: exactly one primary link in the {role} row', op.count() == 1, op.count())
+        if op.count() == 1:
+            check(f'T1-AC2 {tag}: {role} primary link href is {want_href}', op.get_attribute('href') == want_href, op.get_attribute('href'))
+            txt = op.inner_text().strip()
+            check(f'T1-AC2 {tag}: {role} primary link text is "{want_text}"', txt == want_text, txt)
+            h = op.bounding_box()['height'] if op.is_visible() else 0
+            check(f'T1-AC2 {tag}: {role} primary link is at least 44 px tall', h >= 44, h)
+        play = row.locator('a[data-testid=table-party-play]')
+        if role == 'gm':
+            check(f'T1-AC3 {tag}: gm row has a "Player screen" link to /p/<id>',
+                  play.count() == 1 and play.get_attribute('href') == f'/p/{pid}' and play.inner_text().strip() == 'Player screen',
+                  play.count())
+        else:
+            check(f'T1-AC3 {tag}: player row has no "Player screen" link', play.count() == 0, play.count())
+    form, code, go, msg = join_parts(p)
+    check(f'T1-AC5 {tag}: the join form, code input, Join button and message are present',
+          form.count() == 1 and code.count() == 1 and go.count() == 1 and msg.count() == 1,
+          [form.count(), code.count(), go.count(), msg.count()])
+    if code.count() == 1:
+        label = p.evaluate("""() => { const i = document.querySelector('[data-testid=table-join-code]');
+            const l = i.labels && i.labels[0] ? i.labels[0].textContent : '';
+            return [i.getAttribute('aria-label') || '', l, i.getAttribute('aria-labelledby') || ''].join(' | '); }""")
+        lab2 = p.evaluate("""() => { const i = document.querySelector('[data-testid=table-join-code]');
+            const id = i.getAttribute('aria-labelledby'); const e = id && document.getElementById(id);
+            return e ? e.textContent : ''; }""")
+        check(f'T1-AC5 {tag}: the code input has an accessible label containing "Party code"',
+              'party code' in (label + lab2).lower(), label)
+        check(f'T1-AC5 {tag}: the Join button says "Join"', go.inner_text().strip() == 'Join', go.inner_text())
+        if vp[0] == 390:
+            sw = p.evaluate('() => [document.documentElement.scrollWidth, document.documentElement.clientWidth]')
+            check(f'T1 {tag}: no sideways scroll at 390 px with rows and join form', sw[0] <= sw[1] + 1, sw)
+    csp = p.evaluate('window.__csp')
+    check(f'T1 {tag}: zero securitypolicyviolation events', not csp, csp)
+    check(f'T1 {tag}: no request to another origin', not outside, outside)
+    ctx.close()
+
+
+def t_t1_click(browser, base):
+    for role, me, pid, path in (('gm', GM_ME, ID1, f'/b/{ID1}'), ('player', PLAYER_ME, ID1, f'/p/{ID1}')):
+        n0 = len(ERRORS)
+        ctx, p, resp, outside, api = open_page(browser, base, me, tag=f't1-click-{role}')
+        link = p.locator(f'li[data-party="{pid}"] a[data-testid=table-party-open]')
+        with p.expect_navigation(timeout=5000):
+            link.click()
+        check(f'T1-AC2 click: the {role} primary link goes to {path}', p.url == base + path, p.url)
+        ctx.close()
+        ERRORS[n0:] = [e for e in ERRORS[n0:] if '404' not in e]
+    ctx, p, resp, outside, api = open_page(browser, base, GM_ME, tag='t1-click-gm-play')
+    p.locator(f'li[data-party="{ID1}"] a[data-testid=table-party-play]').click()
+    p.wait_for_url(base + f'/p/{ID1}', timeout=5000)
+    check('T1-AC3 click: "Player screen" goes to /p/<id>', p.url == base + f'/p/{ID1}', p.url)
+    ctx.close()
+    ERRORS[:] = [e for e in ERRORS if '404' not in e]
+
+
+def t_t1_empty(browser, base):
+    ctx, p, resp, outside, api = open_page(browser, base, EMPTY_ME, tag='t1-empty')
+    try:
+        p.locator('[data-testid=table-empty]').first.wait_for(timeout=5000)
+    except Exception:  # noqa: BLE001
+        pass
+    empty = p.locator('[data-testid=table-empty]')
+    check('T1-AC6 empty: the table-empty message is shown', empty.count() >= 1 and empty.first.is_visible(), empty.count())
+    form, code, go, msg = join_parts(p)
+    check('T1-AC6 empty: the join form is visible', form.count() == 1 and form.is_visible(), form.count())
+    check('T1-AC6 empty: no party rows', p.locator('li[data-testid=table-party]').count() == 0)
+    ctx.close()
+
+
+def t_t1_join(browser, base):
+    ctx, p, resp, outside, api = open_page(browser, base, GM_ME, tag='t1-join')
+    form, code, go, msg = join_parts(p)
+    code.fill('abcd efgh')
+    check('T1-AC5 join: "abcd efgh" is shown as ABCD-EFGH', code.input_value() == 'ABCD-EFGH', code.input_value())
+    code.fill('')
+    code.press_sequentially('ilo1-u?2345678')  # U is not in the code alphabet (X is)
+    check('T1-AC5 join: I/L become 1, O becomes 0, other chars dropped, max 8, dash after 4',
+          code.input_value() == '1101-2345', code.input_value())
+    code.fill('abc')
+    n = len(REQS)
+    go.click()
+    p.wait_for_timeout(300)
+    check('T1-AC5 join: fewer than 8 chars shows a message containing "8"', '8' in msg.inner_text(), msg.inner_text())
+    check('T1-AC5 join: fewer than 8 chars sends no request', not [r for r in REQS[n:] if r['key'] == 'POST /api/join'], REQS[n:])
+    ctx.close()
+    cases = [
+        ('404', (404, '{"error":"not_found"}'), 'No party has that code'),
+        ('429', (429, '{"error":"rate_limited"}'), 'Too many tries'),
+    ]
+    for label, answer, words in cases:
+        n0 = len(ERRORS)
+        ctx, p, resp, outside, api = open_page(browser, base, GM_ME, tag=f't1-join-{label}', answers={'POST /api/join': answer})
+        form, code, go, msg = join_parts(p)
+        code.fill('abcd efgh')
+        go.click()
+        try:
+            p.get_by_text(words, exact=False).first.wait_for(timeout=5000)
+        except Exception:  # noqa: BLE001
+            pass
+        posts = [r for r in REQS if r['key'] == 'POST /api/join']
+        check(f'T1-AC5 join {label}: the message contains "{words}"', words in msg.inner_text(), msg.inner_text())
+        ok = len(posts) == 1 and 'application/json' in posts[0]['ctype']
+        try:
+            body = json.loads(posts[0]['body']) if posts else None
+        except ValueError:
+            body = None
+        check(f'T1-AC5 join {label}: POST /api/join with JSON {{"code":"ABCD-EFGH"}} and Content-Type application/json',
+              ok and body == {'code': 'ABCD-EFGH'}, posts)
+        errs = [e for e in ERRORS[n0:] if 'Failed to load resource' not in e]
+        check(f'T1-AC5 join {label}: no page error', not errs, errs)
+        del ERRORS[n0:]
+        ctx.close()
+    n0 = len(ERRORS)
+    ctx, p, resp, outside, api = open_page(browser, base, GM_ME, tag='t1-join-200',
+                                           answers={'POST /api/join': (200, json.dumps({'partyId': JOIN_ID}))})
+    form, code, go, msg = join_parts(p)
+    code.fill('abcdefgh')
+    go.click()
+    p.wait_for_url(base + f'/p/{JOIN_ID}', timeout=5000)
+    check('T1-AC5 join 200: the page goes to /p/<partyId>', p.url == base + f'/p/{JOIN_ID}', p.url)
+    ctx.close()
+    ERRORS[n0:] = [e for e in ERRORS[n0:] if '404' not in e]
+
+
+def t_t1_axe(browser, base, vp, scheme):
+    tag = f'empty@{vp[0]}-{scheme}'
+    if not AXE:
+        return
+    ctx, p, resp, outside, api = open_page(browser, base, EMPTY_ME, vp, scheme, f'axe-t1-{tag}', bypass_csp=True)
+    p.evaluate('async () => { await document.fonts.ready; }')
+    p.add_script_tag(path=AXE)
+    v = p.evaluate("""async () => { const r = await axe.run(document, { resultTypes: ['violations'] });
+        return r.violations.map(x => `${x.id} (${x.impact}) x${x.nodes.length}: ${x.nodes.slice(0, 3).map(n => n.target.join(' ')).join(' | ')}`); }""")
+    check(f'T1 {tag}: axe-core reports no violations with the empty message and join form', not v, '; '.join(v)[:700])
+    ctx.close()
+
+
 def main():
     print(f'# test_table_home.py site {SITE}', flush=True)
     v8cov.reset()
@@ -308,7 +477,14 @@ def main():
                         section(f'H1-AC6 gm@{vp[0]}-{scheme}', t_gm, browser, base, vp, scheme)
                         section(f'H1-AC6 axe gm@{vp[0]}-{scheme}', t_axe, browser, base, vp, scheme)
                     section(f'H1-AC6 player@{vp[0]}', t_player, browser, base, vp)
+                    section(f'T1 gm rows@{vp[0]}', t_t1_rows, browser, base, vp, GM_ME, 'gm')
+                    section(f'T1 player rows@{vp[0]}', t_t1_rows, browser, base, vp, PLAYER_ME, 'player')
+                    for scheme in ('light', 'dark'):
+                        section(f'T1 axe@{vp[0]}-{scheme}', t_t1_axe, browser, base, vp, scheme)
                 section('H1-AC6 empty', t_empty, browser, base)
+                section('T1 empty', t_t1_empty, browser, base)
+                section('T1 click', t_t1_click, browser, base)
+                section('T1 join', t_t1_join, browser, base)
                 section('H1-AC6 load error', t_load_error, browser, base)
                 section('H1-AC6 new party', t_new_party, browser, base)
                 section('H1-AC6 hostile', t_hostile, browser, base)

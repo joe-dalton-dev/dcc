@@ -4,26 +4,95 @@
   margin: 0;
   padding: 0;
   display: grid;
-  gap: 10px;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr));
+  gap: 12px;
+}
+/* The games card takes the whole first row; joining and the tools sit under it. */
+main > .tiles > .games {
+  grid-column: 1 / -1;
 }
 .party {
+  display: grid;
+  align-content: start;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 10px 12px;
+  border: 2px solid var(--line);
+  border-left: 6px solid var(--gold);
+  border-radius: 10px;
+  background: var(--bg);
+  padding: 12px 14px;
+}
+.party[data-role='gm'] {
+  border-left-color: var(--red);
+}
+.party .name {
+  margin: 0;
+  font:
+    400 18px/1.2 Bungee,
+    Impact,
+    sans-serif;
+  overflow-wrap: anywhere;
+}
+.party .acts {
+  margin: 0;
+  grid-column: 1 / -1;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  border: 2px solid var(--line);
-  border-radius: 10px;
-  background: var(--bg);
-  padding: 8px 12px;
+  gap: 8px 16px;
 }
-.party a {
+.party .acts .go {
+  margin: 0;
+}
+.alt-link {
   display: inline-flex;
   align-items: center;
   min-height: 44px;
   color: var(--ink);
   font-weight: 700;
-  overflow-wrap: anywhere;
+}
+.join-form {
+  display: grid;
+  gap: 10px;
+}
+.join-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.join-row .go {
+  margin: 0;
+}
+.lbl {
+  font:
+    700 13px/1 Barlow,
+    sans-serif;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.code-in {
+  min-height: 48px;
+  flex: 1 1 200px;
+  min-width: 0;
+  max-width: 300px;
+  padding: 6px 12px;
+  border: 2px solid var(--line);
+  border-radius: 10px;
+  background: var(--bg);
+  color: var(--ink);
+  font:
+    400 22px/1.1 Bungee,
+    Impact,
+    sans-serif;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.code-in::placeholder {
+  color: var(--mut);
+}
+.code-in:focus-visible {
+  border-color: var(--gold);
 }
 .role {
   font:

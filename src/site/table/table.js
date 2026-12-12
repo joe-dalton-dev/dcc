@@ -1,4 +1,6 @@
-/* The table home (spec H1-AC6): the signed-in email's parties from GET /api/me, and "New party" for a GM only.
+/* The table home (spec H1-AC6, T1): the signed-in email's games from GET /api/me, each with one button straight in
+   (the DM board for a game the caller runs, the play screen for one they play in), "New party" for a GM only, and a
+   join-by-code form (the Join screen's rules, spec J2-AC2).
    A classic script loaded after /js/dom.js. Markup reaches the page only through DCCDom.html, and every value from
    the server is escaped first, so a party name holding markup shows as text. Nothing is kept in storage. */
 /* global DCCDom, DCCLogout, document, fetch, location */
@@ -17,6 +19,7 @@
 
   var ID = /^[0-9a-f]{64}$/;
   var ROLE = { gm: 'GM', player: 'Player' };
+  var ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
 
   function say(text, bad) {
     var el = $('msg');
@@ -31,24 +34,34 @@
     if (!list.length) {
       DCCDom.html(
         $('parties'),
-        '<p class="mut" data-testid="table-empty">No parties yet. Ask your GM to add you, or open an invite link.</p>',
+        '<p class="mut" data-testid="table-empty">No games yet. Type a party code below to join one, or ask your DM to add you.</p>',
       );
       return;
     }
     var rows = list.map(function (p) {
-      var role = ROLE[p.role] || 'Player';
-      // The GM opens the board; a player opens the party in the tracker.
-      var href = (p.role === 'gm' ? '/b/' : '/p/') + p.id;
+      var gm = p.role === 'gm';
+      var id = esc(p.id);
+      // The GM opens the board (and can look at the play screen); a player opens the party's play screen.
+      var open = gm
+        ? '<a class="go" data-testid="table-party-open" href="/b/' +
+          id +
+          '">Open the DM board</a>' +
+          '<a class="alt-link" data-testid="table-party-play" href="/p/' +
+          id +
+          '">Player screen</a>'
+        : '<a class="go" data-testid="table-party-open" href="/p/' + id + '">Play</a>';
       return (
         '<li class="party" data-testid="table-party" data-party="' +
-        esc(p.id) +
-        '"><a href="' +
-        esc(href) +
-        '">' +
+        id +
+        '" data-role="' +
+        (gm ? 'gm' : 'player') +
+        '"><p class="name">' +
         esc(p.name || 'Party') +
-        '</a><span class="role">' +
-        esc(role) +
-        '</span></li>'
+        '</p><span class="role">' +
+        esc(ROLE[p.role] || 'Player') +
+        '</span><p class="acts">' +
+        open +
+        '</p></li>'
       );
     });
     DCCDom.html($('parties'), '<ul class="parties">' + rows.join('') + '</ul>');
@@ -75,7 +88,7 @@
         }
       })
       .catch(function () {
-        DCCDom.html($('parties'), '<p class="err">Your parties could not be loaded. Reload the page to try again.</p>');
+        DCCDom.html($('parties'), '<p class="err">Your games could not be loaded. Reload the page to try again.</p>');
       });
   }
 
@@ -118,6 +131,84 @@
         button.disabled = false;
       });
   }
+
+  // Join by code (spec J2-AC2's rules): formatted as typed, checked again by the server, then the play screen.
+  var JOIN_MESSAGES = {
+    not_found: 'No party has that code. Check it with your DM.',
+    rate: 'Too many tries. Wait a bit and try again.',
+    full: 'This party has no free seats. Ask your DM.',
+  };
+
+  function clean(text) {
+    var out = '';
+    var t = String(text).toUpperCase().replace(/[IL]/g, '1').replace(/O/g, '0');
+    for (var i = 0; i < t.length && out.length < 8; i++) if (ALPHABET.indexOf(t[i]) >= 0) out += t[i];
+    return out;
+  }
+  function format(chars) {
+    return chars.length > 4 ? chars.slice(0, 4) + '-' + chars.slice(4) : chars;
+  }
+  function joinSay(text, bad) {
+    var el = $('join-msg');
+    el.textContent = text;
+    el.className = bad ? 'err' : 'mut';
+  }
+
+  function join() {
+    var input = $('join-code');
+    var go = $('join-go');
+    var chars = clean(input.value);
+    input.value = format(chars);
+    if (chars.length !== 8) {
+      joinSay('A party code has 8 letters and numbers, like XXXX-XXXX.', true);
+      input.focus();
+      return;
+    }
+    go.disabled = true;
+    joinSay('Joining…');
+    fetch('/api/join', {
+      method: 'POST',
+      credentials: 'same-origin',
+      cache: 'no-store',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({ code: format(chars) }),
+    })
+      .then(function (res) {
+        return res.json().then(
+          function (body) {
+            return { status: res.status, body: body || {} };
+          },
+          function () {
+            return { status: res.status, body: {} };
+          },
+        );
+      })
+      .then(function (out) {
+        if (out.status === 200 && ID.test(String(out.body.partyId))) {
+          joinSay('Joined. Opening the game…');
+          location.assign('/p/' + out.body.partyId);
+          return;
+        }
+        var code = out.status === 429 ? 'rate' : out.status === 404 ? 'not_found' : out.body.error;
+        joinSay(JOIN_MESSAGES[code] || "Couldn't join right now. Try again.", true);
+        go.disabled = false;
+      })
+      .catch(function () {
+        joinSay("The party server can't be reached right now. Check the connection and try again.", true);
+        go.disabled = false;
+      });
+  }
+
+  $('join-code').addEventListener('input', function () {
+    var input = $('join-code');
+    var shown = format(clean(input.value));
+    if (input.value !== shown) input.value = shown;
+    if ($('join-msg').className === 'err') joinSay('');
+  });
+  $('join-form').addEventListener('submit', function (e) {
+    e.preventDefault();
+    join();
+  });
 
   load();
 })();
