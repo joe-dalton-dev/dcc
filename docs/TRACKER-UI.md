@@ -636,5 +636,5 @@ In this-device mode the viewer is the GM (stage 1), so the GM controls show.
 ## Visible codes (spec Workstream V)
 
 Builder: `sheet-code` (last step), `crawler-code` (many, `data-name`), `crawler-code-copy` (many) on the Party tab.
-Tracker: `crawler-code-card`, `crawler-code-top`, `crawler-code-top-copy` (Status tab); `invite-strip`, `invite-strip-link`, `invite-strip-copy`, `invite-strip-new` (GM, every tab of `/p/<id>`).
+Tracker: `crawler-code-card`, `crawler-code-top`, `crawler-code-top-copy` (Status tab), `crawler-code-fold` (in a party); `invite-strip`, `invite-strip-link`, `invite-strip-copy`, `invite-strip-new` (GM, every tab of `/p/<id>`).
 Board: `board-invite`, `board-invite-link`, `board-invite-copy`, `board-invite-new` (board header, GM).
