@@ -79,7 +79,8 @@ def dit(rec):
 SALVE = {'v': 1, 'name': 'Salve Pot', 'kind': 'consumable', 'tier': 'bronze',
          'use': {'effect': 'heal', 'dice': '2d4+2'}, 'description': 'Smells of mint.'}
 WHISTLE = {'v': 1, 'name': 'Tin Whistle', 'kind': 'gear', 'tier': 'bronze', 'description': 'It whistles.'}
-LADLE = {'v': 1, 'name': 'Brass Ladle', 'kind': 'gear', 'tier': 'bronze'}
+# lead: a held item (slot held1), so "To hand" applies (only held items fit a hand in DCCKit)
+LADLE = {'v': 1, 'name': 'Brass Ladle', 'kind': 'gear', 'tier': 'bronze', 'slot': 'held1'}
 
 
 def norm(s):
@@ -128,7 +129,9 @@ def crawler_targets(p):
 
 
 def result_node(p):
-    return T(p, 'fight-result') if T(p, 'fight-result').count() else T(p, 'fight-confirm')
+    # Lead: one locator for either node (the result comes first in the bar), so a re-render between a count and a
+    # read can't leave inner_text waiting on a node that was just replaced
+    return p.locator('[data-testid="fight-result"], [data-testid="fight-confirm"]')
 
 
 def click_confirm(p):
@@ -267,7 +270,7 @@ def t_ac1():
     TP.synced(pA, pB)
     hot = T(pB, 'fight-hot-item')
     check('W2-C AC1 the Hotlist row shows only Hotlist items (fight-hot-item: Salve Pot, Tin Whistle)',
-          hot.count() == 2 and all(re.search(n, txt(hot), re.I) for n in ('Salve Pot', 'Tin Whistle')), [txt(hot.nth(i)) for i in range(hot.count())])
+          hot.count() == 2 and all(any(re.search(n, txt(hot.nth(i)), re.I) for i in range(hot.count())) for n in ('Salve Pot', 'Tin Whistle')), [txt(hot.nth(i)) for i in range(hot.count())])
     sp = hot.filter(has_text='Salve Pot').first
     check('W2-C AC1 a Hotlist item shows its effect summary ("heal 2d4+2") and its quantity',
           re.search(r'heal\s*2d4\s*\+\s*2', txt(sp), re.I) is not None and re.search(r'1', txt(sp)) is not None, txt(sp))
@@ -439,6 +442,13 @@ def t_ac5():
           re.search(r'to hand', txt(pk), re.I) is not None and re.search(r'hotlist', txt(pk), re.I) is not None, txt(pk))
     check('W2-C AC5 In combat the buttons say "1 action"', len(re.findall(r'1 action', txt(pk), re.I)) >= 1, txt(pk))
     check('W2-C AC5 the worn gear is not in the pack list (only carried pack items)', T(pB, 'fight-pack-item').filter(has_text='Salve Pot').count() == 0)
+    # Lead: AC2's attack and AC3's heal item spent Marcus's two actions this round, so a Retrieve would be
+    # refused (no_actions, W2-B). Start a new round from the Fight tab's Round row first.
+    if T(pB, 'action-pips').first.get_attribute('data-left') in ('0', '1'):
+        if T(pB, 'new-round').count() == 0:
+            T(pB, 'fight-more').filter(has_text=re.compile(r'^\s*round', re.I)).first.click()
+        T(pB, 'new-round').first.click()
+        wait_for(lambda: T(pB, 'action-pips').first.get_attribute('data-left') == '2', 5, page=pB)
     acts_before = re.search(r'(\d)\s*action', pips_text(pB), re.I)
     hot_btn = pk.locator('button').filter(has_text=re.compile(r'^\s*hotlist', re.I)).first
     hot_btn.click()

@@ -1283,7 +1283,8 @@ function validTargets(c, sel) {
 const sameT = (a, b) => a.kind === b.kind && (a.kind === 'mob' ? a.letter === b.letter : a.id === b.id);
 function pickToggle(list, t, multi) {
   const has = list.some((x) => sameT(x, t));
-  if (has) return list.filter((x) => !sameT(x, t));
+  // A single pick behaves as a radio: tapping the picked target again keeps it
+  if (has) return multi ? list.filter((x) => !sameT(x, t)) : list;
   return multi ? list.concat([t]).slice(0, 12) : [t];
 }
 function targetName(t) {
@@ -1813,7 +1814,7 @@ function fightItemSheetHtml(c) {
       : u
         ? 'who is it for?'
         : 'use it';
-  return `<div class="ov" data-act="ov-fight"><div class="sh ft-sheet" role="dialog" aria-modal="true" aria-labelledby="fish" ${tid('fight-item-sheet')}><div class="ah"><h2 id="fish">${esc(it.name)} · ${esc(q)}</h2><button class="btn" data-act="fight-item-close" ${tid('fight-item-close')} aria-label="Close">✕</button></div><div class="pc">${body}${sick}<div class="ft-btns"><button class="btn" data-act="fight-item-close" ${tid('fight-item-cancel')}>Cancel</button><button class="btn gold ft-go" data-act="fight-item-go" ${tid('fight-item-go')}${!u || n ? '' : ' disabled'}>${esc(go)}</button></div></div></div></div>`;
+  return `<div class="ov" data-act="ov-fight"><div class="sh ft-sheet" role="dialog" aria-modal="true" aria-labelledby="fish" ${tid('fight-item-sheet')}><div class="ah"><h2 id="fish">${esc(it.name)} · ${esc(q)}</h2><button class="btn" data-act="fight-item-close" ${tid('fight-item-close')} aria-label="Close">✕</button></div><div class="pc">${body}${sick}<div class="ft-btns"><button class="btn" data-act="fight-item-close" ${tid('fight-item-cancel')}>Cancel</button><button class="btn gold ft-go" data-act="fight-item-go" ${tid(u ? 'fight-item-go' : 'fight-item-used')}${!u || n ? '' : ' disabled'}>${esc(go)}</button></div></div></div></div>`;
 }
 // ---------------------------------------------------------------- debuffs (spec P1, P2; docs/TRACKER-UI.md "Status additions")
 const fxName = (e) => (e.id === 'custom' ? e.text : (FX.find(e.id) || { name: e.id }).name);
@@ -4491,6 +4492,13 @@ document.addEventListener('change', (e) => {
   }
 });
 document.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && e.target.dataset && e.target.dataset.fight === 'junkName') {
+    // W2-C AC5: Enter in the Junk name box pulls the item out, like the button
+    e.preventDefault();
+    const b = document.querySelector('[data-act="fight-junk-go"]');
+    if (b) b.click();
+    return;
+  }
   if (e.key === 'Escape' && sheet) {
     sheet = null;
     render();

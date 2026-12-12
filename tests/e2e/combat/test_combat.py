@@ -1389,6 +1389,8 @@ GEAR_LEAKS = [r'(?<![\d.])39(?!\d)', r'(?<![\d.])17(?!\d)', r'(?<![\d.])37(?!\d)
 def leaks(p):
     """R6: Velvet Gear's hidden numbers in the player's page text or attribute values."""
     text = p.evaluate('() => document.body.innerText')
+    # lead: clock times (the Recent rolls card's "17:01") are not mob numbers
+    text = re.sub(r'\b\d{1,2}:\d{2}(?::\d{2})?\b', ' ', text)
     attrs = p.evaluate("""() => [...document.querySelectorAll('*')].flatMap(e => [...e.attributes]
         .filter(a => !['href', 'src', 'class', 'id', 'd', 'viewBox', 'transform', 'points'].includes(a.name)).map(a => a.value)).join('\\n')""")
     found = [pat for pat in GEAR_LEAKS if re.search(pat, text)]

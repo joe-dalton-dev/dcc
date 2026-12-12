@@ -208,7 +208,10 @@ def t_ac3():
     first_top = pB.evaluate("""() => { const s = document.querySelector('[data-testid="party-strip"]'); const v = document.querySelector('[data-testid="view-status"]');
         if (!s || !v) return null; const top = s.getBoundingClientRect().top; return [...v.querySelectorAll('[data-testid]')].filter((x) => !s.contains(x)
         && !x.contains(s) && x.getClientRects().length && x.getBoundingClientRect().bottom <= top + 1).map((x) => x.getAttribute('data-testid')); }""")
-    check('W1-AC3 ... nothing of the Fight view sits above it', first_top == [], first_top)
+    # W2-C AC1 (GM, 12 Dec 2026) moves the strip into the Party card of the Fight tab's right column
+    in_party = pB.evaluate("""() => { const s = document.querySelector('[data-testid="party-strip"]');
+        return !!(s && s.closest('[data-testid="view-status"]')); }""")
+    check('W1-AC3 (as amended by W2-C AC1) the strip is on the Fight tab, in its Party card', in_party, first_top)
     check('W1-AC3 one party-strip-item per crawler in the party (3)', strip(pB).count() == 3, strip(pB).count())
     ids = [strip(pB).nth(i).get_attribute('data-id') for i in range(strip(pB).count())]
     # lead: party crawler ids are short record ids, not 64-hex party ids; the spec asks only for the crawler's id
