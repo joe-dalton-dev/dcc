@@ -178,6 +178,7 @@ jobs:
           if [ "$PAGE" = tracker ]; then python tests/e2e/tracker/test_tracker_p.py dist/tracker.html || status=1; fi
           # Spec K2: gear, advancement and the GM loot panel
           if [ "$PAGE" = tracker ]; then python tests/e2e/tracker/test_kit.py dist/tracker.html || status=1; fi
+          if [ "$PAGE" = tracker ]; then python tests/e2e/tracker/test_kit_slots.py dist/tracker.html || status=1; fi
           # Spec M3: the combat board and the mob strip, on the tracker page
           if [ "$PAGE" = tracker ]; then python tests/e2e/combat/test_combat.py dist/tracker.html || status=1; fi
           # Spec V1: visible crawler codes in the builder (the tracker's V suite runs in the party job: it needs wrangler)
@@ -194,6 +195,7 @@ jobs:
           python "tests/e2e/$PAGE/test_$PAGE.py" --base-url "http://localhost:8790/$PAGE/"
           if [ "$PAGE" = tracker ]; then python tests/e2e/tracker/test_tracker_p.py --base-url "http://localhost:8790/tracker/"; fi
           if [ "$PAGE" = tracker ]; then python tests/e2e/tracker/test_kit.py --base-url "http://localhost:8790/tracker/"; fi
+          if [ "$PAGE" = tracker ]; then python tests/e2e/tracker/test_kit_slots.py --base-url "http://localhost:8790/tracker/"; fi
           if [ "$PAGE" = tracker ]; then python tests/e2e/combat/test_combat.py --base-url "http://localhost:8790/tracker/"; fi
           if [ "$PAGE" = builder ] || [ "$PAGE" = tracker ]; then python "tests/e2e/$PAGE/test_visible_codes.py" --base-url "http://localhost:8790/$PAGE/"; fi
       - if: matrix.page != 'site'

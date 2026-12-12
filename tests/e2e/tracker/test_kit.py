@@ -23,7 +23,7 @@ K2  A button that "can't apply" may be either `disabled` or enabled with a refus
 K3  Give: `kit-item-give` shows `kit-give-to` (and the `kit-preview` sheet); the suite picks the receiver in
     `kit-give-to` (by option value = crawler id, else by option text holding the name), then presses
     `kit-preview-ok`. A pack item given away lists `No sheet changes` in the preview.
-K4  Equip of a held item shows `kit-slot-pick`; the suite picks `held2` there and then presses `kit-preview-ok`.
+K4  Equip of a held item shows `kit-slot-pick` (still in the K2 table; K3 only removed the old `kit-slot` rows); the suite picks `held2` there and then presses `kit-preview-ok`.
     `kit-preview-line` texts equal DCCKit.effects(record, itemId, slot) (or `No sheet changes` when that is []).
 K5  `kit-item` text shows the tier by its id or name (`bronze` / `Bronze`), compared case-insensitively; `×2` for qty 2.
 K6  `lvl-reason`, `adv-learn`, `kit-add-kind`, `kit-slot-pick`, `loot-table`, `loot-item`, `loot-to` are <select>s.
@@ -368,9 +368,11 @@ def t_gear_basics(page):
     check('K2-AC1 a fresh crawler shows kit-empty "Nothing carried yet"', 'Nothing carried yet' in txt(T(page, 'kit-empty')), txt(T(page, 'kit-empty')))
     check('K2-AC1 the hook gives an empty kit', kit(page) == {'items': [], 'spells': [], 'gold': 0, 'junk': 0}, kit(page))
     check('K2-AC1 kit-hot-count reads Hotlist 0/10', txt(T(page, 'kit-hot-count')) == 'Hotlist 0/10', txt(T(page, 'kit-hot-count')))
-    slots = [page.locator('[data-testid="kit-slot"]').nth(i).get_attribute('data-slot') for i in range(page.locator('[data-testid="kit-slot"]').count())]
-    check('K2-AC1 the 7 single slots in order and no accessory rows', slots == ['head', 'torso', 'hands', 'held1', 'held2', 'legs', 'feet'], slots)
-    check('K2-AC1 every slot reads Empty', all('Empty' in t for t in texts(T(page, 'kit-slot'))), texts(T(page, 'kit-slot')))
+    slots = [page.locator('[data-testid="kit-pos"]').nth(i).get_attribute('data-slot') for i in range(page.locator('[data-testid="kit-pos"]').count())]
+    biped_ids = ['head', 'torso', 'arms', 'hands', 'held1', 'held2', 'legs', 'feet', 'back', 'face', 'eyes', 'ears', 'neck', 'cape',
+                 'wrist', 'ring', 'nipple', 'piercing', 'waist', 'knees', 'other']  # K3: tail is hidden while empty (biped)
+    check('K3-AC3 K2-AC1 the doll has one kit-pos cell per slot id (no tail while empty), each once', sorted(slots) == sorted(biped_ids), slots)
+    check('K3-AC3 K2-AC1 every slot reads Empty', all('Empty' in t for t in texts(T(page, 'kit-pos'))), texts(T(page, 'kit-pos')))
     # gold and junk, -/+ and typed
     T(page, 'kit-gold-plus').click()
     check('K2-AC1 kit-gold-plus adds 1 gold', kit(page)['gold'] == 1 and T(page, 'kit-gold').first.input_value() == '1', kit(page)['gold'])
@@ -454,7 +456,7 @@ def t_gear_equip(page):
           entry(kit(page), 'Tin Visor')['at'] == 'head' and r['stats']['STR'] == {'base': 5, 'enh': 7} and r['state']['dr'] == 1,
           (entry(kit(page), 'Tin Visor'), r['stats']['STR'], r['state']['dr']))
     check('K2-AC4 K10 equip is one undo step', undo_depth(page) == depth + 1, (depth, undo_depth(page)))
-    check('K2-AC1 the head slot row names the Tin Visor', 'Tin Visor' in txt(D(page, 'kit-slot', 'head', 'data-slot')), txt(D(page, 'kit-slot', 'head', 'data-slot')))
+    check('K2-AC1 the head slot row names the Tin Visor', 'Tin Visor' in txt(D(page, 'kit-pos', 'head', 'data-slot')), txt(D(page, 'kit-pos', 'head', 'data-slot')))
     tab(page, 'edit')
     check('K2-AC1 the edit view shows the enhanced STR 7 from the equipped item', T(page, 'edit-stat-STR-enh').first.input_value() == '7',
           T(page, 'edit-stat-STR-enh').first.input_value())
@@ -478,7 +480,7 @@ def t_gear_equip(page):
     r = cur(page)
     check('K2-AC1 Pack unequips and takes the bonus back exactly (STR 5, DR 0, head Empty)',
           entry(kit(page), 'Tin Visor')['at'] == 'pack' and r['stats']['STR']['enh'] == 5 and r['state']['dr'] == 0
-          and 'Empty' in txt(D(page, 'kit-slot', 'head', 'data-slot')), (r['stats']['STR'], r['state']['dr'], txt(D(page, 'kit-slot', 'head', 'data-slot'))))
+          and 'Empty' in txt(D(page, 'kit-pos', 'head', 'data-slot')), (r['stats']['STR'], r['state']['dr'], txt(D(page, 'kit-pos', 'head', 'data-slot'))))
     tab(page, 'edit')
     check('K2-AC1 the edit view is back to STR 5', T(page, 'edit-stat-STR-enh').first.input_value() == '5', T(page, 'edit-stat-STR-enh').first.input_value())
     # an accessory with a note-only benefit
@@ -488,9 +490,9 @@ def t_gear_equip(page):
     lines = preview_lines(page)
     check('K2-AC1 a benefit that changes no number previews as "No sheet changes"', lines == ['No sheet changes'], lines)
     T(page, 'kit-preview-ok').click()
-    check('K2-AC1 an accessory worn gets its own kit-slot row (neck) and kit-acc-count Accessories 1/10',
-          'Tin Charm' in txt(D(page, 'kit-slot', 'neck', 'data-slot')) and txt(T(page, 'kit-acc-count')) == 'Accessories 1/10',
-          (txt(D(page, 'kit-slot', 'neck', 'data-slot')), txt(T(page, 'kit-acc-count'))))
+    check('K2-AC1 an accessory worn shows in its kit-pos cell (neck) and kit-acc-count Accessories 1/10',
+          'Tin Charm' in txt(D(page, 'kit-pos', 'neck', 'data-slot')) and txt(T(page, 'kit-acc-count')) == 'Accessories 1/10',
+          (txt(D(page, 'kit-pos', 'neck', 'data-slot')), txt(T(page, 'kit-acc-count'))))
     check('K2-AC1 kit-note shows the equipped benefit, prefixed by the item name',
           any('Tin Charm' in n and 'Hums near traps' in n for n in texts(T(page, 'kit-note'))), texts(T(page, 'kit-note')))
     act(page, entry(kit(page), 'Tin Charm'), 'pack').click()
@@ -508,7 +510,7 @@ def t_gear_equip(page):
     r = cur(page)
     check('K2-AC1 the mallet is in held2 and the Warhammer uses its 1d8 die',
           entry(kit(page), 'Copper Mallet')['at'] == 'held2' and (r['attacks'].get('Warhammer') or {}).get('die') == '1d8'
-          and 'Copper Mallet' in txt(D(page, 'kit-slot', 'held2', 'data-slot')), (entry(kit(page), 'Copper Mallet'), r['attacks']))
+          and 'Copper Mallet' in txt(D(page, 'kit-pos', 'held2', 'data-slot')), (entry(kit(page), 'Copper Mallet'), r['attacks']))
     act(page, entry(kit(page), 'Copper Mallet'), 'pack').click()
     check('K2-AC1 packing the weapon takes the custom weapon back', 'Warhammer' not in cur(page)['attacks'], cur(page)['attacks'])
     # buttons that can't apply

@@ -1454,8 +1454,7 @@ hr.sp {
   display: grid;
   gap: 2px;
 }
-.kit-it strong,
-.kslot strong {
+.kit-it strong {
   overflow-wrap: anywhere;
 }
 .kacts {
@@ -1472,9 +1471,184 @@ hr.sp {
   padding: 6px 4px;
   font-size: 14px;
 }
-.kslot {
-  grid-template-columns: 70px minmax(0, 1fr);
+/* Spec K3: the paper doll. Three columns; the biped's body slots stack in the centre column inside a gold-bordered
+   silhouette, the quadruped stands sideways (head end left, tail end right, a gold body band, legs and paws below).
+   Each cell is green when something is worn there and red when empty, and says so in words too. */
+.kdoll {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  margin-top: 10px;
+}
+.kdoll::before {
+  content: '';
+  border: 3px solid var(--gold);
+  pointer-events: none;
+}
+.kdoll[data-layout='biped'] {
+  grid-template-areas:
+    'eyes head ears'
+    'piercing face cape'
+    'arms neck back'
+    'wrist torso nipple'
+    'hands waist ring'
+    'held1 legs held2'
+    'other knees tail'
+    '. feet .';
+}
+.kdoll[data-layout='biped']::before {
+  grid-column: 2;
+  grid-row: 1 / -1;
+  margin: -4px -3px;
+  border-radius: 48px 48px 18px 18px;
+}
+.kdoll[data-layout='quadruped'] {
+  grid-template-areas:
+    'ears neck piercing'
+    'head cape tail'
+    'eyes back held2'
+    'face torso ring'
+    'held1 nipple other'
+    'arms waist legs'
+    'wrist . knees'
+    'hands . feet';
+}
+.kdoll[data-layout='quadruped']::before {
+  grid-column: 1 / -1;
+  grid-row: 2 / 6;
+  margin: -3px -4px;
+  border-radius: 40px 18px 18px 40px;
+}
+.kp[data-slot='head'] {
+  grid-area: head;
+}
+.kp[data-slot='face'] {
+  grid-area: face;
+}
+.kp[data-slot='eyes'] {
+  grid-area: eyes;
+}
+.kp[data-slot='ears'] {
+  grid-area: ears;
+}
+.kp[data-slot='neck'] {
+  grid-area: neck;
+}
+.kp[data-slot='cape'] {
+  grid-area: cape;
+}
+.kp[data-slot='back'] {
+  grid-area: back;
+}
+.kp[data-slot='torso'] {
+  grid-area: torso;
+}
+.kp[data-slot='arms'] {
+  grid-area: arms;
+}
+.kp[data-slot='wrist'] {
+  grid-area: wrist;
+}
+.kp[data-slot='hands'] {
+  grid-area: hands;
+}
+.kp[data-slot='held1'] {
+  grid-area: held1;
+}
+.kp[data-slot='held2'] {
+  grid-area: held2;
+}
+.kp[data-slot='ring'] {
+  grid-area: ring;
+}
+.kp[data-slot='nipple'] {
+  grid-area: nipple;
+}
+.kp[data-slot='piercing'] {
+  grid-area: piercing;
+}
+.kp[data-slot='waist'] {
+  grid-area: waist;
+}
+.kp[data-slot='legs'] {
+  grid-area: legs;
+}
+.kp[data-slot='knees'] {
+  grid-area: knees;
+}
+.kp[data-slot='feet'] {
+  grid-area: feet;
+}
+.kp[data-slot='tail'] {
+  grid-area: tail;
+}
+.kp[data-slot='other'] {
+  grid-area: other;
+}
+.kp {
+  position: relative;
+  z-index: 1;
+  min-height: 56px;
+  display: grid;
+  align-content: center;
+  gap: 2px;
+  padding: 6px 6px;
+  border-radius: 10px;
+  border: 2px solid;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.kp.on {
+  border-color: var(--grn);
+  background: var(--ok);
+}
+.kp.off {
+  border-color: var(--hred);
+  border-style: dashed;
+  background: var(--bad);
+}
+.kpl {
+  font:
+    400 11px/1.1 Bungee,
+    Impact,
+    sans-serif;
+  letter-spacing: 0.03em;
+  overflow-wrap: anywhere;
+}
+.kp.on .kpl {
+  color: var(--grn);
+}
+.kp.off .kpl {
+  color: var(--hredt);
+}
+.kpn {
+  font-weight: 700;
+  font-size: 13px;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+.kp.off .kpn {
+  font-weight: 600;
+  color: var(--mut);
+}
+@media (min-width: 560px) {
+  .kpl {
+    font-size: 12px;
+  }
+  .kpn {
+    font-size: 14px;
+  }
+}
+.kpi {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
   min-height: 44px;
+}
+.kpi strong {
+  overflow-wrap: anywhere;
 }
 .kls {
   margin: 0;
