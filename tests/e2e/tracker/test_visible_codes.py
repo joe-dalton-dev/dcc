@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Browser tests for the tracker's visible codes (SPEC Workstream V: V2-AC1 to AC3, V3-AC1, V3-AC4, with V4).
+"""Browser tests for the tracker's visible codes (SPEC Workstream V: V2-AC1 to AC3, V3-AC1, V3-AC4, with V4; W3-AC1 to AC3).
 
 Usage: python3 tests/e2e/tracker/test_visible_codes.py [dist/tracker.html]                     (file mode)
        python3 tests/e2e/tracker/test_visible_codes.py --base-url http://127.0.0.1:8790/tracker/   (served mode)
@@ -9,7 +9,7 @@ state and session key outside the repository) and runs in file mode only, so one
 the server twice. Writes reports/test_visible_codes_tracker.json. Every check id starts with the AC id it covers.
 
 Testids (docs/TRACKER-UI.md "Visible codes"): crawler-code-card, crawler-code-top, crawler-code-top-copy (Status tab);
-invite-strip, invite-strip-link, invite-strip-copy, invite-strip-new (GM, every tab of /p/<id>). Existing: export-code
+invite-strip, invite-strip-link, invite-strip-copy, invite-strip-new (GM, Party tab of /p/<id>, folded: W3-AC2), header-code, header-code-value (GM header: W3-AC1). Existing: export-code
 (Edit tab), import-code, import-add, party-start, link-invite, claim, party-row, tab-<name>. Readings V-R1 to V-R5
 are in tests/support/vcommon.py. In addition:
 VT1 The one line on the card is looked for as text inside crawler-code-card.
@@ -185,6 +185,15 @@ def open_crawler(p, name):
     tab(p, 'status')
 
 
+def open_invite(p):
+    """W3-AC2: go to the Party tab and open the folded "Invite players" card by tapping its summary."""
+    tab(p, 'party')
+    s = T(p, 'invite-strip')
+    if s.count() and not s.first.evaluate('(e) => e.open'):
+        s.first.locator('summary').first.click()
+    return s.count() and s.first.evaluate('(e) => e.open')
+
+
 def fold_of(p):
     return T(p, 'crawler-code-fold')
 
@@ -260,14 +269,19 @@ def t_party_gm(b):
     for t in tabs:
         tab(p, t)
         strip = T(p, 'invite-strip')
+        if t != 'party':
+            # W3-AC3: the strip is on the Party tab only (W3-AC2)
+            check(f'V3-AC1 W3-AC3 the GM sees no Invite players strip on the {t} tab (W3-AC2: Party tab only)', strip.count() == 0, strip.count())
+            continue
         check(f'V3-AC1 the GM sees the Invite players strip on the {t} tab', V.shown(strip), strip.count())
         if not V.shown(strip):
             continue
+        open_invite(p)  # W3-AC3: the card starts folded, open it first
         link = V.link_in(p, 'invite-strip-link')
         check(f'V3-AC1 the strip on the {t} tab shows the invite link as text', link and inv and link['url'] == inv['url'], link)
         check(f'V3-AC1 the strip on the {t} tab says "Players open this link to join."', 'Players open this link to join.' in strip.first.inner_text(), strip.first.inner_text()[:200])
     # the field and the copy button
-    tab(p, 'status')
+    open_invite(p)  # W3-AC3: the strip is on the Party tab, folded
     f = V.field(T(p, 'invite-strip-link'))
     check('V3-AC1 the link is in a read-only, selectable field (V-R1)', f and f['readonly'] and f['selectable'], f)
     clip = V.clip_after(p, T(p, 'invite-strip-copy')) if T(p, 'invite-strip-copy').count() else ''
@@ -353,13 +367,15 @@ def t_new_invite(b):
     p.evaluate('(id) => localStorage.removeItem("dccParty.v1.invite." + id)', pid)
     p.reload()
     p.locator('[data-testid="party-row"]').first.wait_for(timeout=15000)
-    for t in ('status', 'party'):
-        tab(p, t)
+    tab(p, 'status')
+    check('V3-AC1 W3-AC3 with no invite link on this device the strip is still not on the status tab (W3-AC2)', T(p, 'invite-strip').count() == 0, T(p, 'invite-strip').count())
+    for t in ('party',):  # W3-AC3: the strip is on the Party tab only; status moved to the check above
+        open_invite(p)  # W3-AC3: open the fold first
         check(f'V3-AC1 with no invite link on this device the strip still shows ({t} tab)', V.shown(T(p, 'invite-strip')), T(p, 'invite-strip').count())
         check(f'V3-AC1 VT4 ... with no link text, and "New invite link" ({t} tab)', not V.link_in(p, 'invite-strip-link')
               and V.shown(T(p, 'invite-strip-new')) and re.search(r'new invite link', V.txt(T(p, 'invite-strip-new')), re.I), V.txt(T(p, 'invite-strip')))
         check(f'V3-AC1 VT4 ... and the strip says this device has no link ({t} tab)', re.search(r'no invite link|this device|not on this device', V.txt(T(p, 'invite-strip')), re.I), V.txt(T(p, 'invite-strip'))[:200])
-    tab(p, 'status')
+    open_invite(p)  # W3-AC3: the strip is on the Party tab, folded
     if not V.shown(T(p, 'invite-strip-new')):
         check('V3-AC1 "New invite link" (invite-strip-new) can be clicked', False, 'not shown')
         G.close()
@@ -371,7 +387,7 @@ def t_new_invite(b):
         kept = V.kept_invite(p, pid)
         check('V3-AC1 the new link is kept on the device (dccParty.v1.invite.<id>)', kept and new['secret'] in kept, kept)
         check('V3-AC1 the strip\'s New invite link button gives way to the link', not V.shown(T(p, 'invite-strip-new')), None)
-        tab(p, 'party')
+        open_invite(p)  # W3-AC3
         check('V3-AC1 the same new link shows on the Party tab strip and in link-invite', (V.link_in(p, 'invite-strip-link') or {}).get('secret') == new['secret']
               and (V.link_in(p, 'link-invite') or {}).get('secret') == new['secret'], V.link_in(p, 'link-invite'))
         code = p.evaluate("""async ([id, s]) => (await fetch(`/api/parties/${id}/session`, { method: 'POST',
@@ -391,6 +407,7 @@ def t_party_quality(b):
             p = G.new_page()
             p.goto(f'{base}/p/{pid}')
             p.locator('[data-testid="party-row"]').first.wait_for(timeout=15000)
+            tab(p, 'party')  # W3-AC3: the strip is on the Party tab only
             V.wait_for(lambda: V.shown(T(p, 'invite-strip')), 10, page=p)
             for t in ('party', 'status'):
                 tab(p, t)
@@ -398,15 +415,24 @@ def t_party_quality(b):
                     open_crawler(p, 'Dana')
                 ok, sw = V.no_sideways(p)
                 check(f'V4-AC1 /p/<id> {t} tab with the strip has no horizontal scroll ({tag})', ok, sw)
-                lk = T(p, 'invite-strip-link')
-                f = V.field(lk) if lk.count() else None
-                check(f'V4-AC1 the link wraps inside its field on the {t} tab ({tag})', f is not None and not f['overflowX']
-                      and lk.first.evaluate('(e) => e.getBoundingClientRect().right <= document.documentElement.clientWidth + 1'), f)
-                small = [i for i in ('invite-strip-copy',) if V.height_of(T(p, i)) < 43.5]
-                check(f'V4-AC1 the strip\'s Copy button is at least 44 px tall on the {t} tab ({tag})', not small, V.height_of(T(p, 'invite-strip-copy')))
                 v = V.axe(p)
                 check(f'V4-AC2 axe clean on /p/<id> {t} tab with strip and fold closed ({tag})', not v, '; '.join(v)[:500])
+                if t == 'party':
+                    # W3-AC3: the link field and Copy are looked for after opening the folded card
+                    open_invite(p)
+                    lk = T(p, 'invite-strip-link')
+                    f = V.field(lk) if lk.count() else None
+                    check(f'V4-AC1 the link wraps inside its field on the {t} tab ({tag})', f is not None and not f['overflowX']
+                          and lk.first.evaluate('(e) => e.getBoundingClientRect().right <= document.documentElement.clientWidth + 1'), f)
+                    small = [i for i in ('invite-strip-copy',) if V.height_of(T(p, i)) < 43.5]
+                    check(f'V4-AC1 the strip\'s Copy button is at least 44 px tall on the {t} tab ({tag})', not small, V.height_of(T(p, 'invite-strip-copy')))
+                    ok, sw = V.no_sideways(p)
+                    check(f'V4-AC1 /p/<id> {t} tab with the strip open has no horizontal scroll ({tag})', ok, sw)
+                    v = V.axe(p)
+                    check(f'V4-AC2 axe clean on /p/<id> {t} tab with the strip open ({tag})', not v, '; '.join(v)[:500])
                 if t == 'status':
+                    # W3-AC3: the strip's link field and Copy button (V4-AC1) moved to the Party tab; here it is absent
+                    check(f'V4-AC1 W3-AC3 the status tab has no invite strip, so no link field or Copy to size ({tag})', T(p, 'invite-strip').count() == 0, T(p, 'invite-strip').count())
                     sm = fold_of(p).first.locator('summary').first if fold_of(p).count() else None
                     check(f'V2-AC4 the fold summary is at least 44 px tall ({tag})', sm is not None and V.height_of(sm) >= 43.5, None)
                     open_fold(p)
@@ -420,6 +446,122 @@ def t_party_quality(b):
                     v = V.axe(p)
                     check(f'V4-AC2 axe clean on /p/<id> status tab with the fold open ({tag})', not v, '; '.join(v)[:500])
             G.close()
+
+
+def hc_box(p, tid):
+    return p.evaluate("""(id) => { const e = document.querySelector(`[data-testid="${id}"]`); if (!e || !e.getClientRects().length) return null;
+        const r = e.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, h: r.height }; }""", tid)
+
+
+def t_w3_header(b):
+    base, pid = S['base'], S['pid']
+    code = None
+    for vp in ((390, 800), (1200, 900)):
+        for scheme in V.SCHEMES:
+            tag = f'{vp[0]} {scheme}'
+            G = V.new_ctx(R, b, base, f'w3 {tag}', vp=vp, scheme=scheme, state=S['A'].storage_state())
+            p = G.new_page()
+            p.goto(f'{base}/p/{pid}')
+            p.locator('[data-testid="party-row"]').first.wait_for(timeout=15000)
+            V.wait_for(lambda: V.shown(T(p, 'header-code')), 10, page=p)
+            check(f'W3-AC1 the GM sees header-code in the header ({tag})', V.shown(T(p, 'header-code')), T(p, 'header-code').count())
+            hb, sb, cb = hc_box(p, 'header-code'), hc_box(p, 'save-state'), hc_box(p, 'combat-open')
+            if hb and sb and cb:
+                rows = lambda a, c: min(a['bottom'], c['bottom']) - max(a['top'], c['top']) > 0  # noqa: E731
+                check(f'W3-AC1 header-code sits beside save-state and combat-open in the header ({tag})',
+                      rows(hb, sb) and rows(hb, cb) and hb['top'] < 200, (hb, sb, cb))
+            else:
+                check(f'W3-AC1 header-code, save-state and combat-open are all visible ({tag})', False, (hb, sb, cb))
+            if hb:
+                check(f'W3-AC1 header-code is 44 px tall ({tag})', abs(hb['h'] - 44) <= 1, hb['h'])
+            tab(p, 'party')
+            pc = V.txt(T(p, 'party-code')) or ''
+            open_invite(p)
+            pc = V.txt(T(p, 'party-code'))
+            m = re.search(r'[A-Z0-9]{4}-[A-Z0-9]{4}', pc.upper())
+            hv = V.txt(T(p, 'header-code-value'))
+            code = m.group(0) if m else code
+            check(f'W3-AC1 header-code-value shows the party code, the same as party-code ({tag})', m and hv.replace(' ', '') == m.group(0), (hv, pc))
+            check(f'W3-AC1 header-code reads "Copy code" below the code ({tag})', re.search(r'copy code', V.txt(T(p, 'header-code')), re.I), V.txt(T(p, 'header-code')))
+            for t in tab_names(p):
+                tab(p, t)
+                ok, sw = V.no_sideways(p)
+                check(f'W3-AC1 no horizontal scroll with header-code on the {t} tab ({tag})', ok, sw)
+            tab(p, 'party')
+            v = V.axe(p)
+            check(f'W3-AC1 axe clean on the header with header-code ({tag})', not v, '; '.join(v)[:500])
+            if vp[0] == 390 and scheme == 'light':
+                S['w3p'] = p
+                S['w3G'] = G
+                continue
+            G.close()
+    p = S.pop('w3p')
+    G = S.pop('w3G')
+    # tap copies; the lower line reads Copied, then Copy code again
+    tab(p, 'party')
+    clip = V.clip_after(p, T(p, 'header-code'))
+    check('W3-AC1 tapping header-code puts the party code on the clipboard', code and clip.upper().replace(' ', '') == code, (clip, code))
+    check('W3-AC1 after the tap the lower line reads "Copied"', V.wait_for(lambda: re.search(r'copied', V.txt(T(p, 'header-code')), re.I), 3, page=p), V.txt(T(p, 'header-code')))
+    check('W3-AC1 the tap shows "Party code copied." in a status line', V.wait_for(lambda: 'Party code copied.' in p.inner_text('body'), 3, page=p), None)
+    check('W3-AC1 "Copied" goes back to "Copy code" after about 2 seconds (until the next render)',
+          V.wait_for(lambda: re.search(r'copy code', V.txt(T(p, 'header-code')), re.I) and not re.search(r'copied', V.txt(T(p, 'header-code')), re.I), 6, page=p), V.txt(T(p, 'header-code')))
+    # W3-AC2: the invite card
+    for t in tab_names(p):
+        tab(p, t)
+        n = T(p, 'invite-strip').count()
+        check(f'W3-AC2 invite-strip is {"on" if t == "party" else "not on"} the {t} tab', (n == 1) if t == 'party' else n == 0, n)
+    G.close()
+    G = V.new_ctx(R, b, base, 'w3 invite card', vp=(390, 800), state=S['A'].storage_state())
+    p = G.new_page()
+    p.goto(f'{base}/p/{pid}')
+    p.locator('[data-testid="party-row"]').first.wait_for(timeout=15000)
+    tab(p, 'party')
+    st = T(p, 'invite-strip')
+    check('W3-AC2 invite-strip is a <details> that starts closed', st.count() == 1 and st.first.evaluate('(e) => e.tagName === "DETAILS" && !e.open'), st.count())
+    sm = st.first.locator('summary').first
+    check('W3-AC2 its summary reads "Invite players"', V.txt(sm) == 'Invite players', V.txt(sm))
+    check('W3-AC2 its summary is 44 px tall', abs(V.height_of(sm) - 44) <= 1 or V.height_of(sm) >= 43.5, V.height_of(sm))
+    check('W3-AC2 closed, the code and the link are not shown', not V.shown(T(p, 'party-code')) and not V.shown(T(p, 'invite-strip-link')), None)
+    sm.click()
+    ctl = [i for i in ('party-code', 'party-code-copy', 'party-code-reset') if not V.shown(T(p, i))]
+    check('W3-AC2 opening it shows party-code, party-code-copy and party-code-reset', not ctl, ctl)
+    check('W3-AC2 opening it shows invite-strip-link with invite-strip-copy, or invite-strip-new',
+          (V.shown(T(p, 'invite-strip-link')) and V.shown(T(p, 'invite-strip-copy'))) or V.shown(T(p, 'invite-strip-new')), None)
+    # re-render: switch tabs and back, then an action that re-renders (open a crawler)
+    tab(p, 'status')
+    open_crawler(p, 'Dana')
+    tab(p, 'party')
+    check('W3-AC2 an opened card stays open after a re-render (another tab and back, a crawler opened)', st.count() == 1 and st.first.evaluate('(e) => e.open'), None)
+    T(p, 'tab-roll').first.click() if T(p, 'tab-roll').count() else None
+    p.wait_for_timeout(2500)  # past the 2 s "Copied" timer, which re-renders
+    tab(p, 'party')
+    check('W3-AC2 an opened card stays open across the timed re-render too', st.count() == 1 and st.first.evaluate('(e) => e.open'), None)
+    p.reload()
+    p.locator('[data-testid="party-row"]').first.wait_for(timeout=15000)
+    tab(p, 'party')
+    check('W3-AC2 after a reload the card is closed again', T(p, 'invite-strip').count() == 1 and not T(p, 'invite-strip').first.evaluate('(e) => e.open'), None)
+    G.close()
+    # blocked clipboard: the code text is selected
+    G = V.new_ctx(R, b, base, 'w3 blocked clipboard', vp=(390, 800), state=S['A'].storage_state(), clipboard=False)
+    G.add_init_script("""Object.defineProperty(navigator, 'clipboard', { value: { writeText: () => Promise.reject(new Error('blocked')),
+        readText: () => Promise.reject(new Error('blocked')) }, configurable: true });
+        document.execCommand = () => false;""")
+    p = G.new_page()
+    p.goto(f'{base}/p/{pid}')
+    p.locator('[data-testid="party-row"]').first.wait_for(timeout=15000)
+    V.wait_for(lambda: V.shown(T(p, 'header-code')), 10, page=p)
+    T(p, 'header-code').first.click()
+    sel = V.wait_for(lambda: p.evaluate('() => String(getSelection()).trim()'), 4, page=p) or ''
+    check('W3-AC1 with the clipboard blocked, tapping header-code selects the code text', code and sel.upper().replace(' ', '') == code, (sel, code))
+    G.close()
+    # a player never sees header-code
+    P = V.new_ctx(R, b, base, 'w3 player', vp=(390, 800))
+    p = P.new_page()
+    p.goto(S['inv']['url'])
+    p.locator('[data-testid="party-row"]').first.wait_for(timeout=15000)
+    p.wait_for_timeout(500)
+    check('W3-AC1 a player never sees header-code', T(p, 'header-code').count() == 0 and T(p, 'header-code-value').count() == 0, T(p, 'header-code').count())
+    P.close()
 
 
 def run_party(pw):
@@ -439,6 +581,7 @@ def run_party(pw):
             section('V2-AC3 V3-AC1 player', t_party_player, b)
             section('V3-AC1 new invite link', t_new_invite, b)
             section('V4 party quality', t_party_quality, b)
+            section('W3 header code and invite card', t_w3_header, b)
     finally:
         b.close()
         server.cleanup()

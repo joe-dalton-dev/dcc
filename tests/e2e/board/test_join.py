@@ -225,11 +225,22 @@ def t_demo_setup(b):
     p.close()
 
 
+def open_invite_fold(p):
+    """W3-AC3: the invite strip is on the Party tab only and starts folded; open the tab, then the card."""
+    t = T(p, 'tab-party')
+    if t.count() and t.first.get_attribute('aria-selected') != 'true':
+        t.first.click()
+    st = T(p, 'invite-strip')
+    if st.count() and not st.first.evaluate('(e) => e.open'):
+        st.first.locator('summary').first.click()
+
+
 def t_demo_party_strip(b):
     base, pid, A = S['dbase'], S['dpid'], S['dA']
     p = A.new_page()
     p.goto(f'{base}/p/{pid}')
     p.locator('[data-testid="party-row"]').first.wait_for(timeout=15000)
+    open_invite_fold(p)  # W3-AC3
     V.wait_for(lambda: V.shown(T(p, 'party-code')) and code_of(p, 'party-code') is not None, 15, page=p)
     ids = ('invite-strip', 'party-code', 'party-code-copy', 'party-code-reset', 'invite-strip-link')
     code = strip_checks(p, pid, 'demo party page', ids, A.requests)
@@ -238,9 +249,10 @@ def t_demo_party_strip(b):
         # a reload fetches it again and shows the same code
         p.reload()
         # the strip shows a placeholder (····-····) until GET .../code answers: wait for the code itself
+        open_invite_fold(p)  # W3-AC3: a reload closes the card again
         V.wait_for(lambda: V.shown(T(p, 'party-code')) and code_of(p, 'party-code') is not None, 15, page=p)
         check('J2-AC1 demo party page: after a reload the same code is fetched again', same_code(code_of(p, 'party-code'), code), code_of(p, 'party-code'))
-        # every tab: the strip is on every tab of /p/<id>, so the code is too
+        # W3-AC3: the strip (so the code) is on the Party tab only now, not on every tab (W3-AC2)
         tabs = p.evaluate("""() => [...document.querySelectorAll('[data-testid^="tab-"]')].map((e) => e.getAttribute('data-testid').slice(4))""")
         seen = 0
         for t in tabs[:4]:
@@ -249,7 +261,8 @@ def t_demo_party_strip(b):
                 tt.first.click()
                 p.wait_for_timeout(150)
                 seen += 1 if V.shown(T(p, 'party-code')) else 0
-        check('J2-AC1 demo party page: the code stays visible on the other tabs', not tabs or seen == len(tabs[:4]), (tabs, seen))
+        check('J2-AC1 W3-AC3 demo party page: the code shows on the Party tab only, not on the other tabs', not tabs or seen == (1 if 'party' in tabs[:4] else 0), (tabs, seen))
+        open_invite_fold(p)  # W3-AC3
         new = reset_flow(p, pid, 'demo party page', ids, code)
         S['dcode'] = new or code
     p.close()
@@ -318,6 +331,9 @@ def t_demo_quality(b):
             for path, tid, name in ((f'/p/{pid}', 'party-code', 'party page'), (f'/b/{pid}', 'board-party-code', 'board')):
                 p = G.new_page()
                 p.goto(base + path)
+                p.locator('[data-testid="party-row"], [data-testid="board-party-code"]').first.wait_for(timeout=15000)
+                if tid == 'party-code':
+                    open_invite_fold(p)  # W3-AC3: the party page's strip is folded, on the Party tab
                 V.wait_for(lambda: V.shown(T(p, tid)), 20, page=p)
                 p.wait_for_timeout(300)
                 ok, sw = V.no_sideways(p)
@@ -358,6 +374,7 @@ def t_table(b):
     pg = G.new_page()
     pg.goto(f'{base}/p/{pid}')
     pg.locator('[data-testid="party-row"]').first.wait_for(timeout=15000)
+    open_invite_fold(pg)  # W3-AC3
     V.wait_for(lambda: V.shown(T(pg, 'party-code')), 15, page=pg)
     ids2 = ('invite-strip', 'party-code', 'party-code-copy', 'party-code-reset', 'invite-strip-link')
     c2 = strip_checks(pg, pid, 'table party page', ids2, G.requests)

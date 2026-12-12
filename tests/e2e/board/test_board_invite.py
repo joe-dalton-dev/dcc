@@ -233,7 +233,12 @@ def t_table(b):
     pg = G.new_page()
     pg.goto(f'{base}/p/{pid}')
     pg.locator('[data-testid="party-row"]').first.wait_for(timeout=15000)
+    # W3-AC3: the strip is on the Party tab only and starts folded: open the Party tab, then the fold
+    if T(pg, 'tab-party').count() and T(pg, 'tab-party').first.get_attribute('aria-selected') != 'true':
+        T(pg, 'tab-party').first.click()
     V.wait_for(lambda: V.shown(T(pg, 'invite-strip')), 10, page=pg)
+    if not T(pg, 'invite-strip').first.evaluate('(e) => e.open'):
+        T(pg, 'invite-strip').first.locator('summary').first.click()
     check('V3-AC3 V3-AC1 the party page on the table shows "New invite link" and no link (nothing kept)',
           V.shown(T(pg, 'invite-strip-new')) and not V.link_in(pg, 'invite-strip-link') and not V.invite_keys(pg), V.txt(T(pg, 'invite-strip')))
     pg.close()
