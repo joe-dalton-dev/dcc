@@ -45,7 +45,7 @@ main > .tiles > .games {
 .party .acts .go {
   margin: 0;
 }
-.party .alt-link {
+.alt-link {
   display: inline-flex;
   align-items: center;
   min-height: 44px;
