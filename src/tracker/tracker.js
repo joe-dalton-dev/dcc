@@ -4207,7 +4207,7 @@ function inviteStripHtml() {
 function headerCodeHtml() {
   if (!pm || pm.final || !isGm()) return '';
   const done = pm.codeCopied && Date.now() - pm.codeCopied < 2000;
-  return `<button class="btn hcode" data-act="code-copy" ${tid('header-code')} aria-label="Copy party code ${pm.code ? esc(pm.code) : ''}" ${pm.code ? '' : 'disabled'}><small class="num" ${tid('header-code-value')}>${pm.code ? esc(pm.code) : '····-····'}</small><span>${done ? 'Copied' : 'Copy code'}</span></button>`;
+  return `<button class="btn hcode" data-act="code-copy" ${tid('header-code')} ${pm.code ? '' : 'disabled'}><small class="num" ${tid('header-code-value')}>${pm.code ? esc(pm.code) : '····-····'}</small><small class="hcl">${done ? 'Copied' : 'Copy code'}</small></button>`;
 }
 function partyBannerHtml() {
   let h = '';

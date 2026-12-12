@@ -1869,6 +1869,9 @@ hr.sp {
 /* spec W3: the GM's party code button in the header, and the folded invite card */
 .top .btn.hcode {
   min-height: 44px;
+  height: 44px;
+  align-self: center;
+  white-space: nowrap;
   padding: 4px 10px;
   display: inline-flex;
   flex-direction: column;
@@ -1881,6 +1884,19 @@ hr.sp {
   font-size: 11px;
   letter-spacing: 0.04em;
   opacity: 0.9;
+}
+.top .btn.hcode small.hcl {
+  font-size: 13px;
+  letter-spacing: 0;
+  opacity: 1;
+  font-weight: 700;
+}
+details.invite-fold:not([open]) {
+  padding-top: 0;
+  padding-bottom: 0;
+}
+details.invite-fold {
+  margin-bottom: 12px;
 }
 .invite-fold > summary {
   min-height: 44px;
