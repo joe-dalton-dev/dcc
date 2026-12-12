@@ -1064,7 +1064,7 @@ function statusHtml(c) {
     })
     .join('')}</div>
   <p class="sm mut">Skills and stat checks: Roll tab. ${c.skills.length} skills, ${c.skills.filter((s) => s.tick).length} ticked.</p>
-  </div>${pm ? crawlerCodeCard(c, true) : ''}</div>`;
+  </div></div>${pm ? crawlerCodeCard(c, true) : ''}`;
   return h;
 }
 // ---------------------------------------------------------------- debuffs (spec P1, P2; docs/TRACKER-UI.md "Status additions")
