@@ -171,6 +171,38 @@ var DCCRules = (function () {
  {st:'CHA',q:'How often do strangers start talking to you?',a:['Almost never','Now and then','Constantly. You know your barista\'s life story']},
  {st:'CHA',q:'Someone hands you the mic for a surprise toast. You…',a:['Freeze','Get through it fine','Have the room laughing, then crying']}
 ];
+  // Animal personality questions (spec Y; house method, same shape as QUESTIONS: one answer per stat)
+  var ANIMAL_QUESTIONS = [
+ {g:'Youth',q:'When you were little, you were the one who…',a:[
+  ['Pounced on anything that moved, including your own tail','DEX'],['Shoved your way to the front at every feeding','STR'],['Got picked first by every visitor who came to look','CHA'],['Ate something you really shouldn\'t have and felt fine by morning','CON'],['Worked out which cupboard the treats live in','INT']]},
+ {g:'Home',q:'Your favorite spot in the house is…',a:[
+  ['The big bed. You took it from the humans years ago','STR'],['Right in the middle of whoever has company over','CHA'],['Outside, whatever the weather','CON'],['The window with a view of the whole street','INT'],['On top of the fridge. Nobody knows how you get up there','DEX']]},
+ {g:'Your job',q:'The humans think your job around here is…',a:[
+  ['Hauling, digging, or holding the gate against all comers','STR'],['Walking every mile they do, and then some','CON'],['Knowing where everything is, and who moved it','INT'],['Making every bad day better','CHA'],['Catching mice, flies, frisbees, whatever is going','DEX']]},
+ {g:'The vet',q:'A trip to the vet goes like this:',a:[
+  ['Two techs, one towel, and nobody wins','STR'],['You\'re out of the carrier and under a cabinet before the door shuts','DEX'],['Treats from the whole front desk on the way out','CHA'],['You don\'t even flinch at the needle','CON'],['You knew the moment the carrier came out, and hid where they\'d never look','INT']]},
+ {g:'Under pressure',q:'Something crashes in the dark at 3 a.m. You…',a:[
+  ['Charge at it, making the biggest noise you can','STR'],['Are on top of the bookcase before it stops rolling','DEX'],['Freeze, listen, and work out exactly what it was','INT'],['Wake every human in the house and lead them to it','CHA'],['Go back to sleep. You\'ve heard worse','CON']]},
+ {g:'Social',q:'Wherever your kind gathers, you\'re the one…',a:[
+  ['Winning every chase, never once caught','DEX'],['Friends with everyone inside five minutes','CHA'],['Still running laps when the rest are flat in the shade','CON'],['Off to one side, working out who\'s who','INT'],['Deciding who gets the stick','STR']]},
+ {g:'The stairwell',q:'The world is ending and the stairwell is open. You go in with…',a:[
+  ['Your whole bed, dragged by one corner','STR'],['Nothing at all. You\'re built for the long haul','CON'],['The one toy whose squeak only you understand','INT'],['Your person. Well, your person follows you, which is the same thing','CHA'],['A sandwich, swiped off the counter on the way past','DEX']]},
+ {g:'Your flaw',q:'Your humans would say your worst habit is…',a:[
+  ['Knocking things off tables, one at a time, holding eye contact','DEX'],['Demanding attention the second anyone sits down','CHA'],['Eating absolutely anything','CON'],['Learning how every door, latch and lid opens','INT'],['Pulling on the leash like it owes you money','STR']]}
+];
+  // Animal real-world measures (spec Y; same shape as MEASURES: two per stat, answers 0-2, PASS counts 1)
+  var ANIMAL_MEASURES = [
+ {st:'STR',q:'Tug-of-war with a grown human. You…',a:['Let go almost at once','Hold your own for a while','Drag them across the room']},
+ {st:'STR',q:'A heavy door stands between you and dinner. You…',a:['Wait for someone to open it','Shove at it until it gives a little','Push it open yourself']},
+ {st:'DEX',q:'From a standstill, you can jump…',a:['Barely off the floor','Onto a chair or the couch','Onto a counter, or over the fence']},
+ {st:'DEX',q:'Someone tosses you a treat. You…',a:['Watch it bounce off your nose','Catch it about half the time','Snatch it out of the air every time']},
+ {st:'CON',q:'How often do you end up at the vet because you\'re sick?',a:['Several times a year','Once a year or so','Hardly ever']},
+ {st:'CON',q:'On a long walk or a day outdoors, you last…',a:['Twenty minutes, then you want carrying','An hour or two','All day, and you want more tomorrow']},
+ {st:'INT',q:'How many words or commands do you really understand?',a:['Your name, and dinner','A handful, when you feel like it','Dozens. You just choose which ones to obey']},
+ {st:'INT',q:'A new puzzle feeder or a tricky latch shows up. You…',a:['Ignore it, or stare at it','Work it out after a few tries','Have it open before your human finishes setting it up']},
+ {st:'CHA',q:'When strangers come over, they…',a:['Barely notice you, or you hide','Give you a pat or two','Ignore the humans and fuss over you all evening']},
+ {st:'CHA',q:'How many humans would drop everything to get you what you want?',a:['Maybe one, on a good day','Everyone in your household','The whole street, the mail carrier and the vet\'s front desk']}
+];
   var PASS = 9;
 
   // Table 1 stat modifiers, doc 01 §2 / doc 02 §2: [highest score, modifier]
@@ -221,6 +253,10 @@ var DCCRules = (function () {
   function eras(p) { return p && p.an ? ERAS_ANIMAL : ERAS_HUMAN; }
   function lifeTables(p) { return p && p.an ? LIFE_ANIMAL : LIFE_HUMAN; }
 
+  // Question and measure sets for a draft (spec Y): animal sets only for an animal draft marked aq
+  function questions(p) { return p && p.an && p.aq ? ANIMAL_QUESTIONS : QUESTIONS; }
+  function measures(p) { return p && p.an && p.aq ? ANIMAL_MEASURES : MEASURES; }
+
   // Builder steps for a path (house flow; used by problems)
   function steps(m) {
     var qs = (m === 'real' ? MEASURES : QUESTIONS).map(function (_, i) { return (m === 'real' ? 'r' : 'q') + i; });
@@ -235,11 +271,12 @@ var DCCRules = (function () {
   function lean(p) {
     var b = { STR: 0, INT: 0, CON: 0, DEX: 0, CHA: 0 }, first = {};
     if (p.m === 'real') {
-      MEASURES.forEach(function (q, i) { var v = (p.ra || [])[i]; if (v >= 0) b[q.st] += v === PASS ? 1 : v; });
+      measures(p).forEach(function (q, i) { var v = (p.ra || [])[i]; if (v >= 0) b[q.st] += v === PASS ? 1 : v; });
     } else {
+      var Q = questions(p);
       (p.a || []).forEach(function (x, i) {
-        if (x >= 0 && QUESTIONS[i] && QUESTIONS[i].a[x]) {
-          var t = QUESTIONS[i].a[x][1]; b[t]++; if (first[t] === undefined) first[t] = i;
+        if (x >= 0 && Q[i] && Q[i].a[x]) {
+          var t = Q[i].a[x][1]; b[t]++; if (first[t] === undefined) first[t] = i;
         }
       });
     }
@@ -485,6 +522,7 @@ var DCCRules = (function () {
     var o = { m: p.m, an: p.an, sp: p.sp, sz: p.sz, lp: p.lp, n: p.n, no: p.no, pr: p.pr, ord: isPerm(p.ord) ? p.ord : null,
       cb: { k: cb.k, n: cb.n, st: cb.st }, t: p.t, l: p.l, r: p.r, cl: p.cl, pk: p.pk, od: p.od };
     if (p.m === 'real') o.ra = p.ra; else o.a = p.a;
+    if (p.an && p.aq) o.aq = 1;
     return o;
   }
   function encode(p) { return 'DCC5.' + b64enc(JSON.stringify(pick(p))); }
@@ -500,6 +538,7 @@ var DCCRules = (function () {
     if (!o || typeof o !== 'object' || Array.isArray(o)) throw bad();
     var p = { m: o.m === 'real' ? 'real' : 'who', an: !!o.an, sp: s40(o.sp), sz: o.sz === 'Medium' ? 'Medium' : 'Small',
       n: s40(o.n) || 'Unnamed', no: s40(o.no), pr: s40(o.pr), t: s400(o.t), l: s400(o.l), r: s400(o.r), cl: s400(o.cl), pk: s400(o.pk), od: s400(o.od) };
+    if (p.an && o.aq === 1) p.aq = 1;
     if (p.m === 'who') {
       if (!Array.isArray(o.a) || o.a.length !== QUESTIONS.length || o.a.some(function (x) { return !(Number.isInteger(x) && x >= 0 && x < 5); })) throw bad();
       p.a = o.a;
@@ -539,7 +578,7 @@ var DCCRules = (function () {
     STATS: STATS, STAT_NAMES: STAT_NAMES, ARRAY: ARRAY,
     ERAS_HUMAN: ERAS_HUMAN, ERAS_ANIMAL: ERAS_ANIMAL, LIFE_HUMAN: LIFE_HUMAN, LIFE_ANIMAL: LIFE_ANIMAL,
     SKILLS: SKILLS, SPELLS: SPELLS, WEAPONS: WEAPONS, FISTS: FISTS, ANIMAL_NATURAL: ANIMAL_NATURAL, ANIMAL_ONLY: ANIMAL_ONLY,
-    AI_FAVOR: AI_FAVOR, NOTES: NOTES, QUESTIONS: QUESTIONS, MEASURES: MEASURES, PASS: PASS,
+    AI_FAVOR: AI_FAVOR, NOTES: NOTES, QUESTIONS: QUESTIONS, MEASURES: MEASURES, ANIMAL_QUESTIONS: ANIMAL_QUESTIONS, ANIMAL_MEASURES: ANIMAL_MEASURES, questions: questions, measures: measures, PASS: PASS,
     RANK_DIE: RANK_DIE, MOD_TABLE: MOD_TABLE, UNTRAINED_NOTE: UNTRAINED_NOTE,
     SKILL_NAMES: SKILL_NAMES, SPELL_NAMES: SPELL_NAMES,
     // functions (contract)

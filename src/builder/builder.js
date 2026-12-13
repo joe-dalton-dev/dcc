@@ -290,8 +290,8 @@
     let h = '';
     if (k === 'mode') {
       h = `<div class="qc"><div class="qh"><span class="stg">Choose your path</span></div><h2>How should the System measure you?</h2>
-    <div class="ans"><button data-mode="who" class="${dr.m === 'who' ? 'sel' : ''}"><b>Personality questions</b><span class="fx">Eight quick questions about how you act. Your answers decide which stat gets the 6 and which gets the 2.</span></button>
-    <button data-mode="real" class="${dr.m === 'real' ? 'sel' : ''}"><b>Real-world measures</b><span class="fx">Ten honest measures, like bench press, a balance test and sick days. Any of them can be passed.</span></button></div>
+    <div class="ans"><button data-mode="who" class="${dr.m === 'who' ? 'sel' : ''}"><b>Personality questions</b><span class="fx">${dr.an && dr.aq ? 'Eight quick questions about how you act as an animal.' : 'Eight quick questions about how you act.'} Your answers decide which stat gets the 6 and which gets the 2.</span></button>
+    <button data-mode="real" class="${dr.m === 'real' ? 'sel' : ''}"><b>Real-world measures</b><span class="fx">${dr.an && dr.aq ? 'Ten honest measures of a real animal, like jumping, tug-of-war and vet visits.' : 'Ten honest measures, like bench press, a balance test and sick days.'} Any of them can be passed.</span></button></div>
     <p class="note">Either way you then pick your life path backgrounds from the book. Everyone uses the standard array (6, 5, 4, 3, 2) and the same skill ranks.</p>
     <h3 class="sub3">Human or animal?</h3>
     <div class="ans two"><button data-an="0" class="${!dr.an ? 'sel' : ''}"><b>Human</b><span class="fx">AI Favor 1. Size Medium.</span></button><button data-an="1" class="${dr.an ? 'sel' : ''}"><b>Animal</b><span class="fx">Only one per party, with GM approval. Gives up AI Favor. Uses the animal tables.</span></button></div>
@@ -299,8 +299,9 @@
     ${dr.m ? nav(true) : ''}</div>`;
     } else if (k[0] === 'r') {
       const i = +k.slice(1),
-        q = RQ[i];
-      h = `<div class="qc"><div class="qh"><span class="stg">Real life · stats</span><span>Measure ${i + 1} of ${RQ.length}</span></div><h2>${q.q}</h2>
+        MS = R.measures(dr),
+        q = MS[i];
+      h = `<div class="qc"><div class="qh"><span class="stg">Real life · stats</span><span>Measure ${i + 1} of ${MS.length}</span></div><h2>${q.q}</h2>
     <div class="ans">${q.a.map((x, j) => `<button data-ra="${j}" class="${dr.ra[i] === j ? 'sel' : ''}">${x}${set.eff ? `<span class="fx">${j} toward ${q.st}</span>` : ''}</button>`).join('')}
     <button data-ra="${PASS}" class="u-bgnone ${dr.ra[i] === PASS ? 'sel' : ''}">Pass. Count me as average</button></div>${nav(dr.ra[i] >= 0)}</div>`;
     } else if (k[0] === 'e') {
@@ -351,8 +352,9 @@
     <div id="lnav">${stageNavHTML(i)}</div></div>`;
     } else if (k[0] === 'q') {
       const i = +k.slice(1),
-        q = Q[i];
-      h = `<div class="qc"><div class="qh"><span class="stg">${q.g}</span><span>Question ${i + 1} of ${Q.length}</span></div><h2>${q.q}</h2>
+        QS = R.questions(dr),
+        q = QS[i];
+      h = `<div class="qc"><div class="qh"><span class="stg">${q.g}</span><span>Question ${i + 1} of ${QS.length}</span></div><h2>${q.q}</h2>
     <div class="ans">${q.a.map((x, j) => `<button data-a="${j}" class="${dr.a[i] === j ? 'sel' : ''}">${x[0]}${set.eff ? `<span class="fx">Leans ${x[1]}</span>` : ''}</button>`).join('')}</div>${nav(dr.a[i] >= 0)}</div>`;
     } else if (k === 'stats') {
       const o = order(dr),
@@ -857,6 +859,12 @@
       const an = d.an === '1';
       if (an !== dr.an) {
         dr.an = an;
+        // spec Y: animals answer their own question sets, so the answers start again
+        if (an) dr.aq = 1;
+        else delete dr.aq;
+        dr.a = Array(Q.length).fill(-1);
+        dr.ra = Array(RQ.length).fill(-1);
+        dr.ord = null;
         dr.lp = blankLp();
         dr.cb = { k: '', n: '', st: '' };
       }
@@ -1159,23 +1167,29 @@
     );
     $('s-eff').checked = set.eff;
     $('untrRules').textContent = UNTR;
-    const life = Q.map((q, i) =>
-      q.a
-        .map(
-          (x, j) =>
-            `<tr><td data-l="Question">${j ? '' : `<b>${i + 1}. ${q.g}</b>`}</td><td data-l="Answer">${x[0]}</td><td data-l="Leans" class="u-nw">${x[1]}</td></tr>`,
-        )
-        .join(''),
-    ).join('');
+    const lifeRef = (QQ) =>
+      QQ.map((q, i) =>
+        q.a
+          .map(
+            (x, j) =>
+              `<tr><td data-l="Question">${j ? '' : `<b>${i + 1}. ${q.g}</b><span class="tag">${q.q}</span>`}</td><td data-l="Answer">${x[0]}</td><td data-l="Leans" class="u-nw">${x[1]}</td></tr>`,
+          )
+          .join(''),
+      ).join('');
+    const life = lifeRef(Q),
+      lifeA = lifeRef(R.ANIMAL_QUESTIONS);
     const lpRef = (E, T) =>
       E.map(
         (e, i) =>
           `<tr><td data-l="Stage"><b>${e.g}</b><span class="tag">${e.t} · rank ${e.rk}</span></td><td data-l="Backgrounds">${T[i].map(([n, sk]) => `<b>${esc(n)}:</b> ${sk.map(esc).join(', ')}`).join('<br>')}</td></tr>`,
       ).join('');
-    const real = RQ.map(
-      (q, i) =>
-        `<tr><td data-l="Measure"><b>${i + 1}.</b> ${q.q}</td><td data-l="Stat">${q.st}</td><td data-l="Answers">${q.a.join(' / ')}</td></tr>`,
-    ).join('');
+    const realRef = (MM) =>
+      MM.map(
+        (q, i) =>
+          `<tr><td data-l="Measure"><b>${i + 1}.</b> ${q.q}</td><td data-l="Stat">${q.st}</td><td data-l="Answers">${q.a.join(' / ')}</td></tr>`,
+      ).join('');
+    const real = realRef(RQ),
+      realA = realRef(R.ANIMAL_MEASURES);
     const skl = SKN.map((n) => {
       const d = SKD[n];
       return `<tr><td data-l="Skill">${esc(n)}</td><td data-l="Stat">${d[0]}</td><td data-l="Type">${d[1]}</td><td data-l="Check">${esc(d[2])}${d[3] ? ` · ${esc(d[3][0])} · ${d[3][1]}${d[3][3] ? ' + ' + d[3][3] : ''} ${d[3][2]}` : ''}</td></tr>`;
@@ -1184,6 +1198,8 @@
       $('qref'),
       `<h3 class="sub3">Personality questions</h3><div class="scroll" tabindex="0" role="region" aria-label="Personality questions table"><table class="stack"><thead><tr><th>Question</th><th>Answer</th><th>Leans</th></tr></thead><tbody>${life}</tbody></table></div>
   <h3 class="sub3">Real life measures</h3><p class="u-mt0 note">Each answer counts 0, 1 or 2 toward its stat. Passing counts 1.</p><div class="scroll" tabindex="0" role="region" aria-label="Real life measures table"><table class="stack"><thead><tr><th>Measure</th><th>Stat</th><th>Answers, 0 to 2</th></tr></thead><tbody>${real}</tbody></table></div>
+  <h3 class="sub3">Animal personality questions</h3><div class="scroll" tabindex="0" role="region" aria-label="Animal personality questions table"><table class="stack"><thead><tr><th>Question</th><th>Answer</th><th>Leans</th></tr></thead><tbody>${lifeA}</tbody></table></div>
+  <h3 class="sub3">Animal real life measures</h3><p class="u-mt0 note">Measures of a real animal. Each answer counts 0, 1 or 2 toward its stat. Passing counts 1.</p><div class="scroll" tabindex="0" role="region" aria-label="Animal real life measures table"><table class="stack"><thead><tr><th>Measure</th><th>Stat</th><th>Answers, 0 to 2</th></tr></thead><tbody>${realA}</tbody></table></div>
   <h3 class="sub3">Life path backgrounds (pick two of three skills)</h3><div class="scroll" tabindex="0" role="region" aria-label="Life path backgrounds table"><table class="stack"><thead><tr><th>Stage</th><th>Backgrounds and their skills</th></tr></thead><tbody>${lpRef(ERAH, LPH)}</tbody></table></div>
   <h3 class="sub3">Animal life path</h3><div class="scroll" tabindex="0" role="region" aria-label="Animal life path table"><table class="stack"><thead><tr><th>Stage</th><th>Backgrounds and their skills</th></tr></thead><tbody>${lpRef(ERAA, LPA)}</tbody></table></div>
   <h3 class="sub3">Skills in the book</h3><p class="u-mt0 note">Attack damage also adds the rank die (Table 14): ${dieRanges()

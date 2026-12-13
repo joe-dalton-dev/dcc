@@ -1979,3 +1979,28 @@ The GM: "currently we only have the option to have one character. We need to exp
 - `POST /api/characters/<id>/placing` answers 409 `has_crawler` when the caller already has a crawler in that party, and clears a stale `placing` (party gone, or the caller no longer a member) first. New `DELETE /api/characters/<id>/placing` (owner, Origin-checked, 204) cancels joining; `/play/` shows it as `char-cancel` beside `char-finish`.
 - `GET` and `PUT /api/characters/<id>` return `{ id, name, code, placing }` (`placing` null when unset). The tracker imports with `character=<id>` only when `placing` is the party being opened; a failed delete after the import is retried once, then the page says the character is still listed.
 - `/play/` lists as plain game rows only the games that hold no character of the caller's (U5-AC4). Opening `/builder/?character=<id>` never overwrites the device's own builder draft.
+
+## Workstream Y: Creation questions for animal crawlers (GM, 13 Dec 2026)
+
+The GM: "we need a set of character creation questions to support making an animal." The two stat paths (spec A, doc 02 section 9: eight personality questions, ten real-world measures) are written for a human (school, jobs, bench press, sick days). An animal crawler now gets its own set of each, written in our own words. As before, answers only set the order of the standard array; nothing else about animal crawlers changes (life path Tables 5 to 8, Slice Attack, AI Favor 0, size Small or Medium).
+
+### Decisions (lead, under the GM's standing authority; the GM may overrule)
+
+- **Same shape as the human sets:** 8 questions with 5 answers each, one answer per stat; 10 measures, two per stat, answers worth 0, 1 or 2, pass counts 1. Party codes keep `a` (8 entries, 0 to 4) and `ra` (10 entries) unchanged.
+- **Old codes keep their stats.** A draft carries `aq: 1` when its answers are to the animal sets. `aq` is only kept with `an: true`. A code or draft without it (every animal crawler made before this change, including golden Whiskers) still reads its answers against the human sets, so no saved crawler's stats move.
+- **Switching Human / Animal in the builder clears the answers** (`a` and `ra` back to -1, `ord` back to null) as it already clears the life path, and sets `aq` to match (`aq: 1` for Animal, absent for Human).
+
+### Y1. Rules (`DCCRules`)
+
+- AC1. `ANIMAL_QUESTIONS` has 8 entries `{ g, q, a }`, each `a` holding 5 `[text, stat]` pairs with each of STR, DEX, CON, INT, CHA exactly once. `ANIMAL_MEASURES` has 10 entries `{ st, q, a }` with 3 answer texts each, and exactly two entries per stat. Both are exported.
+- AC2. `questions(p)` returns `ANIMAL_QUESTIONS` when `p.an && p.aq`, else `QUESTIONS`; `measures(p)` returns `ANIMAL_MEASURES` when `p.an && p.aq`, else `MEASURES`. Both are exported.
+- AC3. `lean`, `autoOrder`, `order` and `stats` read answers through `questions(p)` and `measures(p)`. For an animal draft with `aq: 1`, picking in every question the answer whose stat is X makes X the 6.
+- AC4. `encode` includes `aq: 1` only when the draft has `an` and `aq`; `decode` returns `aq: 1` only when the code has `an: true` and `aq: 1`, and otherwise leaves `aq` out. A code without `aq` decodes exactly as before (golden crawlers unchanged).
+- AC5. `DCCPlay.fromCode` on an animal code with `aq: 1` stores the stats `DCCRules.stats` gives for the animal sets.
+
+### Y2. Builder screens
+
+- AC1. With Animal selected, each question step shows the `ANIMAL_QUESTIONS` text and answers, and each measure step the `ANIMAL_MEASURES` text and answers. With Human selected the human sets show, unchanged.
+- AC2. On the first step, the two path buttons describe the animal sets when Animal is selected ("about how you act as an animal"; "a real animal: jumping, tug-of-war, vet visits"), and the human text otherwise.
+- AC3. Choosing Animal after answering resets every answer (the question steps show nothing selected) and the party code then carries `"aq":1`; choosing Human again leaves `aq` out.
+- AC4. The Rules view lists "Animal personality questions" and "Animal real life measures" tables beside the human ones.

@@ -420,7 +420,15 @@ def build_golden(p, gold, tag, hooks=None, quiet=False):
     gid = gold['id']
     reset(p)
     start(p, d['m'], d['an'], d.get('sp') or 'Cat', d.get('sz') or 'Small')
-    answer(p, d['m'], d['a'] if d['m'] == 'who' else d['ra'])
+    vals = d['a'] if d['m'] == 'who' else d['ra']
+    if d['an']:
+        # spec Y: the builder now asks an animal the animal sets. Golden drafts carry no aq, so their answers are to
+        # the human sets: give the same stat on each animal question or measure, keeping the golden stats.
+        vals = p.evaluate(
+            '''([m, vals]) => { const R = window.DCCRules;
+              if (m === 'who') return vals.map((x, i) => x < 0 ? x : R.ANIMAL_QUESTIONS[i].a.findIndex((y) => y[1] === R.QUESTIONS[i].a[x][1]));
+              return vals; }''', [d['m'], vals])
+    answer(p, d['m'], vals)
     no_next = []
     for i, L in enumerate(d['lp']):
         if f'stage{i}' in hooks:
