@@ -2745,7 +2745,7 @@ details.invite-fold {
     sans-serif;
   white-space: nowrap;
   pointer-events: none;
-
+}
 
 /* Spec U6: the level banner (Fight tab), the level card (Sheet tab) and the Advance count */
 .lvb,
