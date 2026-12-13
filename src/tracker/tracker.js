@@ -1153,6 +1153,14 @@ function useText(u) {
   return t + (u.area ? ' · area' : '') + (u.rank ? ' · rank ' + u.rank : '');
 }
 // The same effect as a sentence, for the item sheet: "Heals 2d4.", "Deals 1d4 piercing to every target picked."
+// X4-AC3: an item's "System AI says" text (player-facing), shown as text under its effect; '' when it has none.
+// One item sheet is open at a time (the Gear row whose menu is open, or the Fight tab's item sheet).
+function aiSayHtml(it) {
+  const t = it && typeof it.aiText === 'string' ? it.aiText : '';
+  return t
+    ? `<p class="sm ai-say" ${tid('item-aitext')}><span class="ai-say-l">System AI says</span>${esc(t)}</p>`
+    : '';
+}
 function useSentence(u) {
   const area = u.area ? ' to every target picked' : '';
   if (u.effect === 'heal') return `Heals ${u.dice}.`;
@@ -1607,7 +1615,12 @@ function fightEnemiesHtml(c, v, sel, picks) {
               `${m.letter} ${m.name}, ${MOB_BANDS[band]}`,
             )
           : `<span class="ft-rw">${nm}</span>${bandTag(band)}`;
-        return `<li class="ft-row${down ? ' down' : ''}" ${tid('fight-enemy')} data-letter="${esc(m.letter)}" data-band="${band}">${body}</li>`;
+        // X4-AC4: what the crawler's interface says about this mob (player-facing), shown as text
+        const ai =
+          typeof m.aiText === 'string' && m.aiText
+            ? `<p class="ft-ai" ${tid('enemy-aitext')}>${esc(m.aiText)}</p>`
+            : '';
+        return `<li class="ft-row${down ? ' down' : ''}${ai ? ' has-ai' : ''}" ${tid('fight-enemy')} data-letter="${esc(m.letter)}" data-band="${band}">${body}${ai}</li>`;
       })
       .join('')}</ul>`;
   const hint =
@@ -1764,7 +1777,8 @@ function fightItemSheetHtml(c) {
   const cost = [inC ? '1 action' : '', `1 of ${left} left`].filter(Boolean).join(' and ');
   let body = '';
   if (!u) {
-    body = `<p class="sm">${esc(it.description || 'No effect is set on this item: use it and tell the GM what happens.')}</p><p class="sm mut">Uses ${esc(cost)}.</p>`;
+    // X4-AC3: the item's "System AI says" text under its effect
+    body = `<p class="sm">${esc(it.description || 'No effect is set on this item: use it and tell the GM what happens.')}</p>${aiSayHtml(it)}<p class="sm mut">Uses ${esc(cost)}.</p>`;
   } else {
     const r = targetRules(c, { use: u }),
       g = useTargets(u),
@@ -1813,7 +1827,7 @@ function fightItemSheetHtml(c) {
               .join('')
           : `<p class="sm mut" ${tid('fight-no-fight')}>No fight running</p>`,
       );
-    body = `<p class="sm" ${tid('fight-item-what')}>${esc(useSentence(u))} Uses ${esc(cost)}.</p>${body}`;
+    body = `<p class="sm" ${tid('fight-item-what')}>${esc(useSentence(u))} Uses ${esc(cost)}.</p>${aiSayHtml(it)}${body}`;
   }
   const v0 = v ? v.round : 0;
   const sick =
@@ -3440,7 +3454,7 @@ function kitHtml(c) {
     const acts = open
       ? `<div class="kacts" id="kia-${id}" role="group" aria-label="Actions for ${n}" ${tid('kit-item-acts')}>${b('equip', 'Equip', canEquip)}${b('hot', 'Hotlist', e.at !== 'hot' && !full)}${b('pack', 'Pack', e.at !== 'pack')}${b('use', 'Use', canUse)}${b('give', 'Give', others)}${b('drop', 'Drop', true)}</div>`
       : '';
-    return `<div class="li kit-it${open ? ' open' : ''}${isWorn(e.at) ? ' worn' : ''}" ${tid('kit-item')} data-id="${id}"><div class="kit-tx"><span class="kit-nm" ${tid('kit-item-name')}>${n}</span><span class="sm mut kit-mt" ${tid('kit-item-meta')}>${meta.map(esc).join(' · ')}</span>${heavy ? `<span class="sm kit-hv" ${tid('kit-item-heavy')}>${esc(heavy)}</span>` : ''}${e.note ? `<span class="sm kit-no">${esc(e.note)}</span>` : ''}</div><button class="btn kit-mn" data-act="kit-menu" data-id="${id}" data-k="${id}" aria-label="Actions for ${n}" aria-expanded="${open}"${open ? ` aria-controls="kia-${id}"` : ''} ${tid('kit-item-menu')}>⋯</button>${acts}</div>`;
+    return `<div class="li kit-it${open ? ' open' : ''}${isWorn(e.at) ? ' worn' : ''}" ${tid('kit-item')} data-id="${id}"><div class="kit-tx"><span class="kit-nm" ${tid('kit-item-name')}>${n}</span><span class="sm mut kit-mt" ${tid('kit-item-meta')}>${meta.map(esc).join(' · ')}</span>${heavy ? `<span class="sm kit-hv" ${tid('kit-item-heavy')}>${esc(heavy)}</span>` : ''}${e.note ? `<span class="sm kit-no">${esc(e.note)}</span>` : ''}${open ? aiSayHtml(it) : ''}</div><button class="btn kit-mn" data-act="kit-menu" data-id="${id}" data-k="${id}" aria-label="Actions for ${n}" aria-expanded="${open}"${open ? ` aria-controls="kia-${id}"` : ''} ${tid('kit-item-menu')}>⋯</button>${acts}</div>`;
   };
   const sorted = kitSorted(c),
     sortSel = `<div class="ksort"><label for="ksort">Sort</label><select class="inp" id="ksort" data-kitsort="1" ${tid('kit-sort')}>${KIT_SORTS.map(([v, t]) => `<option value="${v}"${kui.sort === v ? ' selected' : ''}>${t}</option>`).join('')}</select></div>`;
@@ -5418,6 +5432,10 @@ window.__dccTracker = {
   kitLayout: () => (cur() ? kitLayout(cur()) : null),
   // docs/KIT-UI.md (K3b): the item ids of the kit-item rows, in the order shown
   kitOrder: () => (cur() ? kitSorted(cur()).map((x) => x.e.id) : []),
+  // X4-AC5: the loot box opener's dice (the GM loot panel), null restores Math.random
+  setBoxRng: (fn) => {
+    if (typeof DCCKitPanel !== 'undefined') DCCKitPanel.setBoxRng(fn);
+  },
   setLibrary: (lib) => {
     panelLib = lib || null;
     return kitPanel() ? kitPanel().setLibrary(panelLib) : undefined;

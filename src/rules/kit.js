@@ -957,12 +957,18 @@ var DCCKit = (function () {
     var item = linked
       ? linked.item
       : itemRecord({ name: pick.text.slice(0, 60), kind: 'gear', tier: t.tier || 'bronze' });
+    x.result.pick = pick.itemId === undefined ? { text: pick.text } : { text: pick.text, itemId: pick.itemId };
+    // Spec X1-AC5: the entry's "System AI says" text goes onto an item that has none (the item's own wins), and
+    // into the result's pick
+    if (pick.aiText !== undefined) {
+      item = Object.assign({ aiText: pick.aiText }, item);
+      x.result.pick.aiText = pick.aiText;
+    }
     var e = newEntry(x, x.r, item, 1, '');
     roomBytes(x.r);
     h.addEntry(x, entry(x.r.identity.name, 'Loot: ' + pick.text, 'loot'));
     x.label = 'Loot: ' + item.name;
     x.dice = true;
-    x.result.pick = pick.itemId === undefined ? { text: pick.text } : { text: pick.text, itemId: pick.itemId };
     x.result.itemId = e.id;
   }
   // ---------------------------------------------------------------- levels (party op, GM, spec K decisions)

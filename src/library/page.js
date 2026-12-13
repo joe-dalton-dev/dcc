@@ -1,5 +1,5 @@
 'use strict';
-/* global DCCLibrary, DCCEffects, DCCLibraryStores, DCCLogout, window, document, navigator, setTimeout, clearTimeout */
+/* global DCCLibrary, DCCEffects, DCCLibraryStores, DCCPack, DCCLogout, window, document, navigator, setTimeout, clearTimeout */
 /* The GM library page (spec L2, screen contract docs/LIBRARY-UI.md): monsters, items, encounters and loot tables,
    each with a list, "+ New", share-code import, an editor form and a live preview.
    Every element is built with createElement and every typed value is set as textContent or an input's value: this
@@ -486,6 +486,7 @@
     dr: 'DR',
     uses: 'Uses',
     description: 'Description',
+    aiText: 'System AI says',
     skill: 'Skill',
     stat: 'Stat',
     dmgStat: 'Stat to damage',
@@ -525,7 +526,7 @@
     weight: [1, 100],
     'use.rounds': [0, 99],
   };
-  const LONG = { name: 60, loot: 500, text: 500, description: 500, notes: 1000 };
+  const LONG = { name: 60, loot: 500, text: 500, description: 500, aiText: 500, notes: 1000 };
   const LISTS = {
     attacks: 'Attack',
     special: 'Special rule',
@@ -872,6 +873,7 @@
     parts = [];
     renderTabs();
     renderMode();
+    renderPack();
     renderError();
     const main = document.getElementById('main');
     main.replaceChildren(VIEWS[S.tab]());
@@ -909,6 +911,96 @@
       );
     }
   }
+  // ---------------------------------------------------------------- the sample pack (spec X4-AC2)
+  const PACK = typeof DCCPack === 'object' && DCCPack ? DCCPack : null;
+  const packUi = { open: false, busy: false, result: '' };
+  function packCount(n, one, many) {
+    return n + ' ' + (n === 1 ? one : many);
+  }
+  function renderPack() {
+    const box = document.getElementById('pack');
+    if (!box) return;
+    box.replaceChildren();
+    if (!PACK) return;
+    box.append(
+      btn(packUi.open ? 'Close the sample pack' : 'Sample pack', {
+        tid: 'pack-open',
+        cls: packUi.open ? '' : 'gold',
+        attrs: { 'aria-expanded': packUi.open ? 'true' : 'false', 'aria-controls': 'pack-card' },
+        click: () => {
+          packUi.open = !packUi.open;
+          render('pack-open');
+        },
+      }),
+    );
+    if (!packUi.open) return;
+    const spells = PACK.items.filter((e) => (e.value.benefits || []).some((b) => b.kind === 'spell')).length;
+    box.append(
+      h(
+        'section',
+        { tid: 'pack-card', cls: 'card packcard', attrs: { id: 'pack-card', 'aria-labelledby': 'pack-h' } },
+        h('h2', { attrs: { id: 'pack-h' }, text: 'Add the sample pack' }),
+        h('p', {
+          text:
+            'Original content written for these tools, for Floors 1 and 2: nothing from the books. Adding it copies it ' +
+            'into your own library as ordinary records you can edit or delete. Anything with the same name you already have is skipped.',
+        }),
+        h(
+          'ul',
+          { tid: 'pack-contents' },
+          h('li', { text: packCount(PACK.monsters.length, 'monster', 'monsters') }),
+          h('li', {
+            text:
+              packCount(PACK.items.length, 'item', 'items') +
+              (spells ? ' (' + packCount(spells, 'carries a spell', 'carry spells') + ')' : ''),
+          }),
+          h('li', { text: packCount(PACK.encounters.length, 'encounter', 'encounters') }),
+          h('li', { text: packCount(PACK.loot.length, 'loot table', 'loot tables') }),
+        ),
+        h(
+          'div',
+          { cls: 'row' },
+          btn(packUi.busy ? 'Adding…' : 'Add to my library', {
+            tid: 'pack-add',
+            cls: 'pri',
+            disabled: packUi.busy,
+            click: addPack,
+          }),
+        ),
+        packUi.result
+          ? h('p', { tid: 'pack-result', cls: 'result', attrs: { role: 'status' }, text: packUi.result })
+          : null,
+      ),
+    );
+  }
+  async function addPack() {
+    if (packUi.busy) return;
+    packUi.busy = true;
+    packUi.result = '';
+    render('pack-add');
+    let res = null;
+    try {
+      res = await PACK.addTo(store);
+    } catch (e) {
+      const kind = e && TAB[e.kind] ? e.kind : 'items';
+      S.error = 'Sample pack not added: ' + why(kind, { code: (e && e.code) || 'server' }) + '.';
+      const a = e && e.added;
+      if (a) {
+        const n = a.monsters + a.items + a.encounters + a.loot;
+        if (n) S.error += ' ' + n + ' records were added before that.';
+      }
+    }
+    packUi.busy = false;
+    if (res) {
+      const n = res.added.monsters + res.added.items + res.added.encounters + res.added.loot;
+      packUi.result = 'Added ' + n + ', skipped ' + res.skipped;
+      S.error = '';
+      toast('Sample pack added');
+    }
+    await Promise.all(TABS.map((t) => loadKind(t.id)));
+    render('pack-add');
+  }
+
   function renderTabs() {
     const bar = document.getElementById('tabs');
     bar.replaceChildren(
@@ -1538,8 +1630,21 @@
           }),
         ),
       ),
+      aiSection('mon', d, 'What the crawler’s interface says when they look at it'),
       actions('monsters'),
     );
+  }
+  /** The "System AI says" line on a preview card (X4-AC1), shown only when not empty; line breaks kept. */
+  function aiPreview(tid, text) {
+    const t = typeof text === 'string' ? text.trim() : '';
+    return t
+      ? h(
+          'p',
+          { cls: 'sm desc aisay', tid },
+          h('span', { cls: 'aisay-l', text: 'System AI says' }),
+          h('span', { text: t }),
+        )
+      : null;
   }
   function focusLast(tid) {
     const els = document.querySelectorAll('[data-testid="' + tid + '"]');
@@ -1641,6 +1746,7 @@
             v.description.trim()
               ? h('p', { cls: 'sm desc', tid: 'mon-preview-description', text: v.description.trim() })
               : null,
+            aiPreview('mon-preview-aitext', v.aiText),
             h(
               'div',
               { tid: 'mon-preview-board', cls: 'board' },
@@ -1927,7 +2033,19 @@
           area('item-description', d.description, (v) => (d.description = v)),
         ),
       ),
+      aiSection('item', d, 'What the system says about it when a crawler picks it up'),
       actions('items'),
+    );
+  }
+  // Spec X4-AC1: the player-facing "System AI says" text (monsters and items), left out of the record when blank
+  function aiSection(p, d, placeholder) {
+    return section(
+      'System AI says',
+      h('p', { cls: 'sm mut', attrs: { id: p + '-aitext-hint' }, text: 'Players see this.' }),
+      fld(
+        'System AI says',
+        area(p + '-aitext', d.aiText, (v) => (d.aiText = v), { rows: 4, placeholder }),
+      ),
     );
   }
   // Spec W2-A AC2: the "When used" section, showing only the fields the effect uses
@@ -2039,6 +2157,7 @@
                 )
               : null,
             c.description ? h('p', { tid: 'item-card-description', cls: 'mut', text: c.description }) : null,
+            aiPreview('item-preview-aitext', record('items', ed).aiText),
           ),
         );
       }),
@@ -2394,6 +2513,14 @@
             'Weight',
             numIn('loot-entry-weight', e.weight, (v) => (e.weight = v), { min: 1, max: 100 }),
             'w',
+          ),
+          // X4-AC1: an optional "System AI says" line, copied onto the item this entry gives
+          fld(
+            'System AI says (optional)',
+            textIn('loot-entry-aitext', e.aiText, (v) => (e.aiText = v), {
+              placeholder: 'What the system says when it turns up',
+            }),
+            'grow full',
           ),
           btn('Remove', {
             tid: 'loot-entry-remove',

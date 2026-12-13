@@ -810,3 +810,36 @@ textarea.code {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+/* X4-AC1: the player-facing "System AI says" line on the preview cards */
+.aisay {
+  font-style: italic;
+}
+.aisay-l {
+  display: block;
+  font-style: normal;
+  font-weight: 700;
+  font-size: 12px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.lrow .full {
+  flex: 1 1 100%;
+}
+/* X4-AC2: the sample pack button and card */
+.packbar {
+  max-width: 1400px;
+  margin: 10px auto 0;
+  width: calc(100% - 2 * max(3vw, 14px));
+  display: grid;
+  gap: 10px;
+  justify-items: end;
+}
+.packcard {
+  justify-self: stretch;
+  display: grid;
+  gap: 8px;
+}
+.packcard ul {
+  margin: 0;
+  padding-left: 20px;
+}

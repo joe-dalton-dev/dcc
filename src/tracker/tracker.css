@@ -1761,6 +1761,59 @@ hr.sp {
   text-decoration: none;
   color: var(--ink);
 }
+/* X4-AC5: Open a loot box, inside the GM loot panel */
+.kp-box {
+  display: grid;
+  gap: 8px;
+  margin-top: 6px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+.kp-box h4 {
+  margin: 0;
+  font:
+    400 15px/1.2 Bungee,
+    sans-serif;
+}
+.kp-two {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 8px;
+}
+.kp-boxres {
+  display: grid;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 3px solid var(--blk);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--gold) 18%, var(--bg));
+  overflow-wrap: anywhere;
+}
+.kp-boxh {
+  margin: 0;
+  font:
+    400 14px/1.2 Bungee,
+    sans-serif;
+}
+.kp-quip {
+  margin: 0;
+  font-style: italic;
+}
+.kp-gold {
+  margin: 0;
+  font-weight: 700;
+}
+.kp-lines {
+  margin: 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 6px;
+}
+.kp-ai {
+  display: block;
+  font-style: italic;
+  white-space: pre-wrap;
+}
 
 /* Spec J2-AC1: the party code leads the GM's invite strip (tracker and DM board), in large Bungee type; the invite
    link controls stay below it, smaller */
@@ -2129,6 +2182,31 @@ details.invite-fold {
 }
 .ft-row.down {
   color: var(--mut);
+}
+/* X4-AC3, AC4: the "System AI says" text on enemies and item sheets */
+.ft-row.has-ai {
+  flex-wrap: wrap;
+  padding-bottom: 6px;
+}
+.ft-ai,
+.ai-say {
+  flex: 1 1 100%;
+  margin: 2px 0 0;
+  font-weight: 500;
+  font-size: 14px;
+  font-style: italic;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--ink);
+}
+.ai-say-l {
+  display: block;
+  font-style: normal;
+  font-weight: 700;
+  font-size: 12px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--hredt);
 }
 .ft-rw {
   display: flex;

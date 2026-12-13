@@ -778,6 +778,15 @@ var DCCCombatBoard = (function () {
       }
       if (m.loot) h += '<p class="cb-sm"><b>Loot:</b> ' + esc(m.loot) + '</p>';
       // Q2-AC2: the GM's own description (GM-only: playerView never carries it)
+      // X4-AC4: the player-facing "System AI says" text, for the GM to read out
+      if (m.aiText) {
+        h +=
+          '<p class="cb-sm cb-ai" ' +
+          tid('mob-aitext') +
+          '><b>Read aloud:</b> <span class="cb-desc">' +
+          esc(m.aiText) +
+          '</span></p>';
+      }
       if (m.description) h += '<p class="cb-sm cb-desc" ' + tid('mob-description') + '>' + esc(m.description) + '</p>';
       if (m.note) h += '<p class="cb-sm"><b>Note:</b> ' + esc(m.note) + '</p>';
       h += debuffsHtml(m);
