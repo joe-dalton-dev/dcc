@@ -469,7 +469,8 @@ def t_setup():
     G = new_ctx(GM)
     S['G'] = G
     h = G.new_page()
-    h.goto(base + '/')
+    # Spec U3 (lead): New party is on /run/ since the front page split
+    h.goto(base + '/run/')
     btn = h.get_by_role('button', name=re.compile('new party', re.I))
     btn.first.wait_for(timeout=15000)
     with h.expect_navigation(timeout=15000):

@@ -1,14 +1,20 @@
 // SPEC U4-AC1 (the migration) and U5-AC5 (the builder page for the table), read from the repository's migrations and
-// from the built tree dist/site (run `node build.mjs` first, as the other *-build tests do).
+// from a build in a temporary copy (tests/support/build-temp.mjs, as kit-build does; lead: CI's unit job has no dist/).
 // Every test name starts with its AC id. Run: node build.mjs && node --test tests/unit/u4-build.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { createD1 } from '../support/d1-sqlite.mjs';
+import { buildTemp } from '../support/build-temp.mjs';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const read = (rel) => readFileSync(`${ROOT}${rel}`, 'utf8');
+const DIST = () => {
+  const b = buildTemp();
+  assert.equal(b.status, 0, `node build.mjs failed:\n${b.output.slice(-1500)}`);
+  return `${b.dist}/`;
+};
 
 test('U4-AC1 migrations/0005_characters.sql exists and is additive (no DROP, RENAME or ALTER ... DROP)', () => {
   assert.ok(existsSync(`${ROOT}migrations/0005_characters.sql`), 'migrations/0005_characters.sql');
@@ -42,7 +48,7 @@ test('U4-AC1 the characters table has the named columns, an owner foreign key th
 });
 
 test('U5-AC5 the build has dist/site/builder/table.html with <meta name="dcc-characters" content="api">', () => {
-  const f = `${ROOT}dist/site/builder/table.html`;
+  const f = `${DIST()}site/builder/table.html`;
   assert.ok(existsSync(f), 'dist/site/builder/table.html (run node build.mjs)');
   const html = readFileSync(f, 'utf8');
   assert.match(html, /<meta\s+name="dcc-characters"\s+content="api"\s*\/?>/);
@@ -50,12 +56,12 @@ test('U5-AC5 the build has dist/site/builder/table.html with <meta name="dcc-cha
 });
 
 test('U5-AC5 the demo builder (dist/site/builder/index.html) does not carry the meta and has no save control', () => {
-  const html = readFileSync(`${ROOT}dist/site/builder/index.html`, 'utf8');
+  const html = readFileSync(`${DIST()}site/builder/index.html`, 'utf8');
   assert.doesNotMatch(html, /dcc-characters/);
   assert.doesNotMatch(html, /data-testid="save-character"/);
 });
 
 test('U5-AC5 the table builder loads the same scripts and styles as the demo builder', () => {
-  const t = readFileSync(`${ROOT}dist/site/builder/table.html`, 'utf8');
+  const t = readFileSync(`${DIST()}site/builder/table.html`, 'utf8');
   for (const f of ['builder.js', 'builder.css']) assert.match(t, new RegExp(f.replace('.', '\\.')), f);
 });

@@ -173,6 +173,12 @@
       if (code.value !== shown) code.value = shown;
     });
     function place(partyId) {
+      // Only a 64-hex party id and a character id of our own shape ever reach the address (no open redirect).
+      if (!T.ID.test(String(partyId)) || !SAFE.test(String(id))) {
+        say("The character couldn't be placed. Try again.", true);
+        go.disabled = false;
+        return Promise.resolve();
+      }
       return T.call('/api/characters/' + encodeURIComponent(id) + '/placing', 'POST', { partyId: partyId }).then(
         function (out) {
           if (out.status !== 200) {
@@ -186,7 +192,9 @@
             return;
           }
           say('Opening the game…');
-          location.assign('/p/' + partyId + '?crawler=mine&character=' + encodeURIComponent(id));
+          location.assign(
+            '/p/' + String(partyId).match(/^[0-9a-f]{64}$/)[0] + '?crawler=mine&character=' + String(id).match(SAFE)[0],
+          );
         },
       );
     }
