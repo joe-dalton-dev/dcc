@@ -266,3 +266,46 @@ body.board-full {
   justify-self: start;
   min-height: 44px;
 }
+/* Spec U9-AC2: rename the party in the header */
+.rn-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.top .btn.rn-go,
+.top .rn .btn {
+  color: var(--ink);
+}
+.top .rn .btn.gold {
+  color: var(--gink);
+}
+.rn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.rn-in {
+  min-height: 44px;
+  width: 260px;
+  max-width: 100%;
+  padding: 6px 10px;
+  border: 2px solid var(--gold);
+  border-radius: 10px;
+  background: var(--bg);
+  color: var(--ink);
+  font:
+    600 17px/1.2 Barlow,
+    sans-serif;
+}
+.rn-msg {
+  flex-basis: 100%;
+  color: #fff;
+  font-weight: 700;
+}
+.rn-msg:empty {
+  display: none;
+}

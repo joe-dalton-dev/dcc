@@ -577,6 +577,62 @@ def t_new_party(browser, base):
     ERRORS[n0:] = [e for e in ERRORS[n0:] if 'status of 404 (File not found)' not in e]
 
 
+def t_u9_name_input(browser, base):
+    """U9-AC1: /run/ has table-new-party-name (a labelled text input, maxlength 40, placeholder "New party") before
+    table-new-party; New party sends {name} trimmed, or {} when empty; Enter in the input starts the party too."""
+    pid = 'b' * 64
+    ok = (201, json.dumps({'partyId': pid, 'inviteSecret': 'x'}))
+    n0 = len(ERRORS)
+    ctx, p, resp, outside, api = open_page(browser, base, GM_ME, tag='u9-ac1', path=RUN, answers={'POST /api/parties': ok})
+    wait_ready(p, 1, 'table-dm-empty')
+    info = p.evaluate("""() => { const i = document.querySelector('[data-testid=table-new-party-name]');
+        const b = document.querySelector('[data-testid=table-new-party]'); if (!i) return null;
+        const lab = (i.labels && i.labels[0] && i.labels[0].textContent.trim()) || i.getAttribute('aria-label') || '';
+        return { type: i.type, max: i.getAttribute('maxlength'), ph: i.getAttribute('placeholder'), lab,
+          before: !!b && !!(i.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING),
+          inDm: !!i.closest('[data-testid=table-dm]'), shown: i.getClientRects().length > 0 }; }""")
+    check('U9-AC1 table-new-party-name is a visible text input in the DM section, before table-new-party',
+          bool(info) and info['type'] == 'text' and info['inDm'] and info['shown'] and info['before'], info)
+    check('U9-AC1 the name input is labelled "Party name", maxlength 40, placeholder "New party"',
+          bool(info) and info['lab'] == 'Party name' and info['max'] == '40' and info['ph'] == 'New party', info)
+    p.close()
+    ctx.close()
+    cases = [('a trimmed name', '  Dungeon Dogs  ', 'click', {'name': 'Dungeon Dogs'}),
+             ('only spaces', '   ', 'click', {}), ('nothing typed', '', 'click', {}),
+             ('Enter in the input', ' Floor Two ', 'enter', {'name': 'Floor Two'})]
+    for label, typed, how, want in cases:
+        ctx, p, resp, outside, api = open_page(browser, base, GM_ME, tag='u9-ac1-post', path=RUN, answers={'POST /api/parties': ok})
+        wait_ready(p, 1, 'table-dm-empty')
+        p.locator('[data-testid=table-new-party-name]').fill(typed)
+        with p.expect_navigation(timeout=5000):
+            if how == 'enter':
+                p.locator('[data-testid=table-new-party-name]').press('Enter')
+            else:
+                p.get_by_role('button', name=NEW_PARTY).click()
+        posts_ = [r for r in REQS if r['key'] == 'POST /api/parties']
+        body = None
+        try:
+            body = json.loads(posts_[0]['body']) if posts_ and posts_[0]['body'] else None
+        except ValueError:
+            pass
+        check(f'U9-AC1 New party with {label} posts {json.dumps(want)} and opens the board',
+              len(posts_) == 1 and body == want and p.url == base + f'/b/{pid}', [posts_, p.url])
+        ctx.close()
+    ERRORS[n0:] = [e for e in ERRORS[n0:] if 'Failed to load resource' not in e and '404' not in e]
+
+
+def t_u9_name_axe_shots(browser, base, vp, scheme):
+    tag = f'u9@{vp[0]}-{scheme}'
+    ctx, p, resp, outside, api = open_page(browser, base, GM_EMPTY_ME, vp, scheme, f'axe-{tag}', bypass_csp=True, path=RUN)
+    wait_ready(p, 0, 'table-dm-empty')
+    p.locator('[data-testid=table-new-party-name]').fill('A rather long party name to check wrapping')
+    p.screenshot(path=f'{SHOTS}/u9-run-{vp[0]}-{scheme}.png')
+    v = axe_run(p)
+    check(f'U9-AC6 {tag}: /run/ with the name input has no axe violations', not v, '; '.join(v)[:700])
+    check(f'U9-AC6 {tag}: /run/ has no sideways scroll', sideways(p)[0] <= sideways(p)[1], sideways(p))
+    ctx.close()
+
+
 def t_hostile_run(browser, base):
     me = {'email': 'gm@example.test', 'gm': True, 'parties': [{'id': ID3, 'name': HOSTILE, 'role': 'gm', 'updated': '2031-01-03 12:00:00'}]}
     ctx, p, resp, outside, api = open_page(browser, base, me, tag='hostile-run', path=RUN)
@@ -1277,6 +1333,7 @@ def main():
                         section(f'U3 gm@{vp[0]}-{scheme}', t_run, browser, base, vp, scheme, GM_ME, 'gm')
                         section(f'U3 gm-empty@{vp[0]}-{scheme}', t_run, browser, base, vp, scheme, GM_EMPTY_ME, 'gm-empty')
                         section(f'U3 axe@{vp[0]}-{scheme}', t_run_axe, browser, base, vp, scheme)
+                        section(f'U9 axe@{vp[0]}-{scheme}', t_u9_name_axe_shots, browser, base, vp, scheme)
                         section(f'S1 play gm@{vp[0]}-{scheme}', t_play_games, browser, base, vp, scheme, GM_ME, 'gm')
                         section(f'S1 play empty@{vp[0]}-{scheme}', t_play_games, browser, base, vp, scheme, EMPTY_ME, 'empty')
                         section(f'U5 chars@{vp[0]}-{scheme}', t_chars, browser, base, vp, scheme)
@@ -1305,6 +1362,7 @@ def main():
                 section('T1 run click', t_run_gm_click, browser, base)
                 section('H1-AC6 run load error', t_run_load_error, browser, base)
                 section('H1-AC6 new party', t_new_party, browser, base)
+                section('U9 name input', t_u9_name_input, browser, base)
                 section('H1-AC6 hostile run', t_hostile_run, browser, base)
                 section('H1-AC6 hostile play', t_hostile_play, browser, base)
                 section('S1 loading', t_play_loading, browser, base)

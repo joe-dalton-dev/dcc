@@ -1985,6 +1985,17 @@ The GM tried "Use in a game" with the party code of a game he runs and got "The 
 - AC5. Tracker on `/p/<id>`: `character=<id>` (U5-AC6) also runs for a GM: the import is sent with `own: true`, and on the ack the saved row is deleted and the parameter dropped. `crawler=mine` for a GM who owns a crawler selects that crawler (the GM view stays: no four-tab player screen, every crawler stays editable). A GM who owns none sees no change.
 - AC6. `/play/`: a DM's own character shows as a `placed` row ("Level N · in <game>") with `char-play` and `char-edit` as U5-AC2. The `char-use-party` choice lists games the caller runs that hold no crawler of theirs, as well as games they play in. Every refusal of `placing` gets its own line in `char-use-msg`: `has_crawler` "You already have a character in that game."; `placing` "This character is already joining another game. Cancel that first."; 404 "That game wasn't found, or you're not in it."; any other answer "The character couldn't be placed. Try again."
 
+### U9. Name a party and rename it (GM, 13 Dec 2026)
+
+The GM: "We also need to be able to name each party and be able to change the name." Every party was made as "New party" (`/run/` sent `{}`), the `rename` op (F2-AC1) had no control on any page, and the D1 `parties.name` that `/api/me`, `/run/` and `/play/` read never changed after creation.
+
+- AC1. `/run/` for a GM: `table-new-party-name`, a text input labelled "Party name" (`maxlength` 40, placeholder "New party"), in the DM section just before `table-new-party`. New party sends `{ name }` with the trimmed text, or `{}` when it is empty (the server's "New party"). Enter in the input starts the party, as the button does. The board then opens as before.
+- AC2. DM board header (`/b/<id>`), GM only: `board-rename` ("Rename", a 44 px button) beside `party-name`. It opens, in place of the name, `board-rename-input` (labelled "Party name", `maxlength` 40, filled with the current name and selected), `board-rename-save` ("Save") and `board-rename-cancel` ("Cancel"). Enter saves; Escape cancels. A player sees no `board-rename`.
+- AC3. Save trims the text. Empty, or the same as the current name, sends nothing (empty shows "Type a name of 1 to 40 characters." in `board-rename-msg`; same just closes). Otherwise it sends op `rename { name }`; on the ack the form closes and `party-name` shows the new name. A refusal keeps the form open with "Couldn't rename the party. Try again." in `board-rename-msg`. Live updates while the form is open never clear what is typed.
+- AC4. Everyone in the party sees the new name within 1 s with no reload: the board's `party-name` and the tracker's `party-name` (the rename event's `party`, F2).
+- AC5. The D1 mirror (H2) writes `parties.name` with the party's name in the same batch as `updated_at`, so after a rename `/api/me`, `/run/` (`table-party` rows) and `/play/` (game rows and "in <game>") show the new name once the mirror has run (seconds, no reload of the party needed).
+- AC6. Style and checks as W1-AC7 (light and dark, 390 and 1200 px, axe clean).
+
 ### U review fixes (lead, 13 Dec 2026, from review-U)
 
 - `levelUp` is refused `invalid` only when every named crawler is already at level 99; one crawler at 99 no longer blocks the rest (U6-AC2's "result unchanged").

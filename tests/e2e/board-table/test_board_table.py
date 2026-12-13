@@ -797,6 +797,114 @@ def t_restart():
 
 
 # ------------------------------------------------------------------ H4-AC8 on the table: axe, targets, layout
+# ------------------------------------------------------------------ U9 name a party and rename it
+U9_NAME = 'Crawl Club'
+
+
+def u9_name(p):
+    return txt(T(p, 'party-name'))
+
+
+def u9_open_form(p):
+    T(p, 'board-rename').first.click()
+    T(p, 'board-rename-input').first.wait_for(timeout=5000)
+
+
+def t_u9_rename():
+    p, pid, G, A = need('pg', 'the GM board'), need('pid', 'a party'), need('G', 'the GM context'), need('A', "Ann's context")
+    check('U9-AC2 the GM board shows board-rename next to party-name, a button at least 44 px tall',
+          shown(T(p, 'board-rename')) and T(p, 'board-rename').first.bounding_box()['height'] >= 44
+          and T(p, 'board-rename').first.evaluate("(e) => e.tagName === 'BUTTON'") and txt(T(p, 'board-rename')) == 'Rename',
+          (txt(T(p, 'board-rename')), T(p, 'board-rename').count()))
+    old = u9_name(p)
+    other = open_board(G, pid)  # a second GM device, to see the rename arrive live
+    a = watch_ws(A.new_page())
+    a.goto(f'{S["base"]}/p/{pid}')
+    T(a, 'party-name').first.wait_for(timeout=15000)
+    wait_for(lambda: party_status(a) == 'open', 10, page=a)
+    check('U9-AC2 a player (Ann) sees no board-rename on her page', T(a, 'board-rename').count() == 0)
+    u9_open_form(p)
+    inp = T(p, 'board-rename-input').first
+    info = inp.evaluate("""(e) => ({ v: e.value, max: e.getAttribute('maxlength'), sel: [e.selectionStart, e.selectionEnd],
+        lab: (e.labels && e.labels[0] && e.labels[0].textContent.trim()) || e.getAttribute('aria-label') || '' })""")
+    check('U9-AC2 Rename opens board-rename-input (labelled "Party name", maxlength 40, current name, selected) with Save and Cancel',
+          info['v'] == old and info['max'] == '40' and info['lab'] == 'Party name' and info['sel'] == [0, len(old)]
+          and txt(T(p, 'board-rename-save')) == 'Save' and txt(T(p, 'board-rename-cancel')) == 'Cancel', info)
+    n0 = len(p.frames_out)
+    inp.fill('   ')
+    T(p, 'board-rename-save').first.click()
+    check('U9-AC3 an empty name sends nothing and says "Type a name of 1 to 40 characters." in board-rename-msg',
+          wait_for(lambda: 'Type a name of 1 to 40 characters.' in txt(T(p, 'board-rename-msg')), 3, page=p)
+          and not ops_sent(p, n0, 'rename') and shown(T(p, 'board-rename-input')), txt(T(p, 'board-rename-msg')))
+    inp.fill(f'  {old}  ')
+    T(p, 'board-rename-save').first.click()
+    check('U9-AC3 the same name sends nothing and just closes the form',
+          wait_for(lambda: T(p, 'board-rename-input').count() == 0, 3, page=p) and not ops_sent(p, n0, 'rename') and u9_name(p) == old,
+          (u9_name(p), ops_sent(p, n0, 'rename')))
+    u9_open_form(p)
+    T(p, 'board-rename-input').first.fill('Throwaway')
+    T(p, 'board-rename-input').first.press('Escape')
+    check('U9-AC2 Escape cancels: the form closes, nothing is sent, the name is unchanged',
+          wait_for(lambda: T(p, 'board-rename-input').count() == 0, 3, page=p) and not ops_sent(p, n0, 'rename') and u9_name(p) == old,
+          (u9_name(p), ops_sent(p, n0, 'rename')))
+    # typing survives live updates: another device changes the party while the form is open
+    u9_open_form(p)
+    T(p, 'board-rename-input').first.fill('half typed')
+    v0 = party_version(a)
+    tt = watch_ws(G.new_page())
+    tt.goto(f'{S["base"]}/p/{pid}')
+    T(tt, 'tab-status').first.wait_for(timeout=15000)
+    wait_for(lambda: party_status(tt) == 'open', 10, page=tt)
+    T(tt, 'tab-status').first.click()
+    (T(tt, 'pop-plus') if enabled(T(tt, 'pop-plus')) else T(tt, 'ai-plus')).first.click()
+    wait_for(lambda: (party_version(a) or 0) > (v0 or 0), 10, page=a)
+    p.wait_for_timeout(800)
+    check('U9-AC3 a live update while the form is open leaves what is typed (and the form) alone',
+          shown(T(p, 'board-rename-input')) and T(p, 'board-rename-input').first.input_value() == 'half typed',
+          T(p, 'board-rename-input').count() and T(p, 'board-rename-input').first.input_value())
+    tt.close()
+    T(p, 'board-rename-input').first.fill(f'  {U9_NAME}  ')
+    n1 = len(p.frames_out)
+    T(p, 'board-rename-input').first.press('Enter')
+    ops = ops_sent(p, n1, 'rename')
+    check('U9-AC3 Enter saves: one op rename { name } with the trimmed text',
+          len(ops) == 1 and ops[0].get('name') == U9_NAME, ops)
+    check('U9-AC3 on the ack the form closes and party-name shows the new name',
+          wait_for(lambda: T(p, 'board-rename-input').count() == 0 and u9_name(p) == U9_NAME, 5, page=p), u9_name(p))
+    check('U9-AC4 another GM device sees the new party-name on the board within 1 s, with no reload',
+          wait_for(lambda: u9_name(other) == U9_NAME, 1.5, page=other), u9_name(other))
+    check("U9-AC4 a player's tracker shows the new party-name within 1 s, with no reload",
+          wait_for(lambda: u9_name(a) == U9_NAME, 1.5, page=a), u9_name(a))
+
+    def me_name():
+        r = api_status(a, 'GET', '/api/me')
+        return next((x.get('name') for x in (r[1] or {}).get('parties', []) if x.get('id') == pid), None)
+    check('U9-AC5 the D1 mirror writes parties.name: GET /api/me lists the new name within 15 s',
+          wait_for(lambda: me_name() == U9_NAME, 15, step=0.5, page=a), me_name())
+    other.close()
+    a.close()
+
+
+def t_u9_quality():
+    pid = need('pid', 'a party')
+    for vp in ((390, 800), (1200, 900)):
+        for scheme in ('light', 'dark'):
+            ctx = new_ctx(GM, vp=vp, scheme=scheme)
+            p = open_board(ctx, pid)
+            tag = f'{vp[0]} {scheme}'
+            u9_open_form(p)
+            if AXE:
+                v = axe(p)
+                check(f'U9-AC6 axe: the board with the rename form open ({tag})', not v, '; '.join(v)[:700])
+            small = [x for x in small_targets(p) if 'board-rename' in x or 'Rename' in x or 'Save' in x or 'Cancel' in x]
+            check(f'U9-AC6 the rename controls are at least 44 px ({tag})', not small, small)
+            if vp[0] == 390:
+                sw = p.evaluate('() => [document.documentElement.scrollWidth, document.documentElement.clientWidth]')
+                check(f'U9-AC6 no sideways scroll with the rename form open at 390 px ({scheme})', sw[0] <= sw[1] + 1, sw)
+            p.screenshot(path=f'{SHOTS}/u9-rename-{vp[0]}-{scheme}.png')
+            ctx.close()
+
+
 def t_quality():
     pid = need('pid', 'a party')
     for vp in ((390, 800), (1200, 900)):
@@ -1021,6 +1129,7 @@ def main():
             section('H2-AC5 add', t_add)
             section('H2-AC6 assign', t_assign)
             section('H2-AC7 player views', t_player_views)
+            section('U9 rename', t_u9_rename)
             section('H2-AC5 remove', t_remove)
             section('H2-AC4 reset again', t_reset_again)
             section('H5 joining (table)', t_h5_join)
@@ -1028,6 +1137,7 @@ def main():
             section('H2-AC10 live state', t_live_state)
             section('H2-AC10 restart', t_restart)
             section('H4-AC8 quality', t_quality)
+            section('U9-AC6 quality', t_u9_quality)
             section('H7-AC2 headers', t_headers)
             S['browser'].close()
     except Exception as e:  # noqa: BLE001

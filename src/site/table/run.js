@@ -93,8 +93,9 @@
   function newParty() {
     var button = $('new-party');
     button.disabled = true;
+    var name = $('new-party-name').value.trim();
     say('Starting a party…');
-    T.call('/api/parties', 'POST', {})
+    T.call('/api/parties', 'POST', name ? { name: name } : {})
       .then(function (out) {
         if (out.status === 201 && T.ID.test(String(out.body.partyId))) {
           location.assign('/b/' + out.body.partyId);
@@ -126,9 +127,19 @@
       if (isGm) {
         T.html(
           $('gm'),
-          '<button type="button" class="go" id="new-party" data-testid="table-new-party">New party</button>',
+          '<label for="new-party-name" class="lbl">Party name</label>' +
+            '<input id="new-party-name" class="name-in" data-testid="table-new-party-name" type="text" ' +
+            'autocomplete="off" maxlength="40" placeholder="New party" />' +
+            '<button type="button" class="go" id="new-party" data-testid="table-new-party">New party</button>',
         );
         $('new-party').addEventListener('click', newParty);
+        // U9-AC1: Enter in the name starts the party, as the button does
+        $('new-party-name').addEventListener('keydown', function (e) {
+          if (e.key === 'Enter' && !$('new-party').disabled) {
+            e.preventDefault();
+            newParty();
+          }
+        });
       }
     })
     .catch(function () {

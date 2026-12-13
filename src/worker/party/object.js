@@ -451,7 +451,10 @@ export class Party {
             '(SELECT id FROM roll_log WHERE party_id = ? ORDER BY id DESC LIMIT ?)',
         )
         .bind(partyId, partyId, MIRROR.rollLog),
-      db.prepare('UPDATE parties SET updated_at = ? WHERE id = ?').bind(at, partyId),
+      // U9-AC5: the party's name too, so the game lists (/api/me, /api/characters) follow a rename
+      db
+        .prepare('UPDATE parties SET updated_at = ?, name = ? WHERE id = ?')
+        .bind(at, String(meta.name || DEFAULT_NAME), partyId),
     ];
     let ok = true;
     try {
