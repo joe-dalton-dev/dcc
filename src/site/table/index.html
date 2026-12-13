@@ -4,8 +4,8 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="color-scheme" content="light dark" />
-    <meta name="description" content="The private table: your parties, the builder and the GM library." />
-    <title>The table: your games</title>
+    <meta name="description" content="The private table: play a character or run a game." />
+    <title>The table</title>
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="/site.css" />
     <link rel="stylesheet" href="/table/table.css" />
@@ -17,58 +17,28 @@
         <p class="brand" data-testid="brand">Crawler Tools</p>
         <p class="credit" data-testid="credit">Brought to you by Dungeon Crawler Joe</p>
         <span class="chip">Private table</span>
-        <h1>Your games</h1>
-        <p class="sub" data-testid="table-who" id="who">Signing you in…</p>
+        <h1>What do you want to do?</h1>
+        <p class="sub" data-testid="table-who" id="who">Loading…</p>
       </div>
     </header>
     <main>
-      <div class="tiles">
-        <section class="card games dm" data-testid="table-dm" aria-labelledby="dm-h" hidden>
-          <h2 id="dm-h">Games you run</h2>
-          <p class="mut">Open the DM board for a game you run.</p>
-          <div id="dm-parties" data-testid="table-dm-parties" aria-live="polite"></div>
-          <div class="gos">
-            <div id="gm"></div>
-          </div>
-          <p id="msg" class="mut" data-testid="table-msg" role="status" aria-live="polite"></p>
+      <div class="tiles front">
+        <section class="card" aria-labelledby="f-tour-h">
+          <h2 id="f-tour-h">New here?</h2>
+          <a class="go" data-testid="front-tour" href="/tour/">New here? Take the tour</a>
         </section>
-        <section class="card games play" data-testid="table-play" aria-labelledby="play-h">
-          <h2 id="play-h">Games you play in</h2>
-          <p class="mut">Play goes straight to your own crawler.</p>
-          <div id="play-parties" data-testid="table-play-parties" aria-live="polite">
-            <p class="mut">Loading your games…</p>
-          </div>
-          <h3 id="join-h" class="join-h">Join a new game</h3>
-          <p class="mut">Type the party code your DM reads out.</p>
-          <form id="join-form" class="join-form" data-testid="table-join-form" aria-labelledby="join-h" novalidate>
-            <label for="join-code" class="lbl">Party code</label>
-            <div class="join-row">
-              <input
-                id="join-code"
-                class="code-in"
-                data-testid="table-join-code"
-                type="text"
-                inputmode="text"
-                autocomplete="off"
-                autocapitalize="characters"
-                spellcheck="false"
-                maxlength="20"
-                placeholder="XXXX-XXXX"
-                aria-describedby="join-msg"
-              />
-              <button type="submit" class="go" id="join-go" data-testid="table-join-go">Join</button>
-            </div>
-          </form>
-          <p id="join-msg" class="mut" data-testid="table-join-msg" role="status" aria-live="polite"></p>
-          <p class="mut">Or use the <a class="alt-link" data-testid="table-join" href="/join/">full join screen</a>.</p>
+        <section class="card" aria-labelledby="f-play-h">
+          <h2 id="f-play-h">Play</h2>
+          <p class="mut">Your characters and the games you play in.</p>
+          <a class="go" data-testid="front-play" href="/play/">Play a character</a>
         </section>
-        <section class="card" aria-labelledby="tools-h">
-          <h2 id="tools-h">Tools</h2>
-          <p class="mut">Make a crawler, then bring its party code to your party.</p>
-          <a class="go" data-testid="table-builder" href="/builder/">Open the builder</a>
-          <a class="go" data-testid="table-library" href="/library/">Open the GM library</a>
+        <section class="card" id="f-run" aria-labelledby="f-run-h" hidden>
+          <h2 id="f-run-h">Run</h2>
+          <p class="mut">Your games, the DM board and the library.</p>
+          <a class="go" data-testid="front-run" href="/run/">Run a game</a>
         </section>
       </div>
+      <p id="front-err" class="err" role="status" aria-live="polite"></p>
     </main>
     <footer class="mut" data-testid="fan-notice">
       <p>Signed in through your group's sign-in page. Only the people in a party can open it.</p>
@@ -76,6 +46,7 @@
     <script src="/js/notice.js"></script>
     <script src="/js/dom.js"></script>
     <script src="/js/logout.js"></script>
-    <script src="/table/table.js"></script>
+    <script src="/table/common.js"></script>
+    <script src="/table/front.js"></script>
   </body>
 </html>

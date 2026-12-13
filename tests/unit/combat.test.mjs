@@ -192,6 +192,7 @@ test('M1-AC1 M1-AC7 DCCActions.OPS keeps every crawler and party op and gains th
     'advance',
     'lootRoll',
     'levelUp',
+    'levelSpend', // U6-AC3
   ];
   for (const o of K_OPS) assert.ok(ops.includes(o), `OPS still lists the K op ${o}`);
   // M4 adds three fight ops: mobEffectAdd, mobEffectRemove and bossDone (SPEC M4)

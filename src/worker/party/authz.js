@@ -3,7 +3,7 @@
 // owner }], owner = the claiming seat or ''), and changes nothing.
 //   Crawler ops: the GM on any crawler; a player only on the crawler its seat owns.
 //   remove, release, rename, lootRoll, levelUp, floorSet (spec H8) and the fight ops (spec M2-AC2, M4): the GM. claim: a player who owns no crawler, only an unclaimed crawler.
-//   popAward, popLoss (spec P5): crawler ops, but the GM's alone.
+//   popAward, popLoss (spec P5): crawler ops, but the GM's alone. levelSpend (spec U6-AC3): a crawler op, owner and GM.
 //   import: the GM; or a player who owns no crawler, with exactly one code and no `replace` (spec H2-AC6, both apps):
 //   that crawler becomes the player's own (the Party object sets its owner).
 //   assign (spec H2-AC6): the GM, on the table only (`view.app`), to a current member (`view.members`, the object's
@@ -50,6 +50,8 @@ const CRAWLER_OPS = new Set([
   'itemUse',
   'wealth',
   'advance',
+  // Spending a level (spec U6-AC3): the owner and the GM
+  'levelSpend',
   // The player's Fight tab (spec W2-B AC5): the owner and the GM; what act may touch is the reducer's (decisions (3), (4))
   'act',
   'junkPull',

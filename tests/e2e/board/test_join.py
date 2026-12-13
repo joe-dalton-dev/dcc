@@ -350,11 +350,14 @@ def t_table(b):
     G = V.new_ctx(R, b, base, 'table-gm', token=tok[GM])
     S['tG'] = G
     h = G.new_page()
-    h.goto(base + '/')
+    # Spec U3/U5 (lead): the join link is on /play/ and New party on /run/ since the front page split
+    h.goto(base + '/play/')
+    jl = h.locator('a[href="/join/"], a[href$="/join/"]')
+    jl.first.wait_for(timeout=15000)
+    check('J2-AC3 JB8 the table home links to /join/', jl.count() >= 1 and V.shown(jl), jl.count())
+    h.goto(base + '/run/')
     btn = h.get_by_role('button', name=re.compile('new party', re.I))
     btn.first.wait_for(timeout=15000)
-    jl = h.locator('a[href="/join/"], a[href$="/join/"]')
-    check('J2-AC3 JB8 the table home links to /join/', jl.count() >= 1 and V.shown(jl), jl.count())
     with h.expect_navigation(timeout=15000):
         btn.first.click()
     m = re.search(r'/b/(' + V.ID_RE + r')$', h.url)

@@ -1,0 +1,82 @@
+/* The table's run page (spec U3, H1-AC6, S1): the games the signed-in email runs, the DM board link of each, and "New
+   party" for a GM only. Needs /table/common.js. */
+/* global DCCTable, location */
+(function () {
+  'use strict';
+  var T = DCCTable;
+  var $ = T.$;
+  var esc = T.esc;
+
+  function say(text, bad) {
+    var el = $('msg');
+    el.textContent = text;
+    el.className = bad ? 'err' : 'mut';
+  }
+
+  function row(p) {
+    var id = esc(p.id);
+    return (
+      '<li class="party" data-testid="table-party" data-party="' +
+      id +
+      '" data-role="gm"><p class="name">' +
+      esc(p.name || 'Party') +
+      '</p><p class="acts"><a class="go" data-testid="table-party-open" href="/b/' +
+      id +
+      '">Open the DM board</a><a class="alt-link" data-testid="table-party-play" href="/p/' +
+      id +
+      '">Player screen</a></p></li>'
+    );
+  }
+
+  var MESSAGES = {
+    forbidden: 'Only a GM can start a party.',
+    limit: 'You already have 20 parties. Delete one to start another.',
+    not_ready: 'Starting a party on the table arrives in the next release.',
+  };
+
+  function newParty() {
+    var button = $('new-party');
+    button.disabled = true;
+    say('Starting a party…');
+    T.call('/api/parties', 'POST', {})
+      .then(function (out) {
+        if (out.status === 201 && T.ID.test(String(out.body.partyId))) {
+          location.assign('/b/' + out.body.partyId);
+          return;
+        }
+        say(MESSAGES[out.body.error] || 'The party could not be started. Try again.', true);
+        button.disabled = false;
+      })
+      .catch(function () {
+        say('The party could not be started. Try again.', true);
+        button.disabled = false;
+      });
+  }
+
+  T.loadMe()
+    .then(function (me) {
+      var runs = (me.parties || []).filter(function (p) {
+        return p && T.ID.test(p.id) && p.role === 'gm';
+      });
+      var isGm = me.gm === true;
+      T.html(
+        $('dm-parties'),
+        runs.length
+          ? '<ul class="parties">' + runs.map(row).join('') + '</ul>'
+          : '<p class="mut" data-testid="table-dm-empty">You don’t run any games yet.' +
+              (isGm ? ' Start one with New party.' : '') +
+              '</p>',
+      );
+      if (isGm) {
+        T.html(
+          $('gm'),
+          '<button type="button" class="go" id="new-party" data-testid="table-new-party">New party</button>',
+        );
+        $('new-party').addEventListener('click', newParty);
+      }
+    })
+    .catch(function () {
+      $('who').hidden = true;
+      T.html($('dm-parties'), '<p class="err">Your games could not be loaded. Reload the page to try again.</p>');
+    });
+})();

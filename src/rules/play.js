@@ -220,7 +220,7 @@ var DCCPlay = (function () {
       stats: stats, skills: skills, attacks: attacks,
       state: { slotsLost: 0, mana: dv.maxMana, aiFavor: dv.aiFavor, popularity: 0, level: dv.level, floor: dv.floor, dr: dv.dr, evadeBuff: 0,
         standing: { v: 0, note: '' }, dying: null, dead: false, actions: 2, extraBought: false, evaded: false, inCombat: false,
-        untried: [], reminders: [] },
+        untried: [], reminders: [], unspent: 0 },
       updated: { at: nowIso(opts.now), by: 'this device' },
       kit: { items: [], spells: [], gold: 0, junk: 0 } // gear (spec K): what sanitize makes of no kit, so a record loads unchanged
     };
@@ -478,6 +478,8 @@ var DCCPlay = (function () {
     var fx = FX().clean(st.effects, strict), pop = FX().cleanPop(st.pop, strict);
     if (fx.length) state.effects = fx;
     if (pop.awards.length || pop.losses.length) state.pop = pop;
+    // Levels granted and not yet spent (spec U6-AC1): always an integer 0..98, 0 included
+    state.unspent = c.int(st.unspent, 0, 98, 0, 'unspent levels');
     var up = c.obj(o.updated, 'updated');
     var origin = c.str(o.origin, 8000, 'origin');
     if (origin && !/^DCC5\.[A-Za-z0-9+/=]*$/.test(origin)) origin = c.fail('origin code damaged (cleared)', '');

@@ -1892,3 +1892,80 @@ The GM asked (13 Dec 2026) that the sample pack's Expanding Cargo Pants ("Bottom
 - AC5. Fight tab: the Hotlist row shows `fight-hot-cap` `Hotlist N/M` and draws the pocket slots the same way (`fight-hot-slot`, many, `data-source`).
 - AC6. Library item form: the benefit kind select offers `+X Hotlist slots` for armour, accessory and gear, with X as a number; the preview reads `+4 Hotlist slots`.
 - AC7. Style as the rest (Bungee/Barlow, black/gold/red, light and dark, 44 px targets, axe clean at 390 and 1200 px, zero CSP violations, no sideways scroll; pockets drawn with CSS or inline SVG only through `DCCDom`).
+
+## Workstream U: One front page, your characters and spending a level (GM, 12 Dec 2026)
+
+The GM (12 Dec 2026): one front page at `dcc.joedalton.us`; "login should happen first. Then they should have a choice of what they do, a user should be able to both play in game a and run games b and c"; the front page has the tutorial link and the choice to play a character or run a game; "Characters that show up are the ones the user made"; "Each character should exist in only one game"; "the dm grants levels and the players spend them"; on level up the player goes to the character edit page and back to the game. The demo is retired ("the demo was more of a learning tool"); an explanation page comes later, once the format is final.
+
+### Decisions (lead, under the GM's standing authority; the GM may overrule)
+
+- The table app is the one front page, at `dcc.joedalton.us`. `dm.` and `table.` only redirect. The demo is retired: the `dcc-demo` Worker loses its custom domain and is no longer deployed, but it and its parties are not deleted, so it can come back. The `APP=demo` code and its tests stay until a separate cleanup.
+- The front page holds the tour link and the two choices only. S1's DM section moves to `/run/`, its player section to `/play/`; every S1/T1/T2 testid and href is kept on its new page. This amends S1-AC1, AC2 and AC5.
+- "Run a game" shows to a GM-list email or anyone who runs a game (S1-AC3's rule); everyone sees "Play a character".
+- A character not yet in a game is a `DCC5.` code kept in D1 under the owner's email. A character in a game is the crawler that email owns in that party (one per party, H2-AC6). In-game characters are read from the D1 mirror (at most 5 s behind, H2-AC9).
+- Unspent levels: `levelUp` still raises `state.level` at once (K unchanged), and also adds the gain to a new counter. Spending is a confirmation on the Sheet tab; it changes no number until the GM says what a level buys .
+- The level prompt is a banner, never a forced jump mid-turn. It stays on `/p/<id>`, so the socket is kept.
+
+### U1. Hostname (amends D1, E4, H1-AC2, H7-AC1)
+
+- AC1. `wrangler/table.json`: custom domains `dcc.joedalton.us`, `dm.dcc.joedalton.us`, `table.dcc.joedalton.us`; `ORIGIN` `https://dcc.joedalton.us`; `REDIRECT_HOSTS` `"dm.dcc.joedalton.us,table.dcc.joedalton.us"`. `ACCESS_AUD` unchanged.
+- AC2. `wrangler/demo.json` has no routes and `workers_dev: false`; the Deploy workflow no longer deploys or smoke-tests the demo, and the uptime check watches `https://dcc.joedalton.us/` (the Access login counts as up).
+- AC3. D1-AC2 holds for both old hosts: 301, same path and query, every method, before Access, routing or storage, E1 headers.
+- AC4. The config guard now reads: the table and staging configs carry no `dcc-demo` name or id; the demo config carries no table or staging host, id or name. H7-AC1 reads: `Origin: https://dm.dcc.joedalton.us`, `https://evil.example` or no Origin is refused 403 on the table.
+- AC5. Deploy smoke: `https://dcc.joedalton.us/` is sent to the Access login; `dm.` and `table.` are not served unsigned (login or 301 to `https://dcc.joedalton.us/`).
+- AC6. Docs (`CLAUDE.md`, `README.md`, `docs/RUNBOOK.md`, `docs/SHOWCASE.md`) name the new addresses. Tests that pin the old values are updated to these; none is dropped.
+
+### U2. Front page (`/` on the table app; `body[data-testid=table-home]`)
+
+- AC1. It shows `table-who`, `logout`, and exactly three actions: `front-tour` (link to `/tour/`, "New here? Take the tour"), `front-run` (link to `/run/`, "Run a game") and `front-play` (link to `/play/`, "Play a character"). No party list, join form or tool link is on this page.
+- AC2. `front-run` is absent unless `me.gm` is true or the caller runs a game. While `/api/me` loads the page says so; if it fails it shows the error line and `front-play` still works.
+- AC3. The table app serves `/tour/` and its files under E1 (table headers). `/run/` and `/play/` are pages; their files are not served directly (as `/table/index.html` today).
+- AC4. Style and checks as S1-AC7; O1-AC1 gains `/run/` and `/play/`.
+
+### U3. Run a game (`/run/`)
+
+- AC1. S1's DM section as it is: `table-dm`, `table-dm-parties`, one `table-party` row per game the caller runs with `table-party-open` (to `/b/<id>`) and `table-party-play`, `table-dm-empty`, `table-new-party` (GM list only), `table-msg`. Also `table-library` and `front-back` (to `/`).
+- AC2. A caller who runs nothing and is not on the GM list sees `table-dm-empty` and no `table-new-party`.
+
+### U4. Characters on the server (table app only; the demo answers 404)
+
+- AC1. `migrations/0005_characters.sql`, additive: `characters (id TEXT PRIMARY KEY, owner_email TEXT NOT NULL REFERENCES users(email) ON DELETE CASCADE, name TEXT NOT NULL, code TEXT NOT NULL, placing TEXT, created_at, updated_at)` and an index on `owner_email`.
+- AC2. Routes, all behind E3, exact `Origin` on non-GET, JSON only, bodies at most 24 KiB (413), strict zod in `schema.js`, prepared statements only, owner = the caller's email, another person's id answers 404:
+
+| Route | Does |
+|---|---|
+| `GET /api/characters` | 200 `{ unplaced: [{ id, name, updated, placing? }], placed: [{ partyId, party, crawlerId, name, level, unspent }], open: [{ partyId, party }] }`. `placed` = crawlers whose `player` is the caller in parties the caller is a player in; `open` = such parties with no crawler of theirs |
+| `POST /api/characters` `{ code }` | The code must be a `DCC5.` code of at most 20,000 characters that the `import` op's strict decoder accepts; 201 `{ id, name }`; 400 `invalid`; 409 `limit` past 20 |
+| `GET`, `PUT`, `DELETE /api/characters/<id>` | 200 `{ id, name, code }`; replace the code (same checks); 204 |
+| `POST /api/characters/<id>/placing` `{ partyId }` | The caller must be a player (not the GM) of that party: marks the row as being placed there (`placing`); 200. 409 `placing` if it is already being placed in another party. 404 for a party the caller is not in |
+
+- AC3. Exactly one game. "Use in a game" on `/play/`: if a party code is typed, it joins with `POST /api/join` (J1, unchanged); then it sends `placing`, and opens `/p/<partyId>?crawler=mine&character=<id>`. The tracker, for a player with no crawler of their own there, fetches the code (`GET /api/characters/<id>`), sends the existing `import` op with it (the `import` op's own rules and caps, unchanged) and, on its ack, `DELETE`s the row; then shows Fight. If the player already has a crawler there it shows "You already have a character in that game." and keeps the row. A row with `placing` set is listed with its party and offers only "Finish joining" (the same link), so it cannot go to a second game.
+- AC4. `placed` and `open` come from one D1 statement over `party_members`, `parties` and `party_state` (`json_each`); no Party object is called for the list.
+- AC5. Nothing logged or audited holds a code or an email (H7-AC4); the audit row says `character_use`.
+- AC6. Coverage: `src/worker/characters.js` 95%; `table.js`, `schema.js`, `authz.js`, `object.js` keep their gates.
+
+### U5. Play a character (`/play/`, the builder, the tracker)
+
+- AC1. `char-list`: one `char-row` per character (`data-kind` `placed` or `unplaced`, `data-id`), with name, level and the game's name or "Not in a game yet". `char-empty` when there are none: "No characters yet. Make one in the builder." `table-builder` ("Make a character") and `front-back`.
+- AC2. A placed row: `char-play` (to `/p/<partyId>?crawler=mine`) and `char-edit` (to `/p/<partyId>?crawler=mine&tab=sheet`); `char-levelup` ("Level up") with the edit href when `unspent` > 0.
+- AC3. An unplaced row: `char-edit` (to `/builder/?character=<id>`), `char-delete` (asks first) and `char-use`, which opens `char-use-form`: `char-use-code` (formatted as J2-AC2) or `char-use-party` (a choice from `open`), `char-use-go`, `char-use-msg`. Success goes to `/p/<partyId>?crawler=mine&character=<id>` (U4-AC3). Errors use J2-AC2's lines plus "You already have a character in that game."
+- AC4. Games joined with no character stay as S1's player rows (`table-play`, `table-play-parties`, `table-party`, `table-party-open` to `/p/<id>`), and S1's join form keeps its testids under them.
+- AC5. Builder on the table app only (its page carries `<meta name="dcc-characters" content="api">`, built as `builder/table.html` and served at `/builder/`; the demo's builder is unchanged): the last step shows `save-character` ("Save to my characters") with `save-character-msg`; `/builder/?character=<id>` loads that character into the draft and saving replaces it.
+- AC6. Tracker: `tab=sheet` with `crawler=mine` opens the player's own crawler on the Sheet tab (`tab-edit` selected), once. `character=<id>` runs U4-AC3's import once, then drops the parameter with `history.replaceState`.
+- AC7. Style and checks as S1-AC7 on every new screen; names with markup show as text.
+
+### U6. Spending a level (amends K; adds to the F op table)
+
+- AC1. Record: `state.unspent`, an integer 0 to 98, 0 when absent (no schema bump). `DCCPlay.sanitize` keeps and clamps it; `DCT1.` carries it; a `DCC5.` crawler starts at 0. Samples and golden crawlers decode as before.
+- AC2. `levelUp` adds each crawler's real gain to `state.unspent` in the same undo step. Its result and log entry are unchanged.
+- AC3. Op `levelSpend` (owner, GM; `cid`, `base`): sets `unspent` to 0, logs one `level` entry ("Spent N levels"), one undo step. `invalid` at 0. zod strict; `authorize` 100% branches.
+- AC4. A claimed player whose crawler has `unspent` > 0 sees `level-banner` at the top of the Fight tab ("Level up! N to spend") with `level-go`, which opens the Sheet tab. It appears within 1 s of the GM's `levelUp`, with no reload.
+- AC5. The Sheet tab then starts with `level-card`: the new level, N, and `level-done` ("Done, back to the fight"), which sends `levelSpend` and, on its ack, shows the Fight tab (`tab-status` selected) on the same page. The GM's edit view and `/tracker/` show the count and `level-done` in the Advance section, with no banner.
+- AC6. Style and checks as W1-AC7.
+
+### U review fixes (lead, 13 Dec 2026, from review-U)
+
+- `levelUp` is refused `invalid` only when every named crawler is already at level 99; one crawler at 99 no longer blocks the rest (U6-AC2's "result unchanged").
+- `POST /api/characters/<id>/placing` answers 409 `has_crawler` when the caller already has a crawler in that party, and clears a stale `placing` (party gone, or the caller no longer a member) first. New `DELETE /api/characters/<id>/placing` (owner, Origin-checked, 204) cancels joining; `/play/` shows it as `char-cancel` beside `char-finish`.
+- `GET` and `PUT /api/characters/<id>` return `{ id, name, code, placing }` (`placing` null when unset). The tracker imports with `character=<id>` only when `placing` is the party being opened; a failed delete after the import is retried once, then the page says the character is still listed.
+- `/play/` lists as plain game rows only the games that hold no character of the caller's (U5-AC4). Opening `/builder/?character=<id>` never overwrites the device's own builder draft.

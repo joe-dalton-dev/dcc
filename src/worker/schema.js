@@ -187,6 +187,8 @@ const OP = z.discriminatedUnion('type', [
   }),
   // The party Floor (spec H8-AC1): the GM sets every crawler's Floor, the per-crawler edit's range
   partyOp('floorSet', { floor: int(1, 99) }),
+  // Spending a level (spec U6-AC3): the crawler's owner and the GM; the reducer refuses it at 0 unspent
+  crawlerOp('levelSpend', {}),
   partyOp('import', { codes: z.array(code).min(1).max(4), replace: id.optional() }),
   partyOp('remove', { cid: id }),
   partyOp('release', { cid: id }),
@@ -277,6 +279,16 @@ const CREATE = z.strictObject({ name: z.string().trim().min(1).max(40).optional(
 // The library's PUT envelope (spec H3, H7-AC3: strict); `value` itself is checked by the store's DCCLibrary validator.
 export const MAX_LIBRARY_BODY_BYTES = 16 * 1024;
 const LIBRARY_PUT = z.strictObject({ version: z.number().int().min(1), value: z.unknown() });
+// The characters routes (spec U4-AC2): bodies of at most 24 KiB; a code is a DCC5. code of at most 20,000 characters
+// (its content is checked by the import op's own decoder, src/worker/characters.js), a party id 64 lowercase hex.
+export const MAX_CHARACTER_BODY_BYTES = 24 * 1024;
+const CHARACTER = z.strictObject({
+  code: z
+    .string()
+    .max(MAX_DCC5)
+    .refine((c) => c.trim().startsWith('DCC5.')),
+});
+const PLACING = z.strictObject({ partyId: z.string().regex(/^[0-9a-f]{64}$/) });
 
 // ---------------------------------------------------------------- parsing
 // JSON.parse keeps a "__proto__" key as an own property; any such key, at any depth, refuses the whole text.
@@ -335,6 +347,16 @@ export function parseCreateBody(body) {
 /** A library PUT body as text (at most 16 KiB): { version, value }. */
 export function parseLibraryPutBody(body) {
   return parseText(body, MAX_LIBRARY_BODY_BYTES, LIBRARY_PUT);
+}
+
+/** A character body as text (at most 24 KiB): { code } (a DCC5. code of at most 20,000 characters). */
+export function parseCharacterBody(body) {
+  return parseText(body, MAX_CHARACTER_BODY_BYTES, CHARACTER);
+}
+
+/** A character placing body as text: { partyId } (64 lowercase hex characters). */
+export function parsePlacingBody(body) {
+  return parseText(body, MAX_CHARACTER_BODY_BYTES, PLACING);
 }
 
 /** An op already parsed from JSON. */

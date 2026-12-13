@@ -79,6 +79,7 @@ var DCCKit = (function () {
     'advance',
     'lootRoll',
     'levelUp',
+    'levelSpend',
   ];
   // A crawler record's JSON stays at most this long, so its DCT1 code stays under DCCPlay.MAX_DCT1 (lead decision,
   // review-K1 (1))
@@ -1038,6 +1039,11 @@ var DCCKit = (function () {
         return typeof c === 'string' && cids.indexOf(c) === i;
       }),
     );
+    check(
+      x.s.crawlers.some(function (c) {
+        return cids.indexOf(c.rec.id) >= 0 && c.rec.state.level < 99;
+      }),
+    );
     var lowest = Math.min.apply(
       null,
       x.s.crawlers.map(function (c) {
@@ -1061,6 +1067,7 @@ var DCCKit = (function () {
         gain = dice[0];
       }
       st.level = Math.min(99, from + gain);
+      if (st.level > from) st.unspent = Math.min(98, (st.unspent || 0) + st.level - from);
       put(levels, cid, st.level - from);
       put(level, cid, st.level);
       if (st.level === from) return;
@@ -1073,6 +1080,17 @@ var DCCKit = (function () {
     });
     x.result.levels = levels;
     x.result.level = level;
+  }
+
+  // ---------------------------------------------------------------- spending levels (spec U6-AC3, owner or GM)
+  function levelSpend(x, op, h) {
+    var st = x.r.state,
+      n = st.unspent || 0;
+    check(n > 0);
+    st.unspent = 0;
+    var what = 'Spent ' + n + ' ' + (n === 1 ? 'level' : 'levels');
+    x.label = what;
+    h.addEntry(x, entry(x.r.identity.name, what, 'level'));
   }
 
   var APPLY = {
@@ -1088,6 +1106,7 @@ var DCCKit = (function () {
     advance: advance,
     lootRoll: lootRoll,
     levelUp: levelUp,
+    levelSpend: levelSpend,
     junkPull: junkPull,
   };
   // Spec K3c: the weight bands, lightest first; max is the band's top in pounds (none: over 300). A crawler lifts

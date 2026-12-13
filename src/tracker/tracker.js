@@ -40,6 +40,15 @@ function wantedCrawler() {
   const v = new URLSearchParams(location.search).get('crawler');
   return v && /^[A-Za-z0-9_-]{1,64}$/.test(v) ? v : null;
 }
+// ?tab=sheet (with crawler=mine) opens the own crawler on the Sheet tab, and ?character=<id> brings a saved character
+// into this party (spec U5-AC6); each is acted on once
+function wantedTab() {
+  return new URLSearchParams(location.search).get('tab') === 'sheet';
+}
+function wantedChar() {
+  const v = new URLSearchParams(location.search).get('character');
+  return v && /^[A-Za-z0-9_-]{1,64}$/.test(v) ? v : null;
+}
 const newPm = (id) => ({
   id,
   store: null,
@@ -54,6 +63,9 @@ const newPm = (id) => ({
   final: null, // signed-out | missing | busy | error, once a full-page notice shows
   why: '',
   table: false, // a 404 was answered on the table (GET /api/me answers): the notice says signed-out
+  wantSheet: wantedTab(),
+  char: wantedChar(), // ?character=<id>: a saved character to bring in, once (spec U5-AC6)
+  charMsg: '',
   want: wantedCrawler(), // ?crawler=<cid>: the crawler to open on first (spec H4-AC6)
   joinText: '', // the join screen's import box (spec H5): page memory only, never stored
   joinMsg: null, // { kind: 'error', html } under the join box
@@ -676,7 +688,7 @@ function render() {
   html($('tabs'), tabsHtml(c));
   html(
     $('main'),
-    `${pm && ui.tab === 'party' ? inviteStripHtml() : ''}<div class="view" ${tid('view-' + ui.tab)} id="view">${{ party: partyHtml, status: claimedPlayer() ? fightHtml : statusHtml, roll: rollHtml, kit: kitHtml, log: logHtml, edit: editHtml }[ui.tab](c)}</div>`,
+    `${pm && ui.tab === 'party' ? inviteStripHtml() : ''}${pm ? charMsgHtml() : ''}<div class="view" ${tid('view-' + ui.tab)} id="view">${{ party: partyHtml, status: claimedPlayer() ? fightHtml : statusHtml, roll: rollHtml, kit: kitHtml, log: logHtml, edit: editHtml }[ui.tab](c)}</div>`,
   );
   html(
     $('sheet'),
@@ -983,11 +995,25 @@ function next() {
           pm.joinMsg = null;
           ui.tab = 'status';
           toast(`You are ${sname(recs.find((r) => r.id === id) || q.rec)}`);
+          if (q.charId) {
+            dropCharParam();
+            const gone = (r) => r && (r.status === 204 || r.status === 200 || r.status === 404);
+            const del = () => PartyApi.call('DELETE', '/api/characters/' + q.charId).catch(() => null);
+            del()
+              .then((r) => (gone(r) ? r : del()))
+              .then((r) => {
+                if (gone(r)) return;
+                pm.charMsg =
+                  'The character is in the game, but it is still listed in your characters. Delete it there so it exists in one game only.';
+                render();
+              });
+          }
         }
         go();
       },
       (e) => {
         if (q.join) pm.joinMsg = { kind: 'error', html: joinRefused(e && e.message) };
+        if (q.charId) pm.charMsg = "That character couldn't be brought in. Go back to your characters and try again.";
         go();
       },
     );
@@ -1777,7 +1803,7 @@ function fightHtml(c) {
     const r = targetRules(c, fui.sel);
     fui.picks = fui.picks.filter((t) => (t.kind === 'mob' ? r.mob(t.letter) : r.crawler(t.id)));
   }
-  let h = '';
+  let h = claimedPlayer() ? levelBannerHtml(c) : '';
   if (st.dead)
     h += `<div class="dying" role="status" ${tid('dead-banner')}><h2>Countdown over</h2><p>The Dying countdown reached 0: ${esc(sname(c))} is dead. The GM has the final word.</p></div>`;
   else if (dying(c))
@@ -2871,7 +2897,7 @@ function editHtml(c) {
     st = c.state,
     und = pm ? (mayAct(c) ? [{ label: 'last change' }] : []) : undos[c.id] || [],
     last = und[und.length - 1];
-  let h = `<div class="cols"><div class="col"><div class="panel-h"><h2>Edit ${esc(sname(c))}</h2><span class="sv">Changes save as you go</span></div>
+  let h = `${claimedPlayer() ? levelCardHtml(c) + partyStripHtml(c) : ''}<div class="cols"><div class="col"><div class="panel-h"><h2>Edit ${esc(sname(c))}</h2><span class="sv">Changes save as you go</span></div>
   <div class="g2"><div class="fld"><label for="en">Name</label><input class="inp" id="en" data-edit="name" ${tid('edit-name')} value="${esc(c.identity.name)}" maxlength="40"></div><div class="fld"><label for="eno">Crawler number</label><input class="inp" id="eno" data-edit="no" ${tid('edit-no')} value="${esc(c.identity.no)}" maxlength="40"></div>
   <div class="fld"><label for="esp">Species</label><input class="inp" id="esp" data-edit="species" ${tid('edit-species')} value="${esc(c.identity.species)}" maxlength="40"></div><div class="fld"><label for="epr">Pronouns</label><input class="inp" id="epr" data-edit="pronouns" ${tid('edit-pronouns')} value="${esc(c.identity.pronouns)}" maxlength="40"></div></div>
   <div class="h4"><h3>Track</h3></div>
@@ -3845,6 +3871,12 @@ function kitAct(a, ds) {
     case 'lvl-go':
       lvlGo(c);
       return true;
+    case 'lvl-open':
+      ui.tab = 'edit';
+      return true;
+    case 'lvl-spend':
+      levelDone(c);
+      return true;
     default:
       return false;
   }
@@ -3912,11 +3944,37 @@ function advHtml(c) {
     if (kui.adv.learned) rows.push([kui.adv.learned, `Learned ${kui.adv.learned} (rank 1)`]);
   }
   return `<div class="card"><div class="h4"><h3>Advance</h3><span class="sm mut">Ticked skills roll a d20: the rank or more adds 1</span></div>
+  ${unspentOf(c) && !claimedPlayer() && mayAct(c) ? `<div class="lvsp" ${tid('level-unspent')}><span><b>${unspentOf(c)}</b> level${unspentOf(c) === 1 ? '' : 's'} to spend</span><button class="btn gold" data-act="lvl-spend" ${tid('level-done')}>Done spending</button></div>` : ''}
   ${advLearnable(c) ? `<div class="fld"><label for="advl">Learn a skill tried untrained (rank 1, session check)</label><select class="inp" id="advl" data-kv="advLearn" ${tid('adv-learn')}><option value="">None</option>${st.untried.map((n) => `<option value="${esc(n)}"${kui.advLearn === n ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select></div>` : ''}
   <div class="g2"><button class="btn pri" data-act="adv" data-v="session" ${tid('adv-session')}>Session check (ranks 1–4)</button><button class="btn" data-act="adv" data-v="floor" ${tid('adv-floor')}>Floor check (all ranks)</button></div>
   ${ask ? `<div class="card gold"><span class="lbl">Type a d20 for each skill</span><div class="g2">${ask.names.map((n, i) => `<div class="fld"><label for="advt${i}">${esc(n)} d20</label><input class="inp" id="advt${i}" inputmode="numeric" data-kv="advTyped" data-name="${esc(n)}" ${tid('adv-typed')} value="${esc(own(ask.vals, n) || '')}"></div>`).join('')}</div><button class="btn pri" data-act="adv-typed-go" ${tid('adv-typed-go')}>Use these dice</button></div>` : ''}
   ${kui.advMsg ? `<div class="msg" role="alert" ${tid('adv-msg')}>${esc(kui.advMsg)}</div>` : ''}
   ${rows.length ? `<ul class="kls">${rows.map(([n, t]) => `<li ${tid('adv-row')} data-name="${esc(n)}">${esc(t)}</li>`).join('')}</ul>` : ''}</div>`;
+}
+
+// Spec U6: levels the GM granted and the crawler has not spent yet (state.unspent, 0 when absent)
+const unspentOf = (c) => Math.max(0, (c && c.state && c.state.unspent) | 0);
+function levelBannerHtml(c) {
+  const n = unspentOf(c);
+  return n
+    ? `<div class="lvb" role="status" ${tid('level-banner')}><span><b>Level up!</b> ${n} to spend</span><button class="btn gold" data-act="lvl-open" ${tid('level-go')}>Spend ${n === 1 ? 'it' : 'them'}</button></div>`
+    : '';
+}
+function levelCardHtml(c) {
+  const n = unspentOf(c);
+  return n
+    ? `<div class="card gold lvc" ${tid('level-card')}><p><b>Level ${c.state.level}</b>: ${n} level${n === 1 ? '' : 's'} to spend</p><p class="sm">Your GM says what each level buys. Make those changes below, then go back to the fight.</p><button class="btn pri" data-act="lvl-spend" ${tid('level-done')}>Done, back to the fight</button></div>`
+    : '';
+}
+// levelSpend: the levels count as spent; a player lands back on Fight once the server has said yes
+function levelDone(c) {
+  const player = claimedPlayer();
+  doOp({ type: 'levelSpend', cid: c.id }, () => {
+    if (player) {
+      ui.tab = 'status';
+      res = null;
+    }
+  });
 }
 
 // Level up (GM only; this device counts as the GM): one crawler, or the whole party
@@ -4639,7 +4697,8 @@ function syncParty() {
   const wanted = !!wantId && recs.some((r) => r.id === wantId);
   if (wanted) {
     ui.cur = wantId;
-    ui.tab = 'status';
+    ui.tab = pm.wantSheet ? 'edit' : 'status';
+    pm.wantSheet = false;
     res = null;
     sheet = null;
     pm.want = null;
@@ -4661,10 +4720,11 @@ function syncParty() {
     if (pm.cl !== undefined && cl !== pm.cl && !isGm()) {
       if (cl) {
         ui.cur = mine;
-        ui.tab = 'status';
+        if (!wanted) ui.tab = 'status';
       } else ui.tab = 'party';
     }
     pm.cl = cl;
+    if (pm.char && !isGm() && !prompt) bringCharacter();
   }
   if (!ui.cur && recs.length) ui.cur = myCrawler() || recs[0].id;
 }
@@ -4955,6 +5015,49 @@ function joinImport() {
   ui.done = { added: 0, replaced: 0, kept: 0, join: true };
   next();
 }
+// ?character=<id> (spec U4-AC3, U5-AC6): a player with no crawler here fetches the saved code, imports exactly that
+// one code, and on the ack deletes the saved row and drops the parameter; one who has a crawler keeps the row
+function dropCharParam() {
+  const q = new URLSearchParams(location.search);
+  q.delete('character');
+  const s = q.toString();
+  history.replaceState(null, '', location.pathname + (s ? '?' + s : ''));
+}
+async function bringCharacter() {
+  const id = pm.char;
+  pm.char = null;
+  if (myCrawler()) {
+    pm.charMsg = 'You already have a character in that game.';
+    dropCharParam();
+    return;
+  }
+  const r = await PartyApi.call('GET', '/api/characters/' + id);
+  if (r.status === 200 && r.json && r.json.placing !== pm.id) {
+    pm.charMsg = 'That character is not set to join this game. Go back to your characters and choose it again.';
+    dropCharParam();
+    render();
+    return;
+  }
+  const code = r.status === 200 && r.json && typeof r.json.code === 'string' ? r.json.code : '';
+  const q = code && code.length <= maxFor(code) ? readCode(code, 0) : { why: 'is not readable' };
+  if (q.why) {
+    pm.charMsg = "That character couldn't be brought in. Go back to your characters and try again.";
+    render();
+    return;
+  }
+  q.dupDone = true;
+  q.join = true;
+  q.charId = id;
+  queue = [q];
+  ui.done = { added: 0, replaced: 0, kept: 0, join: true };
+  next();
+  render();
+}
+function charMsgHtml() {
+  return pm && pm.charMsg
+    ? `<div class="msg" role="status" ${tid('char-msg')}>${esc(pm.charMsg)} <button class="btn" data-act="char-msg-ok" ${tid('char-msg-ok')}>OK</button></div>`
+    : '';
+}
 function joinHtml() {
   const free = recs.filter((r) => {
     const e = pEntry(r.id);
@@ -4977,6 +5080,9 @@ function partyAct(a, ds) {
   switch (a) {
     case 'party-start':
       if (!ui.starting) startParty();
+      return true;
+    case 'char-msg-ok':
+      pm.charMsg = '';
       return true;
     case 'claim': {
       const id = ds.id;

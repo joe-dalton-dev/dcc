@@ -92,7 +92,7 @@ const K_CRAWLER_OPS = [
   'advance',
   'lootRoll',
 ];
-const K_OPS = [...K_CRAWLER_OPS, 'levelUp'];
+const K_OPS = [...K_CRAWLER_OPS, 'levelUp', 'levelSpend']; // U6-AC3 adds levelSpend
 const F_OPS = [
   'roll',
   'degree',
@@ -662,6 +662,9 @@ test('K1-AC2 the three samples and the golden crawlers decode to the same crawle
     if (r.kit !== undefined) assert.deepEqual(r.kit, emptyKit(), `crawler ${i}: fromCode's kit is empty`);
     const bare = clone(s);
     delete bare.kit;
+    // U6-AC1 (lead): sanitize now writes state.unspent (0 for these crawlers); the pre-K hashes leave it out.
+    assert.equal(bare.state.unspent, 0, `crawler ${i}: unspent starts at 0`);
+    delete bare.state.unspent;
     assert.equal(createHash('sha256').update(canon(bare)).digest('hex'), PRE_K[i], `crawler ${i} decodes as before K`);
     const back = P.importExport(P.exportCode(s));
     assert.deepEqual(back, s, `crawler ${i}: DCT1. round trip unchanged`);

@@ -136,6 +136,7 @@ const K_OP_TYPES = [
   'advance',
   'lootRoll',
   'levelUp',
+  'levelSpend', // U6-AC3
 ];
 // H8 (party floor, GM 11 Dec 2026) adds the GM-only party op floorSet; its tests are in h8-floor.test.mjs
 const H8_OP_TYPES = ['floorSet'];
