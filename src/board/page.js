@@ -123,15 +123,108 @@
     if (c) codeAct(c.dataset.code);
   });
 
+  // Spec U9-AC2/AC3: the GM renames the party in the header (op `rename`). While the form is open the header is not
+  // redrawn, so live updates never clear what is typed; only the connection state is.
+  let renaming = false;
+  let renameSending = false;
+  let renameMsg = '';
+  const nameNow = () => {
+    const s = store && store.state();
+    return s && s.party ? s.party.name : 'Live party';
+  };
+  const canRename = () => role === 'gm' && !final && !!(store && store.state());
+  function renameForm(name) {
+    const msg = renameMsg
+      ? `<span class="rn-msg" role="alert" ${tid('board-rename-msg')}>${esc(renameMsg)}</span>`
+      : `<span class="rn-msg" role="status" ${tid('board-rename-msg')}></span>`;
+    return `<div class="rn" ${tid('board-rename-form')}><label class="vh" for="board-rename-input">Party name</label><input id="board-rename-input" class="rn-in" type="text" maxlength="40" autocomplete="off" value="${esc(name)}" ${tid('board-rename-input')}><button type="button" class="btn gold" data-rn="save" ${tid('board-rename-save')} ${renameSending ? 'disabled' : ''}>Save</button><button type="button" class="btn" data-rn="cancel" ${tid('board-rename-cancel')}>Cancel</button>${msg}</div>`;
+  }
+  function renameOpen() {
+    if (!canRename()) return;
+    renaming = true;
+    renameMsg = '';
+    header();
+    const box = $('board-rename-input');
+    if (box) {
+      box.focus();
+      box.select();
+    }
+  }
+  function renameClose() {
+    renaming = false;
+    renameSending = false;
+    renameMsg = '';
+    header();
+    const b = document.querySelector('[data-testid="board-rename"]');
+    if (b) b.focus();
+  }
+  function renameShow(text) {
+    renameMsg = text;
+    const el = document.querySelector('[data-testid="board-rename-msg"]');
+    if (el) {
+      el.textContent = text;
+      el.setAttribute('role', 'alert');
+    }
+    const save = document.querySelector('[data-testid="board-rename-save"]');
+    if (save) save.disabled = renameSending;
+  }
+  async function renameSave() {
+    const box = $('board-rename-input');
+    if (!box || renameSending) return;
+    const v = box.value.trim();
+    if (!v || v.length > 40) return renameShow('Type a name of 1 to 40 characters.');
+    if (v === nameNow()) return renameClose();
+    renameSending = true;
+    renameShow('');
+    try {
+      await store.send({ type: 'rename', name: v });
+      renameClose();
+    } catch (e) {
+      renameSending = false;
+      renameShow("Couldn't rename the party. Try again.");
+    }
+  }
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest && e.target.closest('[data-rn]');
+    if (!b) return;
+    if (b.dataset.rn === 'open') renameOpen();
+    else if (b.dataset.rn === 'save') renameSave();
+    else if (b.dataset.rn === 'cancel') renameClose();
+  });
+  document.addEventListener('keydown', (e) => {
+    if (!e.target || e.target.id !== 'board-rename-input') return;
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      renameSave();
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      renameClose();
+    }
+  });
+
   function header() {
     const st = store ? store.status() : 'connecting';
     const conn = FINAL.indexOf(st) >= 0 || final ? 'closed' : st;
-    const s = store && store.state();
-    const name = s && s.party ? s.party.name : 'Live party';
+    if (renaming && !canRename()) renaming = false;
+    const open = renaming && $('board-rename-input');
+    if (open) {
+      const c = document.querySelector('#hdr [data-testid="conn-state"]');
+      if (c) {
+        c.className = `sv conn ${conn}`;
+        c.dataset.state = conn;
+        c.textContent = CONN[conn];
+      }
+      if ($('board-invite-slot')) html($('board-invite-slot'), inviteStrip());
+      return;
+    }
+    const name = nameNow();
+    const nameRow = renaming
+      ? renameForm(name)
+      : `<small><b ${tid('party-name')}>${esc(name)}</b></small>${canRename() ? `<button type="button" class="btn rn-go" data-rn="open" ${tid('board-rename')}>Rename</button>` : ''}`;
     html(
       $('hdr'),
       `<div class="in"><div class="r1"><h1>DM board</h1><span class="sv conn ${conn}" data-state="${conn}" role="status" ${tid('conn-state')}>${CONN[conn]}</span></div>
-      <div class="r1"><small><b ${tid('party-name')}>${esc(name)}</b></small>${partyId && !final ? `<a class="hlink" href="/p/${partyId}" ${tid('board-tracker')}>Open the tracker</a>` : ''}</div></div>`,
+      <div class="r1"><div class="rn-row">${nameRow}</div>${partyId && !final ? `<a class="hlink" href="/p/${partyId}" ${tid('board-tracker')}>Open the tracker</a>` : ''}</div></div>`,
     );
     DCCLogout.place($('hdr'));
     if ($('board-invite-slot')) html($('board-invite-slot'), inviteStrip());
