@@ -1932,6 +1932,7 @@ hr.sp {
   justify-content: center;
   line-height: 1.1;
   font-size: 13px;
+  color: var(--ink); /* .top sets white text; the button has the page background */
 }
 .top .btn.hcode small {
   font-size: 11px;
