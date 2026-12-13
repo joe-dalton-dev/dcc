@@ -2505,3 +2505,26 @@ details.invite-fold {
 .ft-top > .ft-st {
   display: block;
 }
+
+/* Spec U6: the level banner (Fight tab), the level card (Sheet tab) and the Advance count */
+.lvb,
+.lvsp {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  margin-bottom: 10px;
+  border: 2px solid light-dark(var(--gink), var(--gold));
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--gold) 28%, var(--bg));
+}
+.lvb .btn,
+.lvsp .btn,
+.lvc .btn {
+  min-height: 44px;
+}
+.lvc {
+  margin-bottom: 10px;
+}

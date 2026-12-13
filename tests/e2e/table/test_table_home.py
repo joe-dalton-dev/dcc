@@ -320,6 +320,7 @@ def common_end(p, tag, outside, n0, vp, shot=None):
 
 
 # ------------------------------------------------------------------ U2: the front page
+# Lead: the fan-notice footer's buy links (N2-AC1, test_notice.py) are not front-page actions and are not counted.
 FRONT_ALLOWED = {'/tour/', '/run/', '/play/', '/cdn-cgi/access/logout', '/'}
 
 
@@ -332,7 +333,7 @@ def front_state(p):
         const body = document.querySelector('[data-testid=table-home]') || document.body;
         return { home: !!document.querySelector('body[data-testid=table-home]'), who: a('table-who'), logout: a('logout'),
             tour: a('front-tour'), run: a('front-run'), play: a('front-play'),
-            hrefs: [...document.querySelectorAll('a[href]')].filter(shown).map(x => x.getAttribute('href')),
+            hrefs: [...document.querySelectorAll('a[href]')].filter(shown).filter(x => !x.closest('[data-testid=fan-notice]')).map(x => x.getAttribute('href')),
             buttons: [...document.querySelectorAll('button')].filter(shown).length,
             forms: document.querySelectorAll('form').length,
             banned: ['table-party', 'table-join-form', 'table-new-party', 'table-dm', 'table-play', 'table-library', 'table-builder',

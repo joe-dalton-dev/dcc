@@ -22,6 +22,7 @@ import { MAX_CHARACTER_BODY_BYTES, parseCharacterBody, parsePlacingBody } from '
 export const MAX_CHARACTERS = 20;
 const ID_ALPHABET = 'abcdefghijklmnopqrstuvwxyz234567';
 // /api/characters, /api/characters/<id> or /api/characters/<id>/placing; any other shape is 404.
+const LOOSE_PATH = /^\/api\/characters(?:\/([^/]+)(\/placing)?)?$/;
 const PATH = /^\/api\/characters(?:\/(ch_[a-z2-7]{20})(\/placing)?)?$/;
 
 /** Whether a path belongs to the characters routes (used by index.js and table.js). */
@@ -81,11 +82,14 @@ async function readCode(body, now) {
  * max)` reads the body as text, or null when it is over `max` bytes.
  */
 export async function charactersApi(request, env, { pathname, email, now, readBody }) {
+  // U4-AC2: the method is checked before the id, so a wrong method is 405 even for a malformed id.
+  const loose = LOOSE_PATH.exec(pathname);
+  if (!loose) return notFound();
+  const allowed = loose[2] ? ['POST'] : loose[1] ? ['GET', 'PUT', 'DELETE'] : ['GET', 'POST'];
+  if (!allowed.includes(request.method)) return error(405, 'method', { Allow: allowed.join(', ') });
   const m = PATH.exec(pathname);
   if (!m) return notFound();
   const [, id, placing] = m;
-  const allowed = placing ? ['POST'] : id ? ['GET', 'PUT', 'DELETE'] : ['GET', 'POST'];
-  if (!allowed.includes(request.method)) return error(405, 'method', { Allow: allowed.join(', ') });
 
   let body = '';
   if (request.method !== 'GET') {

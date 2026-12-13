@@ -195,6 +195,21 @@ for (const [page, files] of Object.entries(PAGES)) {
   count++;
 }
 
+// builder/table.html: the table's builder page (spec U5-AC5): the demo page plus <meta name="dcc-characters" content="api">
+// and the template builder.js clones into the last step ("Save to my characters"). The demo's builder/index.html is unchanged.
+{
+  const VIEWPORT = '<meta name="viewport" content="width=device-width, initial-scale=1">\n';
+  const TEMPLATE =
+    '<template id="save-tpl"><div class="row"><button class="btn" id="saveChar" data-testid="save-character">Save to my characters</button></div>' +
+    '<div class="msg" data-testid="save-character-msg" role="status"></div></template>\n';
+  const parts = readFileSync(join(SITE, 'builder/index.html'), 'utf8').split(VIEWPORT);
+  if (parts.length !== 2) fail('src/builder/index.html must hold the viewport meta line exactly once');
+  const html = parts.join(VIEWPORT + '<meta name="dcc-characters" content="api">\n');
+  if (!html.includes('</body>')) fail('src/builder/index.html must have a </body>');
+  writeFileSync(join(SITE, 'builder/table.html'), html.split('</body>').join(TEMPLATE + '</body>'));
+  count++;
+}
+
 // board/panels/: the DM board's panels (spec H4, "Interfaces"), in src/board/panels.json's order
 {
   const PANEL_ID = /^[a-z][a-z0-9-]{1,30}$/;

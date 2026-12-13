@@ -1,4 +1,4 @@
-/* The table home (spec H1-AC6, S1): games you run and games you play in, "New party" and joining, on site.css's look. */
+/* The table pages (spec H1-AC6, S1, Workstream U): games you run, games you play in, characters, "New party" and joining, on site.css's look. */
 .parties {
   list-style: none;
   margin: 0;
@@ -114,4 +114,79 @@ button.go:disabled {
     400 16px/1.2 Bungee,
     Impact,
     sans-serif;
+}
+
+/* Workstream U: the front page's actions, and the characters on the play page */
+.front .go {
+  font-size: 18px;
+}
+#front-err {
+  margin-top: 14px;
+}
+.chars-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr));
+  gap: 12px;
+}
+.char {
+  display: grid;
+  align-content: start;
+  gap: 8px;
+  border: 2px solid var(--line);
+  border-left: 6px solid var(--gold);
+  border-radius: 10px;
+  background: var(--bg);
+  padding: 12px 14px;
+}
+.char[data-kind='unplaced'] {
+  border-left-color: var(--mut);
+}
+.char .name {
+  margin: 0;
+  font:
+    400 18px/1.2 Bungee,
+    Impact,
+    sans-serif;
+  overflow-wrap: anywhere;
+}
+.char .meta {
+  margin: 0;
+  color: var(--mut);
+  overflow-wrap: anywhere;
+}
+.char .acts {
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+.char .acts .go {
+  margin: 0;
+}
+.go.alt {
+  background: transparent;
+  color: var(--ink);
+  border-color: var(--line);
+}
+.use-form {
+  display: grid;
+  gap: 8px;
+  border-top: 2px solid var(--line);
+  padding-top: 10px;
+}
+.sel {
+  min-height: 48px;
+  padding: 6px 12px;
+  border: 2px solid var(--line);
+  border-radius: 10px;
+  background: var(--bg);
+  color: var(--ink);
+  font: inherit;
+}
+.use-form .code-in {
+  max-width: none;
 }

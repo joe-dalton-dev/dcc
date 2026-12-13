@@ -426,6 +426,57 @@
     <div class="nav"><button class="btn" data-go="${dr.step - 1}">Back</button></div></div>`;
     }
     html($('card'), h);
+    addSaveControl();
+  }
+
+  // The table's builder (<meta name="dcc-characters" content="api">, spec U5-AC5) saves to "My characters". The control
+  // is a <template> in the page, cloned into the last step; the demo page has neither the meta nor the template.
+  const charsMeta = document.querySelector('meta[name="dcc-characters"]');
+  const tableMode = !!charsMeta && charsMeta.getAttribute('content') === 'api';
+  const charId = (() => {
+    const id = new URLSearchParams(location.search).get('character');
+    return tableMode && id && /^[A-Za-z0-9_-]{1,64}$/.test(id) ? id : '';
+  })();
+  function addSaveControl() {
+    const tpl = $('save-tpl'),
+      at = $('imsg');
+    if (!tableMode || !tpl || !at || !$('toParty')) return;
+    at.parentNode.insertBefore(tpl.content.cloneNode(true), at);
+  }
+  async function saveCharacter(btn) {
+    const out = document.querySelector('[data-testid="save-character-msg"]');
+    const say = (t) => {
+      out.textContent = t;
+    };
+    if (problems(dr).length) return say('Not yet. ' + problems(dr).join(' '));
+    btn.disabled = true;
+    say('Saving...');
+    try {
+      const r = await fetch('/api/characters' + (charId ? '/' + charId : ''), {
+        method: charId ? 'PUT' : 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ code: myCode() }),
+      });
+      if (r.ok) say('Saved to your characters.');
+      else if (r.status === 409)
+        say('You already have 20 characters, the most you can keep. Delete one to save another.');
+      else if (r.status === 400) say('The table refused that sheet as invalid. Check every step is finished.');
+      else say('Could not save the character. Try again, and tell the GM if it keeps happening.');
+    } catch (e) {
+      say('Could not reach the table. Check your connection and try again.');
+    }
+    btn.disabled = false;
+  }
+  if (charId) {
+    fetch('/api/characters/' + charId)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((o) => {
+        if (!o || typeof o.code !== 'string') return;
+        dr = Object.assign(blank(), dec(o.code), { step: 0 });
+        save('dccgen-draft5', dr);
+        renderIntake();
+      })
+      .catch(() => {});
   }
 
   const myCode = () => enc(dr);
@@ -829,6 +880,9 @@
       dr.no = String(500000 + Math.floor(Math.random() * 12400001));
     } else if (['cpSheet', 'cpCode', 'toParty', 'dlSheet'].includes(T.id) && problems(dr).length) {
       $('imsg').textContent = 'Not yet. ' + problems(dr).join(' ');
+      return;
+    } else if (T.id === 'saveChar') {
+      saveCharacter(T);
       return;
     } else if (T.id === 'dlSheet') {
       saveSheets([dec(myCode())], $('imsg'));

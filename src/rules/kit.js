@@ -1004,6 +1004,7 @@ var DCCKit = (function () {
         dice.push(P.rollDie(2, x.rng));
         gain = dice[0];
       }
+      check(from < 99);
       st.level = Math.min(99, from + gain);
       if (st.level > from) st.unspent = Math.min(98, (st.unspent || 0) + st.level - from);
       put(levels, cid, st.level - from);
@@ -1025,7 +1026,7 @@ var DCCKit = (function () {
     var st = x.r.state,
       n = st.unspent || 0;
     check(n > 0);
-    delete st.unspent;
+    st.unspent = 0;
     var what = 'Spent ' + n + ' ' + (n === 1 ? 'level' : 'levels');
     x.label = what;
     h.addEntry(x, entry(x.r.identity.name, what, 'level'));

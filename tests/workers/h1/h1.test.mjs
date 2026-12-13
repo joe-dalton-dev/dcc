@@ -297,7 +297,11 @@ describe('H1-AC5 who is GM', () => {
 describe('H1-AC6 pages', () => {
   const PAGES = [
     ['/', '/table/'],
-    ['/builder/', '/builder/'],
+    // U5-AC5 (lead): the table's builder is builder/table.html (meta dcc-characters = api)
+    ['/builder/', '/builder/table'],
+    // U2-AC3, U3, U5: the front page's two choices
+    ['/run/', '/table/run/'],
+    ['/play/', '/table/play/'],
     // integrator, Phase 3 + 4: the table's tracker is tracker/table.html (meta dcc-library = api, 4c's request)
     ['/tracker/', '/tracker/table'],
     [`/p/${HEX('c')}`, '/tracker/table'],
@@ -352,7 +356,7 @@ describe('H1-AC6 pages', () => {
   const NOT_FOUND = [
     '/index.html',
     '/holding.html',
-    '/tour/',
+    // '/tour/' is served on the table from U2-AC3
     '/nothing-here',
     '/p/abc',
     `/p/${HEX('C')}`,
