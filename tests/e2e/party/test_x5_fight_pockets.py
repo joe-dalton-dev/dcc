@@ -136,14 +136,23 @@ def t_setup():
         if not check(f'X5 setup: the item code for {rec["name"]} is accepted (the hotlist benefit kind exists)',
                      wait_for(lambda: kit_row(pB, rec['name']).count() > 0, 8, page=pB), txt_of(T(pB, 'kit-msg'))):
             raise RuntimeError('item refused')
-    for name in ('Salve Pot', 'Tin Whistle'):
-        row_action(pB, name, 'kit-item-hot')
-    ff = pB.locator('[data-testid="kit-spell-hot"][data-name="Fire Fingers"]')
-    if ff.count() and ff.first.get_attribute('aria-pressed') != 'true':
-        ff.first.click()
+    hot_n = lambda: pB.locator('[data-testid="kit-hot"]').count()  # noqa: E731
+    for i, name in enumerate(('Salve Pot', 'Tin Whistle')):
+        # each stow must land (the Gear tab re-renders on the server's answer) before the next click; a click that
+        # hit a row mid re-render is sent again (a stow of an item already on the Hotlist is a no-op)
+        for _ in range(3):
+            row_action(pB, name, 'kit-item-hot')
+            if wait_for(lambda: hot_n() >= i + 1, 5, page=pB):
+                break
+    ff = lambda: pB.locator('[data-testid="kit-spell-hot"][data-name="Fire Fingers"]')  # noqa: E731
+    for _ in range(3):
+        if ff().count() and ff().first.get_attribute('aria-pressed') != 'true':
+            ff().first.click()
+        if wait_for(lambda: hot_n() == 3, 5, page=pB):
+            break
     S['pid_item'] = kit_row(pB, 'Seam Pocket Trousers').get_attribute('data-id')
     if not check('X5 setup: Marcus carries the pockets, 2 Hotlist items and Fire Fingers on the Hotlist',
-                 S['pid_item'] and pB.locator('[data-testid="kit-hot"]').count() == 3, pB.locator('[data-testid="kit-hot"]').count()):
+                 S['pid_item'] and hot_n() == 3, hot_n()):
         raise RuntimeError('kit setup failed')
     S['ready'] = True
     TP.synced(pA, pB)
