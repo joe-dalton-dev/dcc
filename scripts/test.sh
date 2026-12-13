@@ -149,6 +149,9 @@ if python3 "$t"; then record "$t" PASS; else record "$t" FAIL; fi
 # Spec Z2-AC5, Z4: the board's header, the Level up panel, Start fight and the End confirm (its own wrangler dev)
 t=tests/e2e/board/test_z_board.py; echo "-- $t"
 if python3 "$t"; then record "$t" PASS; else record "$t" FAIL; fi
+# Spec Z7-AC1: the spoils card after End combat (its own wrangler dev)
+t=tests/e2e/combat/test_z7_spoils.py; echo "-- $t"
+if python3 "$t"; then record "$t" PASS; else record "$t" FAIL; fi
 
 echo "== e2e tests, table parties and the board on the table (wrangler dev, table config)"
 BOARD_TABLE=tests/e2e/board-table/test_board_table.py

@@ -207,16 +207,19 @@ function fitFight(fight) {
 }
 
 // An undo row's rec column (review-K1 N3): the bare record, or, for a step that carries more (a gift's pair, a
-// server-dice mark), a wrapper tagged STEP_TAG. A record never has a `k` field (DCCPlay.sanitize builds a fixed set
-// of keys), so the tag can't be mistaken for one.
+// server-dice mark, an act, changed log entries), a wrapper tagged STEP_TAG. A record never has a `k` field
+// (DCCPlay.sanitize builds a fixed set of keys), so the tag can't be mistaken for one.
 const STEP_TAG = 'undo-step/2';
 function stepRow(step) {
-  if (!step.pair && !step.dice && !step.act) return step.rec;
+  const log = Array.isArray(step.log) && step.log.length ? step.log : null;
+  if (!step.pair && !step.dice && !step.act && !log) return step.rec;
   const row = { k: STEP_TAG, rec: step.rec };
   if (step.pair) row.pair = step.pair;
   if (step.dice) row.dice = true;
   // W2-E: an act's step keeps the fight log entry it added and the other crawlers' records before it
   if (step.act) row.act = step.act;
+  // Z7-AC2: the log entries the step changed or dropped (a reroll, an Evade roll used), put back by undo
+  if (log) row.log = log;
   return row;
 }
 // Tolerant of rows written before the tag: an untagged { rec, pair } (the old two-sided gift step) loads as a plain
@@ -228,6 +231,7 @@ function stepOf(saved, label, by) {
     if (saved.pair) step.pair = saved.pair;
     if (saved.dice === true) step.dice = true;
     if (saved.act && typeof saved.act === 'object' && Array.isArray(saved.act.others)) step.act = saved.act;
+    if (Array.isArray(saved.log) && saved.log.length) step.log = saved.log;
   } else if (Object.keys(saved).sort().join() === 'pair,rec') step.rec = saved.rec;
   return step;
 }

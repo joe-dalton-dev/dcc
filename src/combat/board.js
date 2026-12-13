@@ -144,6 +144,7 @@ var DCCCombatBoard = (function () {
       note: '',
       busy: false,
       endAsk: false, // spec Z4-AC4: End combat asks first, inline
+      spoils: null, // spec Z7-AC1: { rows: [{ letter, name, loot, who, given, msg }] } after End combat; page only
     };
     var live = true;
     // An encounter handed over from the Library's "Start fight" (spec M4-AC5): selected once the library is loaded
@@ -214,9 +215,11 @@ var DCCCombatBoard = (function () {
     }
 
     // ------------------------------------------------------------ sending ops
-    function run(op, after) {
+    // opts.keep leaves the note up; opts.fail(e) takes a refusal instead of combat-error (the spoils card, Z7-AC1)
+    function run(op, after, opts) {
+      opts = opts || {};
       ui.error = '';
-      ui.note = '';
+      if (!opts.keep) ui.note = '';
       ui.busy = true;
       var p;
       try {
@@ -233,7 +236,8 @@ var DCCCombatBoard = (function () {
         },
         function (e) {
           ui.busy = false;
-          ui.error = errText(e);
+          if (opts.fail) opts.fail(e);
+          else ui.error = errText(e);
           if (live) render();
         },
       );
@@ -1510,6 +1514,127 @@ var DCCCombatBoard = (function () {
       return h + crawlersHtml(st) + '</div>';
     }
 
+    // ------------------------------------------------------------ spoils after a fight (spec Z7-AC1)
+    var ITEM_NAME_MAX = (DCCLibrary.LIMITS && DCCLibrary.LIMITS.name) || 60;
+    function spoilsOf(fightId, defeated, crawlers) {
+      return {
+        fightId: fightId,
+        rows: (Array.isArray(defeated) ? defeated : []).map(function (x) {
+          return {
+            letter: String(x.letter || ''),
+            name: String(x.name || ''),
+            loot: typeof x.loot === 'string' ? x.loot.trim() : '',
+            who: crawlers.length ? crawlers[0].id : '',
+            given: null,
+            msg: '',
+          };
+        }),
+      };
+    }
+    function spoilRowHtml(row, i, crawlers) {
+      var h =
+        '<li class="cb-spoil" ' +
+        tid('spoil-row') +
+        ' data-i="' +
+        i +
+        '"><div class="cb-spoilname"><b>' +
+        esc(row.letter + ' ' + row.name) +
+        '</b><span class="cb-mut cb-sm">' +
+        (row.loot ? esc(row.loot) : 'No loot') +
+        '</span></div>';
+      if (row.loot && row.given !== null) h += '<p class="cb-given" role="status">Given to ' + esc(row.given) + '</p>';
+      else if (row.loot && crawlers.length) {
+        h +=
+          '<div class="cb-spoilgo"><select class="cb-inp" aria-label="Give ' +
+          esc(row.letter) +
+          '’s loot to" data-cb-in="spoil.who" data-i="' +
+          i +
+          '" ' +
+          tid('spoil-who') +
+          '>' +
+          crawlers
+            .map(function (c) {
+              return (
+                '<option value="' +
+                esc(c.id) +
+                '"' +
+                (c.id === row.who ? ' selected' : '') +
+                '>' +
+                esc(c.name) +
+                '</option>'
+              );
+            })
+            .join('') +
+          '</select><button type="button" class="cb-btn cb-gold" data-cb="spoil-give" data-i="' +
+          i +
+          '" ' +
+          tid('spoil-give') +
+          (ui.busy ? ' disabled' : '') +
+          '>Give</button></div>';
+      } else if (row.loot) h += '<p class="cb-mut cb-sm">No crawlers in the party to give it to.</p>';
+      if (row.msg) h += '<p class="cb-err cb-sm" role="alert" ' + tid('spoil-msg') + '>' + esc(row.msg) + '</p>';
+      return h + '</li>';
+    }
+    function spoilsHtml(st) {
+      var s = ui.spoils;
+      if (!s) return '';
+      var crawlers = crawlersOf(st);
+      return (
+        '<section class="cb-card cb-spoils" ' +
+        tid('fight-spoils') +
+        ' aria-labelledby="cb-spoils-h"><h3 id="cb-spoils-h">Spoils</h3>' +
+        (s.rows.length
+          ? '<ul class="cb-spoillist">' +
+            s.rows
+              .map(function (row, i) {
+                return spoilRowHtml(row, i, crawlers);
+              })
+              .join('') +
+            '</ul>'
+          : '<p class="cb-mut">No mobs were defeated.</p>') +
+        '<div class="cb-row"><button type="button" class="cb-btn" data-cb="spoils-done" ' +
+        tid('spoils-done') +
+        '>Done</button></div></section>'
+      );
+    }
+    function spoilGive(st, i) {
+      var row = ui.spoils && ui.spoils.rows[i];
+      if (!row || !row.loot || row.given !== null || ui.busy) return;
+      var c = crawlersOf(st).filter(function (x) {
+        return x.id === row.who;
+      })[0];
+      if (!c) return;
+      var spoils = ui.spoils;
+      row.msg = '';
+      run(
+        {
+          type: 'itemAdd',
+          cid: c.id,
+          base: c.ver,
+          item: { name: row.loot.slice(0, ITEM_NAME_MAX).trim(), kind: 'gear', tier: 'bronze' },
+        },
+        function () {
+          row.given = c.name;
+          if (ui.spoils === spoils) focusSpoils();
+        },
+        {
+          keep: true,
+          fail: function (e) {
+            row.msg = errText(e);
+          },
+        },
+      );
+    }
+    // After a Give the row's button is gone: focus the next Give, else Done (after the redraw)
+    function focusSpoils() {
+      Promise.resolve().then(function () {
+        var a = document.activeElement;
+        if (!live || (a && a !== document.body && root.contains(a))) return;
+        var el = root.querySelector('[data-testid="spoil-give"]') || root.querySelector('[data-testid="spoils-done"]');
+        if (el) el.focus();
+      });
+    }
+
     // ------------------------------------------------------------ render
     function focusKey() {
       var a = document.activeElement;
@@ -1551,8 +1676,12 @@ var DCCCombatBoard = (function () {
       if (ctx.role !== 'gm') h = '<p class="cb-mut">Only the GM runs the fight.</p>';
       else if (!st.fight || !Array.isArray(st.fight.mobs)) {
         ui.endAsk = false;
-        h = startHtml(st);
-      } else h = fightHtml(st);
+        h = spoilsHtml(st) + startHtml(st);
+      } else {
+        // A new fight replaces the last one's spoils (Z7-AC1); the ended fight, still in a stale state, does not
+        if (ui.spoils && st.fight.id !== ui.spoils.fightId) ui.spoils = null;
+        h = fightHtml(st);
+      }
       if (ui.note) h = '<p class="cb-note" role="status" ' + tid('combat-note') + '>' + esc(ui.note) + '</p>' + h;
       if (ui.error) h = '<p class="cb-err" role="alert" ' + tid('combat-error') + '>' + esc(ui.error) + '</p>' + h;
       dom.html(root, h);
@@ -1577,6 +1706,12 @@ var DCCCombatBoard = (function () {
       } else if (a === 'reinforce') {
         ui.reinforce = !ui.reinforce;
         render();
+      } else if (a === 'spoil-give') spoilGive(st, toInt(el.dataset.i, -1));
+      else if (a === 'spoils-done') {
+        ui.spoils = null;
+        render();
+        var first = root.querySelector('button, select, input, a[href]');
+        if (first) first.focus();
       } else if (!f) return;
       else if (a === 'next') run({ type: 'fightStep', to: 'next' });
       else if (a === 'undo') run({ type: 'fightUndo' });
@@ -1590,6 +1725,7 @@ var DCCCombatBoard = (function () {
         focusTestid('combat-end');
       } else if (a === 'end-confirm')
         run({ type: 'fightEnd' }, function (r) {
+          var endedId = f.id;
           ui.endAsk = false;
           var gone = (r.defeated || []).map(function (x) {
             return x.letter + ' (' + x.name + ')';
@@ -1600,6 +1736,7 @@ var DCCCombatBoard = (function () {
             '. Defeated: ' +
             (gone.length ? gone.join(', ') : 'none') +
             '.';
+          ui.spoils = spoilsOf(endedId, r.defeated, crawlersOf(state()));
           ui.sel = null;
           ui.reinforce = false;
           ui.dtarget = {};
@@ -1683,7 +1820,10 @@ var DCCCombatBoard = (function () {
         ui.start.enc = '';
       } else if (k === 'start.surprise') ui.start.surprise = el.value;
       else if (k === 'rmon') ui.rmon = el.value;
-      else if (k === 'hit.src') ui.hit.src = el.value;
+      else if (k === 'spoil.who') {
+        var sr = ui.spoils && ui.spoils.rows[toInt(el.dataset.i, -1)];
+        if (sr) sr.who = el.value;
+      } else if (k === 'hit.src') ui.hit.src = el.value;
       else if (k === 'hit.mode') ui.hit.mode = el.value;
       else if (k === 'fx.id') ui.fx.id = el.value;
       else if (k === 'boss.tier') ui.boss.tier = el.value;

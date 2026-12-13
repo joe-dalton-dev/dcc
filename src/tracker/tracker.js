@@ -3426,9 +3426,22 @@ function kitFor(c) {
 }
 const kitOf = (c) => c.kit || DCCKit.empty();
 const isWorn = (at) => !!own(SLOT_LABEL, at);
-// The doll's layout: a view setting for this page only (spec K3 decision (4)), by crawler; quadruped for an animal
+// The doll's layout: a view setting by crawler (spec K3 decision (4)), kept on this device (spec Z7-AC3) in
+// localStorage KIT_LAYOUT + id and read each time the Gear tab draws; quadruped for an animal when none is kept.
+// kitLayouts holds a choice only while this device can't store it.
+const KIT_LAYOUT = 'dcc.kit.layout.';
 const kitLayouts = {};
-const kitLayout = (c) => own(kitLayouts, c.id) || (c.identity && c.identity.animal ? 'quadruped' : 'biped');
+const LAYOUTS = ['biped', 'quadruped'];
+function kitLayout(c) {
+  if (LAYOUTS.indexOf(own(kitLayouts, c.id)) >= 0) return kitLayouts[c.id];
+  const kept = lsGet(KIT_LAYOUT + c.id);
+  if (LAYOUTS.indexOf(kept) >= 0) return kept;
+  return c.identity && c.identity.animal ? 'quadruped' : 'biped';
+}
+function setKitLayout(c, lay) {
+  if (lsSet(KIT_LAYOUT + c.id, lay)) delete kitLayouts[c.id];
+  else kitLayouts[c.id] = lay;
+}
 // An item fits a slot: its own slot, or either hand for a held item (as DCCKit.equip checks)
 const fitsSlot = (it, slot) => it.slot === slot || (HELD.indexOf(it.slot) >= 0 && HELD.indexOf(slot) >= 0);
 // A refusal code in words, by op (docs/KIT-UI.md: kit-msg, adv-msg, lvl-msg)
@@ -3969,7 +3982,7 @@ function kitAct(a, ds) {
       return true;
     }
     case 'kit-layout':
-      if (DOLL[ds.layout]) kitLayouts[c.id] = ds.layout;
+      if (LAYOUTS.indexOf(ds.layout) >= 0 && DOLL[ds.layout]) setKitLayout(c, ds.layout);
       return true;
     case 'kit-pos':
       if (own(SLOT_LABEL, ds.slot))
