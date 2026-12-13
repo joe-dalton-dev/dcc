@@ -1,6 +1,6 @@
 /* The table's run page (spec U3, H1-AC6, S1): the games the signed-in email runs, the DM board link of each, and "New
    party" for a GM only. Needs /table/common.js. */
-/* global DCCTable, location */
+/* global DCCTable, DCCConfirm, location, document */
 (function () {
   'use strict';
   var T = DCCTable;
@@ -24,9 +24,65 @@
       id +
       '">Open the DM board</a><a class="alt-link" data-testid="table-party-play" href="/p/' +
       id +
-      '">Player screen</a></p></li>'
+      '">Player screen</a><button type="button" class="alt-link del" data-testid="table-party-delete" data-delete="' +
+      id +
+      '">Delete</button></p></li>'
     );
   }
+
+  // Spec Z3-AC2: each row's Delete, through the approve pop-up. On 204 or 404 the row leaves the list; anything else
+  // shows in table-msg and keeps the row.
+  function deleteParty(button) {
+    var li = button.closest('[data-testid="table-party"]');
+    var id = button.getAttribute('data-delete');
+    if (!li || !T.ID.test(String(id)) || button.disabled) return;
+    var nameEl = li.querySelector('.name');
+    var name = nameEl ? nameEl.textContent : 'this party';
+    DCCConfirm.ask({
+      title: 'Delete ' + name + '?',
+      lines: [
+        'Everyone is signed out of this game and its board, fights and logs are deleted.',
+        "Players' characters go back to their My characters list. Characters with no player are deleted.",
+        'This cannot be undone.',
+      ],
+      approveTid: 'party-delete-confirm',
+      cancelTid: 'party-delete-cancel',
+    }).then(function (ok) {
+      if (!ok) return;
+      button.disabled = true;
+      button.textContent = 'Deleting…';
+      say('Deleting ' + name + '…');
+      var back = function (text) {
+        button.disabled = false;
+        button.textContent = 'Delete';
+        say(text, true);
+      };
+      T.call('/api/parties/' + id, 'DELETE')
+        .then(function (out) {
+          if (out.status === 204 || out.status === 404) {
+            var list = li.parentNode;
+            li.parentNode.removeChild(li);
+            say(name + ' was deleted.');
+            if (list && !list.children.length) {
+              T.html($('dm-parties'), '<p class="mut" data-testid="table-dm-empty">You don’t run any games yet.</p>');
+            }
+            return;
+          }
+          back(
+            out.status === 403
+              ? 'Only the GM can delete that party.'
+              : 'The party could not be deleted. Nothing changed. Try again.',
+          );
+        })
+        .catch(function () {
+          back('The party could not be deleted. Nothing changed. Try again.');
+        });
+    });
+  }
+  document.addEventListener('click', function (e) {
+    var b = e.target && e.target.closest ? e.target.closest('[data-testid="table-party-delete"]') : null;
+    if (b) deleteParty(b);
+  });
 
   var MESSAGES = {
     forbidden: 'Only a GM can start a party.',

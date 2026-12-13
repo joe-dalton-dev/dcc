@@ -215,3 +215,19 @@ button.go:disabled {
 .use-form .code-in {
   max-width: none;
 }
+/* Spec Z3-AC2: a /run/ row's Delete, a red text button (44 px) */
+.party .acts .del {
+  border: 0;
+  background: transparent;
+  padding: 0 4px;
+  color: light-dark(#b0102f, #ff7a93);
+  font: inherit;
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.party .acts .del:disabled {
+  color: var(--mut);
+  cursor: progress;
+}

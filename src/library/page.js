@@ -1,5 +1,5 @@
 'use strict';
-/* global DCCLibrary, DCCEffects, DCCLibraryStores, DCCPack, DCCLogout, window, document, navigator, setTimeout, clearTimeout */
+/* global DCCLibrary, DCCConfirm, DCCEffects, DCCLibraryStores, DCCPack, DCCLogout, window, document, navigator, setTimeout, clearTimeout */
 /* The GM library page (spec L2, screen contract docs/LIBRARY-UI.md): monsters, items, encounters and loot tables,
    each with a list, "+ New", share-code import, an editor form and a live preview.
    Every element is built with createElement and every typed value is set as textContent or an input's value: this
@@ -722,13 +722,29 @@
     toast('Saved');
     render();
   }
+  // Spec Z4-AC1: the approve pop-up names the record; Approve deletes it as before
+  async function askRemove(kind, rec) {
+    const t = TAB[kind];
+    const ed = S.ed[kind];
+    if (!ed.id || ed.busy) return;
+    const name = String((rec && rec.name) || '').trim() || 'this ' + t.one;
+    const ok = await DCCConfirm.ask({
+      title: 'Delete ' + name + '?',
+      lines: ['This ' + t.one + ' is deleted from your library for good. This cannot be undone.'],
+      approveTid: t.p + '-delete-confirm',
+      cancelTid: t.p + '-delete-cancel',
+    });
+    if (ok && S.ed[kind] === ed && ed.id) remove(kind);
+  }
   async function remove(kind) {
     const ed = S.ed[kind];
     const id = ed.id;
     ed.busy = true;
+    ed.del = true;
     render();
     const r = await store[kind].remove(id);
     ed.busy = false;
+    ed.del = false;
     if (!r.ok) {
       failed('delete', kind, r);
       render();
@@ -1168,14 +1184,13 @@
             click: () => save(kind),
           }),
           code ? btn('Copy share code', { tid: t.p + '-share', click: () => share(kind) }) : null,
-          ed.id && !ed.del
-            ? btn('Delete', {
+          // Spec Z4-AC1: Delete opens the approve pop-up (DCCConfirm); Approve and Cancel keep the old testids
+          ed.id
+            ? btn(ed.busy && ed.del ? 'Deleting…' : 'Delete', {
                 tid: t.p + '-delete',
                 cls: 'warn',
-                click: () => {
-                  ed.del = true;
-                  render(t.p + '-delete-confirm');
-                },
+                disabled: ed.busy,
+                click: () => askRemove(kind, rec),
               })
             : null,
         ),
@@ -1186,26 +1201,6 @@
               cls: 'sm mut',
               text: 'Too big for a share code (over 8 KiB). Shorten the description to share it.',
             })
-          : null,
-        ed.id && ed.del
-          ? h(
-              'div',
-              { cls: 'msg confirm row' },
-              h('span', { cls: 'grow', text: 'Delete this ' + t.one + ' for good?' }),
-              btn('Yes, delete it', {
-                tid: t.p + '-delete-confirm',
-                cls: 'red',
-                disabled: ed.busy,
-                click: () => remove(kind),
-              }),
-              btn('Keep it', {
-                tid: t.p + '-delete-cancel',
-                click: () => {
-                  ed.del = false;
-                  render(t.p + '-delete');
-                },
-              }),
-            )
           : null,
         code && ed.share
           ? fld(

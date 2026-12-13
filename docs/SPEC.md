@@ -2003,6 +2003,55 @@ The GM: "We also need to be able to name each party and be able to change the na
 - `GET` and `PUT /api/characters/<id>` return `{ id, name, code, placing }` (`placing` null when unset). The tracker imports with `character=<id>` only when `placing` is the party being opened; a failed delete after the import is retried once, then the page says the character is still listed.
 - `/play/` lists as plain game rows only the games that hold no character of the caller's (U5-AC4). Opening `/builder/?character=<id>` never overwrites the device's own builder draft.
 
+## Workstream Z: Delete anything, with an approve pop-up (GM, 13 Dec 2026)
+
+The GM (13 Dec 2026): "we need delete option for both characters and parties", then "actually we need one for each asset type within the page with the information this should have an approve button that pops up as well". Asked what happens to the characters in a deleted party, the GM chose "Return them to their owners": each player's character goes back to their My characters list; unclaimed ones are deleted with the party.
+
+Before this workstream: an unplaced character could be deleted from its `/play/` row (a `window.confirm`), library records from their editor (an inline "Yes, delete it" row), and a party from the GM's `/p/<id>` view (an inline row). A character already in a game could be removed only by the GM, the builder had no Delete, and the DM board (`/b/<id>`) and `/run/` had none.
+
+### Decisions (lead, under the GM's standing authority; the GM may overrule)
+
+- Asset types: characters (saved, and in a game), parties, and the four library kinds (monsters, items, encounters, loot tables). "The page with the information" is each one's own page: the builder for a saved character, the Sheet tab for a character in a game, the DM board for a party, the library editor for a record. Lists keep a Delete too where they have one today, and `/run/` gains one.
+- One shared pop-up, a modal `<dialog>`, replaces every `window.confirm` and inline confirm row for deletes. It names the thing, says what goes with it, and has a red Approve button and a Cancel button. Existing confirm testids are kept on the pop-up's buttons, so earlier tests still read.
+- A returned character is saved as the crawler's `DCT1.` export code (level, health, gear, unspent levels kept), not a new `DCC5.` code, so nothing it earned is lost. The builder cannot edit a `DCT1.` code, so such a row has no Edit; it can be used in a game again (the `import` op takes `DCT1.`) or deleted. The 20-character cap (U4-AC2) limits new saves only; returned characters are written even past it.
+- A crawler's owner may delete their own crawler in a game (player, or a DM's own crawler, U8). The GM may still remove any crawler.
+
+### Z1. The approve pop-up (`src/shared/confirm.js`, `DCCConfirm`)
+
+- AC1. `DCCConfirm.ask({ title, lines, approve, cancel, approveTid, cancelTid })` opens a modal `<dialog data-testid="confirm-dialog">` and resolves `true` on Approve, `false` on Cancel, Escape or a click on the backdrop. `title` shows in `confirm-title` (a heading); each of `lines` is a paragraph in `confirm-body`. Approve reads `approve` (default "Approve"), is red, and carries `approveTid` (default `confirm-approve`); Cancel reads `cancel` (default "Cancel") and carries `cancelTid` (default `confirm-cancel`).
+- AC2. Focus moves to Cancel when it opens and back to the button that opened it when it closes. Only one pop-up is open at a time; a second `ask` while one is open resolves `false` at once.
+- AC3. Every string is set as text (names with markup show as text). It builds its nodes with DOM calls or DCCDom only, so it runs under each page's CSP and Trusted Types with no new policy. It is in the bundle or scripts of every page that deletes (builder, `/play/`, `/run/`, tracker, board, library).
+- AC4. Style: the game-show style (black, gold, red; Bungee title, Barlow body), 44 px tap targets, light and dark modes, fits a 390 px screen. axe-core finds no violation with it open.
+- AC5. While the delete it approved is on its way, the page shows that it is working and the Delete button is disabled; a failure shows a line on the page (never an `alert`) and leaves the thing as it was.
+
+### Z2. Characters
+
+- AC1. Builder on the table, `/builder/?character=<id>` (and `?new=1` after its first save, U7-AC3): `character-delete` ("Delete character") on the last step beside `save-character`. The pop-up: title "Delete <name>?", line "This character is deleted for good. This cannot be undone." On Approve it sends `DELETE /api/characters/<id>`; on 204 (or 404) it goes to `/play/`. Not shown on the plain `/builder/`, the demo, or `?new=1` before the first save.
+- AC2. `/play/` unplaced row: `char-delete` opens the same pop-up (no `window.confirm`); on 204 the row leaves the list. A row with `placing` set says in the pop-up that it is also no longer joining that game.
+- AC3. `/play/` placed row gains `char-delete` ("Delete"), a link to `/p/<partyId>?crawler=mine&tab=sheet&delete=1`.
+- AC4. Tracker on `/p/<id>`: the crawler's owner (a claimed player, or a GM on their own crawler) sees `remove-crawler` ("Delete <name>…") at the end of the Sheet tab; the GM still sees it on every crawler. The pop-up: title "Delete <name>?", lines "<name> is removed from <party> for everyone, with their sheet, gear and roll log." and "This cannot be undone. Copy the export code first if you might want them back." Approve (`remove-confirm`) sends the `remove` op; Cancel is `remove-cancel`. On the ack a player goes to `/play/`; the GM stays on the party. `/tracker/` (this device) keeps its own wording ("from this device") in the same pop-up.
+- AC5. `delete=1` with `crawler=mine` opens that pop-up once on load, for the caller's own crawler only, then drops the parameter with `history.replaceState`. Cancel leaves the player on the Sheet tab.
+- AC6. Authz (amends H8 `remove` and its F op-table row): `remove` is allowed for the GM, or for a player or GM whose seat owns the named crawler; anyone else `forbidden`. `authorize` keeps 100% branches.
+
+### Z3. Parties
+
+- AC1. DM board `/b/<id>`: `party-delete` ("Delete party…") in the board header's menu or foot, GM only. The pop-up: title "Delete <party>?", lines: "Everyone is signed out of this game and its board, fights and logs are deleted."; when the party has claimed crawlers, "These characters go back to their players' My characters: <names>." ; when it has unclaimed ones, "These characters have no player and are deleted: <names>."; and "This cannot be undone." Approve is `party-delete-confirm`, Cancel `party-delete-cancel`. On 204 or 404 it goes to `/run/`.
+- AC2. `/run/`: each `table-party` row gains `table-party-delete` ("Delete"); the pop-up as AC1 but with the general lines (the list holds no crawlers): "Players' characters go back to their My characters list. Characters with no player are deleted." On 204 or 404 the row leaves the list; others show in `table-msg`.
+- AC3. The GM's `/p/<id>` party card keeps `party-delete`, now with the same pop-up (`party-delete-confirm`, `party-delete-cancel`) in place of its inline row.
+- AC4. Server, table app (`DELETE /api/parties/<id>`, GM, unchanged route and answers 204 / 404 / 403): the object, before it deletes its storage, answers with every crawler whose owner is set, as `{ owner, name, code }` with `code` the record's `DCT1.` export. The Worker writes one `characters` row per crawler (new id, `owner_email` = owner, `name`, `code`, `placing` NULL) in one batch, then deletes the party's D1 rows and writes the `party_delete` audit row with the count returned and no names, emails or codes. Crawlers with no owner are not returned. A crawler whose export fails (too big) is skipped, never half-written.
+- AC5. `GET /api/characters` marks a row whose code starts `DCT1.` with `played: true`. `/play/` shows such a row with the meta "Not in a game yet · has played before", `char-use` and `char-delete`, and no `char-edit`. `PUT /api/characters/<id>` on such a row still takes only a `DCC5.` code (U4-AC2). `/builder/?character=<id>` for such a row shows "This character has played in a game, so the builder can't change it. Put it in a game to edit it on its Sheet." with `character-delete` and no save.
+- AC6. The demo's party delete is unchanged (it returns nothing; there is no characters table).
+
+### Z4. Library
+
+- AC1. Each editor (monsters `mon`, items `itm`, encounters `enc`, loot tables `loot` prefixes as today) keeps `<p>-delete`; it opens the pop-up (title "Delete <name>?", line "This <kind> is deleted from your library for good. This cannot be undone.") in place of the inline row. Approve is `<p>-delete-confirm`, Cancel `<p>-delete-cancel`. After a delete the page behaves as today (toast "Deleted", the list without it).
+
+### Z5. Checks
+
+- AC1. Browser tests for each pop-up flow at 390 and 1200 px, light and dark: open, Cancel leaves everything, Escape leaves everything, Approve deletes. No `window.confirm` or `alert` is called on any page (a test wraps them to fail).
+- AC2. Worker tests: party delete returns owned crawlers to their owners' `characters` (DCT1, counted), skips unowned, keeps others' rows; a player's `remove` of their own crawler is allowed, of another's `forbidden`; `played` in the list.
+- AC3. Coverage gates unchanged; `src/shared/confirm.js` is a screen file under the 80% gate if the screens gate lists shared files.
+
 ## Workstream Y: Creation questions for animal crawlers (GM, 13 Dec 2026)
 
 The GM: "we need a set of character creation questions to support making an animal." The two stat paths (spec A, doc 02 section 9: eight personality questions, ten real-world measures) are written for a human (school, jobs, bench press, sick days). An animal crawler now gets its own set of each, written in our own words. As before, answers only set the order of the standard array; nothing else about animal crawlers changes (life path Tables 5 to 8, Slice Attack, AI Favor 0, size Small or Medium).

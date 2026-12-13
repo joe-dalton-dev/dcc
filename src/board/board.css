@@ -19,6 +19,28 @@ body.board-page {
   align-items: center;
   text-underline-offset: 3px;
 }
+/* Spec Z3-AC1: the GM's "Delete party…" in the red header: white outline on red, 44 px */
+.top .bd-del {
+  min-height: 44px;
+  margin-left: auto;
+  padding: 0 14px;
+  border: 2px solid #fff;
+  border-radius: 8px;
+  background: rgb(0 0 0 / 0.22);
+  color: #fff;
+  font-weight: 700;
+}
+.top .bd-del:hover {
+  background: rgb(0 0 0 / 0.4);
+}
+.top .bd-del:focus-visible {
+  outline: 3px solid #ffc929;
+  outline-offset: 2px;
+}
+.top .msg {
+  color: #fff;
+  font-weight: 700;
+}
 .bgrid {
   display: grid;
   gap: 14px;

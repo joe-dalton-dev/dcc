@@ -277,6 +277,12 @@ button {
   background: var(--ink);
   color: var(--bg);
 }
+/* Spec Z2-AC1: "Delete character" (red, white text) */
+.btn.red {
+  background: var(--red);
+  border-color: var(--deep);
+  color: #fff;
+}
 .btn:disabled {
   opacity: 0.4;
   cursor: default;

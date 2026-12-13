@@ -1,3 +1,4 @@
+/* global DCCConfirm */
 (function () {
   'use strict';
   // Every rule comes from the shared rules module (src/rules/rules.js, spec A8)
@@ -84,6 +85,8 @@
   // Editing a saved character (?character=<id> on the table): its changes stay in memory and never touch the device
   // draft, so a later plain /builder/ does not start from (and duplicate) that character.
   let editingChar = false;
+  // Spec Z3-AC5: a saved character whose code is a DCT1. export (back from a deleted game) can't be changed here
+  let playedChar = null; // { name } once GET /api/characters/<id> answered with a DCT1. code
   const save = (k, v) => {
     if (editingChar && k === 'dccgen-draft5') return true;
     try {
@@ -276,6 +279,7 @@
     }
   }
   function renderIntake() {
+    if (playedChar) return renderPlayed();
     const ks = steps(dr.m);
     if (!dr.m) dr.step = 0;
     if (dr.step >= ks.length) dr.step = ks.length - 1;
@@ -478,6 +482,82 @@
       at = $('imsg');
     if (!tableMode || !tpl || !at || !$('toParty')) return;
     at.parentNode.insertBefore(tpl.content.cloneNode(true), at);
+    addDeleteControl();
+  }
+  // Spec Z2-AC1: "Delete character" beside save-character, only for a character saved on the table (?character=<id>,
+  // or ?new=1 after its first save)
+  function deleteButton() {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'btn red';
+    b.id = 'delChar';
+    b.setAttribute('data-testid', 'character-delete');
+    b.textContent = 'Delete character';
+    return b;
+  }
+  function addDeleteControl() {
+    const save = $('saveChar');
+    if (!tableMode || !charId || !save || $('delChar')) return;
+    save.parentNode.appendChild(deleteButton());
+  }
+  // Spec Z3-AC5: the view for a character that has played in a game: the reason, Delete, and the way back
+  function renderPlayed() {
+    html($('mini'), '');
+    const card = $('card');
+    html(card, '');
+    const box = document.createElement('div');
+    box.className = 'qc';
+    const h = document.createElement('h2');
+    h.textContent = playedChar.name || 'Saved character';
+    const p = document.createElement('p');
+    p.className = 'msg';
+    p.setAttribute('data-testid', 'character-played');
+    p.textContent =
+      "This character has played in a game, so the builder can't change it. Put it in a game to edit it on its Sheet.";
+    const row = document.createElement('div');
+    row.className = 'row';
+    const back = document.createElement('a');
+    back.className = 'btn';
+    back.href = '/play/';
+    back.textContent = 'Back to my characters';
+    row.appendChild(back);
+    row.appendChild(deleteButton());
+    const msg = document.createElement('div');
+    msg.className = 'msg';
+    msg.id = 'delMsg';
+    msg.setAttribute('role', 'status');
+    box.append(h, p, row, msg);
+    card.appendChild(box);
+  }
+  // The approve pop-up (spec Z1); on 204 (or 404: already gone) the page goes to /play/
+  async function deleteCharacter(btn) {
+    if (!charId || btn.disabled) return;
+    const name = (playedChar && playedChar.name) || String(dr.n || '').trim() || 'this character';
+    const ok = await DCCConfirm.ask({
+      title: `Delete ${name}?`,
+      lines: ['This character is deleted for good. This cannot be undone.'],
+    });
+    if (!ok) return;
+    const live = $('delChar') || btn;
+    const out = $('delMsg') || document.querySelector('[data-testid="save-character-msg"]');
+    const say = (t) => {
+      if (out) out.textContent = t;
+    };
+    live.disabled = true;
+    live.textContent = 'Deleting…';
+    say('Deleting…');
+    try {
+      const r = await fetch('/api/characters/' + encodeURIComponent(charId), { method: 'DELETE' });
+      if (r.status === 204 || r.status === 404 || r.ok) {
+        location.assign('/play/');
+        return;
+      }
+      say("Couldn't delete the character. Nothing changed. Try again.");
+    } catch (e) {
+      say("Couldn't reach the table, so nothing was deleted. Try again.");
+    }
+    live.disabled = false;
+    live.textContent = 'Delete character';
   }
   async function saveCharacter(btn) {
     const out = document.querySelector('[data-testid="save-character-msg"]');
@@ -503,6 +583,7 @@
             charId = id;
             editingChar = true;
             history.replaceState(null, '', location.pathname + '?character=' + encodeURIComponent(id) + location.hash);
+            addDeleteControl();
           }
         }
         say('Saved to your characters.');
@@ -521,6 +602,11 @@
       .then((r) => (r.ok ? r.json() : null))
       .then((o) => {
         if (!o || typeof o.code !== 'string') return;
+        if (o.code.trim().startsWith('DCT1.')) {
+          playedChar = { name: typeof o.name === 'string' ? o.name : '' };
+          renderIntake();
+          return;
+        }
         dr = Object.assign(blank(), dec(o.code), { step: 0 });
         save('dccgen-draft5', dr);
         renderIntake();
@@ -935,6 +1021,9 @@
       dr.no = String(500000 + Math.floor(Math.random() * 12400001));
     } else if (['cpSheet', 'cpCode', 'toParty', 'dlSheet'].includes(T.id) && problems(dr).length) {
       $('imsg').textContent = 'Not yet. ' + problems(dr).join(' ');
+      return;
+    } else if (T.id === 'delChar') {
+      deleteCharacter(T);
       return;
     } else if (T.id === 'saveChar') {
       saveCharacter(T);

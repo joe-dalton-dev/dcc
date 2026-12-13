@@ -84,7 +84,9 @@ for (const type of CRAWLER_OPS) {
 }
 for (const type of ['import', 'remove', 'release', 'rename']) {
   test(`F3-AC10 player may not ${type} (GM only)`, () => {
-    for (const cid of ['c1', 'c2', 'c3']) deny(P1, opFor(type, cid), 'forbidden', VIEW, `player ${type} ${cid}`);
+    // Z2-AC6 amends `remove`: the owner may remove their own crawler (c1 is P1's; tests/unit/z2-authz.test.mjs).
+    for (const cid of type === 'remove' ? ['c2', 'c3'] : ['c1', 'c2', 'c3'])
+      deny(P1, opFor(type, cid), 'forbidden', VIEW, `player ${type} ${cid}`);
     // H2-AC6 amends `import`: a player who owns no crawler may import one code (tests/unit/h2-authz-schema.test.mjs).
     if (type === 'import') return;
     for (const cid of ['c1', 'c3']) deny(P9, opFor(type, cid), 'forbidden', VIEW, `player (no crawler) ${type} ${cid}`);
@@ -189,7 +191,8 @@ test('F3-AC10 table: every role x every op type gives the op table answer', () =
     const crawler = CRAWLER_OPS.includes(type);
     const gmOnly = PARTY_OPS.includes(type) && type !== 'claim';
     want.push(`${type}/gm:${type === 'claim' ? 'forbidden' : 'ok'}`);
-    want.push(`${type}/owner:${crawler ? 'ok' : 'forbidden'}`);
+    // Z2-AC6: the owner may remove their own crawler.
+    want.push(`${type}/owner:${crawler || type === 'remove' ? 'ok' : 'forbidden'}`);
     // H2-AC6: a player with no crawler may import (exactly one code; makeOp's import carries one).
     const playerNone = type === 'claim' || type === 'import' ? 'ok' : crawler || gmOnly ? 'forbidden' : '?';
     want.push(`${type}/player-none:${playerNone}`);

@@ -30,7 +30,8 @@ Readings (the spec leaves them open):
        front-run, front-play; there is no button and no form.
   U-R3 /api/characters gives `placing` as the party id (string) of an unplaced row being placed; its game's name is read
        from /api/me or from `open`. A placing row has "Finish joining" (an <a>) and no char-use.
-  U-R4 char-delete asks with window.confirm: dismissing sends no request, accepting sends DELETE /api/characters/<id>.
+  U-R4 (amended by Z2-AC2) char-delete asks in the approve pop-up: Cancel sends no request, Approve sends DELETE
+       /api/characters/<id>.
   U-R5 char-use-party is a <select> (value = partyId) or a group of choices carrying the party's name.
   U-R6 char-use-code formats as the join form does (J2-AC2): 8 characters, dash after four, "abcd efgh" -> ABCD-EFGH.
   U-R7 A level is shown as text containing the number; the unplaced row's level is not asserted.
@@ -1017,26 +1018,35 @@ def t_chars_axe(browser, base, vp, scheme):
 
 
 def t_char_delete(browser, base):
+    # Z2-AC2 amends U-R4: char-delete asks in the approve pop-up (confirm-dialog, Z1), never window.confirm; the pop-up
+    # itself is checked in tests/e2e/table/test_z_delete.py.
     n0 = len(ERRORS)
     ctx, p, resp, outside, api = chars_open(browser, base, tag='u5-delete', answers={f'DELETE /api/characters/{U1}': (204, '')})
     asked = []
     p.on('dialog', lambda d: (asked.append(d.type), d.dismiss()))
     n = len(REQS)
     row(p, U1).locator('[data-testid=char-delete]').click()
-    p.wait_for_timeout(400)
-    check('U5-AC3 delete: char-delete asks first (a confirm, U-R4)', asked == ['confirm'], asked)
-    check('U5-AC3 delete: dismissing the question sends no DELETE and keeps the row',
+    dlg = p.locator('dialog[data-testid=confirm-dialog][open]')
+    try:
+        dlg.wait_for(timeout=3000)
+    except Exception:  # noqa: BLE001
+        pass
+    check('U5-AC3 delete: char-delete asks first (the approve pop-up, Z2-AC2; no window.confirm)',
+          dlg.count() == 1 and not asked, [dlg.count(), asked])
+    if p.get_by_test_id('confirm-cancel').count():
+        p.get_by_test_id('confirm-cancel').first.click()
+    p.wait_for_timeout(300)
+    check('U5-AC3 delete: Cancel sends no DELETE and keeps the row',
           not [r for r in REQS[n:] if r['key'].startswith('DELETE ')] and row(p, U1).count() == 1, REQS[n:])
-    ctx.close()
-    ctx, p, resp, outside, api = chars_open(browser, base, tag='u5-delete-ok', answers={f'DELETE /api/characters/{U1}': (204, '')})
-    p.on('dialog', lambda d: d.accept())
     row(p, U1).locator('[data-testid=char-delete]').click()
+    if p.get_by_test_id('confirm-approve').count():
+        p.get_by_test_id('confirm-approve').first.click()
     for _ in range(30):
         if row(p, U1).count() == 0:
             break
         p.wait_for_timeout(100)
     sent = [r for r in REQS if r['key'] == f'DELETE /api/characters/{U1}']
-    check('U5-AC3 delete: accepting sends DELETE /api/characters/<id> and the row goes', len(sent) == 1 and row(p, U1).count() == 0,
+    check('U5-AC3 delete: Approve sends DELETE /api/characters/<id> and the row goes', len(sent) == 1 and row(p, U1).count() == 0,
           [r['key'] for r in REQS])
     errs = errs_of(n0)
     check('U5-AC3 delete: no page error', not errs, errs)

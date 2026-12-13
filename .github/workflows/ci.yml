@@ -195,6 +195,8 @@ jobs:
           if [ "$PAGE" = builder ]; then python tests/e2e/builder/test_visible_codes.py "$target" || status=1; fi
           # Spec Y2: creation questions for animal crawlers
           if [ "$PAGE" = builder ]; then python tests/e2e/builder/test_y_animal_questions.py "$target" || status=1; fi
+          # Spec Z4: the library's delete pop-up
+          if [ "$PAGE" = library ]; then python tests/e2e/library/test_z_library_delete.py dist/library.html || status=1; fi
           exit $status
       # Spec F1-AC7: the same suites against dist/site served with the demo headers (strict CSP).
       - name: Browser checks, served mode
@@ -213,6 +215,7 @@ jobs:
           if [ "$PAGE" = tracker ]; then python tests/e2e/combat/test_combat.py --base-url "http://localhost:8790/tracker/"; fi
           if [ "$PAGE" = tracker ]; then python tests/e2e/tracker/test_x_loot_box.py --base-url "http://localhost:8790/tracker/"; fi
           if [ "$PAGE" = tracker ]; then python tests/e2e/tracker/test_x5_pockets.py --base-url "http://localhost:8790/tracker/"; fi
+          if [ "$PAGE" = library ]; then python tests/e2e/library/test_z_library_delete.py --base-url "http://localhost:8790/library/"; fi
           if [ "$PAGE" = builder ] || [ "$PAGE" = tracker ]; then python "tests/e2e/$PAGE/test_visible_codes.py" --base-url "http://localhost:8790/$PAGE/"; fi
           if [ "$PAGE" = builder ]; then python tests/e2e/builder/test_y_animal_questions.py --base-url "http://localhost:8790/builder/"; fi
       - if: matrix.page != 'site'
@@ -391,6 +394,10 @@ jobs:
       # with the table config and a test Access setup (tests/e2e/board-table/, local only).
       - name: Board on the table checks
         run: python tests/e2e/board-table/test_board_table.py
+      # Spec Z: delete from the Sheet tab, the board and the GM's party card, against wrangler dev (table)
+      - name: Delete pop-up on the table checks (Z)
+        if: always()
+        run: python tests/e2e/board-table/test_z_delete_live.py
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -399,6 +406,9 @@ jobs:
             reports/test_board_table.json
             reports/board-table-wrangler.log
             reports/board-table-shots/
+            reports/test_z_delete_live.json
+            reports/z-delete-live/
+            reports/z-delete-live-shots/
           if-no-files-found: ignore
           retention-days: 14
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -438,6 +448,10 @@ jobs:
       # Spec H1-AC6: the table home page, dist/site served by tests/support/serve.py, /api/me from fixtures.
       - name: Table home checks
         run: python tests/e2e/table/test_table_home.py dist/site
+      # Spec Z: the delete pop-up on /play/, /run/ and the table builder
+      - name: Delete pop-up checks (Z)
+        if: always()
+        run: python tests/e2e/table/test_z_delete.py dist/site
       # Spec O: the log out link on the table pages, and none on the demo (its own wrangler dev servers)
       - name: Log out checks
         run: python tests/e2e/table/test_logout.py
@@ -453,6 +467,8 @@ jobs:
           path: |
             reports/test_table_home.json
             reports/table-shots/
+            reports/test_z_delete.json
+            reports/z-delete-shots/
             reports/test_library_table.json
             reports/library-table-dev.log
             reports/library-table-shots/
