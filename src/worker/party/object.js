@@ -755,7 +755,8 @@ export class Party {
       const gm = this.table && role === 'gm';
       let text = textFor(role, gm);
       if (att && seats.has(att.seat)) {
-        const mine = att.role === 'player' ? own.find((c) => c.owner === att.seat) : null;
+        // spec U8-AC4: a GM's own crawler is named too
+        const mine = own.find((c) => c.owner === att.seat);
         const crawlers = raw.map(gm ? gmView : view);
         const you = { role: att.role, crawlerId: mine ? mine.rec.id : null };
         text = JSON.stringify({ ...frame, crawlers, you, ...extra(role) });
@@ -1066,7 +1067,7 @@ export class Party {
       party: { id: meta.partyId, name: meta.name },
       crawlers: crawlers.map(this.table && role === 'gm' ? gmView : view),
       logs,
-      you: { role, crawlerId: role === 'player' && own ? own.rec.id : null },
+      you: { role, crawlerId: own ? own.rec.id : null }, // a GM's own crawler too (spec U8-AC4)
       caps: CAPS,
       fight: fightFor(role, this.fight()),
     };
@@ -1238,8 +1239,10 @@ export class Party {
     } catch (e) {
       return reject(REJECTED.has(Object(e).message) ? e.message : 'invalid');
     }
-    // H2-AC6: a player's import (one code, owning none) becomes that player's own crawler.
-    const mine = op.type === 'import' && att.role === 'player' ? new Set(out.result.ids || []) : null;
+    // H2-AC6: a player's import (one code, owning none) becomes that player's own crawler; so does a GM's import
+    // with `own` (spec U8-AC3; authorize() held it to the same rule).
+    const ownImport = op.type === 'import' && (att.role === 'player' || op.own === true);
+    const mine = ownImport ? new Set(out.result.ids || []) : null;
     if (mine) {
       out.state.crawlers = out.state.crawlers.map((c) => (mine.has(c.rec.id) ? { ...c, owner: att.seat } : c));
     }

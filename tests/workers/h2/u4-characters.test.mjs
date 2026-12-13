@@ -3,8 +3,7 @@
 // migrations). Helpers and readings R1..R12 are in ./h2.mjs; also:
 //   UR1 "placing" is stored as the party id: GET /api/characters lists an unplaced row's `placing` as that id (a
 //       string equal to it; a test accepts any JSON that contains the id, so an object { partyId } also passes).
-//   UR2 A GM of a party (role gm) may not place a character there: refused with a 4xx (400, 403, 404 or 409), the row
-//       unchanged. A repeat `placing` for the same party answers 200 again (it is "Finish joining").
+//   UR2 (amended by U8-AC1) A GM of a party may place a character there as a player may: 200, no 409 `gm`. A repeat `placing` for the same party answers 200 again (it is "Finish joining").
 //   UR3 `updated` is a non-empty string; `level` and `unspent` are integers; `unspent` is 0 when the mirrored record
 //       has no `unspent`. The mirror's shape is the object's own (R6, R10): { version, name, crawlers: [{ rec, ver,
 //       claimed, player }] }, `rec.state.level`; the seeded rows in this file follow it.
@@ -458,13 +457,52 @@ describe('U4-AC2 / AC3 placing: exactly one game', () => {
     expect(none.status, 'a party that does not exist').toBe(404);
   });
 
-  test('U4-AC2 the GM of a party may not place a character there (UR2)', async () => {
-    const gm = 'gm-chars-2@example.test';
-    const p = await newParty(GM === gm ? 'gm@example.test' : GM);
+  test('U8-AC1 the GM of a party may place a character there: 200, never 409 gm (UR2 amended)', async () => {
+    const p = await newParty(GM);
     const c = await made(p.gm);
     const r = await placing(p.gm, c.id, p.partyId);
-    expect([400, 403, 404, 409]).toContain(r.status);
+    expect(r.status, r.text).toBe(200);
+    expect(r.json).not.toEqual({ error: 'gm' });
+    expect((await q('SELECT placing FROM characters WHERE id = ?', c.id))[0].placing).toBe(p.partyId);
+    const row = (await list(p.gm)).json.unplaced.find((x) => x.id === c.id);
+    expect(JSON.stringify(row.placing)).toContain(p.partyId);
+  });
+
+  test('U8-AC1 a repeat for the same party is 200 again; a second party is 409 placing (as for a player)', async () => {
+    const gm = 'gm-u8-rep@example.test';
+    const a = await newParty(gm);
+    const b = await newParty(gm);
+    const c = await made(gm);
+    expect((await placing(gm, c.id, a.partyId)).status).toBe(200);
+    expect((await placing(gm, c.id, a.partyId)).status).toBe(200);
+    const r = await placing(gm, c.id, b.partyId);
+    expect([r.status, r.json]).toEqual([409, { error: 'placing' }]);
+  });
+
+  test('U8-AC1 a GM who already owns a crawler in that game (per the D1 mirror) gets 409 has_crawler, the row unchanged', async () => {
+    const gm = fresh('u8own');
+    const party = await seeded({
+      name: 'GM has one',
+      gm,
+      crawlers: [{ id: 'g1', name: 'GM own', level: 2, player: gm }],
+    });
+    const c = await made(gm);
+    const r = await placing(gm, c.id, party);
+    expect([r.status, r.json]).toEqual([409, { error: 'has_crawler' }]);
     expect(await q('SELECT placing FROM characters WHERE id = ?', c.id)).toEqual([{ placing: null }]);
+  });
+
+  test('U8-AC1 a GM who owns none there (the mirror lists only unowned crawlers) may place: 200', async () => {
+    const gm = fresh('u8none');
+    const party = await seeded({ name: 'GM has none', gm, crawlers: [{ id: 'n1', name: 'Unowned', player: '' }] });
+    const c = await made(gm);
+    expect((await placing(gm, c.id, party)).status).toBe(200);
+  });
+
+  test('U8-AC1 a game the caller is not a member of (as GM or player) is still 404', async () => {
+    const other = await newParty(GM);
+    const c = await made(fresh('u8out'));
+    expect((await placing(fresh('u8out2'), c.id, other.partyId)).status).toBe(404);
   });
 
   test('U4-AC3 S1 placing in a party where I already have a crawler is 409 has_crawler, and the row is unchanged', async () => {
@@ -601,9 +639,17 @@ describe('U4-AC2 / AC4 placed and open come from the D1 mirror', () => {
     const r = await list(me);
     expect(r.status, r.text).toBe(200);
     expect(r.json.placed).toEqual([
-      { partyId: withMine, party: 'Table One', crawlerId: 'k1', name: 'Mine One', level: 4, unspent: 2 },
+      {
+        partyId: withMine,
+        party: 'Table One',
+        crawlerId: 'k1',
+        name: 'Mine One',
+        level: 4,
+        unspent: 2,
+        role: 'player',
+      },
     ]);
-    expect(r.json.open).toEqual([{ partyId: noneYet, party: 'Table Two' }]);
+    expect(r.json.open).toEqual([{ partyId: noneYet, party: 'Table Two', role: 'player' }]);
     expect(r.json.unplaced).toEqual([]);
     expect(r.text, "no other player's crawler or email").not.toContain('Theirs');
     expect(r.text).not.toContain(other);
@@ -622,7 +668,7 @@ describe('U4-AC2 / AC4 placed and open come from the D1 mirror', () => {
     expect(['', 'Crawler']).toContain(row.name);
   });
 
-  test('U4-AC4 an absent `unspent` reads as 0; a GM seat is neither placed nor open; a party with no mirror row is skipped', async () => {
+  test('U4-AC4 an absent `unspent` reads as 0; a party with no mirror row is skipped (a GM seat: see U8-AC2 below)', async () => {
     const me = fresh('upo3');
     const gmOf = await seeded({ name: 'I run this', gm: me, crawlers: [{ id: 'g1', name: 'GM crawler', player: me }] });
     const mine = await seeded({
@@ -642,11 +688,83 @@ describe('U4-AC2 / AC4 placed and open come from the D1 mirror', () => {
       .bind(id, me)
       .run();
     const r = (await list(me)).json;
-    expect(r.placed).toEqual([
-      { partyId: mine, party: 'No unspent', crawlerId: 'k9', name: 'Plain', level: 3, unspent: 0 },
-    ]);
-    expect(r.placed.map((x) => x.partyId)).not.toContain(gmOf);
-    expect(r.open.map((x) => x.partyId)).not.toContain(gmOf);
+    expect(r.placed.find((x) => x.partyId === mine)).toEqual({
+      partyId: mine,
+      party: 'No unspent',
+      crawlerId: 'k9',
+      name: 'Plain',
+      level: 3,
+      unspent: 0,
+      role: 'player',
+    });
+    expect(r.placed.map((x) => x.partyId)).not.toContain('c'.repeat(64));
+    // U8-AC2: the GM seat now shows, as role gm
+    expect(r.placed.find((x) => x.partyId === gmOf)).toMatchObject({ crawlerId: 'g1', role: 'gm' });
+  });
+
+  test('U8-AC2 placed and open cover every party the caller is a member of, each entry with role gm or player', async () => {
+    const me = fresh('u8ls');
+    const other = fresh('u8ls2');
+    const gmWith = await seeded({
+      name: 'I run, own one',
+      gm: me,
+      players: { [other]: 1 },
+      crawlers: [
+        { id: 'a1', name: 'My GM crawler', level: 5, unspent: 1, player: me },
+        { id: 'a2', name: 'Their crawler', player: other },
+      ],
+    });
+    const gmWithout = await seeded({
+      name: 'I run, own none',
+      gm: me,
+      crawlers: [{ id: 'b1', name: 'Loose', player: '' }],
+    });
+    const playing = await seeded({
+      name: 'I play',
+      players: { [me]: 1 },
+      crawlers: [{ id: 'c1', name: 'Player one', level: 2, player: me }],
+    });
+    const playingOpen = await seeded({ name: 'I play, none', players: { [me]: 1 }, crawlers: [] });
+    const r = (await list(me)).json;
+    expect(r.placed).toHaveLength(2);
+    expect(r.placed.find((x) => x.partyId === gmWith)).toEqual({
+      partyId: gmWith,
+      party: 'I run, own one',
+      crawlerId: 'a1',
+      name: 'My GM crawler',
+      level: 5,
+      unspent: 1,
+      role: 'gm',
+    });
+    expect(r.placed.find((x) => x.partyId === playing)).toMatchObject({ crawlerId: 'c1', role: 'player' });
+    expect(r.open).toHaveLength(2);
+    expect(r.open.find((x) => x.partyId === gmWithout)).toEqual({
+      partyId: gmWithout,
+      party: 'I run, own none',
+      role: 'gm',
+    });
+    expect(r.open.find((x) => x.partyId === playingOpen)).toEqual({
+      partyId: playingOpen,
+      party: 'I play, none',
+      role: 'player',
+    });
+    expect(JSON.stringify(r)).not.toContain('Their crawler');
+    expect(JSON.stringify(r)).not.toContain(other);
+  });
+
+  test('U8-AC2 a game I run through the live Party object lists in open with role gm, and in placed once I own a crawler', async () => {
+    const gm = 'gm-u8-live@example.test';
+    const p = await newParty(gm, j({ name: 'Live GM table' }));
+    const r = await eventually(
+      async () => {
+        const got = (await list(gm)).json;
+        return got.open.find((x) => x.partyId === p.partyId) ? got : null;
+      },
+      'the GM party in open (D1 mirror, H2-AC9)',
+      5000,
+    );
+    expect(r.open.find((x) => x.partyId === p.partyId)).toMatchObject({ role: 'gm', party: 'Live GM table' });
+    expect(r.placed.map((x) => x.partyId)).not.toContain(p.partyId);
   });
 
   test('U4-AC4 the list is read in one D1 statement over party_members, parties and party_state, and no Party object is called', async () => {

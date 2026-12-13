@@ -390,6 +390,60 @@ def t_u5_character():
     C.close()
 
 
+def t_u8_gm_character():
+    """U8-AC5: `character=<id>` also runs for a GM: the import goes out with own: true, the row is deleted on the ack, the
+    parameter is dropped; the GM view stays (every crawler on the strip); a GM who already owns one keeps the row."""
+    code = character_code()
+    base, pid = S['base'], S['pid']
+    state = S['A'].storage_state()
+    C = TP.new_ctx('u8-gm-char', vp=(1200, 900), state=state)
+    p = C.new_page()
+    calls, frames = [], []
+    route_characters(p, code, calls, placing=pid)
+    p.on('websocket', lambda ws: ws.on('framesent', lambda f: frames.append(f if isinstance(f, str) else f.decode('utf8', 'replace') if isinstance(f, bytes) else str(f))))
+    p.goto(f'{base}/p/{pid}?crawler=mine&character={CHAR_ID}')
+    ok = wait_for(lambda: 'DELETE' in calls, 15, page=p)
+    imports = [f for f in frames if '"import"' in f]
+    check('U8-AC5 a GM with character=<id> fetches the code (GET /api/characters/<id>) first', calls[:1] == ['GET'], calls)
+    check('U8-AC5 ... runs the import op once', len(imports) == 1, [f[:80] for f in frames][:6])
+    own = False
+    try:
+        m = json.loads(imports[0]) if imports else {}
+        own = (m.get('op') or {}).get('own') is True and len((m.get('op') or {}).get('codes') or []) == 1 and 'replace' not in (m.get('op') or {})
+    except ValueError:
+        pass
+    check('U8-AC5 ... the op carries own: true with exactly one code and no replace', own, imports[:1])
+    check('U8-AC5 ... and DELETEs the row on the ack, once', ok and calls.count('DELETE') == 1, calls)
+    # the GM view has no player strip: the crawlers are the party rows on the GM's Party tab
+    p.locator('[data-testid="tab-party"]').first.click(timeout=15000)
+    check('U8-AC5 ... the crawler is in the party', wait_for(lambda: p.locator('[data-testid="party-row"]').filter(has_text='Quill').count() >= 1, 10, page=p), '')
+    check('U8-AC5 ... then the character parameter is dropped from the URL', 'character=' not in p.url, p.url)
+    check('U8-AC5 ... the GM view stays: the other crawlers are still in the party rows,',
+          p.locator('[data-testid="party-row"]').filter(has_text='Marcus').count() >= 1
+          and p.locator('[data-testid="party-row"]').filter(has_text='Dana').count() >= 1, '')
+    # crawler=mine for a GM who owns a crawler: the GM view stays, every crawler stays editable
+    p.goto(f'{base}/p/{pid}?crawler=mine')
+    # crawler=mine selects the GM's own crawler (its Status tab); the party rows are on the GM's Party tab
+    p.locator('[data-testid="tab-party"]').first.click(timeout=15000)
+    p.locator('[data-testid="party-row"]').first.wait_for(timeout=15000)
+    p.wait_for_timeout(500)
+    check('U8-AC5 crawler=mine for a GM who owns one keeps the GM view: the party rows of every crawler are present',
+          p.locator('[data-testid="party-row"]').count() >= 4, p.locator('[data-testid="party-row"]').count())
+    check('U8-AC5 ... and the GM-only links stay', T(p, 'party-links').count() >= 1, T(p, 'party-links').count())
+    # a second character= for a GM who owns one: kept, no second import, the message of a player
+    calls2, frames2 = [], []
+    p2 = C.new_page()
+    route_characters(p2, code, calls2, placing=pid)
+    p2.on('websocket', lambda ws: ws.on('framesent', lambda f: frames2.append(str(f))))
+    p2.goto(f'{base}/p/{pid}?crawler=mine&character={CHAR_ID}')
+    shown_msg = wait_for(lambda: re.search(r'You already have a character in that game\.', p2.content()) is not None, 15, page=p2)
+    p2.wait_for_timeout(500)
+    check('U8-AC5 a GM who already owns a crawler sees "You already have a character in that game."', shown_msg, '')
+    check('U8-AC5 ... the row is kept (no DELETE) and no import op is sent',
+          'DELETE' not in calls2 and not any('"import"' in f for f in frames2), (calls2, [f[:60] for f in frames2][:5]))
+    C.close()
+
+
 def main():
     print('# test_level_spend.py (SPEC U6, U5-AC6) against wrangler dev, demo config', flush=True)
     if not check('U6 dist/site is built (node build.mjs)', os.path.isfile(TP.SITE + '/tracker/index.html'), TP.SITE):
@@ -417,6 +471,7 @@ def main():
                 section('U6-AC6', t_ac6)
                 section('U5-AC6 sheet', t_u5_sheet)
                 section('U5-AC6 character', t_u5_character)
+                section('U8-AC5 GM character', t_u8_gm_character)
             S['browser'].close()
         check('U6-AC6 zero CSP violations during the whole run', not TP.CSP_VIOLATIONS, TP.CSP_VIOLATIONS[:10])
         check('U6-AC6 nothing requested from another origin', not TP.OUTSIDE, sorted(set(TP.OUTSIDE))[:10])

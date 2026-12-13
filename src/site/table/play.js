@@ -1,5 +1,6 @@
 /* The table's play page (spec U5, S1, T1, T2, U4-AC3): your characters on top (placed ones with Play, Edit and Level up;
-   unplaced ones with Edit, Delete and "Use in a game"), then the games you play in and the join form.
+   unplaced ones with Edit, Delete and "Use in a game", in a game you play in or one you run, U8), then the games you
+   play in and the join form.
    Needs /table/common.js. Each section loads on its own, so one failing leaves the other working. */
 /* global DCCTable, document, location, window */
 (function () {
@@ -42,6 +43,19 @@
   }
 
   // ---- the characters (U5)
+  // U8-AC6: each refusal of `placing` has its own line
+  var PLACE_REFUSED = {
+    has_crawler: 'You already have a character in that game.',
+    placing: 'This character is already joining another game. Cancel that first.',
+  };
+  function placeRefusal(out) {
+    if (out.status === 404) return "That game wasn't found, or you're not in it.";
+    var code = out.status === 409 && out.body ? out.body.error : '';
+    return Object.prototype.hasOwnProperty.call(PLACE_REFUSED, code)
+      ? PLACE_REFUSED[code]
+      : "The character couldn't be placed. Try again.";
+  }
+
   function sheetHref(c) {
     return '/p/' + esc(c.partyId) + '?crawler=mine';
   }
@@ -193,12 +207,7 @@
       return T.call('/api/characters/' + encodeURIComponent(id) + '/placing', 'POST', { partyId: partyId }).then(
         function (out) {
           if (out.status !== 200) {
-            say(
-              out.status === 409 && out.body && out.body.error === 'has_crawler'
-                ? 'You already have a character in that game.'
-                : "The character couldn't be placed. Try again.",
-              true,
-            );
+            say(placeRefusal(out), true);
             go.disabled = false;
             return;
           }

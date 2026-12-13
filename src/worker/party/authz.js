@@ -5,7 +5,8 @@
 //   remove, release, rename, lootRoll, levelUp, floorSet (spec H8) and the fight ops (spec M2-AC2, M4): the GM. claim: a player who owns no crawler, only an unclaimed crawler.
 //   popAward, popLoss (spec P5): crawler ops, but the GM's alone. levelSpend (spec U6-AC3): a crawler op, owner and GM.
 //   import: the GM; or a player who owns no crawler, with exactly one code and no `replace` (spec H2-AC6, both apps):
-//   that crawler becomes the player's own (the Party object sets its owner).
+//   that crawler becomes the player's own (the Party object sets its owner). With `own: true` (spec U8-AC3) the GM is
+//   held to the player's rule, and the crawler becomes the GM's own.
 //   assign (spec H2-AC6): the GM, on the table only (`view.app`), to a current member (`view.members`, the object's
 //   copy of the member list) or '' to unassign; anything else is refused `invalid`.
 // On the table a crawler's owner is the email it is assigned to (op `assign`), so every crawler op above, Phase 4's
@@ -96,7 +97,9 @@ export function authorize(actor, op, view) {
   }
   if (GM_OPS.has(op.type)) return gm ? { ok: true } : refuse('forbidden');
   if (op.type === 'import') {
-    if (gm) return { ok: true };
+    // A GM's import without `own` makes unowned crawlers, as before; with `own` (spec U8-AC3), it is the GM's own
+    // crawler under the same rules as a player's.
+    if (gm && op.own !== true) return { ok: true };
     const one = Array.isArray(op.codes) && op.codes.length === 1 && op.replace === undefined;
     return one && seat && !ownsOne(view, seat) ? { ok: true } : refuse('forbidden');
   }

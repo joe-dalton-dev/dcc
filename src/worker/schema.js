@@ -189,7 +189,8 @@ const OP = z.discriminatedUnion('type', [
   partyOp('floorSet', { floor: int(1, 99) }),
   // Spending a level (spec U6-AC3): the crawler's owner and the GM; the reducer refuses it at 0 unspent
   crawlerOp('levelSpend', {}),
-  partyOp('import', { codes: z.array(code).min(1).max(4), replace: id.optional() }),
+  // `own` (spec U8-AC3): the importer's own crawler, one code and no `replace`; authz checks the rest
+  partyOp('import', { codes: z.array(code).min(1).max(4), replace: id.optional(), own: z.literal(true).optional() }),
   partyOp('remove', { cid: id }),
   partyOp('release', { cid: id }),
   partyOp('claim', { cid: id }),
