@@ -437,13 +437,39 @@
   // is a <template> in the page, cloned into the last step; the demo page has neither the meta nor the template.
   const charsMeta = document.querySelector('meta[name="dcc-characters"]');
   const tableMode = !!charsMeta && charsMeta.getAttribute('content') === 'api';
-  const charId = (() => {
+  let charId = (() => {
     const id = new URLSearchParams(location.search).get('character');
     return tableMode && id && /^[A-Za-z0-9_-]{1,64}$/.test(id) ? id : '';
   })();
-  if (charId) {
+  // U7-AC2: ?new=1 starts a new character from a blank draft, kept in memory like ?character=<id>, so the device
+  // draft (and any character already in it) is never read or overwritten.
+  const newChar = tableMode && !charId && new URLSearchParams(location.search).get('new') === '1';
+  if (charId || newChar) {
     editingChar = true;
     dr = blank();
+  }
+  // U7-AC4: after a save, links back to the list and to a fresh character, under the save message.
+  function showAfterSave(out) {
+    const old = document.querySelector('.after-save');
+    if (old) old.remove();
+    const row = document.createElement('div');
+    row.className = 'row after-save';
+    [
+      ['save-character-list', '/play/', 'Back to my characters'],
+      ['save-character-new', '/builder/?new=1', 'Make another character'],
+    ].forEach(([tid, href, text]) => {
+      const a = document.createElement('a');
+      a.className = 'btn';
+      a.setAttribute('data-testid', tid);
+      a.href = href;
+      a.textContent = text;
+      row.appendChild(a);
+    });
+    out.parentNode.insertBefore(row, out.nextSibling);
+  }
+  function hideAfterSave() {
+    const old = document.querySelector('.after-save');
+    if (old) old.remove();
   }
   function addSaveControl() {
     const tpl = $('save-tpl'),
@@ -458,6 +484,7 @@
     };
     if (problems(dr).length) return say('Not yet. ' + problems(dr).join(' '));
     btn.disabled = true;
+    hideAfterSave();
     say('Saving...');
     try {
       const r = await fetch('/api/characters' + (charId ? '/' + charId : ''), {
@@ -465,8 +492,20 @@
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ code: myCode() }),
       });
-      if (r.ok) say('Saved to your characters.');
-      else if (r.status === 409)
+      if (r.ok) {
+        // U7-AC3: the first save of a new character makes this page its editor, so a second save replaces it.
+        if (newChar && !charId) {
+          const o = await r.json().catch(() => null);
+          const id = o && typeof o.id === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(o.id) ? o.id : '';
+          if (id) {
+            charId = id;
+            editingChar = true;
+            history.replaceState(null, '', location.pathname + '?character=' + encodeURIComponent(id) + location.hash);
+          }
+        }
+        say('Saved to your characters.');
+        showAfterSave(out);
+      } else if (r.status === 409)
         say('You already have 20 characters, the most you can keep. Delete one to save another.');
       else if (r.status === 400) say('The table refused that sheet as invalid. Check every step is finished.');
       else say('Could not save the character. Try again, and tell the GM if it keeps happening.');

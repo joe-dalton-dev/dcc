@@ -16,7 +16,7 @@ is answered 404 unless the check supplies an answer; any request not to the serv
 Where the old checks went (none dropped; the old page was /table/ holding both sections):
   H1-AC6 / S1 DM half (parties you run, New party, the DM section, its empty line)  -> /run/ (U3-AC1, AC2)
   H1-AC6 / S1 / T1 player half (parties you play in, join form, Join, table-empty)  -> /play/ (U5-AC4)
-  H1-AC6 R5: /library/ is linked from /run/ (table-library); /builder/ from /play/ (table-builder)
+  H1-AC6 R5: /library/ is linked from /run/ (table-library); /builder/?new=1 from /play/ (table-builder, U7-AC1)
   S1-AC1 "both sections stacked, DM first" cannot hold on two pages: it becomes "each page holds only its own section",
   and the front page (U2-AC1) holds neither. The rest of S1-AC1 (labelled sections) is kept on the page of each.
   S1-AC6 loading: "Loading your games..." is read on /play/, and "Loading" on the front page (U2-AC2).
@@ -640,7 +640,7 @@ def t_play_games(browser, base, vp, scheme, me, who):
         check(f'T1-AC5 {tag}: the Join button says "Join"', go.inner_text().strip() == 'Join', go.inner_text())
         h = go.bounding_box()['height'] if go.is_visible() else 0
         check(f'S1-AC7 {tag}: the Join button is at least 44 px tall', h >= 44, h)
-    for tid, href in (('table-builder', '/builder/'), ('front-back', '/')):
+    for tid, href in (('table-builder', '/builder/?new=1'), ('front-back', '/')):
         loc = p.locator(f'a[data-testid={tid}]')
         check(f'U5-AC1 {tag}: {tid} is a link to {href}', loc.count() == 1 and loc.get_attribute('href') == href, loc.count())
         h = loc.first.bounding_box()['height'] if loc.count() and loc.first.is_visible() else 0
@@ -889,11 +889,11 @@ def t_chars(browser, base, vp, scheme):
           [fin.count(), b.inner_text()])
     check(f'U4-AC3 {tag}: a row being placed has no char-use (it cannot go to a second game)', b.locator('[data-testid=char-use]').count() == 0,
           b.locator('[data-testid=char-use]').count())
-    for tid, href in (('table-builder', '/builder/'), ('front-back', '/')):
+    for tid, href in (('table-builder', '/builder/?new=1'), ('front-back', '/')):
         loc = p.locator(f'a[data-testid={tid}]')
         check(f'U5-AC1 {tag}: {tid} is a link to {href}', loc.count() == 1 and loc.get_attribute('href') == href, loc.count())
     tb = p.locator('[data-testid=table-builder]')
-    check(f'U5-AC1 {tag}: table-builder says "Make a character"', 'Make a character' in (tb.first.inner_text() if tb.count() else ''), tb.count())
+    check(f'U5-AC1 {tag}: table-builder says "Make a new character"', (tb.first.inner_text().strip() if tb.count() else '') == 'Make a new character', tb.count())
     hs = []
     for loc in (u.locator('[data-testid=char-edit]'), u.locator('[data-testid=char-delete]'), u.locator('[data-testid=char-use]')):
         if loc.count() and loc.first.is_visible():
