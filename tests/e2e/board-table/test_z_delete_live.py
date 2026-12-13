@@ -243,6 +243,7 @@ def t_owner_delete():
     T(p, 'remove-crawler').first.click()
     state(p, True)
     n = len(p.frames_out)
+    v8cov.snapshot_all()  # the page navigates itself after Approve, which drops its uncounted coverage
     T(p, 'remove-confirm').first.click(timeout=3000)
     gone = wait_for(lambda: p.url.split('?')[0].endswith('/play/'), 10, page=p)
     check(f'{tag}: Approve sends op remove for the crawler (ZL4) and the player goes to /play/',
@@ -357,6 +358,7 @@ def t_board_delete():
                       lambda: '/b/' in b.url and BT.api_status(b, 'GET', f'/api/parties/{pid}/me')[0] == 200)
     board_delete(b).first.click()
     state(b, True)
+    v8cov.snapshot_all()  # the page navigates itself after Approve, which drops its uncounted coverage
     T(b, 'party-delete-confirm').first.click(timeout=3000)
     went = wait_for(lambda: b.url.split('?')[0].endswith('/run/'), 15, page=b)
     check(f'{tag}: Approve deletes the party and the GM goes to /run/', went, b.url)
@@ -418,6 +420,7 @@ def t_tracker_party_delete():
                       lambda: BT.api_status(p, 'GET', f'/api/parties/{pid}/me')[0] == 200)
     T(p, 'party-delete').first.click()
     state(p, True)
+    v8cov.snapshot_all()  # the page navigates itself after Approve, which drops its uncounted coverage
     T(p, 'party-delete-confirm').first.click(timeout=3000)
     ok = wait_for(lambda: not [x for x in (BT.api_status(S['gp'], 'GET', '/api/me')[1] or {}).get('parties', [])
                                if x.get('id') == pid], 15)
