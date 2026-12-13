@@ -6079,8 +6079,8 @@
       "key": "a-sore-loser",
       "name": "Sore Loser",
       "kind": "unique",
-      "when": "While carried (cursed)",
-      "effect": "Cursed trophy. While carried your Popularity rises each episode, but every ogre-kin on the floor knows where you are and hunts you. Smashing it ends the curse and the Popularity bonus.",
+      "when": "While equipped (cursed)",
+      "effect": "Cursed trophy. While equipped your Popularity rises each episode, but every ogre-kin on the floor knows where you are and hunts you. Smashing it ends the curse and the Popularity bonus.",
       "item": "i-m-bowling-trophy-sore-loser-ogre"
     },
     {
@@ -6143,8 +6143,8 @@
       "key": "a-union-respect",
       "name": "Union Respect",
       "kind": "passive",
-      "when": "While carried",
-      "effect": "While carried, you cannot be Terrified by construction-site mobs; they recognise the Foreman's lunch and step aside.",
+      "when": "While equipped",
+      "effect": "While equipped, you cannot be Terrified by construction-site mobs; they recognise the Foreman's lunch and step aside.",
       "item": "i-m-lunchbox-dead-foreman"
     },
     {
