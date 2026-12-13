@@ -1,5 +1,5 @@
 'use strict';
-/* global DCCLibrary, DCCLibraryStores, window, document, module */
+/* global DCCLibrary, DCCLibraryStores, DCCLootBox, window, document, module */
 /* exported DCCKitPanel */
 /* The GM loot panel (spec K2-AC3, screen contract docs/KIT-UI.md "Loot panel"). A classic script defining the global
    DCCKitPanel, following the lead's Phase 4 panel contract:
@@ -9,7 +9,9 @@
                           store the GM library page uses (the API store when the page carries
                           <meta name="dcc-library" content="api">, else this device's localStore(localStorage)).
    unmount also carries setLibrary(store) (replace the store and list again) and refresh() (list again).
-   The panel only reads the library and sends ops (lootRoll, itemAdd); the party server or LocalStore applies them.
+   The panel only reads the library and sends ops (lootRoll, itemAdd, wealth); the party server or LocalStore applies
+   them. "Open a loot box" (spec X4-AC5) opens a DCCLootBox (src/library/lootbox.js) in this browser with the panel's
+   box rng (DCCKitPanel.setBoxRng(fn), Math.random by default) and gives what came out with itemAdd and wealth.
    Every element is built with createElement and every value set as textContent or a value: no markup is written. */
 var DCCKitPanel = (function () {
   var ARROW = '→';
@@ -28,6 +30,24 @@ var DCCKitPanel = (function () {
       storage = window.localStorage;
     } catch (e) {}
     return DCCLibraryStores.localStore(storage);
+  }
+
+  // The loot box dice (spec X decisions: the opener runs in the GM's browser with an injected rng)
+  var boxRng = Math.random;
+  function setBoxRng(fn) {
+    boxRng = typeof fn === 'function' ? fn : Math.random;
+  }
+  function boxes() {
+    return typeof DCCLootBox === 'object' && DCCLootBox ? DCCLootBox : null;
+  }
+  function tierName(id) {
+    var t = (DCCLibrary.TIERS || []).filter(function (x) {
+      return x.id === id;
+    })[0];
+    return t ? t.name : id;
+  }
+  function plural(n, one, many) {
+    return n + ' ' + (n === 1 ? one : many);
   }
 
   var uid = 0;
@@ -99,6 +119,9 @@ var DCCKitPanel = (function () {
       msg: '',
       result: '',
       busy: false,
+      boxType: 'adventurer',
+      boxTier: 'bronze',
+      box: null,
     };
     var seq = 0;
     var root = h('section', { tid: 'kit-panel', cls: 'card kit-panel', attrs: { 'aria-labelledby': 'kp-h' } });
@@ -201,12 +224,154 @@ var DCCKitPanel = (function () {
       root.appendChild(field('Item share code', code));
       root.appendChild(h('div', { cls: 'row' }, go));
 
+      if (boxes()) root.appendChild(boxPart(list));
+
       if (st.result)
         root.appendChild(h('p', { cls: 'msg okm', tid: 'loot-result', text: st.result, attrs: { role: 'status' } }));
       if (keep) {
         var el = document.getElementById(keep);
         if (el) el.focus({ preventScroll: true });
       }
+    }
+
+    // Spec X4-AC5: "Open a loot box": type and tier, Open, then the result card with Give and Reroll
+    function boxPart(list) {
+      var B = boxes();
+      var part = h('div', { cls: 'kp-box', attrs: { role: 'group', 'aria-labelledby': 'kp-box-h' } });
+      part.appendChild(h('h4', { text: 'Open a loot box', attrs: { id: 'kp-box-h' } }));
+      var type = options(
+        h('select', { cls: 'inp', tid: 'box-type' }),
+        B.TYPES.map(function (t) {
+          return { value: t.id, text: t.label };
+        }),
+        st.boxType,
+      );
+      type.addEventListener('change', function () {
+        st.boxType = type.value;
+        render();
+      });
+      var tier = options(
+        h('select', { cls: 'inp', tid: 'box-tier' }),
+        B.TIERS.map(function (t) {
+          return { value: t, text: tierName(t) };
+        }),
+        st.boxTier,
+      );
+      tier.addEventListener('change', function () {
+        st.boxTier = tier.value;
+      });
+      var forText = (B.TYPES.filter((t) => t.id === st.boxType)[0] || {}).for;
+      part.appendChild(h('div', { cls: 'kp-two' }, field('Box type', type), field('Box tier', tier)));
+      if (forText) part.appendChild(h('p', { cls: 'sm mut', text: 'Earned by: ' + forText }));
+      var go = h('button', { cls: 'btn pri', tid: 'box-open', text: 'Open the box' });
+      go.type = 'button';
+      go.disabled = st.busy;
+      go.addEventListener('click', doOpen);
+      part.appendChild(h('div', { cls: 'row' }, go));
+      var b = st.box;
+      if (b) {
+        var card = h('div', { cls: 'kp-boxres', tid: 'box-result', attrs: { role: 'status' } });
+        var label = (B.TYPES.filter((t) => t.id === b.type)[0] || { label: b.type }).label;
+        card.appendChild(h('p', { cls: 'kp-boxh', text: tierName(b.tier) + ' ' + label + ' box' }));
+        card.appendChild(h('p', { cls: 'kp-quip', tid: 'box-quip', text: b.quip }));
+        card.appendChild(h('p', { cls: 'kp-gold', tid: 'box-gold', text: b.gold + ' gold' }));
+        var ul = h('ul', { cls: 'kp-lines' });
+        b.items.forEach(function (it, i) {
+          var li = h(
+            'li',
+            { tid: 'box-line', attrs: { 'data-index': i } },
+            h('b', { text: it.name }),
+            h('span', { cls: 'sm mut', text: ' · ' + tierName(it.tier) }),
+          );
+          if (it.aiText) li.appendChild(h('span', { cls: 'sm kp-ai', text: it.aiText }));
+          ul.appendChild(li);
+        });
+        card.appendChild(ul);
+        if (!b.items.length) card.appendChild(h('p', { cls: 'sm mut', text: 'No items came out of this one.' }));
+        var give = h('button', { cls: 'btn gold', tid: 'box-give', text: 'Give it all' });
+        give.type = 'button';
+        give.disabled = st.busy || !list.length || (!b.items.length && !(b.gold > 0));
+        var who = target();
+        if (who) give.setAttribute('aria-label', 'Give it all to ' + who.identity.name);
+        give.addEventListener('click', doBoxGive);
+        var again = h('button', { cls: 'btn', tid: 'box-reroll', text: 'Reroll' });
+        again.type = 'button';
+        again.disabled = st.busy;
+        again.addEventListener('click', function () {
+          openBox(b.type, b.tier);
+        });
+        card.appendChild(h('div', { cls: 'row' }, give, again));
+        part.appendChild(card);
+      }
+      return part;
+    }
+    function openBox(type, tier) {
+      var who = target();
+      var floor = who && who.state && Number.isInteger(who.state.floor) ? who.state.floor : 1;
+      var r = null;
+      try {
+        r = boxes().open({ type: type, tier: tier, floor: floor }, boxRng);
+      } catch (e) {
+        r = null;
+      }
+      st.result = '';
+      if (!r) {
+        st.box = null;
+        st.msg = "That box can't be opened.";
+      } else {
+        st.box = r;
+        st.msg = '';
+      }
+      render();
+    }
+    function doOpen() {
+      openBox(st.boxType, st.boxTier);
+    }
+    function doBoxGive() {
+      var b = st.box,
+        who = target();
+      if (!b || !who || st.busy) return;
+      var given = 0;
+      var ops = b.items.map(function (it) {
+        return { type: 'itemAdd', cid: who.id, item: it };
+      });
+      if (b.gold > 0) ops.push({ type: 'wealth', cid: who.id, field: 'gold', delta: b.gold });
+      st.busy = true;
+      st.msg = '';
+      st.result = '';
+      render();
+      ops
+        .reduce(function (p, op) {
+          return p.then(function () {
+            return Promise.resolve(ctx.send(op)).then(function () {
+              if (op.type === 'itemAdd') given++;
+            });
+          });
+        }, Promise.resolve())
+        .then(
+          function () {
+            st.busy = false;
+            st.box = null;
+            st.result =
+              'Box: ' +
+              plural(b.items.length, 'item', 'items') +
+              ' and ' +
+              b.gold +
+              ' gold ' +
+              ARROW +
+              ' ' +
+              who.identity.name;
+            render();
+          },
+          function (e) {
+            st.busy = false;
+            var c = codeOf(e);
+            st.msg =
+              (REFUSED[c] || "That can't be done right now (" + c + ').') +
+              (given ? ' ' + plural(given, 'item was', 'items were') + ' given before that.' : '');
+            render();
+          },
+        );
     }
 
     function list() {
@@ -343,6 +508,6 @@ var DCCKitPanel = (function () {
     return unmount;
   }
 
-  return { mount: mount, defaultLibrary: defaultLibrary };
+  return { mount: mount, defaultLibrary: defaultLibrary, setBoxRng: setBoxRng };
 })();
 if (typeof module === 'object' && module.exports) module.exports = DCCKitPanel;

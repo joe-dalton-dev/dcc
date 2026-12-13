@@ -5,7 +5,9 @@
 //     builder/  index.html builder.js builder.css pdf.css                          copied from src/builder/
 //     tracker/  index.html local.js party.js panels.js tracker.js tracker.css         copied from src/tracker/;
 //               table.html, the table's tracker (index.html plus <meta name="dcc-library" content="api">)
-//     library/  index.html stores.js page.js library.css                              copied from src/library/ (spec L2)
+//     library/  index.html stores.js pack.js lootbox.js page.js library.css            copied from src/library/ (spec L2);
+//               pack.js (the sample pack DCCPack, spec X2) gets src/library/pack-data.json written in at its
+//               /* dcc:pack-data */ marker; lootbox.js is DCCLootBox (spec X3). The tracker and board pages load both
 //     board/    index.html board.js page.js board.css, panels/<id>.js                from src/board/ (spec H4): the
 //               panels listed in src/board/panels.json, in that order, get their <script> tags in index.html at the
 //               <!-- dcc:panels --> marker (the only file the build changes)
@@ -68,7 +70,7 @@ const RULES_GLOBALS = [
 const PAGES = {
   builder: ['index.html', 'builder.js', 'builder.css', 'pdf.css'],
   tracker: ['index.html', 'local.js', 'party.js', 'panels.js', 'tracker.js', 'tracker.css'],
-  library: ['index.html', 'stores.js', 'page.js', 'library.css'],
+  library: ['index.html', 'stores.js', 'pack.js', 'lootbox.js', 'page.js', 'library.css'],
   board: ['index.html', 'board.js', 'page.js', 'board.css'],
 };
 // Pages with no single-file test copy (they need the party server)
@@ -169,6 +171,28 @@ for (const [page, files] of Object.entries(PAGES)) {
     copyFileSync(src, join(SITE, page, f));
     count++;
   }
+}
+
+// library/pack.js: the sample pack's data (src/library/pack-data.json) written in at the marker (spec X2-AC1), as
+// one JSON literal with every "<" escaped, so the file stays inlineable and holds no markup
+{
+  const MARK = '/* dcc:pack-data */ null';
+  const dest = join(SITE, 'library/pack.js');
+  const parts = readFileSync(dest, 'utf8').split(MARK);
+  if (parts.length !== 2) fail('src/library/pack.js must hold the /* dcc:pack-data */ null marker exactly once');
+  let data;
+  try {
+    data = JSON.parse(read(join(ROOT, 'src/library/pack-data.json')));
+  } catch (e) {
+    fail('src/library/pack-data.json is not JSON');
+  }
+  const json = JSON.stringify(data)
+    .replace(/</g, '\\u003c')
+    .replace(/\u2028/g, '\\u2028')
+    .replace(/\u2029/g, '\\u2029');
+  const text = parts.join(json);
+  checkInlineable('library/pack.js', text, 'script');
+  writeFileSync(dest, text);
 }
 
 // library/table.html: the table's library page (spec H "Interfaces", H1-AC6), the same page with

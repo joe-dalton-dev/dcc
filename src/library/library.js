@@ -343,6 +343,7 @@ var DCCLibrary = (function () {
     'special',
     'loot',
     'description',
+    'aiText',
   ];
   var ATTACK_KEYS = ['name', 'hit', 'dmg', 'dmgF', 'type', 'shape', 'range', 'splash', 'debuff'];
 
@@ -472,7 +473,15 @@ var DCCLibrary = (function () {
     out.loot = text(o, 'loot', '', LIMITS.text, false, c);
     // Q1: the GM's own description, GM-only (never in DCCCombat.playerView)
     out.description = text(o, 'description', '', LIMITS.description, false, c);
+    aiText(o, '', out, c);
     return out;
+  }
+  /** Spec X1-AC1: the optional player-facing "System AI says" text, at most 500 characters after trimming. Left out
+      of `out` when absent or blank, so records without it (and their share codes) are unchanged. */
+  function aiText(o, path, out, c) {
+    if (absent(own(o, 'aiText'))) return;
+    var t = text(o, 'aiText', path, LIMITS.text, false, c);
+    if (t !== '') out.aiText = t;
   }
   /** AC2, AC3: a monster record -> { ok, value } or { ok: false, errors }. Required: name, kind. */
   function validateMonster(obj) {
@@ -494,6 +503,7 @@ var DCCLibrary = (function () {
     'description',
     'weight',
     'use',
+    'aiText',
   ];
   // Spec W2-A AC1: what an item does when used. effect is required; dice for heal, mana and damage; damageType for
   // damage; area, debuff and rounds for damage and debuff (debuff and rounds: debuff only)
@@ -579,6 +589,7 @@ var DCCLibrary = (function () {
     // Spec W2-A AC1: optional, left out when absent so existing records and codes are unchanged
     if (!absent(own(o, 'use')) && shape(own(o, 'use'), 'use', USE_KEYS, c))
       out.use = checkUse(own(o, 'use'), c, out.kind);
+    aiText(o, '', out, c);
     return out;
   }
   // A field the effect does not use is refused `unknown`, like weapon fields on an item that is not a weapon
@@ -674,10 +685,12 @@ var DCCLibrary = (function () {
       '',
       LIMITS.lootEntries,
       function (e, p) {
-        if (!shape(e, p, ['text', 'weight', 'itemId'], c)) return null;
+        if (!shape(e, p, ['text', 'weight', 'itemId', 'aiText'], c)) return null;
         var r = { text: text(e, 'text', p, LIMITS.text, true, c), weight: int(e, 'weight', p, 1, 100, false, 1, c) };
         var item = optId(e, 'itemId', p, c);
         if (item !== undefined) r.itemId = item;
+        // Spec X1-AC2: an entry's own "System AI says" text, as on items
+        aiText(e, p, r, c);
         return r;
       },
       c,
@@ -792,6 +805,8 @@ var DCCLibrary = (function () {
       }),
       loot: str(own(m, 'loot')),
       description: str(own(m, 'description')),
+      // Spec X1-AC4: the player-facing text ('' when absent)
+      aiText: str(own(m, 'aiText')),
     };
   }
 
@@ -1102,6 +1117,9 @@ var DCCLibrary = (function () {
     // W2-A AC2: "When used", only on an item that has a `use`
     var ut = useText(item);
     if (ut) card.use = ut;
+    // X1: the player-facing "System AI says" text, only when the item has one
+    var ai = str(own(it, 'aiText'));
+    if (ai) card.aiText = ai;
     return card;
   }
 

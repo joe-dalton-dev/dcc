@@ -185,6 +185,10 @@ jobs:
           if [ "$PAGE" = tracker ]; then python tests/e2e/tracker/test_kit_weight.py dist/tracker.html || status=1; fi
           # Spec M3: the combat board and the mob strip, on the tracker page
           if [ "$PAGE" = tracker ]; then python tests/e2e/combat/test_combat.py dist/tracker.html || status=1; fi
+          # Spec X4: system AI text, the sample pack and the loot box opener
+          if [ "$PAGE" = library ]; then python tests/e2e/library/test_x_library.py dist/library.html || status=1; fi
+          if [ "$PAGE" = tracker ]; then python tests/e2e/tracker/test_x_loot_box.py dist/tracker.html || status=1; fi
+          if [ "$PAGE" = tracker ]; then python tests/e2e/combat/test_x_board_aitext.py dist/tracker.html || status=1; fi
           # Spec V1: visible crawler codes in the builder (the tracker's V suite runs in the party job: it needs wrangler)
           if [ "$PAGE" = builder ]; then python tests/e2e/builder/test_visible_codes.py "$target" || status=1; fi
           exit $status
@@ -255,6 +259,9 @@ jobs:
       # Spec W2: the claimed player's Fight tab (targets, confirm bar, item sheet, inventory; its own wrangler dev)
       - name: Player Fight tab checks (W2)
         run: python tests/e2e/party/test_player_fight.py
+      # Spec X4-AC3, AC4: system AI text on the player's Fight tab (its own wrangler dev)
+      - name: Player AI text checks (X4)
+        run: python tests/e2e/party/test_x_player_aitext.py
       # Spec M3: the combat board and the mob strip with a GM and a player device (its own wrangler dev)
       - name: Combat checks, party mode
         run: python tests/e2e/combat/test_combat.py --party
