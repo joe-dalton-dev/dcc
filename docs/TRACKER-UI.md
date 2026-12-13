@@ -674,3 +674,15 @@ Board: `board-invite`, `board-invite-link`, `board-invite-copy`, `board-invite-n
 ## Claimed player layout (spec Workstream W1)
 
 In a party, a player who has claimed a crawler gets four tabs: Fight (`tab-status`/`view-status`), Roll, Gear (`tab-kit`) and Sheet (`tab-edit`/`view-edit`); no Party or Log tab. New testids: `party-strip`, `party-strip-item` (`data-id`, `aria-current`) at the top of Fight; `recent-rolls`, `recent-roll-row`, `recent-rolls-empty`, `recent-rolls-all` (`aria-expanded`) on Roll. The player's `crawler-code-fold` moves to the bottom of Sheet. GM and `/tracker/` unchanged.
+
+## System AI text (spec Workstream X4)
+
+An item's or monster's optional `aiText` ("System AI says") is player-facing; a monster's `description` stays GM-only. Every value is shown as text.
+
+| testid | Where | What |
+|---|---|---|
+| `item-aitext` | Gear tab: inside the `kit-item` row whose `⋯` menu is open (under `kit-item-meta`); Fight tab: in `fight-item-sheet`, under the effect line (`fight-item-what`, or the description for an item with no `use`) | `System AI says` and the item's `aiText`; only when not empty. One item sheet is open at a time, so it is unique on the page |
+| `enemy-aitext` (many) | Fight tab Enemies list, inside each `fight-enemy` | the mob's `aiText` from `DCCCombat.playerView` (`''` gives nothing) |
+| `mob-aitext` | the combat board's `mob-card` (DM board, the tracker's Combat panel) | `Read aloud:` and the mob's `aiText`; only when not empty. Shown beside the GM-only `mob-description` |
+
+The GM loot panel's "Open a loot box" part (`box-*` testids, `setBoxRng` hook) is in `docs/KIT-UI.md`.

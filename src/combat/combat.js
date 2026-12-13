@@ -140,6 +140,8 @@ var DCCCombat = (function () {
       special: v.special,
       loot: v.loot,
       description: v.description,
+      // X1-AC4: player-facing, unlike description ('' when the record has none)
+      aiText: v.aiText,
       debuffs: [],
       note: '',
       actions: actions,
@@ -168,6 +170,8 @@ var DCCCombat = (function () {
           name: m.name,
           sizeName: m.sizeName,
           band: band(m),
+          // X1-AC4: what the crawler's interface says about it ('' when none); never the GM's description
+          aiText: typeof m.aiText === 'string' ? m.aiText : '',
           // Debuff names only: never stacks or rounds (M4-AC3)
           debuffs: (Array.isArray(m.debuffs) ? m.debuffs : []).map(debuffName),
           declared: (Array.isArray(m.declared) ? m.declared : []).map(function (d) {

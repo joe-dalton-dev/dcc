@@ -73,6 +73,21 @@ Mounted by the tracker inside `view-party` for the GM (party mode) and on this d
 | `loot-msg` | refusal or store error, never silent |
 | `loot-empty` | `No loot tables yet` with a link to `/library/` |
 
+### Open a loot box (spec X4-AC5)
+
+Inside `kit-panel`, below the library item and code parts; uses `DCCLootBox.open` with the pack (no import needed) and the panel's box rng.
+
+| testid | What |
+|---|---|
+| `box-type` | select of `DCCLootBox.TYPES` (value the id, text the label); `Earned by: …` under it |
+| `box-tier` | select of the tiers (`bronze` … `celestial`, by name) |
+| `box-open` | `Open the box`: opens one for the `loot-to` crawler's Floor |
+| `box-result` | role=status card: the box's tier and type, `box-quip` (the opening line), `box-gold` (`<G> gold`, plain digits) and one `box-line` (many, `data-index` from 0) per item: name, `· <tier>`, and its `aiText` |
+| `box-give` | `Give it all` to the `loot-to` crawler: one `itemAdd` per item, then `wealth` (`gold`, `+G`) when G > 0. Then `loot-result` reads `Box: N items and G gold → <crawler>` and the card closes. A refusal shows on `loot-msg` with how many items were already given |
+| `box-reroll` | opens a new box of the same type and tier |
+
+Test hook: `window.__dccTracker.setBoxRng(fn)` (`null` restores `Math.random`); it calls `DCCKitPanel.setBoxRng(fn)`.
+
 ## Test hook
 
 `window.__dccTracker` gains `kit(id?)` (deep copy of the crawler's `kit`) and `setLibrary(store)` (replace the panel's library store with a `stores.js`-shaped fake).

@@ -24,7 +24,7 @@ from v8cov import OUT_DIR, ROOT, SERVED, SITE, executable_lines  # noqa: E402
 
 THRESHOLD = 80.0
 SUITES = ['test_builder', 'test_tracker', 'test_tracker_p', 'test_party', 'test_library', 'test_board', 'test_table_home',
-          'test_board_table', 'test_kit', 'test_combat']
+          'test_board_table', 'test_kit', 'test_combat', 'test_x_loot_box']
 REPORT = os.path.join(ROOT, 'reports', 'page-coverage.json')
 
 

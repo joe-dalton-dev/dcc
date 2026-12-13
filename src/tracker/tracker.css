@@ -1761,6 +1761,59 @@ hr.sp {
   text-decoration: none;
   color: var(--ink);
 }
+/* X4-AC5: Open a loot box, inside the GM loot panel */
+.kp-box {
+  display: grid;
+  gap: 8px;
+  margin-top: 6px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+.kp-box h4 {
+  margin: 0;
+  font:
+    400 15px/1.2 Bungee,
+    sans-serif;
+}
+.kp-two {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 8px;
+}
+.kp-boxres {
+  display: grid;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 3px solid var(--blk);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--gold) 18%, var(--bg));
+  overflow-wrap: anywhere;
+}
+.kp-boxh {
+  margin: 0;
+  font:
+    400 14px/1.2 Bungee,
+    sans-serif;
+}
+.kp-quip {
+  margin: 0;
+  font-style: italic;
+}
+.kp-gold {
+  margin: 0;
+  font-weight: 700;
+}
+.kp-lines {
+  margin: 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 6px;
+}
+.kp-ai {
+  display: block;
+  font-style: italic;
+  white-space: pre-wrap;
+}
 
 /* Spec J2-AC1: the party code leads the GM's invite strip (tracker and DM board), in large Bungee type; the invite
    link controls stay below it, smaller */
@@ -2129,6 +2182,31 @@ details.invite-fold {
 }
 .ft-row.down {
   color: var(--mut);
+}
+/* X4-AC3, AC4: the "System AI says" text on enemies and item sheets */
+.ft-row.has-ai {
+  flex-wrap: wrap;
+  padding-bottom: 6px;
+}
+.ft-ai,
+.ai-say {
+  flex: 1 1 100%;
+  margin: 2px 0 0;
+  font-weight: 500;
+  font-size: 14px;
+  font-style: italic;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--ink);
+}
+.ai-say-l {
+  display: block;
+  font-style: normal;
+  font-weight: 700;
+  font-size: 12px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--hredt);
 }
 .ft-rw {
   display: flex;
@@ -2505,6 +2583,169 @@ details.invite-fold {
 .ft-top > .ft-st {
   display: block;
 }
+/* Spec X5-AC4, AC5: the Hotlist as slots. Base slots are plain boxes; the extra slots that worn gear gives are drawn
+   as pockets: a gold outline (the doll's line colour) rounded at the bottom, with a stitched flap across the top. */
+.hslots {
+  list-style: none;
+  margin: 6px 0 4px;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(78px, 1fr));
+  gap: 6px;
+  --kgold: light-dark(#946a00, var(--gold));
+}
+.hs {
+  position: relative;
+  min-height: 40px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px 6px;
+  border: 1.5px dashed var(--line);
+  border-radius: 8px;
+  background: var(--bg);
+  text-align: center;
+  font:
+    700 12.5px/1.15 Barlow,
+    sans-serif;
+  overflow-wrap: anywhere;
+}
+.hs.on {
+  border: 1.5px solid light-dark(var(--gink), var(--gold));
+  background: var(--pan);
+}
+.hs.sp {
+  border-style: solid;
+  border-color: var(--line);
+}
+.hsl {
+  font:
+    400 11px/1 Bungee,
+    Impact,
+    sans-serif;
+  color: var(--mut);
+}
+.hsn {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+.hs.pk {
+  border: 2px solid var(--kgold);
+  border-radius: 4px 4px 18px 18px;
+  padding-top: 13px;
+  background: color-mix(in srgb, var(--gold) 8%, var(--bg));
+}
+/* the pocket's flap: a stitched line under the top edge, with a small button */
+.hs.pk::before {
+  content: '';
+  position: absolute;
+  left: 5px;
+  right: 5px;
+  top: 7px;
+  border-top: 1.5px dashed var(--kgold);
+}
+.hs.pk::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 4px;
+  width: 6px;
+  height: 6px;
+  margin-left: -3px;
+  border-radius: 50%;
+  background: var(--kgold);
+}
+.hs.pk.on {
+  background: color-mix(in srgb, var(--gold) 22%, var(--bg));
+}
+.hxs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin-bottom: 6px;
+}
+.hx {
+  font-weight: 700;
+  color: light-dark(#7a5800, var(--gold));
+}
+/* the Fight tab's strip: small boxes, the names in their labels (the item buttons below say what they are) */
+.hslots.cmp {
+  grid-template-columns: repeat(auto-fill, 16px);
+  gap: 4px;
+  margin: 2px 0 6px;
+}
+.hslots.cmp .hs {
+  min-height: 18px;
+  width: 16px;
+  padding: 0;
+  border-radius: 4px;
+}
+.hslots.cmp .hs.on {
+  background: light-dark(var(--gink), var(--gold));
+}
+.hslots.cmp .hs.pk {
+  border-radius: 2px 2px 8px 8px;
+}
+.hslots.cmp .hs.pk::before {
+  left: 2px;
+  right: 2px;
+  top: 4px;
+  border-top-width: 1px;
+}
+.hslots.cmp .hs.pk::after {
+  display: none;
+}
+.hslots.cmp .hs.pk.on {
+  background: var(--kgold);
+}
+.ft-hh {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.ft-it.pk {
+  position: relative;
+  padding-top: 14px;
+  border-radius: 4px 4px 20px 20px;
+  border-color: light-dark(#946a00, var(--gold));
+  background: color-mix(in srgb, var(--gold) 10%, var(--pan));
+}
+.ft-it.pk::before {
+  content: '';
+  position: absolute;
+  left: 6px;
+  right: 6px;
+  top: 7px;
+  border-top: 1.5px dashed light-dark(#946a00, var(--gold));
+}
+.ft-it.pk.on {
+  background: var(--gold);
+}
+/* the doll box's badge for a worn item that gives Hotlist slots */
+.kph {
+  position: absolute;
+  top: -9px;
+  right: 6px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  border: 1.5px solid var(--gink);
+  background: var(--gold);
+  color: var(--gink);
+  font:
+    700 11px/1.2 'Barlow Condensed',
+    Barlow,
+    sans-serif;
+  white-space: nowrap;
+  pointer-events: none;
+
 
 /* Spec U6: the level banner (Fight tab), the level card (Sheet tab) and the Advance count */
 .lvb,

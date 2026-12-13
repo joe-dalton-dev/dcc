@@ -32,7 +32,11 @@ Conventions (as `docs/TRACKER-UI.md`)
 | `tab-monsters` `tab-items` `tab-encounters` `tab-loot` | tabs (`aria-selected`) |
 | `view-monsters` `view-items` `view-encounters` `view-loot` | the views; only the selected one is rendered |
 | `save-error` | role=alert line shown when the last save, delete or load failed (quota, network, `stale`, `limit`); text names the reason; cleared by the next successful save |
-| `toast` | role=status confirmation (`Saved`, `Deleted`, `Copied`) |
+| `toast` | role=status confirmation (`Saved`, `Deleted`, `Copied`, `Sample pack added`) |
+| `pack-open` | `Sample pack` (spec X4-AC2), above the error line; toggles the pack card (`aria-expanded`); reads `Close the sample pack` while it is open |
+| `pack-card` | the card: says the pack is original content copied into the GM's own library as ordinary records, and what is in it (`pack-contents`: counts of monsters, items (and how many carry spells), encounters and loot tables, from `DCCPack`) |
+| `pack-add` | `Add to my library`: `DCCPack.addTo(store)`; `disabled` while it runs; the lists reload after it |
+| `pack-result` | role=status `Added N, skipped M` (N = every record added, M = records skipped because the GM already has one of that kind and name). A store failure shows on `save-error` (`Sample pack not added: …`) instead |
 
 Each of the four views has the same list and import parts, with the prefix `mon-`, `item-`, `enc-` or `loot-` (written `<p>-` below):
 
@@ -71,6 +75,7 @@ Form fields (inputs; numbers are `type="number"`):
 | `mon-special-add`; per rule (many) `mon-special` with `mon-special-name` `mon-special-text` `mon-special-remove` | special rules |
 | `mon-loot` | textarea |
 | `mon-description` | textarea, "Description" section with the hint "Only you see this. Players never do." (spec Q2-AC1; at most 2,000 characters) |
+| `mon-aitext` | textarea, "System AI says" section with the hint "Players see this." (`mon-aitext-hint`; spec X4-AC1; at most 500 characters; left out of the record when blank) |
 
 Preview:
 
@@ -84,6 +89,7 @@ Preview:
 | `mon-preview-stats` | `STR 3 (+2) · INT 2 (+1) · …` |
 | `mon-preview-attack` (many) | `<name> · Evade vs <hit> · <damage> <type> · <range>` at the Floor; a debuff adds a line `Major Fail or worse: <debuff>` |
 | `mon-preview-description` | the description, line breaks kept; only when not empty (spec Q2-AC1) |
+| `mon-preview-aitext` | `System AI says` and the monster's `aiText`, line breaks kept; only when not empty (spec X4-AC1) |
 | `mon-share-none` | shown instead of the share button when the code would pass 8 KiB |
 | `mon-preview-board` | `On the combat board`: `<name> A  <slots>/<slots> slots · Evade <n> · DR <n>` from `mobFromMonster` |
 
@@ -103,7 +109,8 @@ Preview:
 | `item-benefit-pick` | select of benefit kinds for this item kind + `item-benefit-pick-add` |
 | `item-benefit` (many, `data-index`) | one benefit: `item-benefit-kind` (readout), `item-benefit-stat` `item-benefit-skill` `item-benefit-text` `item-benefit-x` `item-benefit-when` (select) `item-benefit-remove` |
 | `item-description` | textarea |
-| `item-card` | preview card from `DCCLibrary.itemCard`: `item-card-title` `item-card-tier` `item-card-line1` `item-card-line2` `item-card-reminder` (many) `item-card-description` |
+| `item-aitext` | textarea, "System AI says" section with the hint "Players see this." (`item-aitext-hint`; spec X4-AC1) |
+| `item-card` | preview card from `DCCLibrary.itemCard`: `item-card-title` `item-card-tier` `item-card-line1` `item-card-line2` `item-card-reminder` (many) `item-card-description`, then `item-preview-aitext` (`System AI says` and the text; only when not empty) |
 
 ## Encounters (`view-encounters`)
 
@@ -129,6 +136,10 @@ Preview:
 |---|---|
 | `loot-name` | text |
 | `loot-tier` | select (`Any`, then the tiers) |
-| `loot-entry-add`; `loot-entry` (many, `data-index`) with `loot-entry-text` `loot-entry-weight` `loot-entry-remove` | entries |
+| `loot-entry-add`; `loot-entry` (many, `data-index`) with `loot-entry-text` `loot-entry-weight` `loot-entry-aitext` (optional "System AI says" text input, spec X4-AC1) `loot-entry-remove` | entries |
 | `loot-roll` | `Roll`: uses `rollLoot` with the hook's rng; disabled with no entries |
 | `loot-result` | the picked entry's text |
+
+## Sample pack and loot boxes (spec X)
+
+`window.DCCPack` (src/library/pack.js, data in src/library/pack-data.json, written into the served file by the build) and `window.DCCLootBox` (src/library/lootbox.js) are loaded on this page, the tracker pages and the DM board. Nothing from the pack is in the library until the GM presses `pack-add`.

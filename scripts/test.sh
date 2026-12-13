@@ -61,6 +61,10 @@ done
 t=tests/e2e/combat/test_combat.py
 echo "-- $t  ($ROOT/dist/tracker.html)"
 if python3 "$t" "$ROOT/dist/tracker.html"; then record "$t" PASS; else record "$t" FAIL; fi
+# Spec X4-AC4: the mob's system AI text on the DM board (tracker page)
+t=tests/e2e/combat/test_x_board_aitext.py
+echo "-- $t  ($ROOT/dist/tracker.html)"
+if python3 "$t" "$ROOT/dist/tracker.html"; then record "$t" PASS; else record "$t" FAIL; fi
 
 echo "== e2e tests, served mode"
 SERVE=tests/support/serve.py
@@ -116,6 +120,12 @@ t=tests/e2e/party/test_player_tabs.py; echo "-- $t"
 if python3 "$t"; then record "$t" PASS; else record "$t" FAIL; fi
 # Spec W2: the claimed player's Fight tab: targets, the confirm bar, the item sheet, inventory (its own wrangler dev)
 t=tests/e2e/party/test_player_fight.py; echo "-- $t"
+if python3 "$t"; then record "$t" PASS; else record "$t" FAIL; fi
+# Spec X4-AC3, AC4: system AI text on the player's Fight tab (its own wrangler dev)
+t=tests/e2e/party/test_x_player_aitext.py; echo "-- $t"
+if python3 "$t"; then record "$t" PASS; else record "$t" FAIL; fi
+# Spec X5-AC5: the Hotlist cap and pocket slots on the player's Fight tab (its own wrangler dev)
+t=tests/e2e/party/test_x5_fight_pockets.py; echo "-- $t"
 if python3 "$t"; then record "$t" PASS; else record "$t" FAIL; fi
 # Spec M3: the combat suite in party mode (it starts its own wrangler dev, like the party suite)
 t=tests/e2e/combat/test_combat.py; echo "-- $t  (--party)"

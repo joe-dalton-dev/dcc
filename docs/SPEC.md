@@ -1822,6 +1822,77 @@ The GM (12 Dec 2026): "we need to split the first page into 2 sections one for t
 - AC7. Style as the rest: Bungee/Barlow, black/gold/red, light and dark; the DM section's rows keep the red left edge and the player's the gold; 44 px targets; no sideways scroll at 390 px; axe-core clean at 390 and 1200 px in light and dark; zero CSP violations; markup only through `DCCDom.html` with escaped text.
 - AC8. Every existing table home check still passes; checks that looked for the join form or rows outside a section are updated to S1, and none is dropped.
 
+## Workstream X: Sample pack, system AI text and loot boxes (GM, 13 Dec 2026)
+
+The GM asked (13 Dec 2026) for sample spells, abilities, skills, monsters, encounters, common items and magic items for Floors 1 and 2, including some items of significance, written to fit the world, each with a description "like the in-game AI would write": the snarky, hostile, darkly funny system voice. He also asked for random loot box contents for each loot box type, and for a plan for any new column the tables and forms need. This overrides the earlier "no sample monsters" decision **for original content only**. Nothing from the books ships: no book names, characters, quotes or descriptions. The content denylist (spec C2, N4) still applies to every file, including the pack, and "potion" stays refused in shipped code (the pack says tonic, draught, flask, vial and so on).
+
+### Decisions (lead, under the GM's standing authority; the GM may overrule)
+
+- **The pack is opt-in.** The bestiary and item lists still start empty. The library page offers "Add the sample pack", which copies the pack into the GM's own library as ordinary records the GM can edit or delete. The loot box opener reads the pack directly, so it works without importing.
+- **New column `aiText`** ("System AI says"): optional plain text, trimmed, at most 500 characters, **left out of the record when absent or empty**, so existing records and share codes are unchanged. No schema version bump and no migration (records are JSON in D1).
+  - Items: player-facing. Shown wherever a player reads the item (Gear item sheet, Fight item sheet) and in loot results.
+  - Monsters: player-facing ("what the crawler's interface says when they look at it"), unlike the GM-only `description`. Shown on the DM's mob card (labelled read-aloud) and carried in `DCCCombat.playerView` so a player sees it on their Enemies list. `description` stays GM-only.
+  - Loot table entries: optional `aiText` per entry. `lootRoll` copies it onto the item it creates when that item has none.
+  - Encounters keep `notes`; no new column.
+- **Spells, abilities and skills** have no library kind of their own, so the pack carries them inside items: original spells as scrolls (with a `use`) and tomes (a `spell` benefit), abilities as `unique`, `buff` or `passive` benefits, original skills as `skill` benefits whose `skill` text is the new skill's name. The full readable list goes to the GM in a project document.
+- **Organised by effect (GM, 13 Dec 2026):** `pack-data.json` also holds `spells` (one card each: damage or effect, range, target, roll, mana, cast, and a ranks 1-4 / 5-9 chart) and `abilities` (named item effects). Scrolls and tomes carry `spell: { key, rank }` and their text and `use` dice follow the spell's chart; ability benefits start "Ability <name>:". Spells grow by the book's spell rule (doc 02 section 4): base damage at ranks 1-4 + INT, and at rank 5 one more die of the same type plus the spell's rank 5 extra; range and duration don't change (the GM's example progression was checked against this and not used). `DCCPack` doesn't read these yet; the readable copy is built from them.
+- **Box types** follow the Atlas list (doc 11 section 5), with our own labels where the book's label is on the denylist or is a book item name: `adventurer` Adventurer, `assassin` Assassin's, `asshole` Asshole, `boss` Boss, `blast` Demolition, `looter` Looter, `longshot` Long Shot, `roughluck` Rough Luck, `mechanic` Mechanic's, `pet` Pet, `quest` Quest, `savage` Savage, `survivor` Survivor's. Tiers are the six library tiers.
+- **Dice:** the opener runs in the GM's browser with an injected rng, and gives the result through the existing GM-only `itemAdd` and `wealth` ops, which the server already checks. A GM may hand out any item anyway, so no new server op is needed.
+- **Tone:** adult and profane like the source's system voice, never hateful; no slurs, nothing sexual about real people.
+
+### X1. Data
+
+- AC1. `validateItem` and `validateMonster` accept a record without `aiText` (the value has no `aiText` key), keep one of up to 500 characters (trimmed; an all-space value is left out), and refuse 501 characters (`aiText`, `length`) and a non-string (`aiText`, `type`). Markup is kept exactly as typed.
+- AC2. `validateLootTable` accepts an entry `aiText` with the same rules (path `entries.N.aiText`).
+- AC3. Share codes (`DIT1.`, `DMN1.`) round-trip `aiText`; a record without it encodes to the same code as before this workstream.
+- AC4. `atFloor(monster, floor).aiText` is the record's `aiText` (`''` when absent). `DCCCombat.newMob` copies it onto the mob, and `DCCCombat.playerView` carries it for each mob (`aiText`, `''` when none); `playerView` still has no `description`.
+- AC5. `lootRoll`: when the picked entry has `aiText` and the item it gives has none, the given item carries the entry's `aiText`; the result's `pick` carries `aiText` when the entry has one.
+- AC6. The server's item and monster checks (worker schema, party ops) accept `aiText` wherever they accept an item or a monster record.
+
+### X2. The sample pack (`DCCPack`)
+
+- AC1. `src/library/pack.js` defines the global `DCCPack` (works under Node with `require`): `{ version, monsters, items, encounters, loot, boxes }`. `monsters`, `items`, `encounters` and `loot` are lists of `{ key, value }` where `key` is a stable slug (`m-…`, `i-…`, `e-…`, `l-…`, unique across the pack) and `value` a record that passes its `DCCLibrary` validator unchanged. Encounter entries name monsters by `monsterKey`, loot entries name items by `itemKey`; the import turns them into store ids.
+- AC2. Content: every monster and item has `aiText`; every monster also has a GM `description`. At least 16 monsters (mobs, elites and bosses across Floors 1 and 2), 8 encounters, 60 items (common gear, consumables, weapons and armour, scrolls and tomes carrying at least 8 original spells, magic items with original abilities and skills, and at least 6 items of significance marked by `significant: true` on the pack entry), and at least one loot table per Floor.
+- AC3. Every pack item entry lists `boxes` (box type ids it can come out of, at least one) and every box type has at least 6 items that can come out of it at Bronze or Silver.
+- AC4. `DCCPack.addTo(store)` adds the pack to a `stores.js`-shaped store: monsters and items first, then encounters and loot with keys mapped to the new ids. A record whose kind and name (case-insensitive) is already in the store is skipped, and references to it use the existing id. Returns a Promise of `{ added: { monsters, items, encounters, loot }, skipped: N }`. Calling it twice adds nothing the second time.
+- AC5. The whole pack passes the content check (`npm run check:content`), and a unit test checks every pack record with its validator.
+
+### X3. Loot boxes (`DCCLootBox`)
+
+- AC1. `DCCLootBox.TYPES` lists the 13 box types in the order above: `{ id, label, for }` (what earns it, in our own words). `TIERS` are the library's tier ids.
+- AC2. `DCCLootBox.open({ type, tier, floor }, rng, pack?)` (pack defaults to `DCCPack`) returns `{ type, tier, quip, gold, items }`, deterministic for a given rng. `quip` is an opening line in the system voice for that box type. `gold`: bronze 1d10, silver 1d10×100, gold 1d6×1,000, platinum 2d6×1,000, legendary 1d10×10,000, celestial 0 (doc 11 section 7). `items` is a list of valid item records, each with `aiText`.
+- AC3. Item count: bronze and silver 1 + 1d3, gold and platinum 2 + 1d2, legendary and celestial 3. Items come from pack items whose `boxes` holds the type and whose tier is at or below the box tier, without repeats; when a type has too few, the rest come from `adventurer`. From Silver up, one item is an enchanted item rolled on the benefit tables (`DCCLibrary.rollBenefit`) with as many benefits as the tier allows, named "The [base] of the [maker]" from the pack's word lists, with an `aiText` from the pack's generic lines. A Boss box draws as if one tier higher (capped at celestial). Floor 1 and 2 items of significance come only from Gold boxes up, or from Boss and Quest boxes at any tier.
+- AC4. Unknown type or tier returns `null`.
+
+### X4. Screens
+
+- AC1. Library item and monster forms gain a "System AI says" textarea (`item-aitext`, `mon-aitext`, hint "Players see this."), shown on the preview card (`item-preview-aitext`, `mon-preview-aitext`) when not empty. Loot table entry rows gain an optional AI text input (`loot-entry-aitext`, many, `data-index`).
+- AC2. Library page: a "Sample pack" button `pack-open` in the page frame opens a card `pack-card` that names what is in the pack (counts) and says it is original content added to the GM's own library; `pack-add` adds it and `pack-result` reports `Added N, skipped M`. Errors show on `save-error`.
+- AC3. Tracker item sheets (Gear and Fight) show an item's `aiText` as `item-aitext` under its effect when not empty, labelled "System AI says".
+- AC4. DM board mob card shows a mob's `aiText` as `mob-aitext` (labelled "Read aloud") when not empty; the player's Fight tab Enemies list shows it as `enemy-aitext` (many) when not empty.
+- AC5. GM loot panel (`kit-panel`) gains "Open a loot box": `box-type` and `box-tier` selects, `box-open` button, result card `box-result` with `box-quip`, `box-gold` and one `box-line` (many, `data-index`) per item (name, tier, aiText), `box-give` to give everything to the `loot-to` crawler (one `itemAdd` per item, then `wealth` gold when gold > 0; `loot-result` reads `Box: N items and G gold → <crawler>`), and `box-reroll`. Test hook: `window.__dccTracker.setBoxRng(fn)`.
+- AC6. Hostile input in any `aiText` shows as text. Style as the rest (Bungee/Barlow, black/gold/red, light and dark, 44 px, axe clean at 390 and 1200 px, zero CSP violations, markup only through `DCCDom` or escaped).
+
+### X5. Extra Hotlist slots from worn gear (GM, 13 Dec 2026)
+
+The GM asked (13 Dec 2026) that the sample pack's Expanding Cargo Pants ("Bottomless Pockets") give real Hotlist slots, and for a visual way to show those slots on the gear graphic.
+
+**Decisions (lead, under the GM's standing authority; the GM may overrule):**
+
+- (1) New benefit kind `hotlist` ("+X Hotlist slots"): `x` an integer 1 to 10, `when` `equipped`, optional `text`. It is not on any d6 benefit table (the GM picks it in the item form); the item form offers it for armour, accessories and gear. Records without it are unchanged.
+- (2) A crawler's Hotlist size is 10 plus the `x` of every `hotlist` benefit on an **equipped** item, at most 20 (`DCCKit.hotlistCap(record)`). Every op and check that used the fixed 10 uses this cap (`stow` to the Hotlist, `hotSpell`, `sanitizeKit`). Using a Hotlist item still costs exactly one action (GM ruling 12 Dec): the extra slots are ordinary Hotlist slots.
+- (3) Taking off (or dropping, giving away) the item that gave the slots when the Hotlist is over the new cap moves the newest Hotlist items, past the cap, back to the pack, with a log line naming them (`Pockets emptied: …`). Spells on the Hotlist are never moved: items go first. Undo puts everything back.
+- (4) "Pocket-sized only" is flavour, not enforced: the GM judges what fits.
+- (5) The pack's Expanding Cargo Pants: the Bottomless Pockets benefit becomes `{ kind: 'hotlist', x: 4, text: 'Ability Bottomless Pockets: four deep pockets, four more Hotlist slots for pocket-sized things.' }`; description and the abilities list follow.
+
+- AC1. `validateItem` accepts a `hotlist` benefit with integer `x` 1-10 and refuses 0, 11, a string or a percentage (`x`, `range`/`type`). `DCCLibrary` names it `+X Hotlist slots`.
+- AC2. `DCCKit.hotlistCap(r)`: 10 with nothing worn; 14 wearing one item with `hotlist` 4 (carried, not worn: 10); capped at 20. `stow` to the Hotlist and `hotSpell` on refuse `cap` only at the new cap. `sanitizeKit` trims past the new cap.
+- AC3. Unequipping (stow to pack, `itemRemove`, `itemGive`) an item whose slots are in use moves the newest Hotlist items past the new cap to the pack, logged; spells stay; undo restores it.
+- AC4. Gear tab: `kit-hot-count` reads `Hotlist N/M` with M the cap. A Hotlist slot strip `kit-hot-slots` shows M boxes `kit-hot-slot` (many, `data-index`, `data-filled`, `data-source` `base` or the giving item's id); base slots look as today; extra slots are drawn as pockets (a pocket outline in the gold line style, labelled with the giving item's name in `title`/`aria-label`), filled ones show the item name. `kit-hot-extra` reads `+4 from <item name>` (one line per giving item). On the doll, the box of a worn item that gives slots carries a small badge `kit-pos-hot` `+4 Hotlist`.
+- AC5. Fight tab: the Hotlist row shows `fight-hot-cap` `Hotlist N/M` and draws the pocket slots the same way (`fight-hot-slot`, many, `data-source`).
+- AC6. Library item form: the benefit kind select offers `+X Hotlist slots` for armour, accessory and gear, with X as a number; the preview reads `+4 Hotlist slots`.
+- AC7. Style as the rest (Bungee/Barlow, black/gold/red, light and dark, 44 px targets, axe clean at 390 and 1200 px, zero CSP violations, no sideways scroll; pockets drawn with CSS or inline SVG only through `DCCDom`).
+
 ## Workstream U: One front page, your characters and spending a level (GM, 12 Dec 2026)
 
 The GM (12 Dec 2026): one front page at `dcc.joedalton.us`; "login should happen first. Then they should have a choice of what they do, a user should be able to both play in game a and run games b and c"; the front page has the tutorial link and the choice to play a character or run a game; "Characters that show up are the ones the user made"; "Each character should exist in only one game"; "the dm grants levels and the players spend them"; on level up the player goes to the character edit page and back to the game. The demo is retired ("the demo was more of a learning tool"); an explanation page comes later, once the format is final.
