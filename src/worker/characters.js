@@ -5,10 +5,11 @@
 //
 //   GET    /api/characters                  -> 200 { unplaced, placed, open }
 //   POST   /api/characters          { code } -> 201 { id, name }; 400 `invalid`; 409 `limit` past MAX_CHARACTERS
-//   GET    /api/characters/<id>              -> 200 { id, name, code }
-//   PUT    /api/characters/<id>     { code } -> 200 { id, name, code }
+//   GET    /api/characters/<id>              -> 200 { id, name, code, placing }
+//   PUT    /api/characters/<id>     { code } -> 200 { id, name, code, placing }
 //   DELETE /api/characters/<id>              -> 204
-//   POST   /api/characters/<id>/placing { partyId } -> 200 { id, partyId }; 404 not a member; 409 `gm`, `placing`
+//   POST   /api/characters/<id>/placing { partyId } -> 200 { id, partyId }; 404 not a member; 409 `gm`, `placing`, `has_crawler`
+//   DELETE /api/characters/<id>/placing      -> 204 (clears the placing mark); 404 not the owner's
 //
 // The owner is the signed-in email; every statement is prepared, with bound parameters, and scoped by owner, so
 // another person's id answers 404 like a missing one. Bodies are JSON only (415), at most 24 KiB (413), checked by
@@ -85,7 +86,7 @@ export async function charactersApi(request, env, { pathname, email, now, readBo
   // U4-AC2: the method is checked before the id, so a wrong method is 405 even for a malformed id.
   const loose = LOOSE_PATH.exec(pathname);
   if (!loose) return notFound();
-  const allowed = loose[2] ? ['POST'] : loose[1] ? ['GET', 'PUT', 'DELETE'] : ['GET', 'POST'];
+  const allowed = loose[2] ? ['POST', 'DELETE'] : loose[1] ? ['GET', 'PUT', 'DELETE'] : ['GET', 'POST'];
   if (!allowed.includes(request.method)) return error(405, 'method', { Allow: allowed.join(', ') });
   const m = PATH.exec(pathname);
   if (!m) return notFound();
@@ -102,7 +103,7 @@ export async function charactersApi(request, env, { pathname, email, now, readBo
   await touchUser(env.DB, email, now);
   const db = env.DB;
 
-  if (placing) return place(db, email, id, body, now);
+  if (placing) return request.method === 'DELETE' ? unplace(db, email, id) : place(db, email, id, body, now);
   if (!id) return request.method === 'GET' ? list(db, email) : create(db, email, body, now);
   if (request.method === 'GET') return getOne(db, email, id);
   if (request.method === 'DELETE') {
@@ -129,12 +130,12 @@ async function list(db, email) {
     .prepare(
       'SELECT p.id AS party_id, p.name AS party, ' +
         "json_extract(c.value, '$.rec.id') AS crawler_id, " +
-        "json_extract(c.value, '$.rec.identity.name') AS name, " +
+        "COALESCE(json_extract(c.value, '$.rec.identity.name'), 'Crawler') AS name, " +
         "json_extract(c.value, '$.rec.state.level') AS level, " +
         "json_extract(c.value, '$.rec.state.unspent') AS unspent " +
         'FROM party_members m JOIN parties p ON p.id = m.party_id ' +
         'LEFT JOIN party_state s ON s.party_id = p.id ' +
-        "LEFT JOIN json_each(s.state, '$.crawlers') c ON json_extract(c.value, '$.player') = m.email " +
+        "LEFT JOIN json_each(CASE WHEN json_valid(s.state) THEN s.state ELSE '{}' END, '$.crawlers') c ON json_extract(c.value, '$.player') = m.email " +
         "WHERE m.email = ? AND m.role = 'player' " +
         'ORDER BY COALESCE(p.updated_at, p.created_at) DESC, p.id, c.key',
     )
@@ -151,7 +152,7 @@ async function list(db, email) {
         partyId: r.party_id,
         party: r.party,
         crawlerId: String(r.crawler_id),
-        name: String(r.name),
+        name: r.name ? String(r.name) : 'Crawler',
         level: Number(r.level) || 0,
         unspent: Number(r.unspent) || 0,
       });
@@ -179,10 +180,10 @@ async function create(db, email, body, now) {
 
 async function getOne(db, email, id) {
   const row = await db
-    .prepare('SELECT id, name, code FROM characters WHERE id = ? AND owner_email = ?')
+    .prepare('SELECT id, name, code, placing FROM characters WHERE id = ? AND owner_email = ?')
     .bind(id, email)
     .first();
-  return row ? json(200, { id: row.id, name: row.name, code: row.code }) : notFound();
+  return row ? json(200, { id: row.id, name: row.name, code: row.code, placing: row.placing || null }) : notFound();
 }
 
 // PUT /api/characters/<id> { code }: replaces the code (the same checks as a new one).
@@ -193,7 +194,7 @@ async function replace(db, email, id, body, now) {
     .prepare('UPDATE characters SET name = ?, code = ?, updated_at = ? WHERE id = ? AND owner_email = ?')
     .bind(read.name, read.code, sqlTime(now), id, email)
     .run();
-  return out.meta.changes > 0 ? json(200, { id, name: read.name, code: read.code }) : notFound();
+  return out.meta.changes > 0 ? getOne(db, email, id) : notFound();
 }
 
 // POST /api/characters/<id>/placing { partyId } (U4-AC2, AC3): the caller must be a player of that party. The row is
@@ -211,6 +212,23 @@ async function place(db, email, id, body, now) {
   const role = await roleIn(db, partyId, email);
   if (!role) return notFound();
   if (role === 'gm') return error(409, 'gm');
+  // A placing for a party that is gone, or that no longer has the caller as a member, is stale: clear it.
+  if (row.placing && row.placing !== partyId) {
+    const old = await roleIn(db, row.placing, email);
+    if (!old)
+      await db.prepare('UPDATE characters SET placing = NULL WHERE id = ? AND owner_email = ?').bind(id, email).run();
+  }
+  // One character per player per game: refuse when the caller already owns a crawler there (the D1 mirror).
+  if (row.placing !== partyId) {
+    const has = await db
+      .prepare(
+        "SELECT 1 AS x FROM party_state s, json_each(CASE WHEN json_valid(s.state) THEN s.state ELSE '{}' END, '$.crawlers') c " +
+          "WHERE s.party_id = ? AND json_extract(c.value, '$.player') = ? LIMIT 1",
+      )
+      .bind(partyId, email)
+      .first();
+    if (has) return error(409, 'has_crawler');
+  }
   const out = await db
     .prepare('UPDATE characters SET placing = ? WHERE id = ? AND owner_email = ? AND (placing IS NULL OR placing = ?)')
     .bind(partyId, id, email, partyId)
@@ -218,4 +236,13 @@ async function place(db, email, id, body, now) {
   if (out.meta.changes === 0) return error(409, 'placing');
   if (row.placing !== partyId) await audit(db, email, 'character_use', partyId, undefined, now);
   return json(200, { id, partyId });
+}
+
+// DELETE /api/characters/<id>/placing: the owner gives up joining; the row stays, with no party marked.
+async function unplace(db, email, id) {
+  const out = await db
+    .prepare('UPDATE characters SET placing = NULL WHERE id = ? AND owner_email = ?')
+    .bind(id, email)
+    .run();
+  return out.meta.changes > 0 ? new Response(null, { status: 204 }) : notFound();
 }

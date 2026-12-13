@@ -81,7 +81,11 @@
     }
   };
   let stored = true;
+  // Editing a saved character (?character=<id> on the table): its changes stay in memory and never touch the device
+  // draft, so a later plain /builder/ does not start from (and duplicate) that character.
+  let editingChar = false;
   const save = (k, v) => {
+    if (editingChar && k === 'dccgen-draft5') return true;
     try {
       localStorage.setItem(k, JSON.stringify(v));
       stored = JSON.parse(localStorage.getItem(k)) !== null;
@@ -437,6 +441,10 @@
     const id = new URLSearchParams(location.search).get('character');
     return tableMode && id && /^[A-Za-z0-9_-]{1,64}$/.test(id) ? id : '';
   })();
+  if (charId) {
+    editingChar = true;
+    dr = blank();
+  }
   function addSaveControl() {
     const tpl = $('save-tpl'),
       at = $('imsg');

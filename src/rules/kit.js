@@ -982,6 +982,11 @@ var DCCKit = (function () {
         return typeof c === 'string' && cids.indexOf(c) === i;
       }),
     );
+    check(
+      x.s.crawlers.some(function (c) {
+        return cids.indexOf(c.rec.id) >= 0 && c.rec.state.level < 99;
+      }),
+    );
     var lowest = Math.min.apply(
       null,
       x.s.crawlers.map(function (c) {
@@ -1004,7 +1009,6 @@ var DCCKit = (function () {
         dice.push(P.rollDie(2, x.rng));
         gain = dice[0];
       }
-      check(from < 99);
       st.level = Math.min(99, from + gain);
       if (st.level > from) st.unspent = Math.min(98, (st.unspent || 0) + st.level - from);
       put(levels, cid, st.level - from);

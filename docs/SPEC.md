@@ -1891,3 +1891,10 @@ The GM (12 Dec 2026): one front page at `dcc.joedalton.us`; "login should happen
 - AC4. A claimed player whose crawler has `unspent` > 0 sees `level-banner` at the top of the Fight tab ("Level up! N to spend") with `level-go`, which opens the Sheet tab. It appears within 1 s of the GM's `levelUp`, with no reload.
 - AC5. The Sheet tab then starts with `level-card`: the new level, N, and `level-done` ("Done, back to the fight"), which sends `levelSpend` and, on its ack, shows the Fight tab (`tab-status` selected) on the same page. The GM's edit view and `/tracker/` show the count and `level-done` in the Advance section, with no banner.
 - AC6. Style and checks as W1-AC7.
+
+### U review fixes (lead, 13 Dec 2026, from review-U)
+
+- `levelUp` is refused `invalid` only when every named crawler is already at level 99; one crawler at 99 no longer blocks the rest (U6-AC2's "result unchanged").
+- `POST /api/characters/<id>/placing` answers 409 `has_crawler` when the caller already has a crawler in that party, and clears a stale `placing` (party gone, or the caller no longer a member) first. New `DELETE /api/characters/<id>/placing` (owner, Origin-checked, 204) cancels joining; `/play/` shows it as `char-cancel` beside `char-finish`.
+- `GET` and `PUT /api/characters/<id>` return `{ id, name, code, placing }` (`placing` null when unset). The tracker imports with `character=<id>` only when `placing` is the party being opened; a failed delete after the import is retried once, then the page says the character is still listed.
+- `/play/` lists as plain game rows only the games that hold no character of the caller's (U5-AC4). Opening `/builder/?character=<id>` never overwrites the device's own builder draft.

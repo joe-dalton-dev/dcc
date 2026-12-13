@@ -20,6 +20,7 @@ import {
   call,
   connect,
   counted,
+  deleteParty,
   direct,
   env,
   eventually,
@@ -27,6 +28,7 @@ import {
   fresh,
   newParty,
   q,
+  removeMember,
   useAccess,
 } from './h2.mjs';
 import { captureConsole, restoreConsole } from '../j1-shared.mjs';
@@ -188,7 +190,9 @@ describe('U4-AC2 POST, GET, PUT, DELETE', () => {
     expect(r.json.name.length).toBeGreaterThan(0);
     const g = await one(who, r.json.id);
     expect(g.status).toBe(200);
-    expect(g.json).toEqual({ id: r.json.id, name: r.json.name, code: CODES[0] });
+    expect(g.json).toEqual(
+      { id: r.json.id, name: r.json.name, code: CODES[0], placing: null } /* S2: placing always present */,
+    );
     expect(g.res.headers.get('Cache-Control')).toBe('no-store, no-transform');
   });
 
@@ -225,7 +229,7 @@ describe('U4-AC2 POST, GET, PUT, DELETE', () => {
       expect(r.text).not.toContain(CODES[0]);
     }
     const g = await one(owner, c.id);
-    expect(g.json).toEqual({ id: c.id, name: c.name, code: CODES[0] });
+    expect(g.json).toEqual({ id: c.id, name: c.name, code: CODES[0], placing: null });
     expect((await list(owner)).json.unplaced[0].placing ?? null).toBeNull();
   });
 
@@ -463,6 +467,77 @@ describe('U4-AC2 / AC3 placing: exactly one game', () => {
     expect(await q('SELECT placing FROM characters WHERE id = ?', c.id)).toEqual([{ placing: null }]);
   });
 
+  test('U4-AC3 S1 placing in a party where I already have a crawler is 409 has_crawler, and the row is unchanged', async () => {
+    const me = fresh('uhc');
+    const party = await seeded({
+      name: 'Already in',
+      players: { [me]: 1 },
+      crawlers: [{ id: 'k1', name: 'Mine', level: 2, player: me }],
+    });
+    const c = await made(me);
+    const r = await placing(me, c.id, party);
+    expect([r.status, r.json]).toEqual([409, { error: 'has_crawler' }]);
+    expect(await q('SELECT placing FROM characters WHERE id = ?', c.id)).toEqual([{ placing: null }]);
+  });
+
+  test('U4-AC3 S1 a row placed in a deleted party, or one I was removed from, can be placed elsewhere (200)', async () => {
+    const who = fresh('ustuck');
+    const p1 = await partyWithPlayer(GM, who);
+    const p2 = await partyWithPlayer(GM, who);
+    const p3 = await partyWithPlayer(GM, who);
+    const a = await made(who, CODES[0]);
+    const b = await made(who, CODES[1]);
+    expect((await placing(who, a.id, p1.partyId)).status).toBe(200);
+    expect((await placing(who, b.id, p2.partyId)).status).toBe(200);
+    expect(String((await deleteParty(p1.partyId, GM)).status)).toMatch(/^20[04]$/); // lead: DELETE party answers 204
+    expect(String((await removeMember(p2.partyId, GM, who)).status)).toMatch(/^20[04]$/);
+    const ra = await placing(who, a.id, p3.partyId);
+    expect(ra.status, ra.text).toBe(200);
+    const p4 = await partyWithPlayer(GM, who);
+    const rb = await placing(who, b.id, p4.partyId);
+    expect(rb.status, rb.text).toBe(200);
+    expect((await q('SELECT placing FROM characters WHERE id = ?', a.id))[0].placing).toBe(p3.partyId);
+  });
+
+  test('U4-AC3 S1 DELETE /api/characters/<id>/placing clears placing: 204, owner only, Origin required', async () => {
+    const who = fresh('uclr');
+    const p = await partyWithPlayer(GM, who);
+    const c = await made(who);
+    expect((await placing(who, c.id, p.partyId)).status).toBe(200);
+    const path = `/api/characters/${c.id}/placing`;
+    const noOrigin = await call('DELETE', path, { email: who, origin: 'https://evil.example' });
+    expect(noOrigin.status).toBe(403);
+    expect((await q('SELECT placing FROM characters WHERE id = ?', c.id))[0].placing).toBe(p.partyId);
+    const other = await call('DELETE', path, { email: fresh('unot') });
+    expect(other.status).toBe(404);
+    expect((await q('SELECT placing FROM characters WHERE id = ?', c.id))[0].placing).toBe(p.partyId);
+    const ok = await call('DELETE', path, { email: who });
+    expect(ok.status, ok.text).toBe(204);
+    expect(await q('SELECT placing FROM characters WHERE id = ?', c.id)).toEqual([{ placing: null }]);
+    const row = (await list(who)).json.unplaced.find((x) => x.id === c.id);
+    expect(row.placing ?? null).toBeNull();
+    expect((await placing(who, c.id, (await partyWithPlayer(GM, who)).partyId)).status, 'free to place again').toBe(
+      200,
+    );
+  });
+
+  test('U4-AC3 S1 DELETE placing on a missing id is 404', async () => {
+    expect((await call('DELETE', '/api/characters/nope/placing', { email: fresh('umiss') })).status).toBe(404);
+  });
+
+  test('U4-AC3 S2 GET /api/characters/<id> includes `placing`: null, then the party id', async () => {
+    const who = fresh('ugetp');
+    const p = await partyWithPlayer(GM, who);
+    const c = await made(who);
+    const before = (await one(who, c.id)).json;
+    expect(before).toHaveProperty('placing');
+    expect(before.placing).toBeNull();
+    expect((await placing(who, c.id, p.partyId)).status).toBe(200);
+    const after = (await one(who, c.id)).json;
+    expect(after.placing).toBe(p.partyId);
+    expect(after.code).toBe(CODES[0]);
+  });
+
   test('U4-AC5 placing writes an audit row `character_use` for the party; no code and no email in detail; nothing logged holds either (UR5)', async () => {
     const who = fresh('uaud');
     const p = await partyWithPlayer(GM, who);
@@ -532,6 +607,19 @@ describe('U4-AC2 / AC4 placed and open come from the D1 mirror', () => {
     expect(r.json.unplaced).toEqual([]);
     expect(r.text, "no other player's crawler or email").not.toContain('Theirs');
     expect(r.text).not.toContain(other);
+  });
+
+  test('U4-AC4 N3 a placed crawler with no name never reads as the text "null"', async () => {
+    const me = fresh('upn');
+    const party = await seeded({
+      name: 'Nameless',
+      players: { [me]: 1 },
+      crawlers: [{ id: 'k1', level: 2, player: me }],
+    });
+    const row = (await list(me)).json.placed.find((x) => x.partyId === party);
+    expect(row, 'listed').toBeTruthy();
+    expect(row.name).not.toBe('null');
+    expect(['', 'Crawler']).toContain(row.name);
   });
 
   test('U4-AC4 an absent `unspent` reads as 0; a GM seat is neither placed nor open; a party with no mirror row is skipped', async () => {

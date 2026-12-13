@@ -119,8 +119,20 @@ test('U6-AC2 the gain is the real gain: a level capped at 99 adds only what was 
   assert.equal(
     code(() => lvlUp(at99, [DANA])),
     'invalid',
-    'no level to add is refused as before',
+    'naming only crawlers at 99 is refused',
   );
+});
+
+test('U6-AC2 M1 naming a crawler at 99 with another succeeds; the 99 one is unchanged', () => {
+  const st = party([mk('dana', DANA, (r) => (r.state.level = 99)), mk('marcus', MARCUS)]);
+  const before = rec(st, MARCUS).state.level;
+  const out = lvlUp(st, [DANA, MARCUS], { reason: 'quest', n: 2 });
+  assert.equal(out.result.levels[DANA], 0);
+  assert.equal(out.result.levels[MARCUS], 2);
+  assert.equal(rec(out.state, DANA).state.level, 99);
+  assert.equal(rec(out.state, DANA).state.unspent, 0);
+  assert.equal(rec(out.state, MARCUS).state.level, before + 2);
+  assert.equal(rec(out.state, MARCUS).state.unspent, 2);
 });
 
 test('U6-AC2 unspent stays within 0..98 when many levels are granted', () => {

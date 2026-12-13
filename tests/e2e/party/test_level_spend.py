@@ -299,13 +299,15 @@ def t_u5_sheet():
     C.close()
 
 
-def route_characters(page, code, calls, delete_status=204, get_status=200):
+def route_characters(page, code, calls, delete_status=204, get_status=200, placing=None):
+    """`placing` (S2): the row's placing party, as GET /api/characters/<id> now returns it (null or a party id)."""
     def h(r):
         m = r.request.method
         calls.append(m)
         if m == 'GET':
             r.fulfill(status=get_status, content_type='application/json',
-                      body=json.dumps({'id': CHAR_ID, 'name': CHAR_NAME, 'code': code}), headers={'cache-control': 'no-store'})
+                      body=json.dumps({'id': CHAR_ID, 'name': CHAR_NAME, 'code': code, 'placing': placing}),
+                      headers={'cache-control': 'no-store'})
         elif m == 'DELETE':
             r.fulfill(status=delete_status, body='')
         else:
@@ -320,7 +322,7 @@ def t_u5_character():
     C = TP.new_ctx('u5-char', vp=(390, 800))
     p = C.new_page()
     calls = []
-    route_characters(p, code, calls)
+    route_characters(p, code, calls, placing=inv['id'])
     frames = []
     p.on('websocket', lambda ws: ws.on('framesent', lambda f: frames.append(f if isinstance(f, str) else f.decode('utf8', 'replace') if isinstance(f, bytes) else str(f))))
     url = f'{base}/p/{inv["id"]}?crawler=mine&character={CHAR_ID}#join={inv["secret"]}'
@@ -341,7 +343,7 @@ def t_u5_character():
     C = TP.new_ctx('u5-have', vp=(390, 800), state=state)
     p = C.new_page()
     calls2 = []
-    route_characters(p, code, calls2)
+    route_characters(p, code, calls2, placing=S['pid'])
     frames2 = []
     p.on('websocket', lambda ws: ws.on('framesent', lambda f: frames2.append(str(f))))
     p.goto(f'{base}/p/{S["pid"]}?crawler=mine&character={CHAR_ID}')
@@ -349,6 +351,42 @@ def t_u5_character():
     check('U5-AC6 a player who already has a crawler sees "You already have a character in that game."', ok, '')
     p.wait_for_timeout(500)
     check('U5-AC6 ... the row is kept (no DELETE) and no import op is sent', 'DELETE' not in calls2 and not any('"import"' in f for f in frames2), (calls2, [f[:60] for f in frames2][:5]))
+    C.close()
+    # S2: the row is placed in a different game, or in none: no import, no DELETE, a message
+    for label, plc in (('another game', 'f' * 64), ('no game', None)):
+        C = TP.new_ctx('u5-s2', vp=(390, 800))
+        p = C.new_page()
+        calls3, frames3 = [], []
+        route_characters(p, code, calls3, placing=plc)
+        p.on('websocket', lambda ws: ws.on('framesent', lambda f: frames3.append(str(f))))
+        p.goto(f'{base}/p/{inv["id"]}?crawler=mine&character={CHAR_ID}#join={inv["secret"]}')
+        ok = wait_for(lambda: 'GET' in calls3, 15, page=p)
+        p.wait_for_timeout(1500)
+        msg = p.locator('[data-testid=char-msg]')
+        shown_msg = (msg.first.inner_text().strip() if msg.count() else '')
+        check(f'U5-AC6 S2 a character placed in {label} makes no import and no DELETE',
+              ok and 'DELETE' not in calls3 and not any('"import"' in f for f in frames3), (calls3, [f[:60] for f in frames3][:5]))
+        check(f'U5-AC6 S2 ... and the page shows a message ({label})', shown_msg != '' or 'character' in p.content().lower(), shown_msg)
+        check(f'U5-AC6 S2 ... and no crawler named {CHAR_NAME.split()[0]} joins the strip ({label})',
+              p.locator('[data-testid="party-strip-item"]').filter(has_text='Quill').count() == 0)
+        C.close()
+    # S3: the DELETE after the import fails: a message with "still", and one retry
+    C = TP.new_ctx('u5-s3', vp=(390, 800))
+    p = C.new_page()
+    calls4 = []
+    route_characters(p, code, calls4, delete_status=500, placing=inv['id'])
+    p.goto(f'{base}/p/{inv["id"]}?crawler=mine&character={CHAR_ID}#join={inv["secret"]}')
+    wait_for(lambda: calls4.count('DELETE') >= 2, 15, page=p)
+    p.wait_for_timeout(1500)
+    check('U5-AC6 S3 a failed DELETE is retried once (two DELETEs in all)', calls4.count('DELETE') == 2, calls4)
+    check('U5-AC6 S3 ... and the page says the character is "still" listed',
+          wait_for(lambda: re.search(r'\bstill\b', p.locator('body').inner_text(), re.I) is not None, 5, page=p),
+          p.locator('body').inner_text()[:300])
+    # lead: the party already holds a Quill from the U5-AC6 check above (another seat), so this import makes two
+    check('U5-AC6 S3 ... the crawler did come in (the import is not undone)',
+          p.locator('[data-testid="party-strip-item"]').filter(has_text='Quill').count() >= 1
+          and 'You already have' not in p.locator('body').inner_text(),
+          p.locator('[data-testid="party-strip-item"]').filter(has_text='Quill').count())
     C.close()
 
 

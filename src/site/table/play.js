@@ -10,6 +10,7 @@
   var SAFE = /^[A-Za-z0-9_-]{1,64}$/;
 
   var games = {}; // partyId -> name, from /api/me and `open`
+  var myParties = null; // /api/me parties, drawn once the characters are in
   var chars = null; // the last /api/characters answer
 
   // ---- the games you play in (S1, T1)
@@ -26,9 +27,11 @@
     );
   }
 
-  function renderParties(parties) {
+  // U5-AC4: only the games joined with no character of yours: a game that holds one of your characters (`placed`)
+  // is left out; when the characters could not be loaded, every game.
+  function renderParties(parties, heldIds) {
     var plays = (parties || []).filter(function (p) {
-      return p && T.ID.test(p.id) && p.role !== 'gm';
+      return p && T.ID.test(p.id) && p.role !== 'gm' && !(heldIds && heldIds[p.id]);
     });
     T.html(
       $('play-parties'),
@@ -82,6 +85,7 @@
         id +
         '">Finish joining</a>' +
         edit +
+        '<button type="button" class="go alt" data-testid="char-cancel">Cancel joining</button>' +
         del +
         '</p>';
     } else {
@@ -172,7 +176,12 @@
       return T.call('/api/characters/' + encodeURIComponent(id) + '/placing', 'POST', { partyId: partyId }).then(
         function (out) {
           if (out.status !== 200) {
-            say("The character couldn't be placed. Try again.", true);
+            say(
+              out.status === 409 && out.body && out.body.error === 'has_crawler'
+                ? 'You already have a character in that game.'
+                : "The character couldn't be placed. Try again.",
+              true,
+            );
             go.disabled = false;
             return;
           }
@@ -238,6 +247,27 @@
       });
   }
 
+  function cancelJoin(li) {
+    var id = li.getAttribute('data-id');
+    T.call('/api/characters/' + encodeURIComponent(id) + '/placing', 'DELETE')
+      .then(function (out) {
+        if (out.status !== 204 && out.status !== 200) throw new Error('status');
+        var c = findChar(id);
+        if (c) delete c.placing;
+        renderChars();
+      })
+      .catch(function () {
+        var m = li.querySelector('.del-msg');
+        if (!m) {
+          m = document.createElement('p');
+          m.className = 'err del-msg';
+          m.setAttribute('role', 'status');
+          li.appendChild(m);
+        }
+        m.textContent = "Joining couldn't be cancelled. Try again.";
+      });
+  }
+
   $('chars').addEventListener('click', function (e) {
     var el = e.target && e.target.closest ? e.target.closest('button[data-testid]') : null;
     if (!el) return;
@@ -245,6 +275,7 @@
     if (!li) return;
     if (el.getAttribute('data-testid') === 'char-use') openUse(li);
     else if (el.getAttribute('data-testid') === 'char-delete') deleteChar(li);
+    else if (el.getAttribute('data-testid') === 'char-cancel') cancelJoin(li);
   });
 
   // ---- the join form (T1-AC5)
@@ -299,7 +330,7 @@
       (me.parties || []).forEach(function (p) {
         if (p && T.ID.test(p.id)) games[p.id] = p.name;
       });
-      renderParties(me.parties);
+      myParties = me.parties || [];
     })
     .catch(function () {
       $('who').hidden = true;
@@ -322,6 +353,16 @@
 
   // the names of games being joined come from /api/me or `open`, so draw the characters once both are in
   Promise.all([meDone, charsDone]).then(function (r) {
+    if (myParties) {
+      var heldIds = null;
+      if (r[1]) {
+        heldIds = {};
+        (r[1].placed || []).forEach(function (c) {
+          if (c && c.partyId) heldIds[c.partyId] = true;
+        });
+      }
+      renderParties(myParties, heldIds);
+    }
     if (!r[1]) return;
     r[1].open.forEach(function (o) {
       if (o && T.ID.test(String(o.partyId)) && !games[o.partyId]) games[o.partyId] = o.party;

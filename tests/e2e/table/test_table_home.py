@@ -1085,6 +1085,77 @@ def t_char_use(browser, base):
     ERRORS[n0:] = [e for e in ERRORS[n0:] if '404' not in e]
 
 
+def t_char_placing(browser, base):
+    """S1 (cancel a join, has_crawler), S5 (no double listing), N3 (nameless crawler)."""
+    n0 = len(ERRORS)
+    # S1: a placing row has char-finish (a link) and char-cancel; cancel sends DELETE .../placing and the row is unplaced
+    ctx, p, resp, outside, api = chars_open(browser, base, tag='s1-cancel',
+                                            answers={f'DELETE /api/characters/{U2}/placing': (204, '')})
+    b = row(p, U2)
+    fin, can = b.locator('[data-testid=char-finish]'), b.locator('[data-testid=char-cancel]')
+    check('S1 U4-AC3 a placing row has char-finish (link to the same place) and char-cancel',
+          fin.count() == 1 and can.count() == 1 and fin.get_attribute('href') == f'/p/{ID3}?crawler=mine&character={U2}',
+          [fin.count(), can.count()])
+    check('S1 an unplaced row has neither char-finish nor char-cancel',
+          row(p, U1).locator('[data-testid=char-finish]').count() == 0 and row(p, U1).locator('[data-testid=char-cancel]').count() == 0)
+    hs = [x.first.bounding_box()['height'] for x in (fin, can) if x.count() and x.first.is_visible()]
+    check('S1 char-finish and char-cancel are at least 44 px tall', len(hs) == 2 and min(hs) >= 44, hs)
+    after = json.loads(json.dumps(CHARS))
+    after['unplaced'][1].pop('placing')
+    p.route(base + '/api/characters', lambda r: r.fulfill(status=200, content_type='application/json', body=json.dumps(after)))
+    can.click()
+    for _ in range(30):
+        if row(p, U2).locator('[data-testid=char-cancel]').count() == 0:
+            break
+        p.wait_for_timeout(100)
+    sent = [r for r in REQS if r['key'] == f'DELETE /api/characters/{U2}/placing']
+    check('S1 cancel joining sends DELETE /api/characters/<id>/placing once', len(sent) == 1, [r['key'] for r in REQS])
+    b = row(p, U2)
+    t = b.inner_text() if b.count() else ''
+    check('S1 ... and the row becomes unplaced: "Not in a game yet", char-use, no char-finish',
+          b.count() == 1 and b.get_attribute('data-kind') == 'unplaced' and 'Not in a game yet' in t
+          and b.locator('[data-testid=char-use]').count() == 1 and b.locator('[data-testid=char-finish]').count() == 0, t)
+    errs = errs_of(n0, drop404=True)
+    check('S1 cancel: no page error', not errs, errs)
+    ctx.close()
+
+
+def t_char_has_crawler(browser, base):
+    n0 = len(ERRORS)
+    # S1: placing answers 409 has_crawler
+    ctx, p, resp, outside, api = chars_open(browser, base, tag='s1-has',
+                                            answers={f'POST /api/characters/{U1}/placing': (409, '{"error":"has_crawler"}')})
+    form, code, party, go, msg = use_form(p)
+    if party.count() and party.first.evaluate('e => e.tagName.toLowerCase()') == 'select':
+        party.first.select_option(value=ID3)
+    go.click()
+    try:
+        p.get_by_text('You already have a character in that game.', exact=False).first.wait_for(timeout=5000)
+    except Exception:  # noqa: BLE001
+        pass
+    check('S1 a 409 has_crawler shows "You already have a character in that game." and stays on /play/',
+          'You already have a character in that game.' in msg.inner_text() and '/play/' in p.url, [msg.inner_text(), p.url])
+    ctx.close()
+    ERRORS[n0:] = [e for e in ERRORS[n0:] if '409' not in e and '404' not in e]
+
+
+def t_char_listing(browser, base):
+    # S5: a game holding my placed character is not also a table-play row; one with no character stays
+    ctx, p, resp, outside, api = chars_open(browser, base, tag='s5')
+    p.wait_for_timeout(300)
+    ids = p.evaluate("() => [...document.querySelectorAll('[data-testid=table-play-parties] li[data-testid=table-party]')].map(r => r.getAttribute('data-party'))")
+    check('S5 games holding my placed characters are not also listed as table-play rows', ID1 not in ids and ID2 not in ids, ids)
+    check('S5 a joined game with no character stays a table-play row', ID3 in ids, ids)
+    ctx.close()
+    # N3: a placed crawler with no name lists as "Crawler"
+    nameless = json.loads(json.dumps(CHARS))
+    nameless['placed'][0]['name'] = ''
+    ctx, p, resp, outside, api = chars_open(browser, base, tag='n3', chars=nameless)
+    t = p.locator(f'{CHAR_ROW}[data-kind=placed]').first.inner_text()
+    check('N3 a placed crawler with no name lists as "Crawler"', 'Crawler' in t and 'null' not in t, t)
+    ctx.close()
+
+
 def main():
     print(f'# test_table_home.py site {SITE}', flush=True)
     v8cov.reset()
@@ -1120,6 +1191,9 @@ def main():
                 section('U5 hostile', t_chars_hostile, browser, base)
                 section('U5 delete', t_char_delete, browser, base)
                 section('U5 use', t_char_use, browser, base)
+                section('S1 cancel', t_char_placing, browser, base)
+                section('S1 has_crawler', t_char_has_crawler, browser, base)
+                section('S5 N3 listing', t_char_listing, browser, base)
                 section('T1 play empty and join form', t_play_empty_join, browser, base)
                 section('T1 play click', t_play_click, browser, base)
                 section('T1 play join', t_play_join, browser, base)

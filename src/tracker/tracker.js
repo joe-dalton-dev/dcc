@@ -996,8 +996,17 @@ function next() {
           ui.tab = 'status';
           toast(`You are ${sname(recs.find((r) => r.id === id) || q.rec)}`);
           if (q.charId) {
-            PartyApi.call('DELETE', '/api/characters/' + q.charId);
             dropCharParam();
+            const gone = (r) => r && (r.status === 204 || r.status === 200 || r.status === 404);
+            const del = () => PartyApi.call('DELETE', '/api/characters/' + q.charId).catch(() => null);
+            del()
+              .then((r) => (gone(r) ? r : del()))
+              .then((r) => {
+                if (gone(r)) return;
+                pm.charMsg =
+                  'The character is in the game, but it is still listed in your characters. Delete it there so it exists in one game only.';
+                render();
+              });
           }
         }
         go();
@@ -4969,6 +4978,12 @@ async function bringCharacter() {
     return;
   }
   const r = await PartyApi.call('GET', '/api/characters/' + id);
+  if (r.status === 200 && r.json && r.json.placing !== pm.id) {
+    pm.charMsg = 'That character is not set to join this game. Go back to your characters and choose it again.';
+    dropCharParam();
+    render();
+    return;
+  }
   const code = r.status === 200 && r.json && typeof r.json.code === 'string' ? r.json.code : '';
   const q = code && code.length <= maxFor(code) ? readCode(code, 0) : { why: 'is not readable' };
   if (q.why) {
