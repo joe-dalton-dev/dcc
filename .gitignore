@@ -1,11 +1,11 @@
-vendor/node_modules/
+vendor/node_modules
 dist/
 reports/*
 !reports/verify-*.md
 !reports/review-*.md
 __pycache__/
 *.pyc
-node_modules/
+node_modules
 /coverage/
 .wrangler/
 # sub-agent worktrees (docs/PROCESS.md, "Running in parallel")
