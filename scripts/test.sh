@@ -150,6 +150,9 @@ if [ ! -f "$BOARD_TABLE" ]; then
   echo "missing $BOARD_TABLE"
   record "$BOARD_TABLE" FAIL
 elif python3 "$BOARD_TABLE"; then record "$BOARD_TABLE" PASS; else record "$BOARD_TABLE" FAIL; fi
+# Spec Z: the delete pop-up on the Sheet tab, the board and the GM's party card, against wrangler dev (table)
+t=tests/e2e/board-table/test_z_delete_live.py; echo "-- $t"
+if python3 "$t"; then record "$t" PASS; else record "$t" FAIL; fi
 
 echo "== page-script coverage (review-F4 decision 7, SPEC H coverage: 80% of lines per gated page file)"
 if python3 tests/support/page_coverage.py; then record "page-script coverage" PASS; else record "page-script coverage" FAIL; fi

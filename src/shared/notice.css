@@ -205,3 +205,92 @@ a.dcc-logout:focus-visible {
   outline: 3px solid #ffc929;
   outline-offset: 2px;
 }
+
+/* Workstream Z (Z1-AC4): the approve pop-up for every delete (/js/confirm.js, DCCConfirm). A modal <dialog>: gold
+   frame, Bungee title, Barlow text, a red Approve and a plain Cancel, both 44 px; light and dark; fits 390 px. */
+dialog.dcc-confirm {
+  --dcc-bg: light-dark(#fff, #150b0f);
+  --dcc-ink: light-dark(#1a1214, #f7eef0);
+  --dcc-pan: light-dark(#f7f1f2, #21141a);
+  --dcc-line: light-dark(#e4d6d9, #3c2731);
+  --dcc-red: #d4163c;
+  --dcc-gold: #ffc929;
+  box-sizing: border-box;
+  width: min(480px, calc(100vw - 24px));
+  max-height: calc(100dvh - 24px);
+  margin: auto;
+  padding: 0;
+  overflow: auto;
+  border: 4px solid var(--dcc-gold);
+  border-radius: 14px;
+  background: var(--dcc-bg);
+  color: var(--dcc-ink);
+  box-shadow: 0 12px 40px rgb(0 0 0 / 0.45);
+  font:
+    16px/1.5 Barlow,
+    system-ui,
+    sans-serif;
+}
+dialog.dcc-confirm::backdrop {
+  background: rgb(10 4 6 / 0.72);
+}
+.dcc-confirm-box {
+  display: grid;
+  gap: 12px;
+  padding: 18px 18px 16px;
+  border-top: 8px solid var(--dcc-red);
+}
+.dcc-confirm-title {
+  margin: 0;
+  font:
+    400 22px/1.2 Bungee,
+    Impact,
+    sans-serif;
+  color: var(--dcc-ink);
+  overflow-wrap: anywhere;
+}
+.dcc-confirm-body {
+  display: grid;
+  gap: 8px;
+}
+.dcc-confirm-body p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.dcc-confirm-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 4px;
+}
+.dcc-confirm-btn {
+  box-sizing: border-box;
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0 18px;
+  border-radius: 10px;
+  font:
+    700 16px/1 Barlow,
+    system-ui,
+    sans-serif;
+  cursor: pointer;
+  flex: 1 1 140px;
+}
+.dcc-confirm-cancel {
+  border: 2px solid var(--dcc-line);
+  background: var(--dcc-pan);
+  color: var(--dcc-ink);
+}
+.dcc-confirm-approve {
+  border: 2px solid #9c0d2b;
+  background: var(--dcc-red);
+  color: #fff;
+}
+.dcc-confirm-approve:hover {
+  background: #b0102f;
+}
+.dcc-confirm-btn:focus-visible {
+  outline: 3px solid var(--dcc-gold);
+  outline-offset: 2px;
+}

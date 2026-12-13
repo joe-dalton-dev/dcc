@@ -2,7 +2,8 @@
 // the Worker-checked session, never from the op) and the party state (DCCActions' shape: crawlers [{ rec, ver,
 // owner }], owner = the claiming seat or ''), and changes nothing.
 //   Crawler ops: the GM on any crawler; a player only on the crawler its seat owns.
-//   remove, release, rename, lootRoll, levelUp, floorSet (spec H8) and the fight ops (spec M2-AC2, M4): the GM. claim: a player who owns no crawler, only an unclaimed crawler.
+//   remove (spec Z2-AC6): the GM, or a player or GM whose seat owns the named crawler.
+//   release, rename, lootRoll, levelUp, floorSet (spec H8) and the fight ops (spec M2-AC2, M4): the GM. claim: a player who owns no crawler, only an unclaimed crawler.
 //   popAward, popLoss (spec P5): crawler ops, but the GM's alone. levelSpend (spec U6-AC3): a crawler op, owner and GM.
 //   import: the GM; or a player who owns no crawler, with exactly one code and no `replace` (spec H2-AC6, both apps):
 //   that crawler becomes the player's own (the Party object sets its owner). With `own: true` (spec U8-AC3) the GM is
@@ -77,7 +78,7 @@ export const FIGHT_OPS = new Set([
 const GM_CRAWLER_OPS = new Set(['popAward', 'popLoss']);
 // lootRoll names a crawler but, like levelUp, is the GM's alone (spec K decisions: loot rolls and levels). import is
 // not here: a player may import one crawler of their own (H2-AC6), handled below.
-const GM_OPS = new Set(['remove', 'release', 'rename', 'lootRoll', 'levelUp', 'floorSet', ...FIGHT_OPS]);
+const GM_OPS = new Set(['release', 'rename', 'lootRoll', 'levelUp', 'floorSet', ...FIGHT_OPS]);
 const ROLES = new Set(['gm', 'player']);
 
 const refuse = (code) => ({ ok: false, code });
@@ -96,6 +97,11 @@ export function authorize(actor, op, view) {
     return gm || (c && seat && c.owner === seat) ? { ok: true } : refuse('forbidden');
   }
   if (GM_OPS.has(op.type)) return gm ? { ok: true } : refuse('forbidden');
+  if (op.type === 'remove') {
+    // Spec Z2-AC6: a crawler's owner may delete it; the GM may remove any crawler
+    const c = crawlerOf(view, op.cid);
+    return gm || (c && seat && c.owner === seat) ? { ok: true } : refuse('forbidden');
+  }
   if (op.type === 'import') {
     // A GM's import without `own` makes unowned crawlers, as before; with `own` (spec U8-AC3), it is the GM's own
     // crawler under the same rules as a player's.

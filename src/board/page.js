@@ -1,5 +1,5 @@
 'use strict';
-/* global DCCBoard, PartyStore, PartyApi, DCCLogout */
+/* global DCCBoard, PartyStore, PartyApi, DCCLogout, DCCConfirm */
 // The DM board page at /b/<partyId> (spec H4-AC2; docs/TRACKER-UI.md "DM board"). Loaded last, after board.js and
 // the panel files. It finds the caller's role (GET /api/parties/<id>/me) and the app (GET /api/me answers only on
 // the table), opens the party store and starts the board. Full-page notices are the tracker's.
@@ -116,7 +116,38 @@
     invite = readKept();
     header();
   });
+  // Spec Z3-AC1: "Delete party…" in the header, GM only, through the approve pop-up. On 204 or 404 the table goes to
+  // /run/ (the demo shows the party-missing notice); a failure shows a line in the header and keeps the party.
+  let deleting = false;
+  let deleteMsg = '';
+  async function askDelete() {
+    if (deleting || role !== 'gm' || final) return;
+    const s = store && store.state();
+    const name = s && s.party ? s.party.name : 'this party';
+    const list = (s ? s.crawlers : []).map((c) => ({
+      name: String(c.rec.identity.name).replace(/ \(sample\)$/, ''),
+      claimed: c.claimed,
+    }));
+    deleteMsg = '';
+    const ok = await DCCConfirm.ask({
+      title: `Delete ${name}?`,
+      lines: DCCConfirm.partyLines(list, app === 'table'),
+      approveTid: 'party-delete-confirm',
+      cancelTid: 'party-delete-cancel',
+    });
+    if (!ok) return header();
+    deleting = true;
+    header();
+    const r = await PartyApi.remove(partyId);
+    deleting = false;
+    const gone = r.status === 204 || r.status === 404;
+    if (gone && app === 'table') return location.assign('/run/');
+    if (gone || r.status === 401) return showFinal(gone ? 'missing' : 'signed-out');
+    deleteMsg = "Couldn't delete the party. Nothing changed. Try again.";
+    header();
+  }
   document.addEventListener('click', (e) => {
+    if (e.target.closest && e.target.closest('[data-board-delete]')) askDelete();
     const b = e.target.closest && e.target.closest('[data-inv]');
     if (b) inviteAct(b.dataset.inv);
     const c = e.target.closest && e.target.closest('[data-code]');
@@ -131,7 +162,7 @@
     html(
       $('hdr'),
       `<div class="in"><div class="r1"><h1>DM board</h1><span class="sv conn ${conn}" data-state="${conn}" role="status" ${tid('conn-state')}>${CONN[conn]}</span></div>
-      <div class="r1"><small><b ${tid('party-name')}>${esc(name)}</b></small>${partyId && !final ? `<a class="hlink" href="/p/${partyId}" ${tid('board-tracker')}>Open the tracker</a>` : ''}</div></div>`,
+      <div class="r1"><small><b ${tid('party-name')}>${esc(name)}</b></small>${partyId && !final ? `<a class="hlink" href="/p/${partyId}" ${tid('board-tracker')}>Open the tracker</a>` : ''}${role === 'gm' && !final ? `<button type="button" class="btn red bd-del" data-board-delete="1" ${tid('party-delete')} ${deleting ? 'disabled aria-busy="true"' : ''}>${deleting ? 'Deleting…' : 'Delete party…'}</button>` : ''}</div>${deleteMsg && !final ? `<div class="msg" role="status" ${tid('party-delete-msg')}>${esc(deleteMsg)}</div>` : ''}</div>`,
     );
     DCCLogout.place($('hdr'));
     if ($('board-invite-slot')) html($('board-invite-slot'), inviteStrip());

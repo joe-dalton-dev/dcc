@@ -2,7 +2,7 @@
    unplaced ones with Edit, Delete and "Use in a game", in a game you play in or one you run, U8), then the games you
    play in and the join form.
    Needs /table/common.js. Each section loads on its own, so one failing leaves the other working. */
-/* global DCCTable, document, location, window */
+/* global DCCTable, DCCConfirm, document, location */
 (function () {
   'use strict';
   var T = DCCTable;
@@ -79,6 +79,10 @@
       href +
       '&amp;tab=sheet">Edit</a>' +
       (spend ? '<a class="go" data-testid="char-levelup" href="' + href + '&amp;tab=sheet">Level up</a>' : '') +
+      // Spec Z2-AC3: Delete opens the character's Sheet with the delete pop-up
+      '<a class="go alt" data-testid="char-delete" href="' +
+      href +
+      '&amp;tab=sheet&amp;delete=1">Delete</a>' +
       '</p></li>'
     );
   }
@@ -86,7 +90,9 @@
   function unplacedRow(c) {
     var id = esc(c.id);
     var placing = typeof c.placing === 'string' && T.ID.test(c.placing) ? c.placing : '';
-    var edit = '<a class="go alt" data-testid="char-edit" href="/builder/?character=' + id + '">Edit</a>';
+    // Spec Z3-AC5: a character back from a deleted game (a DCT1. code) can't be changed in the builder: no Edit
+    var played = c.played === true;
+    var edit = played ? '' : '<a class="go alt" data-testid="char-edit" href="/builder/?character=' + id + '">Edit</a>';
     var del = '<button type="button" class="go alt" data-testid="char-delete">Delete</button>';
     var body;
     if (placing) {
@@ -104,7 +110,9 @@
         '</p>';
     } else {
       body =
-        '<p class="meta">Not in a game yet</p><p class="acts"><button type="button" class="go" data-testid="char-use">Use in a game</button>' +
+        '<p class="meta">' +
+        (played ? 'Not in a game yet · has played before' : 'Not in a game yet') +
+        '</p><p class="acts"><button type="button" class="go" data-testid="char-use">Use in a game</button>' +
         edit +
         del +
         '</p><div class="use-slot"></div>';
@@ -252,28 +260,47 @@
     sel.focus();
   }
 
-  function deleteChar(li) {
+  function rowMsg(li, text) {
+    var m = li.querySelector('.del-msg');
+    if (!m) {
+      m = document.createElement('p');
+      m.className = 'err del-msg';
+      m.setAttribute('role', 'status');
+      li.appendChild(m);
+    }
+    m.textContent = text;
+  }
+
+  // Spec Z2-AC2: the approve pop-up (never window.confirm); the Delete button is disabled while the request is out
+  function deleteChar(li, button) {
     var id = li.getAttribute('data-id');
     var c = findChar(id);
-    if (!window.confirm('Delete ' + (c && c.name ? c.name : 'this character') + '? This cannot be undone.')) return;
-    T.call('/api/characters/' + encodeURIComponent(id), 'DELETE')
-      .then(function (out) {
-        if (out.status !== 204 && out.status !== 200) throw new Error('status');
-        chars.unplaced = chars.unplaced.filter(function (x) {
-          return x.id !== id;
+    if (!c || button.disabled) return;
+    var name = c.name ? String(c.name) : 'this character';
+    var lines = ['This character is deleted for good. This cannot be undone.'];
+    if (typeof c.placing === 'string' && T.ID.test(c.placing))
+      lines.push('It is also no longer joining ' + (games[c.placing] || 'that game') + '.');
+    DCCConfirm.ask({
+      title: 'Delete ' + name + '?',
+      lines: lines,
+    }).then(function (ok) {
+      if (!ok) return;
+      button.disabled = true;
+      button.textContent = 'Deleting…';
+      T.call('/api/characters/' + encodeURIComponent(id), 'DELETE')
+        .then(function (out) {
+          if (out.status !== 204 && out.status !== 200 && out.status !== 404) throw new Error('status');
+          chars.unplaced = chars.unplaced.filter(function (x) {
+            return x.id !== id;
+          });
+          renderChars();
+        })
+        .catch(function () {
+          button.disabled = false;
+          button.textContent = 'Delete';
+          rowMsg(li, "The character couldn't be deleted. Nothing changed. Try again.");
         });
-        renderChars();
-      })
-      .catch(function () {
-        var m = li.querySelector('.del-msg');
-        if (!m) {
-          m = document.createElement('p');
-          m.className = 'err del-msg';
-          m.setAttribute('role', 'status');
-          li.appendChild(m);
-        }
-        m.textContent = "The character couldn't be deleted. Try again.";
-      });
+    });
   }
 
   function cancelJoin(li) {
@@ -286,14 +313,7 @@
         renderChars();
       })
       .catch(function () {
-        var m = li.querySelector('.del-msg');
-        if (!m) {
-          m = document.createElement('p');
-          m.className = 'err del-msg';
-          m.setAttribute('role', 'status');
-          li.appendChild(m);
-        }
-        m.textContent = "Joining couldn't be cancelled. Try again.";
+        rowMsg(li, "Joining couldn't be cancelled. Try again.");
       });
   }
 
@@ -303,7 +323,7 @@
     var li = el.closest('li[data-testid=char-row]');
     if (!li) return;
     if (el.getAttribute('data-testid') === 'char-use') openUse(li);
-    else if (el.getAttribute('data-testid') === 'char-delete') deleteChar(li);
+    else if (el.getAttribute('data-testid') === 'char-delete') deleteChar(li, el);
     else if (el.getAttribute('data-testid') === 'char-cancel') cancelJoin(li);
   });
 

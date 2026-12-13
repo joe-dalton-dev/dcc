@@ -32,7 +32,7 @@ import { hashSecret } from './tokens.js';
 import { codeKey } from './join.js';
 import { lookupCode } from './codes.js';
 import { isLibraryPath, libraryApi } from './library-routes.js';
-import { charactersApi, isCharactersPath } from './characters.js';
+import { charactersApi, isCharactersPath, returnCharacters } from './characters.js';
 
 const HOUR = 3600 * 1000;
 const DEFAULT_NAME = 'New party';
@@ -374,10 +374,20 @@ async function removeOne(c, email) {
 }
 
 // DELETE /api/parties/<id> (GM): the object's storage (its sockets close 4004), then the party's D1 rows.
+// Spec Z3-AC4: the object answers 200 { crawlers: [{ owner, name, code }] } when the party had owned crawlers; each goes
+// back to its owner's My characters (one batch), and the audit row holds only the count returned.
 async function removeParty(c) {
   const res = await call(c, 'delete', { method: 'POST' });
-  if (res.status !== 204 && res.status !== 404) return error(500, 'delete_failed');
+  if (res.status !== 200 && res.status !== 204 && res.status !== 404) return error(500, 'delete_failed');
+  let returned = 0;
+  if (res.status === 200) {
+    let body = null;
+    try {
+      body = await res.json();
+    } catch {}
+    returned = await returnCharacters(c.env.DB, body && body.crawlers, c.now);
+  }
   await deleteParty(c.env.DB, c.partyId);
-  await audit(c.env.DB, c.email, 'party_delete', c.partyId, undefined, c.now);
+  await audit(c.env.DB, c.email, 'party_delete', c.partyId, { returned }, c.now);
   return new Response(null, { status: 204 });
 }

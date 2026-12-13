@@ -13,3 +13,5 @@ node_modules/
 
 # local Wrangler secrets (never committed)
 .dev.vars
+/node_modules
+/vendor/node_modules

@@ -3,7 +3,8 @@
 // (accounts.identity: trimmed and lower-cased) and the Origin check on every non-GET (H7-AC1); index.js adds E1's
 // headers and `no-store`. The demo never reaches this module: index.js answers 404 for /api/characters there.
 //
-//   GET    /api/characters                  -> 200 { unplaced, placed, open }
+//   GET    /api/characters                  -> 200 { unplaced, placed, open }; an unplaced row with a DCT1. code
+//                                              (returned from a deleted game, spec Z3-AC5) carries played: true
 //   POST   /api/characters          { code } -> 201 { id, name }; 400 `invalid`; 409 `limit` past MAX_CHARACTERS
 //   GET    /api/characters/<id>              -> 200 { id, name, code, placing }
 //   PUT    /api/characters/<id>     { code } -> 200 { id, name, code, placing }
@@ -113,18 +114,63 @@ export async function charactersApi(request, env, { pathname, email, now, readBo
   return replace(db, email, id, body, now);
 }
 
+/** A returned crawler's code (spec Z3-AC4): a DCT1. export within the import's limit. */
+const MAX_RETURNED_CODE = 60000;
+const RETURNED_NAME_MAX = 60;
+
+/**
+ * Spec Z3-AC4: the owned crawlers of a deleted table party go back to their owners' My characters, as one `characters`
+ * row each (a new id, `owner_email` = owner, `name`, the DCT1. `code`, `placing` NULL), all in one batch. The
+ * 20-character cap (U4-AC2) is for new saves only, so it is not checked here. A row whose owner has no account is
+ * skipped (the owner's foreign key). Resolves the number of rows written; a failed batch writes none and resolves 0.
+ */
+export async function returnCharacters(db, crawlers, now) {
+  if (!Array.isArray(crawlers) || !crawlers.length) return 0;
+  const at = sqlTime(now);
+  const rows = crawlers.filter(
+    (x) =>
+      x &&
+      typeof x.owner === 'string' &&
+      x.owner !== '' &&
+      typeof x.name === 'string' &&
+      typeof x.code === 'string' &&
+      x.code.startsWith('DCT1.') &&
+      x.code.length <= MAX_RETURNED_CODE,
+  );
+  if (!rows.length) return 0;
+  const statements = rows.map((x) =>
+    db
+      .prepare(
+        'INSERT INTO characters (id, owner_email, name, code, placing, created_at, updated_at) ' +
+          'SELECT ?, ?, ?, ?, NULL, ?, ? WHERE EXISTS (SELECT 1 FROM users WHERE email = ?)',
+      )
+      .bind(newId(), x.owner, x.name.slice(0, RETURNED_NAME_MAX) || 'Crawler', x.code, at, at, x.owner),
+  );
+  try {
+    const out = await db.batch(statements);
+    return out.reduce((n, r) => n + ((r && r.meta && r.meta.changes) || 0), 0);
+  } catch {
+    return 0;
+  }
+}
+
 // GET /api/characters (U4-AC2, AC4): the owner's saved characters, and from one statement over party_members, parties
 // and the D1 mirror (party_state, read with json_each) the parties the caller is a member of, as GM or player (spec
 // U8-AC2): each crawler there whose `player` is the caller (placed), and each such party with none (open), each with
 // the caller's `role` there. No Party object is called.
 async function list(db, email) {
   const saved = await db
-    .prepare('SELECT id, name, updated_at, placing FROM characters WHERE owner_email = ? ORDER BY updated_at DESC, id')
+    .prepare(
+      "SELECT id, name, updated_at, placing, substr(code, 1, 5) = 'DCT1.' AS played FROM characters " +
+        'WHERE owner_email = ? ORDER BY updated_at DESC, id',
+    )
     .bind(email)
     .all();
   const unplaced = saved.results.map((r) => {
     const row = { id: r.id, name: r.name, updated: r.updated_at };
     if (r.placing) row.placing = r.placing;
+    // Spec Z3-AC5: a character returned from a deleted game keeps its DCT1. export code; the builder can't edit it
+    if (r.played) row.played = true;
     return row;
   });
   const games = await db

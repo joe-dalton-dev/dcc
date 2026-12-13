@@ -1,5 +1,5 @@
 'use strict';
-/* global LocalStore, PartyStore, PartyApi, DCCLogout, DCCActions, DCCEffects, DCCFeedView, DCCPanels, DCCKit, DCCLibrary, DCCKitPanel, DCCCombatBoard, DCCMobStrip, DCCCombat */
+/* global LocalStore, PartyStore, PartyApi, DCCLogout, DCCConfirm, DCCActions, DCCEffects, DCCFeedView, DCCPanels, DCCKit, DCCLibrary, DCCKitPanel, DCCCombatBoard, DCCMobStrip, DCCCombat */
 // ---------------------------------------------------------------- basics
 const R = DCCRules,
   P = DCCPlay,
@@ -45,6 +45,18 @@ function wantedCrawler() {
 function wantedTab() {
   return new URLSearchParams(location.search).get('tab') === 'sheet';
 }
+// ?delete=1 with crawler=mine (spec Z2-AC5, from /play/'s placed row): the delete pop-up for the own crawler, once
+function wantedDelete() {
+  const q = new URLSearchParams(location.search);
+  return q.get('delete') === '1' && q.get('crawler') === 'mine';
+}
+function dropDeleteParam() {
+  const q = new URLSearchParams(location.search);
+  if (!q.has('delete')) return;
+  q.delete('delete');
+  const s = q.toString();
+  history.replaceState(null, '', location.pathname + (s ? '?' + s : '') + location.hash);
+}
 function wantedChar() {
   const v = new URLSearchParams(location.search).get('character');
   return v && /^[A-Za-z0-9_-]{1,64}$/.test(v) ? v : null;
@@ -64,6 +76,7 @@ const newPm = (id) => ({
   why: '',
   table: false, // a 404 was answered on the table (GET /api/me answers): the notice says signed-out
   wantSheet: wantedTab(),
+  wantDelete: wantedDelete(), // ?delete=1: ask to delete the own crawler once it is open (spec Z2-AC5)
   char: wantedChar(), // ?character=<id>: a saved character to bring in, once (spec U5-AC6)
   charMsg: '',
   want: wantedCrawler(), // ?crawler=<cid>: the crawler to open on first (spec H4-AC6)
@@ -345,6 +358,7 @@ const ui = {
   logFilter: 'all',
   importText: '',
   removeAsk: false,
+  removeMsg: '',
   healMsg: '',
   exportMsg: '',
   codeMsg: '',
@@ -2999,9 +3013,64 @@ function editHtml(c) {
   <div class="row"><button class="btn pri" data-act="export-copy" ${tid('export-copy')}>Copy</button>${ui.exportMsg ? `<span class="sm" ${tid('export-msg')} role="status">${esc(ui.exportMsg)}</span>` : ''}</div>
   <p class="sm mut">Carries stats, skills, health, mana, AI Favor, DR, standing, ticks, tried-untrained and reminders. The roll log stays here. On the new device: Party → paste.</p>`
   }
-  ${pm && !isGm() ? '' : ui.removeAsk ? `<div class="card warn"><p><b>Remove ${esc(dname(c))} and their roll log from ${pm ? 'the party' : 'this device'}?</b> This can't be undone; copy the export code first if unsure.</p><div class="g2"><button class="btn red" data-act="remove-confirm" ${tid('remove-confirm')}>Remove</button><button class="btn" data-act="remove-cancel" ${tid('remove-cancel')}>Cancel</button></div></div>` : `<button class="btn red" data-act="remove" ${tid('remove-crawler')}>Remove ${esc(sname(c))} from ${pm ? 'the party' : 'this device'}…</button>`}
+  ${mayRemove(c) ? `<button class="btn red" data-act="remove" ${tid('remove-crawler')} ${removing ? 'disabled aria-busy="true"' : ''}>${removing ? 'Deleting…' : pm ? `Delete ${esc(sname(c))}…` : `Remove ${esc(sname(c))} from this device…`}</button>${ui.removeMsg ? `<div class="msg" role="status" ${tid('remove-msg')}>${esc(ui.removeMsg)}</div>` : ''}` : ''}
   </div></div>${claimedPlayer() ? crawlerCodeCard(c, true) : ''}`;
   return h;
+}
+// Spec Z2-AC4: who sees Delete on the Sheet tab: everyone on this device; in a party the GM on every crawler, and the
+// crawler's owner (a claimed player, or a GM on their own crawler)
+const mayRemove = (c) => !pm || isGm() || (!!c && myCrawler() === c.id);
+let removing = false; // a remove the pop-up approved is on its way (Z1-AC5)
+// The approve pop-up (spec Z1, Z2-AC4); on the ack a player on the table goes to /play/, the GM stays on the party
+async function askRemove(c) {
+  if (!c || removing || !mayRemove(c)) return;
+  const id = c.id;
+  const name = sname(c);
+  const st = pm && pm.store && pm.store.state();
+  const party = (st && st.party && st.party.name) || 'the party';
+  ui.removeMsg = '';
+  const ok = await DCCConfirm.ask({
+    title: `Delete ${name}?`,
+    lines: pm
+      ? [
+          `${name} is removed from ${party} for everyone, with their sheet, gear and roll log.`,
+          'This cannot be undone. Copy the export code first if you might want them back.',
+        ]
+      : [
+          `${name} and their roll log are removed from this device.`,
+          'This cannot be undone. Copy the export code first if you might want them back.',
+        ],
+    approveTid: 'remove-confirm',
+    cancelTid: 'remove-cancel',
+  });
+  if (!ok || !recs.some((r) => r.id === id)) return;
+  const player = !!pm && !isGm();
+  const done = () => {
+    removing = false;
+    if (ui.cur === id) ui.cur = recs[0] ? recs[0].id : null;
+    ui.tab = 'party';
+    res = null;
+    if (ui.logFilter === id) ui.logFilter = 'all';
+    saveUi();
+    toast(pm ? 'Deleted' : 'Removed');
+    if (player && onTableApp()) location.assign('/play/');
+  };
+  const failed = () => {
+    removing = false;
+    ui.removeMsg = `Couldn't delete ${name}. Nothing changed. Try again.`;
+    render();
+  };
+  if (pm) {
+    removing = true;
+    render();
+  }
+  doOp({ type: 'remove', cid: id }, done, failed);
+  render();
+}
+// The table's tracker page (tracker/table.html) carries <meta name="dcc-library" content="api">
+function onTableApp() {
+  const meta = document.querySelector('meta[name="dcc-library"]');
+  return !!meta && meta.getAttribute('content') === 'api';
 }
 // Manual edits (B15) are `edit` ops on a closed list of fields; nothing is sent when the value doesn't change
 function editField(f, raw, delta) {
@@ -4503,24 +4572,8 @@ function act(a, el) {
       else copyText(exportOf(c), $('sbc')).then((m) => toast(m));
       return;
     case 'remove':
-      ui.removeAsk = true;
-      break;
-    case 'remove-cancel':
-      ui.removeAsk = false;
-      break;
-    case 'remove-confirm': {
-      const id = c.id;
-      doOp({ type: 'remove', cid: id }, () => {
-        if (ui.cur === id) ui.cur = recs[0] ? recs[0].id : null;
-        ui.tab = 'party';
-        ui.removeAsk = false;
-        res = null;
-        if (ui.logFilter === id) ui.logFilter = 'all';
-        saveUi();
-        toast('Removed');
-      });
-      break;
-    }
+      askRemove(c);
+      return;
     case 'log-filter':
       ui.logFilter = ds.id;
       break;
@@ -4753,7 +4806,16 @@ function syncParty() {
     pm.wantSheet = false;
     res = null;
     sheet = null;
+    if (pm.wantDelete && pm.want === 'mine' && wantId === myCrawler()) {
+      ui.tab = 'edit';
+      const c = recs.find((r) => r.id === wantId);
+      setTimeout(() => askRemove(c), 0);
+    }
     pm.want = null;
+  }
+  if (st && pm.wantDelete && pm.want === null) {
+    pm.wantDelete = false;
+    dropDeleteParam();
   }
   // On the table a member the GM assigned a crawler to lands on it (spec H5-AC4): it is selected (its party-row is
   // current) on opening the party, and when the assign arrives while the join screen shows.
@@ -5000,12 +5062,33 @@ async function copyCode() {
   }
   toast(pm.codeMsg.t);
 }
+// Spec Z3-AC3: the party card's Delete, through the approve pop-up (its lines: DCCConfirm.partyLines)
+async function askDeleteParty() {
+  if (pm.deleteBusy) return;
+  const st = pm.store && pm.store.state();
+  const party = (st && st.party && st.party.name) || 'this party';
+  const list = recs.map((r) => {
+    const e = pEntry(r.id);
+    return { name: sname(r), claimed: !!(e && e.claimed) };
+  });
+  const ok = await DCCConfirm.ask({
+    title: `Delete ${party}?`,
+    lines: DCCConfirm.partyLines(list, onTableApp()),
+    approveTid: 'party-delete-confirm',
+    cancelTid: 'party-delete-cancel',
+  });
+  if (ok) deleteParty();
+}
 async function deleteParty() {
   pm.deleteAsk = false;
+  pm.deleteBusy = true;
+  pm.linkMsg = null;
+  render();
   const r = await PartyApi.remove(pm.id);
+  pm.deleteBusy = false;
   if (r.status === 204 || r.status === 404) partyFinal('missing');
   else if (r.status === 401) partyFinal('signed-out');
-  else pm.linkMsg = { kind: 'error', t: "Couldn't delete the party. Try again." };
+  else pm.linkMsg = { kind: 'error', t: "Couldn't delete the party. Nothing changed. Try again." };
   render();
 }
 async function copyLink(which) {
@@ -5162,8 +5245,8 @@ function partyAct(a, ds) {
       resetLink(ds.v);
       return true;
     case 'party-delete':
-      pm.deleteAsk = true;
-      break;
+      askDeleteParty();
+      return true;
     case 'code-copy':
       copyCode();
       return true;
@@ -5288,7 +5371,7 @@ function linksHtml() {
   ${lm ? `<div class="msg${lm.kind === 'ok' ? ' okm' : ''}" data-kind="${lm.kind}" role="status" ${tid('link-msg')}>${esc(lm.t)}</div>` : ''}
   <p class="sm mut">Anyone with the GM link runs the party. Players open the invite link, then tap This is me on their crawler.</p></div>
   <div class="card warn"><div class="h4"><h3>Delete this party</h3></div><p class="sm">Removes every crawler, roll and link, for everyone. It can't be undone.</p>
-  ${pm.deleteAsk ? `<div class="g2"><button class="btn red" data-act="party-delete-confirm" ${tid('party-delete-confirm')}>Delete for everyone</button><button class="btn" data-act="party-delete-cancel" ${tid('party-delete-cancel')}>Keep it</button></div>` : `<button class="btn red" data-act="party-delete" ${tid('party-delete')}>Delete party…</button>`}</div>`;
+  <button class="btn red" data-act="party-delete" ${tid('party-delete')} ${pm.deleteBusy ? 'disabled aria-busy="true"' : ''}>${pm.deleteBusy ? 'Deleting…' : 'Delete party…'}</button></div>`;
 }
 // Controls that change state: disabled while not Live, and on a crawler this player didn't claim (read-only)
 const FREE_ACTS = new Set([

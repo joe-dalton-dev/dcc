@@ -1605,6 +1605,8 @@ def t_a11y(page):
         o = page.evaluate(A11Y_JS)
         small += [f'{name}: {x}' for x in o['small']]
         unlabeled += [f'{name}: {x}' for x in o['unlabeled']]
+        if name == 'monsters':
+            T(page, 'mon-delete-cancel').first.click()  # Z4-AC1: the confirm is a modal pop-up now; close it
         check(f'N1 L2-AC9 {name} view has no sideways scroll', no_hscroll(page), page.evaluate('() => document.documentElement.scrollWidth'))
     check('N2 L2-AC9 every visible tap target (buttons, inputs, selects, tabs) is at least 44 px', not small, '; '.join(small[:25]))
     check('N2 every control is labelled', not unlabeled, '; '.join(unlabeled[:25]))

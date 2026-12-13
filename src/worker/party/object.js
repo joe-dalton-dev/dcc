@@ -988,19 +988,42 @@ export class Party {
   }
 
   // DELETE /api/parties/<id> (F3-AC15): every socket closed 4004, all storage deleted.
+  // Spec Z3-AC4 (table only): before the storage goes, the answer carries every crawler whose owner is set, as
+  // { owner, name, code } with code the record's DCT1. export, so the Worker can return each to its owner's My
+  // characters: 200 { crawlers } when there is one or more, else 204 as before. A crawler whose export fails (too big)
+  // is left out. The demo answers 204 with nothing (Z3-AC6).
   async remove(request) {
     const s = this.session(request);
     if (s instanceof Response) return s;
     if (s.role !== 'gm') return error(403, 'forbidden');
-    return this.destroy();
+    const returned = this.table ? this.returnedCrawlers(await loadRules()) : [];
+    return this.destroy(returned);
   }
 
-  async destroy() {
+  /** The owned crawlers of a table party as [{ owner, name, code }] (spec Z3-AC4); unowned and unexportable ones skipped. */
+  returnedCrawlers(R) {
+    const out = [];
+    for (const c of this.crawlers()) {
+      if (!c.owner) continue;
+      let code;
+      try {
+        code = R.DCCPlay.exportCode(c.rec);
+      } catch {
+        continue;
+      }
+      const name = String((c.rec.identity && c.rec.identity.name) || 'Crawler').slice(0, 60) || 'Crawler';
+      out.push({ owner: c.owner, name, code });
+    }
+    return out;
+  }
+
+  async destroy(returned = []) {
     // Spec J1-AC5: a deleted or idled-out party's code leaves the lookup index.
     const meta = this.storedMeta();
     if (meta && meta.partyCode) await unregisterCode(this.env, await hashCode(meta.partyCode), meta.partyId);
     for (const ws of this.ctx.getWebSockets()) this.close(ws, CLOSE.deleted, 'party deleted');
     await this.ctx.storage.deleteAll();
+    if (returned.length) return json(200, { crawlers: returned }, { 'X-DCC-Clear-Session': '1' });
     return json(204, null, { 'X-DCC-Clear-Session': '1' });
   }
 
