@@ -2102,9 +2102,9 @@
           {
             "kind": "skill",
             "skill": "First Aid",
-            "text": "+1 First Aid while carried.",
+            "text": "+1 First Aid while equipped.",
             "x": 1,
-            "when": "carried"
+            "when": "equipped"
           }
         ],
         "aiText": "A genuine medical kit, strapped to your crotch, in neon pink. Survival odds: improved. Dignity: forfeit. Everyone on Floor 2 will know you are the healer, and everyone on Floor 2 shoots the healer first."
@@ -2675,7 +2675,7 @@
         "name": "Jumper Cables of Poor Judgment",
         "kind": "gear",
         "tier": "silver",
-        "slot": "none",
+        "slot": "neck",
         "weight": "medium",
         "uses": 3,
         "use": {
@@ -2685,14 +2685,14 @@
           "targets": "enemies",
           "area": false
         },
-        "description": "Start a dead engine, or clamp an adjacent target as an action (DEX vs Evade): they are Shocked for 1 round. While you carry them you get +1 Repair.",
+        "description": "Start a dead engine, or clamp an adjacent target as an action (DEX vs Evade): they are Shocked for 1 round. While you carry them you get +1 Repair. Worn draped around the neck like a mechanic.",
         "benefits": [
           {
             "kind": "skill",
             "skill": "Repair",
-            "text": "+1 Repair while carried.",
+            "text": "+1 Repair while equipped.",
             "x": 1,
-            "when": "carried"
+            "when": "equipped"
           }
         ],
         "aiText": "Red to positive, black to negative, both to your rival's earlobes. That last step is not in the manual but it should be. Brings engines back to life and crawlers somewhat closer to death. Three good zaps left in the clamps."
@@ -2753,15 +2753,15 @@
         "name": "Lucky Pocket Lint",
         "kind": "accessory",
         "tier": "silver",
-        "slot": "none",
+        "slot": "other",
         "weight": "light",
-        "description": "Once per floor, after you roll a d20, you may reroll it and take either result.",
+        "description": "Once per floor, after you roll a d20, you may reroll it and take either result. Kept in a front pocket; it only works if it is on you, not in your pack.",
         "benefits": [
           {
             "kind": "unique",
             "text": "Ability Second Glance: Once per floor: reroll one d20 after seeing it, keep either result.",
             "x": 0,
-            "when": "carried"
+            "when": "equipped"
           }
         ],
         "aiText": "A clump of fluff, hair, and a cinema ticket stub, statistically blessed. It's the luckiest object on Floor 1. That is a sad sentence. It works once. Then it goes back to being garbage you carry, like your emotional baggage."
@@ -3032,12 +3032,12 @@
         "slot": "legs",
         "weight": "light",
         "dr": 1,
-        "description": "DR 1 (legs). Twelve pockets. You can carry 4 extra small items, and pulling an item from a pocket takes no action.",
+        "description": "DR 1 (legs). Twelve pockets, four of them deep: while worn, four more Hotlist slots for pocket-sized things.",
         "benefits": [
           {
-            "kind": "unique",
-            "text": "Ability Bottomless Pockets: Carry 4 extra small items; drawing one from a pocket takes no action.",
+            "kind": "hotlist",
             "x": 4,
+            "text": "Ability Bottomless Pockets: four deep pockets, four more Hotlist slots for pocket-sized things.",
             "when": "equipped"
           }
         ],
@@ -4022,18 +4022,18 @@
       "key": "i-m-hall-pass-absent-principal",
       "value": {
         "name": "The Laminated Hall Pass of the Absent Principal",
-        "kind": "gear",
+        "kind": "accessory",
         "tier": "silver",
-        "slot": "none",
+        "slot": "neck",
         "weight": "light",
         "benefits": [
           {
             "kind": "unique",
             "text": "Ability Hall Pass: Show the pass to any hall monitor, guard construct or door sentinel on Floors 1-2: it lets you through without a fight once per floor. On Floor 3 it opens the locked door marked FACULTY ONLY.",
-            "when": "carried"
+            "when": "equipped"
           }
         ],
-        "description": "Dropped by the Neighborhood boss of the ruined school wing. Once per floor, a guard or door sentinel lets you pass unchallenged. Story hook: the pass is signed for a door on Floor 3 marked FACULTY ONLY. Nobody knows what the faculty are, or what they teach now.",
+        "description": "Dropped by the Neighborhood boss of the ruined school wing. Once per floor, a guard or door sentinel lets you pass unchallenged. Story hook: the pass is signed for a door on Floor 3 marked FACULTY ONLY. Nobody knows what the faculty are, or what they teach now. Worn on a lanyard around the neck, where hall monitors can read it.",
         "aiText": "Valid for one (1) trip to the bathroom, the nurse, or the sealed faculty lounge on Floor 3. Laminated, so it survives blood. The principal is absent. He has been absent for a while. We would not go looking for him. We would definitely not knock."
       },
       "boxes": ["quest", "boss", "looter"],
@@ -4066,22 +4066,22 @@
         "name": "The Enchanted Bowling Trophy of the Sore Loser Ogre",
         "kind": "gear",
         "tier": "gold",
-        "slot": "none",
+        "slot": "held2",
         "weight": "heavy",
         "benefits": [
           {
             "kind": "unique",
-            "text": "Ability Sore Loser: Cursed trophy. While carried your Popularity rises each episode, but every ogre-kin on the floor knows where you are and hunts you. Smashing it ends the curse and the Popularity bonus.",
-            "when": "carried"
+            "text": "Ability Sore Loser: Cursed trophy. While equipped your Popularity rises each episode, but every ogre-kin on the floor knows where you are and hunts you. Smashing it ends the curse and the Popularity bonus.",
+            "when": "equipped"
           },
           {
             "kind": "stat",
             "stat": "CHA",
             "x": 3,
-            "when": "carried"
+            "when": "equipped"
           }
         ],
-        "description": "Taken from Grumbold Pinsetter, the Neighborhood boss of the bowling alley. +3 CHA while carried, and the audience loves you for it, but all ogre-kin on the floor sense it and come for you. Story hook: Grumbold's three brothers run bowling alleys on later floors and want it back. Badly.",
+        "description": "Taken from Grumbold Pinsetter, the Neighborhood boss of the bowling alley. +3 CHA while equipped, and the audience loves you for it, but all ogre-kin on the floor sense it and come for you. Story hook: Grumbold's three brothers run bowling alleys on later floors and want it back. Badly. Held in one hand, raised high where the cameras can see it.",
         "aiText": "FIRST PLACE, NEIGHBORHOOD LEAGUE. Grumbold won it fairly once, then cheated for nine seasons to keep it. Now it is yours, along with the blood feud. Viewers adore a trophy thief. Grumbold's family adores revenge. Everybody wins except you."
       },
       "boxes": ["boss", "savage", "quest", "asshole"],
@@ -4091,25 +4091,25 @@
       "key": "i-m-talking-doorknob-opinionated-lich",
       "value": {
         "name": "The Enchanted Doorknob of the Opinionated Lich",
-        "kind": "gear",
+        "kind": "accessory",
         "tier": "gold",
-        "slot": "none",
+        "slot": "wrist",
         "weight": "light",
         "benefits": [
           {
             "kind": "unique",
             "text": "Ability Opinionated Entry: Intelligent. Press it to any locked door once per floor and it opens, unless the doorknob disapproves of the door, the room behind it, or you that day. It offers loud tactical advice nobody asked for.",
-            "when": "carried"
+            "when": "equipped"
           },
           {
             "kind": "skill",
             "skill": "Hallway Cartography",
             "x": 2,
             "text": "After walking a corridor once, recall its exact layout, exits, and where the nearest stairwell probably is. On a success you also learn how many rooms branch off it.",
-            "when": "carried"
+            "when": "equipped"
           }
         ],
-        "description": "An intelligent brass doorknob that once belonged to a Borough boss lich. Once per floor it opens any locked door it approves of. Grants Hallway Cartography (+2). Story hook: it keeps mentioning 'the rest of me', a lich phylactery split into door fittings across Floors 3-5.",
+        "description": "An intelligent brass doorknob that once belonged to a Borough boss lich. Once per floor it opens any locked door it approves of. Grants Hallway Cartography (+2). Story hook: it keeps mentioning 'the rest of me', a lich phylactery split into door fittings across Floors 3-5. Worn on a brass chain around the wrist, where it can see everything and comment on it.",
         "aiText": "It talks. Constantly. It hates wood veneer, modern architecture, and you, in that order. It will open doors. It will judge doors. Its former owner put his soul in the hinges and the knob. You have the knob. Congratulations on owning one-third of a dead wizard."
       },
       "boxes": ["quest", "boss", "adventurer", "longshot"],
@@ -4353,29 +4353,29 @@
       "key": "i-m-lunchbox-dead-foreman",
       "value": {
         "name": "The Enchanted Lunchbox of the Dead Foreman",
-        "kind": "gear",
+        "kind": "accessory",
         "tier": "platinum",
-        "slot": "none",
+        "slot": "waist",
         "weight": "medium",
         "benefits": [
           {
             "kind": "unique",
             "text": "Ability Foreman's Lunch: Once per day, open it to find a meal: you and one ally each heal 2d6.",
-            "when": "carried"
+            "when": "equipped"
           },
           {
             "kind": "passive",
-            "text": "Ability Union Respect: While carried, you cannot be Terrified by construction-site mobs; they recognise the Foreman's lunch and step aside.",
-            "when": "carried"
+            "text": "Ability Union Respect: While equipped, you cannot be Terrified by construction-site mobs; they recognise the Foreman's lunch and step aside.",
+            "when": "equipped"
           },
           {
             "kind": "stat",
             "stat": "CON",
             "x": "+5%",
-            "when": "carried"
+            "when": "equipped"
           }
         ],
-        "description": "Guarded by the Borough boss of the half-built tower on Floor 2. Once per day heals you and one ally 2d6. +5% CON. Story hook: a note inside reads 'Bring this home, love. Level 3, unit 9.' The Foreman's ghost waits there and pays well for his lunch.",
+        "description": "Guarded by the Borough boss of the half-built tower on Floor 2. Once per day heals you and one ally 2d6. +5% CON. Story hook: a note inside reads 'Bring this home, love. Level 3, unit 9.' The Foreman's ghost waits there and pays well for his lunch. Worn clipped to the belt.",
         "aiText": "The Foreman died at his desk with his sandwich untouched. He has been very upset about it. The Borough boss ate everybody else's lunch but would not touch this one. Respect, or fear. Bring it home, they say. We did not tell him he has no home now. That's your job."
       },
       "boxes": ["boss", "quest", "survivor"],
@@ -6038,9 +6038,9 @@
     {
       "key": "a-bottomless-pockets",
       "name": "Bottomless Pockets",
-      "kind": "unique",
+      "kind": "hotlist",
       "when": "While worn",
-      "effect": "Carry 4 extra small items; drawing one from a pocket takes no action.",
+      "effect": "While worn: four deep pockets, four more Hotlist slots for pocket-sized things.",
       "item": "i-c-expanding-cargo-pants"
     },
     {
@@ -6079,8 +6079,8 @@
       "key": "a-sore-loser",
       "name": "Sore Loser",
       "kind": "unique",
-      "when": "While carried (cursed)",
-      "effect": "Cursed trophy. While carried your Popularity rises each episode, but every ogre-kin on the floor knows where you are and hunts you. Smashing it ends the curse and the Popularity bonus.",
+      "when": "While equipped (cursed)",
+      "effect": "Cursed trophy. While equipped your Popularity rises each episode, but every ogre-kin on the floor knows where you are and hunts you. Smashing it ends the curse and the Popularity bonus.",
       "item": "i-m-bowling-trophy-sore-loser-ogre"
     },
     {
@@ -6143,8 +6143,8 @@
       "key": "a-union-respect",
       "name": "Union Respect",
       "kind": "passive",
-      "when": "While carried",
-      "effect": "While carried, you cannot be Terrified by construction-site mobs; they recognise the Foreman's lunch and step aside.",
+      "when": "While equipped",
+      "effect": "While equipped, you cannot be Terrified by construction-site mobs; they recognise the Foreman's lunch and step aside.",
       "item": "i-m-lunchbox-dead-foreman"
     },
     {

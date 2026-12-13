@@ -46,6 +46,8 @@ var DCCKit = (function () {
   var SLOTS = SINGLE_SLOTS.concat(ACCESSORY_SLOTS);
   var HELD = ['held1', 'held2'];
   var LIMITS = { items: 100, hotlist: 10, accessories: 10, qty: 999, note: 120, gold: 999999999, junk: 99999 };
+  // Spec X5 decision (2): worn gear's hotlist benefits add slots, up to this many in all
+  var HOTLIST_MAX = 20;
   // Boss tiers 1-6 (doc 06 section 8): the spec names the first and the last; the middle names are placeholders
   var BOSS_TIERS = [
     { n: 1, name: 'Neighborhood' },
@@ -213,6 +215,34 @@ var DCCKit = (function () {
         return i.at === 'hot';
       }).length
     );
+  }
+  // Spec X5 decision (1): the slots one benefit gives, when it is a hotlist benefit with a whole x of 1-10
+  function pocketX(b) {
+    return b.kind === 'hotlist' && b.when === 'equipped' && isInt(b.x, 1, 10) ? b.x : 0;
+  }
+  /** Spec X5-AC4: each worn item that gives Hotlist slots, in kit order: { id, name, x } with x the slots it adds
+      (what is left under HOTLIST_MAX; an item past the cap adds 0 and is still listed). */
+  function hotSources(r) {
+    var left = HOTLIST_MAX - LIMITS.hotlist,
+      out = [];
+    kitView(r).items.forEach(function (e) {
+      if (!isSlot(e.at)) return;
+      var x = e.item.benefits.reduce(function (n, b) {
+        return n + pocketX(b);
+      }, 0);
+      if (!x) return;
+      var got = Math.min(x, left);
+      left -= got;
+      out.push({ id: e.id, name: e.item.name, x: got });
+    });
+    return out;
+  }
+  /** Spec X5-AC2: the crawler's Hotlist size: 10, plus the x of every hotlist benefit on an equipped item, at most
+      20. */
+  function hotlistCap(r) {
+    return hotSources(r).reduce(function (n, s) {
+      return n + s.x;
+    }, LIMITS.hotlist);
   }
   function spellSkill(r, name) {
     return r.skills.filter(function (s) {
@@ -387,13 +417,15 @@ var DCCKit = (function () {
       if (sk && kit.spells.indexOf(sk.n) < 0) kit.spells.push(sk.n);
       else c.fail('a hotlist spell is not a Spell skill on the sheet (dropped)');
     });
-    while (hotCount(rec) > LIMITS.hotlist) {
-      c.fail('more than 10 on the Hotlist (trimmed)');
+    // Past the crawler's own cap (X5-AC2): the newest items go back to the pack first, then the newest spells
+    var cap = hotlistCap(rec);
+    while (hotCount(rec) > cap) {
+      c.fail('more than ' + cap + ' on the Hotlist (trimmed)');
       var hot = kit.items.filter(function (i) {
         return i.at === 'hot';
       });
-      if (kit.spells.length) kit.spells.pop();
-      else hot[hot.length - 1].at = 'pack';
+      if (hot.length) hot[hot.length - 1].at = 'pack';
+      else kit.spells.pop();
     }
     // Past MAX_RECORD: strict refuses, trusted drops the newest items (lead decision, review-K1 (1))
     while (size(rec) > MAX_RECORD && kit.items.length) {
@@ -542,8 +574,9 @@ var DCCKit = (function () {
     if (x.result.moved) out.push('Moves ' + find(r, x.result.moved).item.name + ' to the pack');
     return out;
   }
-  // '+2 STR', '+1 Dodge', '-10%', 'A buff: Glows', 'Resistance to one damage type: Fire'
+  // '+2 STR', '+1 Dodge', '-10%', 'A buff: Glows', 'Resistance to one damage type: Fire', '+4 Hotlist slots'
   function benefitText(b) {
+    if (b.kind === 'hotlist') return ['+' + b.x + ' Hotlist slots', b.text].filter(Boolean).join(': ');
     var x = String(b.x).replace(/^(\d)/, '+$1').replace(/^\+0$/, ''),
       head = [x, b.stat, b.skill].filter(Boolean).join(' ');
     return [/^(stat|skill)$/.test(b.kind) ? head : kindName(b.kind), b.text].filter(Boolean).join(': ');
@@ -573,6 +606,8 @@ var DCCKit = (function () {
     }
     (Array.isArray(it.benefits) ? it.benefits : []).forEach(function (b) {
       if (b.kind === 'dr') add('Protection', Number.isInteger(b.x) && b.x !== 0 ? b.x : 1);
+      // X5: a hotlist benefit's x is slots, not a bonus
+      else if (b.kind === 'hotlist') add('Hotlist slots');
       else add(b.stat || b.skill || b.text, b.x);
     });
     if (it.dr > 0) add('Protection', it.dr);
@@ -601,7 +636,7 @@ var DCCKit = (function () {
     });
     return out;
   }
-  /** The Hotlist: items on it, then Spell skills on it; at most 10. */
+  /** The Hotlist: items on it, then Spell skills on it; at most the crawler's cap (hotlistCap). */
   function hotlist(rec) {
     var k = kitView(rec),
       out = [];
@@ -611,7 +646,23 @@ var DCCKit = (function () {
     k.spells.forEach(function (n) {
       out.push({ type: 'spell', name: n });
     });
-    return out.slice(0, LIMITS.hotlist);
+    return out.slice(0, hotlistCap(rec));
+  }
+  /** Spec X5-AC4, AC5: the Hotlist as slots, hotlistCap(rec) of them: the 10 base slots, then each giving item's
+      pocket slots. Each is { index, source: 'base' or the giving item's entry id, from: '' or that item's name,
+      entry: the hotlist() entry in it or null }; entries fill the slots in hotlist() order. */
+  function hotSlots(rec) {
+    var list = hotlist(rec),
+      out = [];
+    function slot(source, from) {
+      var i = out.length;
+      out.push({ index: i, source: source, from: from, entry: list[i] || null });
+    }
+    for (var i = 0; i < LIMITS.hotlist; i++) slot('base', '');
+    hotSources(rec).forEach(function (s) {
+      for (var j = 0; j < s.x; j++) slot(s.id, s.name);
+    });
+    return out;
   }
 
   // ---------------------------------------------------------------- crawler ops (spec K "Op types")
@@ -734,7 +785,7 @@ var DCCKit = (function () {
     var e = find(x.r, op.itemId),
       to = op.to;
     check((to === 'pack' || to === 'hot') && e.at !== to);
-    if (to === 'hot' && hotCount(x.r) >= LIMITS.hotlist) fail('cap');
+    if (to === 'hot' && hotCount(x.r) >= hotlistCap(x.r)) fail('cap');
     // Retrieve (W2-B AC3): from the pack to the Hotlist costs 1 action In combat
     if (e.at === 'pack' && to === 'hot') spendAction(x.r);
     unequip(x.r, e);
@@ -807,7 +858,7 @@ var DCCKit = (function () {
     var sk = spellSkill(x.r, op.name),
       k = kitOf(x.r);
     check(sk && k.spells.indexOf(sk.n) >= 0 !== op.on);
-    if (op.on && hotCount(x.r) >= LIMITS.hotlist) fail('cap');
+    if (op.on && hotCount(x.r) >= hotlistCap(x.r)) fail('cap');
     k.spells = op.on
       ? k.spells.concat([sk.n])
       : k.spells.filter(function (n) {
@@ -1074,6 +1125,29 @@ var DCCKit = (function () {
     x.ids = x.ids || { n: 0 };
     if (x.r) kitOf(x.r);
     APPLY[op.type](x, op, h);
+    if (x.r) emptyPockets(x, h);
+  }
+  /** Spec X5 decision (3), AC3: when the Hotlist is past the crawler's cap (the item giving the slots came off, was
+      dropped or given away), the newest Hotlist items past the cap go back to the pack, logged. Spells stay. Undo
+      is DCCActions' own: it puts the whole record back. */
+  function emptyPockets(x, h) {
+    var r = x.r,
+      over = hotCount(r) - hotlistCap(r),
+      hot = r.kit.items.filter(function (i) {
+        return i.at === 'hot';
+      });
+    if (over <= 0 || !hot.length) return;
+    var moved = hot.slice(Math.max(0, hot.length - over));
+    moved.forEach(function (e) {
+      e.at = 'pack';
+    });
+    var names = moved.map(function (e) {
+      return qtyName(e.qty, e.item);
+    });
+    h.addEntry(x, entry(r.identity.name, 'Pockets emptied: ' + names.join(', '), 'use', { notes: [] }));
+    x.result.emptied = moved.map(function (e) {
+      return e.id;
+    });
   }
 
   return {
@@ -1088,6 +1162,10 @@ var DCCKit = (function () {
     effects: effects,
     notes: notes,
     hotlist: hotlist,
+    hotlistCap: hotlistCap,
+    hotSources: hotSources,
+    hotSlots: hotSlots,
+    HOTLIST_MAX: HOTLIST_MAX,
     traits: traits,
     WEIGHTS: WEIGHTS,
     liftOk: liftOk,

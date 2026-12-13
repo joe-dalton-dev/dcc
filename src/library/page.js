@@ -268,12 +268,8 @@
     ['vuln', 'Vulnerable to', 'Vulnerable'],
     ['immune', 'Immune to', 'Immune'],
   ];
-  const BENEFIT_NAMES = {};
-  Object.keys(L.BENEFIT_TABLES).forEach((k) =>
-    L.BENEFIT_TABLES[k].forEach((b) => {
-      BENEFIT_NAMES[b.id] = b.name;
-    }),
-  );
+  // Every benefit kind's name, including the ones on no d6 table (X5: '+X Hotlist slots')
+  const BENEFIT_NAMES = Object.assign({}, L.BENEFIT_NAMES);
   const tierOf = (id) => L.TIERS.find((t) => t.id === id) || null;
 
   function blank(kind) {
@@ -1793,7 +1789,9 @@
     const w = ed.weapon;
     const max = L.benefitCount(d.tier);
     const table = L.BENEFIT_TABLES[d.kind] || [];
-    if (!table.some((b) => b.id === ed.pick)) ed.pick = table.length ? table[0].id : '';
+    // Spec X5-AC6: the pick list is the d6 table plus the kinds on no table (Hotlist slots for armour, accessories, gear)
+    const picks = L.BENEFIT_PICKS[d.kind] || [];
+    if (!picks.some((b) => b.id === ed.pick)) ed.pick = picks.length ? picks[0].id : '';
     const full = d.benefits.length >= max;
     return h(
       'section',
@@ -1956,7 +1954,7 @@
             { cls: 'row grow pick' },
             select(
               'item-benefit-pick',
-              table.map((b) => [b.id, b.name]),
+              picks.map((b) => [b.id, b.name]),
               ed.pick,
               (v) => (ed.pick = v),
               { label: 'Pick a benefit kind' },
@@ -1966,7 +1964,8 @@
               disabled: full || !ed.pick,
               label: 'Pick: add the chosen benefit',
               click: () => {
-                d.benefits.push({ kind: ed.pick, stat: '', skill: '', text: '', x: '', when: 'equipped' });
+                const x = ed.pick === 'hotlist' ? String(L.HOTLIST_X.min) : '';
+                d.benefits.push({ kind: ed.pick, stat: '', skill: '', text: '', x, when: 'equipped' });
                 ed.rolled = '';
                 render('item-benefit-pick-add');
               },
@@ -1994,31 +1993,41 @@
                 },
               }),
             ),
-            h(
-              'div',
-              { cls: 'g2' },
-              fld(
-                'Stat',
-                textIn('item-benefit-stat', b.stat, (v) => (b.stat = v), { placeholder: 'DEX' }),
-              ),
-              fld(
-                'Skill',
-                textIn('item-benefit-skill', b.skill, (v) => (b.skill = v), { placeholder: 'Lockpicking' }),
-              ),
-              fld(
-                'Amount (+X or %)',
-                textIn('item-benefit-x', b.x, (v) => (b.x = v), { placeholder: '+1' }),
-              ),
-              fld(
-                'When',
-                select(
-                  'item-benefit-when',
-                  Object.keys(WHEN_NAMES).map((k) => [k, WHEN_NAMES[k]]),
-                  b.when,
-                  (v) => (b.when = v),
+            b.kind === 'hotlist'
+              ? fld(
+                  'Extra Hotlist slots (' + L.HOTLIST_X.min + '-' + L.HOTLIST_X.max + ', while worn)',
+                  numIn(
+                    'item-benefit-x',
+                    b.x === '' ? NaN : Number(b.x),
+                    (v) => (b.x = v === undefined || Number.isNaN(v) ? '' : String(v)),
+                    { min: L.HOTLIST_X.min, max: L.HOTLIST_X.max },
+                  ),
+                )
+              : h(
+                  'div',
+                  { cls: 'g2' },
+                  fld(
+                    'Stat',
+                    textIn('item-benefit-stat', b.stat, (v) => (b.stat = v), { placeholder: 'DEX' }),
+                  ),
+                  fld(
+                    'Skill',
+                    textIn('item-benefit-skill', b.skill, (v) => (b.skill = v), { placeholder: 'Lockpicking' }),
+                  ),
+                  fld(
+                    'Amount (+X or %)',
+                    textIn('item-benefit-x', b.x, (v) => (b.x = v), { placeholder: '+1' }),
+                  ),
+                  fld(
+                    'When',
+                    select(
+                      'item-benefit-when',
+                      Object.keys(WHEN_NAMES).map((k) => [k, WHEN_NAMES[k]]),
+                      b.when,
+                      (v) => (b.when = v),
+                    ),
+                  ),
                 ),
-              ),
-            ),
             fld(
               'What it does',
               textIn('item-benefit-text', b.text, (v) => (b.text = v)),

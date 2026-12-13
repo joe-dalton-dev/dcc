@@ -1872,3 +1872,23 @@ The GM asked (13 Dec 2026) for sample spells, abilities, skills, monsters, encou
 - AC4. DM board mob card shows a mob's `aiText` as `mob-aitext` (labelled "Read aloud") when not empty; the player's Fight tab Enemies list shows it as `enemy-aitext` (many) when not empty.
 - AC5. GM loot panel (`kit-panel`) gains "Open a loot box": `box-type` and `box-tier` selects, `box-open` button, result card `box-result` with `box-quip`, `box-gold` and one `box-line` (many, `data-index`) per item (name, tier, aiText), `box-give` to give everything to the `loot-to` crawler (one `itemAdd` per item, then `wealth` gold when gold > 0; `loot-result` reads `Box: N items and G gold → <crawler>`), and `box-reroll`. Test hook: `window.__dccTracker.setBoxRng(fn)`.
 - AC6. Hostile input in any `aiText` shows as text. Style as the rest (Bungee/Barlow, black/gold/red, light and dark, 44 px, axe clean at 390 and 1200 px, zero CSP violations, markup only through `DCCDom` or escaped).
+
+### X5. Extra Hotlist slots from worn gear (GM, 13 Dec 2026)
+
+The GM asked (13 Dec 2026) that the sample pack's Expanding Cargo Pants ("Bottomless Pockets") give real Hotlist slots, and for a visual way to show those slots on the gear graphic.
+
+**Decisions (lead, under the GM's standing authority; the GM may overrule):**
+
+- (1) New benefit kind `hotlist` ("+X Hotlist slots"): `x` an integer 1 to 10, `when` `equipped`, optional `text`. It is not on any d6 benefit table (the GM picks it in the item form); the item form offers it for armour, accessories and gear. Records without it are unchanged.
+- (2) A crawler's Hotlist size is 10 plus the `x` of every `hotlist` benefit on an **equipped** item, at most 20 (`DCCKit.hotlistCap(record)`). Every op and check that used the fixed 10 uses this cap (`stow` to the Hotlist, `hotSpell`, `sanitizeKit`). Using a Hotlist item still costs exactly one action (GM ruling 12 Dec): the extra slots are ordinary Hotlist slots.
+- (3) Taking off (or dropping, giving away) the item that gave the slots when the Hotlist is over the new cap moves the newest Hotlist items, past the cap, back to the pack, with a log line naming them (`Pockets emptied: …`). Spells on the Hotlist are never moved: items go first. Undo puts everything back.
+- (4) "Pocket-sized only" is flavour, not enforced: the GM judges what fits.
+- (5) The pack's Expanding Cargo Pants: the Bottomless Pockets benefit becomes `{ kind: 'hotlist', x: 4, text: 'Ability Bottomless Pockets: four deep pockets, four more Hotlist slots for pocket-sized things.' }`; description and the abilities list follow.
+
+- AC1. `validateItem` accepts a `hotlist` benefit with integer `x` 1-10 and refuses 0, 11, a string or a percentage (`x`, `range`/`type`). `DCCLibrary` names it `+X Hotlist slots`.
+- AC2. `DCCKit.hotlistCap(r)`: 10 with nothing worn; 14 wearing one item with `hotlist` 4 (carried, not worn: 10); capped at 20. `stow` to the Hotlist and `hotSpell` on refuse `cap` only at the new cap. `sanitizeKit` trims past the new cap.
+- AC3. Unequipping (stow to pack, `itemRemove`, `itemGive`) an item whose slots are in use moves the newest Hotlist items past the new cap to the pack, logged; spells stay; undo restores it.
+- AC4. Gear tab: `kit-hot-count` reads `Hotlist N/M` with M the cap. A Hotlist slot strip `kit-hot-slots` shows M boxes `kit-hot-slot` (many, `data-index`, `data-filled`, `data-source` `base` or the giving item's id); base slots look as today; extra slots are drawn as pockets (a pocket outline in the gold line style, labelled with the giving item's name in `title`/`aria-label`), filled ones show the item name. `kit-hot-extra` reads `+4 from <item name>` (one line per giving item). On the doll, the box of a worn item that gives slots carries a small badge `kit-pos-hot` `+4 Hotlist`.
+- AC5. Fight tab: the Hotlist row shows `fight-hot-cap` `Hotlist N/M` and draws the pocket slots the same way (`fight-hot-slot`, many, `data-source`).
+- AC6. Library item form: the benefit kind select offers `+X Hotlist slots` for armour, accessory and gear, with X as a number; the preview reads `+4 Hotlist slots`.
+- AC7. Style as the rest (Bungee/Barlow, black/gold/red, light and dark, 44 px targets, axe clean at 390 and 1200 px, zero CSP violations, no sideways scroll; pockets drawn with CSS or inline SVG only through `DCCDom`).
