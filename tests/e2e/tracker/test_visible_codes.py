@@ -505,7 +505,7 @@ def t_w3_header(b):
             hv = V.txt(T(p, 'header-code-value'))
             code = m.group(0) if m else code
             check(f'W3-AC1 header-code-value shows the party code, the same as party-code ({tag})', m and hv.replace(' ', '') == m.group(0), (hv, pc))
-            check(f'W3-AC1 header-code reads "Copy code" below the code ({tag})', re.search(r'copy code', V.txt(T(p, 'header-code')), re.I), V.txt(T(p, 'header-code')))
+            check(f'W3-AC1 Z2-AC4 header-code reads "Copy game code" below the code ({tag})', re.search(r'copy game code', V.txt(T(p, 'header-code')), re.I), V.txt(T(p, 'header-code')))
             for t in tab_names(p):
                 tab(p, t)
                 ok, sw = V.no_sideways(p)
@@ -525,9 +525,9 @@ def t_w3_header(b):
     clip = V.clip_after(p, T(p, 'header-code'))
     check('W3-AC1 tapping header-code puts the party code on the clipboard', code and clip.upper().replace(' ', '') == code, (clip, code))
     check('W3-AC1 after the tap the lower line reads "Copied"', V.wait_for(lambda: re.search(r'copied', V.txt(T(p, 'header-code')), re.I), 3, page=p), V.txt(T(p, 'header-code')))
-    check('W3-AC1 the tap shows "Party code copied." in a status line', V.wait_for(lambda: 'Party code copied.' in p.inner_text('body'), 3, page=p), None)
-    check('W3-AC1 "Copied" goes back to "Copy code" after about 2 seconds (until the next render)',
-          V.wait_for(lambda: re.search(r'copy code', V.txt(T(p, 'header-code')), re.I) and not re.search(r'copied', V.txt(T(p, 'header-code')), re.I), 6, page=p), V.txt(T(p, 'header-code')))
+    check('W3-AC1 Z2-AC4 the tap shows "Game code copied." in a status line', V.wait_for(lambda: 'Game code copied.' in p.inner_text('body'), 3, page=p), None)
+    check('W3-AC1 Z2-AC4 "Copied" goes back to "Copy game code" after about 2 seconds (until the next render)',
+          V.wait_for(lambda: re.search(r'copy game code', V.txt(T(p, 'header-code')), re.I) and not re.search(r'copied', V.txt(T(p, 'header-code')), re.I), 6, page=p), V.txt(T(p, 'header-code')))
     # W3-AC2: the invite card
     for t in tab_names(p):
         tab(p, t)

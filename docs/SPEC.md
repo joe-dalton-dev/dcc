@@ -2109,7 +2109,7 @@ The GM (13 Dec 2026), after the design review "Crawler Tools: design review and 
 - AC3. Builder: the sheet code field (`sheet-code`) is labelled "Character code"; `cpCode` reads "Copy character code"; its copy message reads "Character code copied. Send it to your GM."; the "Copy your party code" save hint reads "Copy your character code". The `<h1>` reads "Make a character".
 - AC4. Party page header code button (`crawler-code-head`, spec V2-AC5) reads "Copy character code"; the header's game code button (W3) says "Copy game code" and its label "Game code"; "Party code copied." reads "Game code copied.". DM board invite strip: label "Game code", text "Read it out: players type it on Play a character or at <host>/join/.", copy message "Game code copied.". "New party code made…" reads "New game code made. The old code no longer works.".
 - AC5. DM board header: `<h1>` is the game's name (`party-name`, falling back to "Live game"); a small label above or beside it reads "DM board". Its link to `/p/<id>` (`board-tracker`) reads "Character sheets". The player notice `board-gm-only` link (`board-player-link`) reads "Open your character".
-- AC6. The GM's tabs on `/p/<id>` read Party, Status, Roll, Gear, Log, Sheet (tab ids unchanged). `/play/`'s in-game `char-sheet` link (the `&tab=sheet` one) reads "Sheet".
+- AC6. The GM's tabs on `/p/<id>` read Party, Status, Roll, Gear, Log, Sheet (tab ids unchanged). `/play/`'s in-game sheet link (testid `char-edit`, the `&tab=sheet` one) reads "Sheet". The device tracker's and an unclaimed player's `edit` tab read "Sheet" too.
 - AC7. Party page join screen (`join-screen`) on the table: heading "Join this game"; the paste box and `join-import-go` are gone; in their place a line "To bring a character you made, use Play a character." with a link (`join-play-link`) to `/play/`. "This is me" picks stay. The demo keeps the paste box. (Site map issue 13: one character, one game.)
 
 ### Z3. Demo leftovers (site map issues 3, 6, 12; review problems 6, 8)
@@ -2127,7 +2127,7 @@ The GM (13 Dec 2026), after the design review "Crawler Tools: design review and 
 - AC1. New board panel `level` ("Level up", GM only, both apps, order after `kit`), registered like the others and listed in `src/board/panels.json`. It lists the game's crawlers with a tick box each (`lvlb-pick`, all ticked by default), the reason select (`lvlb-reason`, the same reasons and labels as the party page), the count field when the reason needs one (`lvlb-n`: quest/other 1–15, boss tier 1–6), the adjustment for kill (`lvlb-adjust`), the 1d2 box for grind (`lvlb-d2`), and a button `lvlb-go` ("Level up N crawlers"). It sends the existing `levelUp` op (cids ≤ 12). The result line `lvlb-msg` lists "Name Level N" per crawler; a refusal shows the server's reason. No crawler ticked: the button is disabled.
 - AC2. The DM board records its own path `/b/<id>` under localStorage `dcc.combat.tracker` on load (as the party page does for `/p/<id>`). The library's Start fight accepts `/b/<64 hex>` as well as the two old paths; with nothing recorded it goes to `/run/` on the table (API store) and `/tracker/` on the demo.
 - AC3. The board's Combat panel, opened as the GM, picks up a pending `dcc.combat.pending` entry under 10 minutes old exactly as the party page does (M4-AC5): the encounter is preselected, nothing starts by itself, and the entry is removed.
-- AC4. End combat asks first: the first press of `fight-end` swaps it for an inline confirm (`fight-end-confirm` "End the fight", `fight-end-cancel` "Keep fighting"); only the confirm sends `fightEnd`. No browser dialog.
+- AC4. End combat asks first: the first press of `combat-end` (the existing End combat button) swaps it for an inline confirm (`fight-end-confirm` "End the fight", `fight-end-cancel` "Keep fighting"); only the confirm sends `fightEnd`. No browser dialog.
 
 ### Z5. Phones and layout (review problems 5, 7, 9)
 
@@ -2137,6 +2137,10 @@ The GM (13 Dec 2026), after the design review "Crawler Tools: design review and 
 - AC4. With the bottom tab bar fixed on phones, the page's end has room for it: the last control on every tab can be scrolled fully above the bar.
 - AC5. The party page header shows one live indicator: the party bar's second "Live" pill is gone; `save-state` stays.
 - AC6. Colours: the shared colour variables (`--ink`, `--red`, `--gold` and the rest of the `:root` palette) live in one file, `src/shared/tokens.css`, served as `/css/tokens.css` and loaded before each page's own stylesheet; the pages' stylesheets no longer repeat them. Nothing changes on screen.
+
+### Built (lead, 13 Dec 2026)
+
+- The table builder no longer shows "Save crawler" (it saved to the hidden Party tab); "Save to my characters" stays. The board shows a small `board-label` "DM board" above the game's name. Under 600 px the Fight tab's parts sit in `.ft-o-*` wrappers. The party bar's `conn-state` pill shows only while not connected.
 
 ### Z6. Docs
 

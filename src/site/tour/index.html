@@ -6,10 +6,11 @@
     <meta name="color-scheme" content="light dark" />
     <meta
       name="description"
-      content="A five-minute guided tour of Crawler Tools: build a crawler, track the party, and play live from every phone at the table."
+      content="A five-minute guided tour of Crawler Tools: make a character, run a game, and play live from every phone at the table."
     />
     <title>Guided tour: Crawler Tools</title>
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/css/tokens.css" />
     <link rel="stylesheet" href="/site.css" />
     <link rel="stylesheet" href="/css/notice.css" />
     <link rel="stylesheet" href="/tour/tour.css" />
@@ -25,7 +26,7 @@
           Eight short steps, from an empty character sheet to a live combat round on two devices. Each step has a button
           to try it yourself.
         </p>
-        <p class="sub time">Takes about 5 minutes. No sign-in.</p>
+        <p class="sub time">Takes about 5 minutes.</p>
       </div>
     </header>
     <main>
@@ -35,9 +36,9 @@
             <span class="step">Step 1 · Builder</span>
             <h2>Pick how you're measured</h2>
             <p>
-              Crawler intake turns you into a crawler. Answer eight personality questions, or ten real-world measures
-              like a balance test, and your answers decide which stat gets the 6 and which gets the 2. Everyone uses the
-              same standard array, so the party starts even.
+              The builder turns you into a crawler. Answer eight personality questions, or ten real-world measures like
+              a balance test, and your answers decide which stat gets the 6 and which gets the 2. Everyone uses the same
+              standard array, so the party starts even.
             </p>
             <a class="go" data-testid="tour-try" href="/builder/">Try it: open the builder</a>
           </div>
@@ -69,49 +70,49 @@
         <li class="card" data-testid="tour-step" id="step-finish">
           <div class="txt">
             <span class="step">Step 3 · Builder</span>
-            <h2>Save your sheet and party code</h2>
+            <h2>Save your character</h2>
             <p>
-              Name your crawler, then download a printable sheet as a PDF or copy its party code. The code is all the
-              tracker needs. Short on time? The builder's Party tab has three sample crawlers ready to go.
+              Name your crawler, then save it to your characters, download a printable sheet as a PDF or copy its
+              character code. Your characters wait on Play a character until you bring one into a game.
             </p>
-            <a class="go" data-testid="tour-try" href="/builder/">Try it: finish a crawler</a>
+            <a class="go" data-testid="tour-try" href="/builder/">Try it: finish a character</a>
           </div>
           <img
             src="/tour/img/builder-finish.png"
             width="645"
             height="760"
             loading="lazy"
-            alt="The last step: the skills table with ranks and stats, and buttons to save the crawler, download the sheet as a PDF and copy the party code"
+            alt="The last step: the skills table with ranks and stats, and buttons to save the crawler, download the sheet as a PDF and copy the character code"
           />
         </li>
         <li class="card" data-testid="tour-step" id="step-tracker">
           <div class="txt">
-            <span class="step">Step 4 · Tracker</span>
+            <span class="step">Step 4 · Run a game</span>
             <h2>Bring the party to the table</h2>
             <p>
-              Open the party tracker and paste one or more party codes. Every crawler appears with their health slots
-              and mana. On this device the party stays in your browser and works offline.
+              The GM starts a game from Run a game and opens its character sheets. Every crawler in the game appears
+              with their health slots and mana.
             </p>
-            <a class="go" data-testid="tour-try" href="/tracker/">Try it: open the tracker</a>
+            <a class="go" data-testid="tour-try" href="/run/">Try it: run a game</a>
           </div>
           <img
             src="/tour/img/tracker-party.png"
             width="1200"
             height="760"
             loading="lazy"
-            alt="The tracker's party view: three crawlers with full health and mana, and the box for adding party codes"
+            alt="The party view: three crawlers with full health and mana"
           />
         </li>
         <li class="card" data-testid="tour-step" id="step-roll">
           <div class="txt">
-            <span class="step">Step 5 · Tracker</span>
+            <span class="step">Step 5 · Play</span>
             <h2>Take a hit, then hit back</h2>
             <p>
-              Apply damage and the tracker works out the slots lost, with the working shown. Then roll an attack: pick
-              it from your sheet, add Advantage or a modifier, and call the degree. A hit rolls its own damage, and
+              Apply damage and the sheet works out the slots lost, with the working shown. Then roll an attack: pick it
+              from your sheet, add Advantage or a modifier, and call the degree. A hit rolls its own damage, and
               everything lands in the roll log.
             </p>
-            <a class="go" data-testid="tour-try" href="/tracker/">Try it: roll an attack</a>
+            <a class="go" data-testid="tour-try" href="/play/">Try it: roll an attack</a>
           </div>
           <img
             src="/tour/img/tracker-roll.png"
@@ -123,21 +124,20 @@
         </li>
         <li class="card" data-testid="tour-step" id="step-live">
           <div class="txt">
-            <span class="step">Step 6 · Live party</span>
-            <h2>Start a live party</h2>
+            <span class="step">Step 6 · Run a game</span>
+            <h2>Start a game</h2>
             <p>
-              Tap "Start a live party" and the party moves to the server. You get two links: a GM link to keep private
-              and an invite link for the players. Only people with a link can open the party. (The links are hidden in
-              this picture.)
+              Tap New game on Run a game and the game opens on its DM board, with a game code to read out to the
+              players. Only the people in a game can open it. (The codes are hidden in this picture.)
             </p>
-            <a class="go" data-testid="tour-try" href="/tracker/">Try it: start a party</a>
+            <a class="go" data-testid="tour-try" href="/run/">Try it: start a game</a>
           </div>
           <img
             src="/tour/img/party-links.png"
             width="1200"
             height="760"
             loading="lazy"
-            alt="The GM's view of a new live party: the three crawlers, the GM link and invite link panels with copy and reset buttons, and a delete party button"
+            alt="The GM's view of a new game: the three crawlers, and the panels for sharing the game with copy and reset buttons"
           />
         </li>
         <li class="card phone" data-testid="tour-step" id="step-join">
@@ -145,10 +145,10 @@
             <span class="step">Step 7 · Second device</span>
             <h2>Join from a phone</h2>
             <p>
-              Open the invite link on a phone and tap "This is me" on your crawler. From then on you change only your
-              own crawler, and the others are read-only. Try it with a second browser or a private window.
+              On a phone, type the game code on Play a character and tap "This is me" on your crawler. From then on you
+              change only your own crawler, and the others are read-only.
             </p>
-            <a class="go" data-testid="tour-try" href="/tracker/">Try it: invite yourself</a>
+            <a class="go" data-testid="tour-try" href="/run/">Try it: invite your players</a>
           </div>
           <img
             src="/tour/img/party-join.png"
@@ -166,7 +166,7 @@
               The player rolls an attack on the phone. The server rolls the dice, so nobody can fake a roll, and the
               GM's screen shows the attack and its damage in the log within a second.
             </p>
-            <a class="go" data-testid="tour-try" href="/tracker/">Try it: play a round</a>
+            <a class="go" data-testid="tour-try" href="/run/">Try it: play a round</a>
           </div>
           <div class="pair">
             <img
@@ -188,11 +188,10 @@
       </ol>
       <section class="card done" aria-labelledby="next">
         <h2 id="next">That's the tour</h2>
-        <p>Build a crawler of your own, or start a party for your next game night.</p>
+        <p>Make a character of your own, or start a game for your next game night.</p>
         <p class="links">
-          <a class="go" href="/builder/">Open the builder</a>
-          <a class="go" href="/tracker/">Open the tracker</a>
-          <a class="back" href="/">Back to the home page</a>
+          <a class="go" href="/builder/">Make a character</a>
+          <a class="back" href="/">Back to the front page</a>
         </p>
       </section>
     </main>

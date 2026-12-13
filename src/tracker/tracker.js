@@ -768,6 +768,9 @@ function headerHtml(c) {
 function bannerHtml(c) {
   if (pm) return partyBannerHtml();
   let h = '';
+  // Spec Z3-AC6: /tracker/ on the table is reachable only by its address; it points home
+  if (tableMeta())
+    h += `<div class="ban" role="status" ${tid('tracker-old')}><p>This is the old device tracker. Your games and characters are on the front page.</p><div class="row"><a class="btn" href="${esc(location.origin)}/" ${tid('tracker-old-home')}>Back to the front page</a></div></div>`;
   if (saveFailed) {
     h += `<div class="ban" role="alert" ${tid('save-banner')}><b>This device can't save</b><p class="sm">${storageBlocked ? "Storage is blocked here, so crawlers from earlier visits can't be read either. " : ''}Changes last only until this page closes.${c ? ` Copy ${esc(sname(c))}'s export code now and paste it back in Party next time.` : ''}</p>
     ${c ? `<label class="vh" for="sbc">Export code</label><textarea id="sbc" readonly ${tid('save-banner-code')}>${esc(exportOf(c))}</textarea><div class="row"><button class="btn pri" data-act="banner-copy" ${tid('save-banner-copy')}>Copy export code</button></div>` : ''}</div>`;
@@ -777,7 +780,7 @@ function bannerHtml(c) {
   if (loadNotes.length)
     h += `<div class="ban" role="status" ${tid('load-notice')}><b>Some saved data was trimmed to fit</b><p class="sm">${loadNotes.map(esc).join('<br>')}</p><div class="row"><button class="btn" data-act="notice-ok" ${tid('load-notice-ok')}>OK</button></div></div>`;
   if (c && ui.headBlocked && exportOf(c))
-    h += `<div class="ban" role="status" ${tid('crawler-code-blocked')}><b>Copying was blocked here</b><p class="sm">The crawler code is selected: copy it yourself.</p><label class="vh" for="cct">Crawler code</label><textarea class="inp" id="cct" readonly rows="3" ${tid('crawler-code-top')}>${esc(exportOf(c))}</textarea><div class="row"><button class="btn" data-act="code-head-ok" ${tid('crawler-code-blocked-ok')}>OK</button></div></div>`;
+    h += `<div class="ban" role="status" ${tid('crawler-code-blocked')}><b>Copying was blocked here</b><p class="sm">The character code is selected: copy it yourself.</p><label class="vh" for="cct">Character code</label><textarea class="inp" id="cct" readonly rows="3" ${tid('crawler-code-top')}>${esc(exportOf(c))}</textarea><div class="row"><button class="btn" data-act="code-head-ok" ${tid('crawler-code-blocked-ok')}>OK</button></div></div>`;
   if (loadProblems)
     h += `<div class="ban" role="alert" ${tid('load-problem')}><b>${loadProblems} saved crawler${loadProblems === 1 ? '' : 's'} couldn't be read</b><p class="sm">They were left untouched on this device.</p></div>`;
   return h;
@@ -796,7 +799,7 @@ function tabsHtml(c) {
         ['roll', '⬢', 'Roll'],
         ['kit', '', 'Gear'],
         ['log', '≡', 'Log'],
-        ['edit', '✎', 'Edit'],
+        ['edit', '✎', 'Sheet'],
       ];
   return T.map(
     ([k, i, l]) =>
@@ -812,7 +815,7 @@ function partyHtml(c) {
     canClaim = pm && pm.landed && !gm && !myCrawler();
   h += `<div class="cols"><div class="col"><div class="h4"><h2>Party</h2><span class="sm mut">${recs.length} ${pm ? 'in this party' : 'on this device'}</span></div>`;
   if (!recs.length)
-    h += `<p class="msg gm" ${tid('party-empty')}>${pm ? (gm ? 'No crawlers in this party yet. Paste a code from the Crawler Intake builder.' : canClaim ? 'No crawlers in this party yet. Bring yours with its code below, or wait for the GM to add them.' : 'No crawlers in this party yet. The GM adds them.') : 'No crawlers on this device yet. Paste a code from the Crawler Intake builder below.'}</p>`;
+    h += `<p class="msg gm" ${tid('party-empty')}>${pm ? (gm ? 'No crawlers in this party yet. Paste a code from the Crawler Intake builder.' : canClaim ? (pm.table || tableMeta() ? 'No crawlers in this party yet. Wait for the GM to add yours.' : 'No crawlers in this party yet. Bring yours with its code below, or wait for the GM to add them.') : 'No crawlers in this party yet. The GM adds them.') : 'No crawlers on this device yet. Paste a code from the Crawler Intake builder below.'}</p>`;
   if (canClaim) h += joinHtml();
   h += `<div class="ls" ${tid('party-list')}>${recs
     .map((r) => {
@@ -839,7 +842,7 @@ function partyHtml(c) {
   ${importMsg ? `<div class="msg${importMsg.kind === 'ok' ? ' okm' : ''}" data-kind="${importMsg.kind}" ${tid('import-msg')} role="status">${importMsg.html}</div>` : ''}
   ${importMsg && importMsg.warn ? `<div class="msg gm" ${tid('import-warn')}><b>Unfinished in the builder</b>, added anyway: ${importMsg.warn.map(esc).join('<br>')}</div>` : ''}
   <div class="row"><button class="btn pri grow" data-act="imp-add" ${tid('import-add')} ${prompt ? 'disabled' : ''}>Add to party</button><button class="btn" data-act="imp-clear" ${tid('import-clear')}>Clear box</button></div>
-  <p class="sm mut">After import the tracker owns the crawler: ranks, level and gear change in Edit, not the builder.</p>${pm ? '' : startHtml()}</div></div>`;
+  <p class="sm mut">After import the tracker owns the crawler: ranks, level and gear change in Sheet, not the builder.</p>${pm || tableMeta() ? '' : startHtml()}</div></div>`;
   return h;
 }
 function promptHtml() {
@@ -883,7 +886,7 @@ function promptHtml() {
     )
     .join('');
   return `<div class="card" ${tid('cw-prompt')} role="group" aria-label="Custom weapon damage"><div class="h4"><h3>${esc(sname(q.rec))}'s weapon needs damage</h3></div>
-  <p class="sm">The builder said <b>${esc(w)}</b>: "GM sets the damage". Ask your GM once; you can change it later in Edit.</p>
+  <p class="sm">The builder said <b>${esc(w)}</b>: "GM sets the damage". Ask your GM once; you can change it later in Sheet.</p>
   <div class="fld"><span class="lbl">Damage die</span><div class="u-seg6 seg" ${tid('cw-die')}>${dieB}</div></div>
   <div class="fld"><span class="lbl">Damage stat</span><div class="u-seg3 seg">${stB}</div></div>
   <div class="fld"><span class="lbl">Melee or ranged</span><div class="seg">${rgB}</div></div>
@@ -900,7 +903,7 @@ const MAX_PASTE = 200000;
 const maxFor = (code) => (code.indexOf('DCT1.') === 0 ? P.MAX_DCT1 : P.MAX_DCC5);
 const oversizeMsg = () => ({
   kind: 'error',
-  html: `<b>Not added.</b> That paste is too long to be crawler codes (over ${MAX_PASTE.toLocaleString('en')} characters). The box was cleared. Nothing else changed.`,
+  html: `<b>Not added.</b> That paste is too long to be character codes (over ${MAX_PASTE.toLocaleString('en')} characters). The box was cleared. Nothing else changed.`,
 });
 // One code, decoded for the preview (the record itself comes from the import op): { rec, n, warn, code } or { why }
 function readCode(code, i) {
@@ -929,7 +932,7 @@ function readCode(code, i) {
         : e.message === 'schema'
           ? "comes from a newer tracker and can't be read here"
           : e.message === 'unknown'
-            ? 'is not a crawler code (they start DCC5. or DCT1.)'
+            ? 'is not a character code (they start DCC5. or DCT1.)'
             : 'is damaged (part of it is missing, changed or out of range). Copy it again';
     return { why };
   }
@@ -946,7 +949,7 @@ function doImport() {
   if (big.length) {
     importMsg = {
       kind: 'error',
-      html: `<b>Not added.</b> ${big.map((n) => `Code ${n} is too long to be a crawler code (over ${maxFor(codes[n - 1]).toLocaleString('en')} characters).`).join(' ')} Nothing else changed.`,
+      html: `<b>Not added.</b> ${big.map((n) => `Code ${n} is too long to be a character code (over ${maxFor(codes[n - 1]).toLocaleString('en')} characters).`).join(' ')} Nothing else changed.`,
     };
     return;
   }
@@ -1074,12 +1077,12 @@ function crawlerCodeCard(c, fold) {
   const code = exportOf(c);
   const body = `<p class="sm mut">Paste this into a party's import box to bring this crawler.</p>${
     code
-      ? `<label class="vh" for="cct">Crawler code</label><textarea class="inp" id="cct" readonly rows="3" ${tid('crawler-code-top')}>${esc(code)}</textarea><div class="row"><button class="btn pri" data-act="code-top-copy" ${tid('crawler-code-top-copy')}>Copy code</button>${ui.codeMsg ? `<span class="sm" role="status">${esc(ui.codeMsg)}</span>` : ''}</div>`
+      ? `<label class="vh" for="cct">Character code</label><textarea class="inp" id="cct" readonly rows="3" ${tid('crawler-code-top')}>${esc(code)}</textarea><div class="row"><button class="btn pri" data-act="code-top-copy" ${tid('crawler-code-top-copy')}>Copy code</button>${ui.codeMsg ? `<span class="sm" role="status">${esc(ui.codeMsg)}</span>` : ''}</div>`
       : `<p class="sm" role="status">${esc(TOO_BIG)}</p>`
   }`;
   if (fold)
-    return `<details class="card code-fold" ${tid('crawler-code-fold')} data-cid="${esc(c.id)}"${ui.codeOpen === c.id ? ' open' : ''}><summary>Show crawler code</summary><div ${tid('crawler-code-card')}>${body}</div></details>`;
-  return `<div class="card" ${tid('crawler-code-card')}><div class="h4"><b class="lbl">Crawler code</b></div>${body}</div>`;
+    return `<details class="card code-fold" ${tid('crawler-code-fold')} data-cid="${esc(c.id)}"${ui.codeOpen === c.id ? ' open' : ''}><summary>Show character code</summary><div ${tid('crawler-code-card')}>${body}</div></details>`;
+  return `<div class="card" ${tid('crawler-code-card')}><div class="h4"><b class="lbl">Character code</b></div>${body}</div>`;
 }
 // Spec V2-AC5 (GM, 13 Dec 2026): on /tracker/ the crawler code sits in the header beside Saved; a click copies it.
 // Header buttons hold <small>, never <span>: the header's .hb class shares the health bar's `.hb span` styles.
@@ -1088,7 +1091,7 @@ function crawlerCodeHeadHtml(c) {
   const code = exportOf(c);
   const done = ui.headCopied && Date.now() - ui.headCopied < 2000;
   const shown = code ? code.slice(0, 11) + '…' : 'Too big';
-  return `<button class="btn hcode" data-act="code-head-copy" title="Click to copy this crawler's code" ${tid('crawler-code-head')}><small class="num" ${tid('crawler-code-head-value')}>${esc(shown)}</small><small class="hcl">${done ? 'Copied' : 'Copy crawler code'}</small></button>`;
+  return `<button class="btn hcode" data-act="code-head-copy" title="Click to copy this character's code" ${tid('crawler-code-head')}><small class="num" ${tid('crawler-code-head-value')}>${esc(shown)}</small><small class="hcl">${done ? 'Copied' : 'Copy character code'}</small></button>`;
 }
 function copyHead(c) {
   const code = exportOf(c);
@@ -1100,7 +1103,7 @@ function copyHead(c) {
     if (m === 'Copied.') {
       ui.headCopied = Date.now();
       ui.headBlocked = false;
-      toast('Crawler code copied.');
+      toast('Character code copied.');
       setTimeout(() => {
         if (ui.headCopied && Date.now() - ui.headCopied >= 2000) {
           ui.headCopied = 0;
@@ -1865,11 +1868,17 @@ function fightHtml(c) {
     h += `<div class="dying" role="status" ${tid('dead-banner')}><h2>Countdown over</h2><p>The Dying countdown reached 0: ${esc(sname(c))} is dead. The GM has the final word.</p></div>`;
   else if (dying(c))
     h += `<div class="dying" role="status" ${tid('dying-banner')}><h2>Dying</h2><div class="cd" ${tid('dying-count')}>${st.dying}</div><p>rounds left · countdown started at CON mod (${sg(d.mods.CON)})</p><div class="u-jc row"><button class="btn gold" data-act="dying-tick" ${tid('dying-tick')}>Clean Up tick<small>&nbsp;countdown −1</small></button></div></div>`;
-  h += fightTop(c, d) + fightRound(c, v) + fightHotHtml(c);
+  // Spec Z5-AC1: under 600 px the parts run in one column in this order (tracker.css, .ft-o-*): health card, attacks
+  // and spells, Hotlist, enemies, party, the other rows, inventory. Wider, the Hotlist sits above two columns.
+  const o = (k, x) => (x ? `<div class="ft-o ft-o-${k}">${x}</div>` : '');
+  h += o('hp', fightTop(c, d) + fightRound(c, v)) + o('hot', fightHotHtml(c));
   if (cantAct(c))
-    h += `<div class="card warn" ${tid('cant-act')}><p class="sm">A Dying crawler can't roll or spend actions. Any healing ends Dying: an ally's healing, or an item.</p></div>`;
-  h += `<div class="ft-two"><div class="ft-left">${fightActionsHtml(c, d)}</div><div class="ft-side">${fightComingHtml(c, v)}${fightEnemiesHtml(c, v, fui.sel, fui.picks)}${fightPartyHtml(c, fui.sel, fui.picks)}${fightMoreHtml(c, d)}</div></div>`;
-  h += fightInventoryHtml(c);
+    h += o(
+      'hp',
+      `<div class="card warn" ${tid('cant-act')}><p class="sm">A Dying crawler can't roll or spend actions. Any healing ends Dying: an ally's healing, or an item.</p></div>`,
+    );
+  h += `<div class="ft-two"><div class="ft-left">${o('acts', fightActionsHtml(c, d))}</div><div class="ft-side">${o('foe', fightComingHtml(c, v))}${o('foe', fightEnemiesHtml(c, v, fui.sel, fui.picks))}${o('party', fightPartyHtml(c, fui.sel, fui.picks))}${o('more', fightMoreHtml(c, d))}</div></div>`;
+  h += o('inv', fightInventoryHtml(c));
   h += recs.some((r) => r.state.floor >= 2) ? '<div id="pop-host"></div>' : '';
   h += `<div class="ft-barhost">${fightBarHtml(c)}</div>`;
   return `<div class="ft${fui.sel ? ' tgt' : ''}" ${tid('fight-view')}>${h}</div>`;
@@ -2647,7 +2656,7 @@ function damageHtml(c) {
   let h = `<hr class="sp"><div class="h4"><h3>Damage</h3></div>`;
   if (dm.unset)
     return (
-      h + `<p class="msg">The damage for ${esc(res.sj.name)} isn't set yet. Set its die in Edit, then roll again.</p>`
+      h + `<p class="msg">The damage for ${esc(res.sj.name)} isn't set yet. Set its die in Sheet, then roll again.</p>`
     );
   const sp = dm.spec;
   if (dm.pending) {
@@ -3389,6 +3398,7 @@ const kui = {
   advAsk: null, // typed dice asked for: { when, names, vals }
   lvl: { reason: 'hours', n: '1', boss: '1', adjust: '0', d2: false, all: false },
   lvlMsg: null,
+  addOpen: false, // spec Z5-AC3: the Add an item fold; an add or an error leaves it open
 };
 // Messages, the open preview and the last check's rows belong to one crawler
 function kitFor(c) {
@@ -3649,7 +3659,10 @@ function kitHtml(c) {
   </div><div class="col">
   <div class="h4 kch"><h3>Carried (${k.items.length})</h3>${sortSel}</div>
   ${k.items.length ? `<div class="ls kls2">${sorted.map(itemRow).join('')}</div>` : `<p class="msg gm" ${tid('kit-empty')}>Nothing carried yet</p>`}
-  <div class="card"><div class="h4"><h3>Add an item</h3><span class="sm mut">Bronze tier</span></div>
+  <button class="btn kadd-open" data-act="kit-add-open" aria-expanded="${kui.addOpen}"${kui.addOpen ? ' aria-controls="kadd"' : ''} ${tid('kit-add-open')}>Add an item</button>
+  ${
+    kui.addOpen
+      ? `<div class="card" id="kadd" role="region" aria-label="Add an item"><div class="h4"><h3>Add an item</h3><span class="sm mut">Bronze tier</span></div>
   <div class="fld"><label for="kan">Item name</label><input class="inp" id="kan" data-kv="add.name" ${tid('kit-add-name')} value="${esc(kui.add.name)}" maxlength="60" autocomplete="off"></div>
   <div class="g2"><div class="fld"><label for="kak">Kind</label><select class="inp" id="kak" data-kv="add.kind" ${tid('kit-add-kind')}>${DCCLibrary.ITEM_KINDS.map((x) => `<option value="${x}"${kui.add.kind === x ? ' selected' : ''}>${capWord(x)}</option>`).join('')}</select></div>
   <div class="fld"><label for="kaq">How many</label><input class="inp" id="kaq" inputmode="numeric" data-kv="add.qty" ${tid('kit-add-qty')} value="${esc(kui.add.qty)}"></div></div>
@@ -3658,7 +3671,9 @@ function kitHtml(c) {
   ${addUseHtml()}
   <button class="btn pri" data-act="kit-add" ${tid('kit-add-go')}>Add to the pack</button>
   <div class="fld"><label for="kac">Or paste an item share code</label><input class="inp" id="kac" data-kv="code" ${tid('kit-add-code')} value="${esc(kui.code)}" placeholder="DIT1.…" spellcheck="false" autocomplete="off"></div>
-  <button class="btn" data-act="kit-code" ${tid('kit-add-code-go')}>Add from the code</button></div>
+  <button class="btn" data-act="kit-code" ${tid('kit-add-code-go')}>Add from the code</button></div>`
+      : ''
+  }
   </div></div>`;
 }
 // The paper doll (spec K3 and K3b, docs/KIT-UI.md "Equipment slots"): the figure, and one small box per slot, green
@@ -3905,6 +3920,9 @@ function kitAct(a, ds) {
     }
     case 'kit-cancel':
       kui.preview = null;
+      return true;
+    case 'kit-add-open':
+      kui.addOpen = !kui.addOpen;
       return true;
     case 'kit-add': {
       const name = String(kui.add.name || '')
@@ -4666,7 +4684,7 @@ document.addEventListener('input', (e) => {
       pm.joinText = '';
       pm.joinMsg = {
         kind: 'error',
-        html: '<b>Not added.</b> That paste is too long to be a crawler code. The box was cleared. Nothing changed.',
+        html: '<b>Not added.</b> That paste is too long to be a character code. The box was cleared. Nothing changed.',
       };
       render();
       return;
@@ -4938,10 +4956,11 @@ async function partyBoot() {
     return;
   }
   pm.role = r.json.role;
-  if (pm.role === 'gm') await onTable();
-  if (pm.role === 'gm') loadCode();
+  // Spec Z3-AC3: the front page's Continue card reads this ({ id, as }); Log out clears it (it starts dccParty.)
+  lsSet(LAST_KEY, JSON.stringify({ id: pm.id, as: pm.role === 'gm' ? 'gm' : 'play' }));
   // A player on the table lands on the crawler the GM assigned (H5-AC4); GET /api/me answers only on the table
-  if (pm.role === 'player') pm.table = await onTable();
+  pm.table = await onTable();
+  if (pm.role === 'gm') loadCode();
   if (m && m[1] === 'gm') pm.gmLink = location.origin + location.pathname + '#gm=' + m[2];
   pm.store = PartyStore.create({ partyId: pm.id });
   pm.store.subscribe(partyChanged);
@@ -5019,7 +5038,7 @@ async function loadCode() {
   const r = await PartyApi.code(id);
   if (!pm || pm.id !== id) return;
   if (r.status === 200 && r.json && PARTY_CODE.test(String(r.json.partyCode))) pm.code = r.json.partyCode;
-  else pm.codeMsg = { kind: 'error', t: "Couldn't load the party code. Reload to try again." };
+  else pm.codeMsg = { kind: 'error', t: "Couldn't load the game code. Reload to try again." };
   render();
 }
 async function resetCode() {
@@ -5028,7 +5047,7 @@ async function resetCode() {
   const r = await PartyApi.codeReset(pm.id);
   if (r.status === 200 && r.json && PARTY_CODE.test(String(r.json.partyCode))) {
     pm.code = r.json.partyCode;
-    pm.codeMsg = { kind: 'ok', t: 'New party code made. The old code no longer works.' };
+    pm.codeMsg = { kind: 'ok', t: 'New game code made. The old code no longer works.' };
   } else if (r.status === 401) partyFinal('signed-out');
   else if (r.status === 404) partyFinal('missing');
   else pm.codeMsg = { kind: 'error', t: "Couldn't make a new code. Try again." };
@@ -5039,7 +5058,7 @@ async function copyCode() {
   let blocked = false;
   try {
     await navigator.clipboard.writeText(pm.code);
-    pm.codeMsg = { kind: 'ok', t: 'Party code copied.' };
+    pm.codeMsg = { kind: 'ok', t: 'Game code copied.' };
     pm.codeCopied = Date.now();
     setTimeout(() => {
       if (pm && pm.codeCopied && Date.now() - pm.codeCopied >= 2000) {
@@ -5128,10 +5147,12 @@ function joinImport() {
   const text = pm.joinText || '';
   if (text.length > MAX_PASTE) {
     pm.joinText = '';
-    return fail(`<b>Not added.</b> That paste is too long to be a crawler code. The box was cleared. Nothing changed.`);
+    return fail(
+      `<b>Not added.</b> That paste is too long to be a character code. The box was cleared. Nothing changed.`,
+    );
   }
   const codes = splitCodes(text);
-  if (!codes.length) return fail("Paste your crawler's code first (it starts DCC5. or DCT1.). Nothing changed.");
+  if (!codes.length) return fail("Paste your character's code first (it starts DCC5. or DCT1.). Nothing changed.");
   if (codes.length > 1)
     return fail(
       `<b>Not added.</b> Paste one code only: your own crawler (that box held ${codes.length}). Nothing changed.`,
@@ -5139,7 +5160,7 @@ function joinImport() {
   const code = codes[0];
   if (code.length > maxFor(code))
     return fail(
-      `<b>Not added.</b> That code is too long to be a crawler code (over ${maxFor(code).toLocaleString('en')} characters). Nothing changed.`,
+      `<b>Not added.</b> That code is too long to be a character code (over ${maxFor(code).toLocaleString('en')} characters). Nothing changed.`,
     );
   const r = readCode(code, 0);
   if (r.why) return fail(`<b>Not added.</b> That code ${r.why}. Nothing changed.`);
@@ -5200,14 +5221,23 @@ function joinHtml() {
   });
   const jm = pm.joinMsg;
   const busy = !!prompt;
-  return `<section class="card gold join" aria-labelledby="join-h" ${tid('join-screen')}><div class="h4"><h2 id="join-h">Join the party</h2></div>
+  // Spec Z2-AC7: on the table a character joins a game from Play a character (one character, one game), so the
+  // paste box is not here; the demo keeps it
+  const table = pm.table || tableMeta();
+  const picks = free.length
+    ? `<div class="join-picks">${free.map((r) => `<button class="btn gold" data-act="claim" data-join="1" data-id="${esc(r.id)}" ${tid('join-claim')}>This is me: ${esc(sname(r))}</button>`).join('')}</div>`
+    : `<p class="sm">${recs.length ? 'Every crawler here has a player already.' : 'No crawlers here yet.'}${table ? '' : ' Bring yours with its code.'}</p>`;
+  const head = `<section class="card gold join" aria-labelledby="join-h" ${tid('join-screen')}><div class="h4"><h2 id="join-h">Join this game</h2></div>`;
+  if (table)
+    return `${head}
+  <p class="sm">Pick the crawler that is yours. Then you change only that one; the others are read-only.</p>
+  ${picks}
+  <p class="sm">To bring a character you made, use <a href="${esc(location.origin)}/play/" ${tid('join-play-link')}>Play a character</a>.</p>
+  ${jm ? `<div class="msg" id="jmsg" data-kind="${jm.kind}" role="alert" ${tid('join-msg')}>${jm.html}</div>` : ''}</section>`;
+  return `${head}
   <p class="sm">Pick the crawler that is yours, or bring your own with its code. Then you change only that one; the others are read-only.</p>
-  ${
-    free.length
-      ? `<div class="join-picks">${free.map((r) => `<button class="btn gold" data-act="claim" data-join="1" data-id="${esc(r.id)}" ${tid('join-claim')}>This is me: ${esc(sname(r))}</button>`).join('')}</div>`
-      : `<p class="sm">${recs.length ? 'Every crawler here has a player already.' : 'No crawlers here yet.'} Bring yours with its code.</p>`
-  }
-  <div class="fld"><label for="jimp">Your crawler's code (DCC5 from the builder, or DCT1 from a tracker)</label><textarea class="inp${jm ? ' err' : ''}" id="jimp" data-live="joinText" ${tid('join-import')} placeholder="DCC5.…" spellcheck="false" autocomplete="off"${jm ? ' aria-describedby="jmsg"' : ''}>${esc(pm.joinText)}</textarea><small class="sm">One code: the crawler you made. It joins this party as yours.</small></div>
+  ${picks}
+  <div class="fld"><label for="jimp">Your character's code (DCC5 from the builder, or DCT1 from a tracker)</label><textarea class="inp${jm ? ' err' : ''}" id="jimp" data-live="joinText" ${tid('join-import')} placeholder="DCC5.…" spellcheck="false" autocomplete="off"${jm ? ' aria-describedby="jmsg"' : ''}>${esc(pm.joinText)}</textarea><small class="sm">One code: the character you made. It joins this game as yours.</small></div>
   ${jm ? `<div class="msg" id="jmsg" data-kind="${jm.kind}" role="alert" ${tid('join-msg')}>${jm.html}</div>` : ''}
   <button class="btn pri" data-act="join-import" ${tid('join-import-go')} ${busy ? 'disabled' : ''}>Bring my crawler</button></section>`;
 }
@@ -5289,25 +5319,28 @@ function partyBarHtml() {
   const state = PARTY_FINAL.indexOf(st) >= 0 ? 'closed' : st;
   const s = pm.store && pm.store.state();
   const mine = recs.find((r) => r.id === myCrawler());
-  return `<div class="r1 pbar" ${tid('party-bar')}><small><b ${tid('party-name')}>${esc(s ? s.party.name : 'Live party')}</b> · <span ${tid('party-role')}>${isGm() ? 'GM' : 'Player' + (mine ? ' · ' + esc(sname(mine)) : '')}</span></small><span class="sv conn ${state}" data-state="${state}" role="status" ${tid('conn-state')}>${CONN[state]}</span>${state === 'closed' && !pm.final ? `<button class="btn" data-act="conn-retry" ${tid('conn-retry')}>Reconnect</button>` : ''}</div>`;
+  // Spec Z5-AC5: one live indicator in the header: save-state says Live; this pill shows only while not connected
+  return `<div class="r1 pbar" ${tid('party-bar')}><small><b ${tid('party-name')}>${esc(s ? s.party.name : 'Live game')}</b> · <span ${tid('party-role')}>${isGm() ? 'GM' : 'Player' + (mine ? ' · ' + esc(sname(mine)) : '')}</span></small>${state === 'open' ? '' : `<span class="sv conn ${state}" data-state="${state}" role="status" ${tid('conn-state')}>${CONN[state]}</span>`}${state === 'closed' && !pm.final ? `<button class="btn" data-act="conn-retry" ${tid('conn-retry')}>Reconnect</button>` : ''}</div>`;
 }
 const NOTICES = {
   'signed-out': [
     'signed-out',
     'This link no longer works',
-    'The GM made a new link, or this device has no seat in this party. Ask the GM for the current link and open it here.',
+    'The GM made a new link, or this device has no seat in this game. Ask the GM for the current link and open it here.',
   ],
-  missing: [
-    'party-missing',
-    'This party is gone',
-    'The GM deleted it, or the link is wrong. Nothing about it is kept.',
-  ],
+  missing: ['party-missing', 'This game is gone', 'The GM deleted it, or the link is wrong. Nothing about it is kept.'],
   busy: [
     'party-busy',
-    'The live parties are busy today',
-    'So many crawlers came through that the free demo used up its daily share. Your party is kept: come back tomorrow (after midnight UTC) and open your link again.',
+    'The live games are busy today',
+    "So many crawlers came through that the site has used up today's share. Your game is kept: come back after midnight UTC and open your link again.",
   ],
   error: ['party-error', 'Something went wrong', ''],
+};
+const LAST_KEY = 'dccParty.last';
+// The table serves this page with <meta name="dcc-library" content="api"> (src/worker/table.js); the demo without it
+const tableMeta = () => {
+  const m = document.querySelector('meta[name="dcc-library"]');
+  return !!m && m.getAttribute('content') === 'api';
 };
 async function onTable() {
   const r = await PartyApi.call('GET', '/api/me');
@@ -5319,16 +5352,16 @@ function noticeHtml() {
   const [id, title, notice] = NOTICES[pm.final];
   const text =
     pm.final === 'signed-out' && pm.table
-      ? "You aren't a member of this party, or it no longer exists. Ask the GM to add you."
+      ? "You aren't a member of this game, or it no longer exists. Ask the GM to add you."
       : notice;
-  return `<div class="view"><div class="card warn notice" role="alert" ${tid(id)}><h2>${title}</h2><p>${esc(text || pm.why || 'Try again later.')}</p><a class="btn pri" href="${esc(location.origin)}/tracker/" ${tid('party-home')}>Open the tracker on this device</a></div></div>`;
+  return `<div class="view"><div class="card warn notice" role="alert" ${tid(id)}><h2>${title}</h2><p>${esc(text || pm.why || 'Try again later.')}</p><a class="btn pri" href="${esc(location.origin)}/" ${tid('party-home')}>Back to the front page</a></div></div>`;
 }
 // Spec V3-AC1: the GM's invite link, in view on every tab of the party page
 function inviteStripHtml() {
   if (!pm || pm.final || !isGm()) return '';
   const lm = ui.tab === 'party' ? null : pm.linkMsg;
   const cm = pm.codeMsg;
-  const code = `<div class="pcode"><span class="lbl">Party code</span><b class="pcode-v" ${tid('party-code')} aria-live="polite">${pm.code ? esc(pm.code) : '····-····'}</b><p class="sm">Read it out: players type it at <b>${esc(location.host)}/join/</b>.</p>${
+  const code = `<div class="pcode"><span class="lbl">Game code</span><b class="pcode-v" ${tid('party-code')} aria-live="polite">${pm.code ? esc(pm.code) : '····-····'}</b><p class="sm">Read it out: players type it at <b>${esc(location.host)}/join/</b>.</p>${
     pm.codeAsk
       ? `<p class="sm">The old code stops working. Players already in stay in.</p><div class="row"><button class="btn red" data-act="code-reset-confirm" ${tid('party-code-reset-confirm')}>Make a new code</button><button class="btn" data-act="code-reset-cancel" ${tid('party-code-reset-cancel')}>Keep this code</button></div>`
       : `<div class="row"><button class="btn" data-act="code-copy" ${tid('party-code-copy')} ${pm.code ? '' : 'disabled'}>Copy code</button><button class="btn" data-act="code-reset" ${tid('party-code-reset')}>New code</button></div>`
@@ -5343,7 +5376,7 @@ function inviteStripHtml() {
 function headerCodeHtml() {
   if (!pm || pm.final || !isGm()) return '';
   const done = pm.codeCopied && Date.now() - pm.codeCopied < 2000;
-  return `<button class="btn hcode" data-act="code-copy" ${tid('header-code')} ${pm.code ? '' : 'disabled'}><small class="num" ${tid('header-code-value')}>${pm.code ? esc(pm.code) : '····-····'}</small><small class="hcl">${done ? 'Copied' : 'Copy code'}</small></button>`;
+  return `<button class="btn hcode" data-act="code-copy" ${tid('header-code')} title="Game code: tap to copy" ${pm.code ? '' : 'disabled'}><small class="vh">Game code </small><small class="num" ${tid('header-code-value')}>${pm.code ? esc(pm.code) : '····-····'}</small><small class="hcl">${done ? 'Copied' : 'Copy game code'}</small></button>`;
 }
 function partyBannerHtml() {
   let h = '';
@@ -5358,7 +5391,7 @@ function partyBannerHtml() {
 // The this-device page's start card (F4-AC2)
 function startHtml() {
   if (ui.startBusy)
-    return `<div class="card warn" ${tid('party-busy')} role="status"><div class="h4"><h3>The live parties are busy today</h3></div><p class="sm">The free demo used up its daily share. Live parties open again after midnight UTC: come back tomorrow. This device's tracker still works.</p></div>`;
+    return `<div class="card warn" ${tid('party-busy')} role="status"><div class="h4"><h3>The live games are busy today</h3></div><p class="sm">The site has used up today's share. Live games open again after midnight UTC: come back then. This device's tracker still works.</p></div>`;
   return `<div class="card gold"><div class="h4"><h3>Play together, live</h3></div><p class="sm">Start a live party and every phone at the table shows the same crawlers; a change on one appears on all. You get a private GM link, a short party code players type at /join/, and an invite link for the players. Crawlers on this device stay here.</p><button class="btn pri" data-act="party-start" ${tid('party-start')} ${ui.starting ? 'disabled' : ''}>${ui.starting ? 'Starting…' : 'Start a live party'}</button>${ui.startMsg ? `<div class="msg" data-kind="error" role="alert" ${tid('party-start-msg')}>${esc(ui.startMsg)}</div>` : ''}</div>`;
 }
 function linksHtml() {
@@ -5418,6 +5451,7 @@ const FREE_ACTS = new Set([
   'cw-range',
   'show-toggle',
   'kit-cancel',
+  'kit-add-open',
   'kit-ov',
   'kit-layout',
   'kit-pos',

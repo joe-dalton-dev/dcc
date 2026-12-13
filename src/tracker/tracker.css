@@ -46,26 +46,6 @@
    COLOUR broadcast red band, white or maroon-black ground, gold for selections, black/gold label chips from the printed sheet
    TYPE Bungee display + Barlow text, Barlow Condensed for numbers
    LAYOUT phone first (390 px), tab bar at the bottom; laptop: tabs under the header, views in two columns */
-:root {
-  color-scheme: light dark;
-  --bg: light-dark(#fff, #150b0f);
-  --ink: light-dark(#1a1214, #f7eef0);
-  --mut: light-dark(#6b5a5f, #bda8af);
-  --pan: light-dark(#f7f1f2, #21141a);
-  --line: light-dark(#e4d6d9, #3c2731);
-  --red: #d4163c;
-  --deep: light-dark(#a80f2e, #8c0c26);
-  --gold: #ffc929;
-  --gink: #2a1d00;
-  --blk: #141414;
-  --grn: light-dark(#157a3d, #2fb866);
-  --yel: #f2b705;
-  --hred: light-dark(#c8102e, #e8294f);
-  --hredt: light-dark(#c8102e, #ff6b86);
-  --ok: light-dark(#e3f5ea, #12301f);
-  --bad: light-dark(#fde6ea, #3a0f19);
-  --blue: #2a6fdb;
-}
 * {
   box-sizing: border-box;
   min-width: 0;
@@ -2489,7 +2469,8 @@ details.invite-fold {
     sans-serif;
   color: inherit;
 }
-.ft.tgt {
+.ft.tgt,
+.ft:has(.ft-bar) {
   padding-bottom: 90px;
 }
 .ft-btns {
@@ -2535,6 +2516,61 @@ details.invite-fold {
   .ft-tick .ft-tag,
   .ft-tick .band {
     display: none;
+  }
+}
+/* Spec Z5-AC1, AC2: phones (under 600 px). One column in the order health card, attacks and spells, Hotlist,
+   enemies, party, the other rows, inventory; the Hotlist is one row that scrolls sideways when it does not fit. */
+.ft-o {
+  display: grid;
+  gap: 12px;
+  align-content: start;
+}
+@media (max-width: 599px) {
+  .ft-two,
+  .ft-left,
+  .ft-side {
+    display: contents;
+  }
+  .ft-o-hp {
+    order: 1;
+  }
+  .ft-o-acts {
+    order: 2;
+  }
+  .ft-o-hot {
+    order: 3;
+  }
+  .ft-o-foe {
+    order: 4;
+  }
+  .ft-o-party {
+    order: 5;
+  }
+  .ft-o-more {
+    order: 6;
+  }
+  .ft-o-inv {
+    order: 7;
+  }
+  .ft > #pop-host {
+    order: 8;
+  }
+  .ft-barhost {
+    order: 9;
+  }
+  .ft-hot {
+    display: flex;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scroll-snap-type: x proximity;
+    padding-bottom: 4px;
+  }
+  .ft-hot .ft-it {
+    flex: 0 0 auto;
+    width: 112px;
+    min-height: 60px;
+    scroll-snap-align: start;
   }
 }
 @media (max-width: 420px) {

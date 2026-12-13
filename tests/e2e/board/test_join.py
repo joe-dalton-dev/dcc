@@ -96,7 +96,7 @@ def strip_checks(p, pid, label, ids, req_log):
     if not ok:
         return None
     code = code_of(p, code_id)
-    check(f'J2-AC1 {label}: the strip leads with "Party code"', re.search(r'party code', T(p, strip).first.inner_text(), re.I) is not None, T(p, strip).first.inner_text()[:200])
+    check(f'J2-AC1 Z2-AC4 {label}: the strip leads with "Game code"', re.search(r'game code', T(p, strip).first.inner_text(), re.I) is not None, T(p, strip).first.inner_text()[:200])
     st = T(p, code_id).first.evaluate("""(e) => { const c = getComputedStyle(e); return { ff: c.fontFamily, fs: parseFloat(c.fontSize), top: e.getBoundingClientRect().top, bottom: e.getBoundingClientRect().bottom }; }""")
     check(f'J2-AC1 {label} JB2: the code is in Bungee at 24 px or more', 'bungee' in st['ff'].lower() and st['fs'] >= 24, st)
     lk = T(p, link_id)
@@ -212,7 +212,7 @@ def t_demo_setup(b):
     p = A.new_page()
     p.goto(base + '/')
     jl = p.locator('a[href="/join/"], a[href$="/join/"]')
-    check('J2-AC3 JB8 the demo home links to /join/ with "Join a party"', jl.count() >= 1 and re.search(r'join a party', jl.first.inner_text(), re.I) is not None, [e.inner_text() for e in jl.all()][:3])
+    check('J2-AC3 JB8 Z (words) the demo home links to /join/ with "Join a game"', jl.count() >= 1 and re.search(r'join a game', jl.first.inner_text(), re.I) is not None, [e.inner_text() for e in jl.all()][:3])
     p.goto(base + '/tracker/')
     T(p, 'party-start').first.wait_for(timeout=15000)
     card = T(p, 'party-start').first.evaluate("(e) => (e.closest('section, article, div') || e.parentElement).innerText")
@@ -356,7 +356,7 @@ def t_table(b):
     jl.first.wait_for(timeout=15000)
     check('J2-AC3 JB8 the table home links to /join/', jl.count() >= 1 and V.shown(jl), jl.count())
     h.goto(base + '/run/')
-    btn = h.get_by_role('button', name=re.compile('new party', re.I))
+    btn = h.get_by_role('button', name=re.compile('new game', re.I))  # Z2-AC1 (was New party)
     btn.first.wait_for(timeout=15000)
     with h.expect_navigation(timeout=15000):
         btn.first.click()

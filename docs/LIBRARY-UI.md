@@ -143,3 +143,7 @@ Preview:
 ## Sample pack and loot boxes (spec X)
 
 `window.DCCPack` (src/library/pack.js, data in src/library/pack-data.json, written into the served file by the build) and `window.DCCLootBox` (src/library/lootbox.js) are loaded on this page, the tracker pages and the DM board. Nothing from the pack is in the library until the GM presses `pack-add`.
+
+## Start fight and browser keys (spec M4-AC5, Z4-AC2)
+
+Start fight leaves `{ encounterId, at }` under localStorage `dcc.combat.pending` and opens the path under `dcc.combat.tracker`: the DM board `/b/<id>` or the party page `/p/<id>` the GM opened last (`/tracker/` too on the demo). With nothing recorded it opens `/run/` on the table and `/tracker/` on the demo. The front page's Continue card reads `dccParty.last` (see docs/TRACKER-UI.md).

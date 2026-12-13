@@ -143,6 +143,7 @@ var DCCCombatBoard = (function () {
       error: '',
       note: '',
       busy: false,
+      endAsk: false, // spec Z4-AC4: End combat asks first, inline
     };
     var live = true;
     // An encounter handed over from the Library's "Start fight" (spec M4-AC5): selected once the library is loaded
@@ -508,10 +509,19 @@ var DCCCombatBoard = (function () {
         '</p></div><div class="cb-row cb-hbtns"><button type="button" class="cb-btn" data-cb="undo" ' +
         tid('combat-undo') +
         (f.undo && f.undo.length && !ui.busy ? '' : ' disabled') +
-        '>Undo</button><button type="button" class="cb-btn cb-ghost cb-endb" data-cb="end" ' +
-        tid('combat-end') +
-        (ui.busy ? ' disabled' : '') +
-        '>End combat</button></div></div>';
+        '>Undo</button>' +
+        (ui.endAsk
+          ? '<span class="cb-endask" role="group" aria-label="End this fight?"><button type="button" class="cb-btn cb-endb cb-endyes" data-cb="end-confirm" ' +
+            tid('fight-end-confirm') +
+            (ui.busy ? ' disabled' : '') +
+            '>End the fight</button><button type="button" class="cb-btn" data-cb="end-cancel" ' +
+            tid('fight-end-cancel') +
+            '>Keep fighting</button></span>'
+          : '<button type="button" class="cb-btn cb-ghost cb-endb" data-cb="end" ' +
+            tid('combat-end') +
+            (ui.busy ? ' disabled' : '') +
+            '>End combat</button>') +
+        '</div></div>';
       h += '<ol class="cb-steps" aria-label="The round">';
       DCCCombat.STEPS.forEach(function (s) {
         var on = s.n === f.step;
@@ -1539,14 +1549,20 @@ var DCCCombatBoard = (function () {
       var k = focusKey();
       var h = '';
       if (ctx.role !== 'gm') h = '<p class="cb-mut">Only the GM runs the fight.</p>';
-      else if (!st.fight || !Array.isArray(st.fight.mobs)) h = startHtml(st);
-      else h = fightHtml(st);
+      else if (!st.fight || !Array.isArray(st.fight.mobs)) {
+        ui.endAsk = false;
+        h = startHtml(st);
+      } else h = fightHtml(st);
       if (ui.note) h = '<p class="cb-note" role="status" ' + tid('combat-note') + '>' + esc(ui.note) + '</p>' + h;
       if (ui.error) h = '<p class="cb-err" role="alert" ' + tid('combat-error') + '>' + esc(ui.error) + '</p>' + h;
       dom.html(root, h);
       restoreFocus(k);
     }
 
+    function focusTestid(id) {
+      var el = root.querySelector('[data-testid="' + id + '"]');
+      if (el) el.focus();
+    }
     // ------------------------------------------------------------ events
     function onClick(e) {
       var el = e.target.closest ? e.target.closest('[data-cb]') : null;
@@ -1564,8 +1580,17 @@ var DCCCombatBoard = (function () {
       } else if (!f) return;
       else if (a === 'next') run({ type: 'fightStep', to: 'next' });
       else if (a === 'undo') run({ type: 'fightUndo' });
-      else if (a === 'end')
+      else if (a === 'end') {
+        ui.endAsk = true;
+        render();
+        focusTestid('fight-end-cancel');
+      } else if (a === 'end-cancel') {
+        ui.endAsk = false;
+        render();
+        focusTestid('combat-end');
+      } else if (a === 'end-confirm')
         run({ type: 'fightEnd' }, function (r) {
+          ui.endAsk = false;
           var gone = (r.defeated || []).map(function (x) {
             return x.letter + ' (' + x.name + ')';
           });

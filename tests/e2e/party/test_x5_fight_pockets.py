@@ -20,6 +20,7 @@ import sys, os, re, json, atexit
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import test_party as TP  # noqa: E402
+from kit_fold import open_kit_add  # noqa: E402  (SPEC Z5-AC3: the folded Add an item form)
 from test_party import T, wait_for, fill, tab, ID_RE  # noqa: E402
 import test_player_fight as TPF  # noqa: E402  (dit, SOFT, SALVE, WHISTLE and helpers; its main() is not run)
 
@@ -131,6 +132,7 @@ def t_setup():
     TP.synced(pA, pB)
     tab(pB, 'kit')
     for rec in (TPF.SALVE, TPF.WHISTLE, POCKETS):
+        open_kit_add(pB)  # Z5-AC3
         fill(T(pB, 'kit-add-code'), TPF.dit(rec))
         T(pB, 'kit-add-code-go').first.click()
         if not check(f'X5 setup: the item code for {rec["name"]} is accepted (the hotlist benefit kind exists)',

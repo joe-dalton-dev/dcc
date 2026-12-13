@@ -36,6 +36,7 @@ VIEWPORTS = [(1200, 900), (390, 800)]
 TOUR = '/tour/'
 READY = 'ol[data-testid="tour-steps"]'
 BUTTONS = 'a.go, a[data-testid="tour-try"]'  # R6
+TABLE_FILES = {'/run/': '/table/run/', '/play/': '/table/play/'}  # Z3-AC4: table routes and their files
 
 passed, failed, ERRORS = [], [], []
 
@@ -161,8 +162,13 @@ def t_links(browser, base):
     same = sorted({urldefrag(h)[0] for h in hrefs if h.startswith(origin + '/') or h == origin})
     check('G1-AC5 tour: the page has same-origin links', same, hrefs)
     for url in same:
-        r = ctx.request.get(url, max_redirects=0)
-        check(f'G1-AC5 tour: link {urlsplit(url).path} answers 200', r.status == 200, r.status)
+        # Z3-AC4: the tour's play and run steps link to /play/ and /run/, which the table's Worker serves from
+        # /table/play/ and /table/run/ (src/worker/table.js); this static server has only the files, so those two
+        # are asked for at their file paths.
+        path = urlsplit(url).path
+        served = TABLE_FILES.get(path)
+        r = ctx.request.get(origin + served if served else url, max_redirects=0)
+        check(f'G1-AC5 tour: link {path} answers 200', r.status == 200, r.status)
     other = [h for h in hrefs if not (h.startswith(origin + '/') or h == origin) and h not in OFFICIAL_LINKS]
     check('G1-AC5 tour: no link to another origin (N2-AC1: except the official rules links)', not other, other)
     ctx.close()

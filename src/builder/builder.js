@@ -1,4 +1,4 @@
-/* global DCCConfirm */
+/* global DCCConfirm, DCCLogout */
 (function () {
   'use strict';
   // Every rule comes from the shared rules module (src/rules/rules.js, spec A8)
@@ -100,7 +100,7 @@
   const savedMsg = (ok) =>
     ok
       ? 'Saved in this browser.'
-      : "Saved for now, but this view won't keep it after you close the page. Copy your party code to keep your crawler.";
+      : "Saved for now, but this view won't keep it after you close the page. Copy your character code to keep your crawler.";
   const $ = (id) => document.getElementById(id);
   let set = Object.assign({}, DEF, load('dccgen-set3', {}));
   const blankLp = () =>
@@ -430,8 +430,8 @@
     <div class="fld"><label for="f-pk">Pocket items</label><small>A bit of food, a notebook, a lighter…</small><input id="f-pk" value="${esc(dr.pk)}" autocomplete="off"></div>
     <div class="fld"><label for="f-od">One odd thing you always carry</label><small>Guitar picks, dice, a tape measure…</small><input id="f-od" value="${esc(dr.od)}" autocomplete="off"></div>
     <h3 class="sub3">Your sheet</h3><p class="u-mt0 note">Laid out like the paper sheet, so you can copy it across.</p>${previewHTML(dr)}
-    <div class="fld codefld"><label for="sheet-code">Party code</label><small>Send this to your GM, or paste it into the party tab or the tracker.</small><textarea id="sheet-code" data-testid="sheet-code" class="codebox" readonly rows="3">${esc(safeCode(dr))}</textarea></div>
-    <div class="row"><button class="btn pri" id="toParty">Save crawler</button><button class="btn" id="dlSheet">Download sheet (PDF)</button><button class="btn" id="cpSheet">Copy character sheet</button><button class="btn" id="cpCode">Copy party code</button><button class="btn" id="restart">Start over</button></div>
+    <div class="fld codefld"><label for="sheet-code">Character code</label><small>${tableMode ? 'Send this to your GM.' : 'Send this to your GM, or paste it into the party tab or the tracker.'}</small><textarea id="sheet-code" data-testid="sheet-code" class="codebox" readonly rows="3">${esc(safeCode(dr))}</textarea></div>
+    <div class="row">${tableMode ? '' : '<button class="btn pri" id="toParty">Save crawler</button>'}<button class="btn" id="dlSheet">Download sheet (PDF)</button><button class="btn" id="cpSheet">Copy character sheet</button><button class="btn" id="cpCode">Copy character code</button><button class="btn" id="restart">Start over</button></div>
     <div class="msg" id="imsg" role="status"></div><textarea id="fallback"></textarea>
     <div class="nav"><button class="btn" data-go="${dr.step - 1}">Back</button></div></div>`;
     }
@@ -480,7 +480,7 @@
   function addSaveControl() {
     const tpl = $('save-tpl'),
       at = $('imsg');
-    if (!tableMode || !tpl || !at || !$('toParty')) return;
+    if (!tableMode || !tpl || !at || !$('cpCode')) return;
     at.parentNode.insertBefore(tpl.content.cloneNode(true), at);
     addDeleteControl();
   }
@@ -1035,7 +1035,7 @@
       copy(sheetText(dr), 'Character sheet copied.');
       return;
     } else if (T.id === 'cpCode') {
-      copy(myCode(), 'Party code copied. Send it to your GM.');
+      copy(myCode(), 'Character code copied. Send it to your GM.');
       return;
     } else if (T.id === 'toParty') {
       const me = dec(myCode());
@@ -1144,7 +1144,7 @@
       })
       .join('');
     const codesHtml = cs.some(({ p }) => !p.smp)
-      ? `<h3>Crawler codes</h3><p class="note">Each code brings that crawler into the builder's party tab or the tracker.</p>${cs
+      ? `<h3>Character codes</h3><p class="note">Each code brings that crawler into the builder's party tab or the tracker.</p>${cs
           .map(({ p }, i) =>
             p.smp
               ? ''
@@ -1230,7 +1230,7 @@
       const ta = cc.closest('.codefld').querySelector('textarea');
       navigator.clipboard.writeText(ta.value).then(
         () => {
-          $('pmsg').textContent = 'Party code copied. Send it to your GM.';
+          $('pmsg').textContent = 'Character code copied. Send it to your GM.';
         },
         () => {
           ta.focus();
@@ -1312,9 +1312,24 @@
     $('smsg').textContent = savedMsg(stored);
   });
 
+  // Z3-AC5: on the table the intake is the whole page (no Party or GM rules tab); the demo keeps both.
+  // Z1-AC2: the table's builder has Home and Log out in its header, like every table page.
+  if (tableMode) {
+    ['t-party', 't-rules', 'v-party', 'v-rules'].forEach((id) => {
+      $(id).hidden = true;
+    });
+    if (typeof DCCLogout !== 'undefined') {
+      DCCLogout.known(true);
+      DCCLogout.place(document.querySelector('header.top'));
+      // Home and Log out sit above the tab row, so the tab stays joined to the page below it
+      const row = document.querySelector('header.top .dcc-acct'),
+        nav = document.querySelector('header.top .tabs');
+      if (row && nav) nav.parentNode.insertBefore(row, nav);
+    }
+  }
   function route() {
     const h = location.hash.slice(1),
-      v = ['party', 'rules'].includes(h) ? h : 'intake';
+      v = !tableMode && ['party', 'rules'].includes(h) ? h : 'intake';
     ['intake', 'party', 'rules'].forEach((x) => {
       $('v-' + x).classList.toggle('on', x === v);
       x === v ? $('t-' + x).setAttribute('aria-current', 'page') : $('t-' + x).removeAttribute('aria-current');

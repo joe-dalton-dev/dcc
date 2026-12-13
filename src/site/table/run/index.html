@@ -4,9 +4,10 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="color-scheme" content="light dark" />
-    <meta name="description" content="Run a game: your parties, the DM board and the GM library." />
+    <meta name="description" content="Run a game: your games, the DM board and the GM library." />
     <title>The table: run a game</title>
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/css/tokens.css" />
     <link rel="stylesheet" href="/site.css" />
     <link rel="stylesheet" href="/table/table.css" />
     <link rel="stylesheet" href="/css/notice.css" />
@@ -16,7 +17,6 @@
       <div class="in">
         <p class="brand" data-testid="brand">Crawler Tools</p>
         <p class="credit" data-testid="credit">Brought to you by Dungeon Crawler Joe</p>
-        <span class="chip">Private table</span>
         <h1>Games you run</h1>
         <p class="sub" data-testid="table-who" id="who">Loading…</p>
       </div>
@@ -31,16 +31,20 @@
             <div id="gm"></div>
           </div>
           <p id="msg" class="mut" data-testid="table-msg" role="status" aria-live="polite"></p>
+          <p class="mut note" data-testid="run-signin-note">
+            New players need their email added to the table's sign-in list before they can sign in. Then read them the
+            game code.
+          </p>
         </section>
         <section class="card" aria-labelledby="tools-h">
           <h2 id="tools-h">Tools</h2>
           <a class="go" data-testid="table-library" href="/library/">Open the GM library</a>
-          <a class="alt-link" data-testid="front-back" href="/">Back to the front page</a>
         </section>
       </div>
+      <p class="back"><a class="alt-link" data-testid="front-back" href="/">Back to the front page</a></p>
     </main>
     <footer class="mut" data-testid="fan-notice">
-      <p>Signed in through your group's sign-in page. Only the people in a party can open it.</p>
+      <p>Signed in through your group's sign-in page. Only the people in a game can open it.</p>
     </footer>
     <script src="/js/notice.js"></script>
     <script src="/js/dom.js"></script>

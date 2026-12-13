@@ -3,7 +3,8 @@
    Sign-in on the table is Cloudflare Access, so the link goes to /cdn-cgi/access/logout on the table's own host.
    The demo has no sign-in and never shows it: a page calls DCCLogout.known(true) only once it has found it is on the
    table (GET /api/me answered, or <meta name="dcc-library" content="api">), then DCCLogout.place(host) after each time
-   it draws the header. place() adds one <a data-testid="logout"> at the end of the host's first .in (or the host).
+   it draws the header. place() adds one <a data-testid="logout"> at the end of the host's first .in (or the host), with
+   one Home link (data-testid "home-link", to the front page) before it on every page but the front page "/" (spec Z1-AC1).
    Before the page navigates, the click removes this app's own keys for the signed-in person (O1-AC3): localStorage keys
    starting "dccParty." and sessionStorage keys starting "dcc". The link then navigates as usual (same tab).
    Nodes are built with createElement and textContent only; the style is in /css/notice.css (class dcc-logout). */
@@ -49,19 +50,41 @@ var DCCLogout = (function () {
     on = isTable === true;
   }
 
+  // The front page "/" is home itself, so it gets no Home link (Z1-AC1)
+  function atHome() {
+    try {
+      return typeof location !== 'undefined' && location.pathname === '/';
+    } catch (e) {
+      return false;
+    }
+  }
+
+  function link(cls, href, testid, text) {
+    var a = document.createElement('a');
+    a.className = cls;
+    a.setAttribute('href', href);
+    a.dataset.testid = testid;
+    a.textContent = text;
+    return a;
+  }
+
+  // Adds the Home link (Z1-AC1, not on "/") and the Log out link in one row at the end of the host's first .in (or the
+  // host). A second call finds them and adds nothing.
   function place(host) {
     if (!on || !host || typeof document === 'undefined') return null;
     var old = host.querySelector('[data-testid="logout"]');
     if (old) return old;
-    var a = document.createElement('a');
-    a.className = 'dcc-logout';
-    a.setAttribute('href', HREF);
-    a.dataset.testid = 'logout';
-    a.textContent = 'Log out';
+    var row = document.createElement('span');
+    row.className = 'dcc-acct';
+    if (!atHome() && !host.querySelector('[data-testid="home-link"]')) {
+      row.appendChild(link('dcc-logout dcc-home', '/', 'home-link', 'Home'));
+    }
+    var a = link('dcc-logout', HREF, 'logout', 'Log out');
     a.addEventListener('click', function () {
       wipe();
     });
-    (host.querySelector('.in') || host).appendChild(a);
+    row.appendChild(a);
+    (host.querySelector('.in') || host).appendChild(row);
     return a;
   }
 

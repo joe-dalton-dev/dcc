@@ -180,6 +180,14 @@ body.dcc-gated {
 }
 
 /* Workstream O: the table's "Log out" link, at the end of the red page header (white on red, 44 px) */
+/* Z1-AC1: Home and Log out sit in one row */
+.dcc-acct {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  justify-self: start;
+}
 a.dcc-logout {
   display: inline-flex;
   align-items: center;

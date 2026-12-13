@@ -916,6 +916,10 @@ def t_final():
     # End the fight from the board
     n = len(g.frames_out)
     T(g, 'combat-end').first.click()
+    g.wait_for_timeout(200)
+    # Z4-AC4: the first press of End asks first; only fight-end-confirm sends fightEnd
+    if g.locator('[data-testid="fight-end-confirm"]').count():
+        g.locator('[data-testid="fight-end-confirm"]').first.click()
     ok = wait_for(lambda: (state_of(p) or {}).get('fight') is None, 5, page=p)
     ops = [f['op'] for f in g.frames_out[n:] if isinstance(f, dict) and f.get('type') == 'op']
     check('INT-4 combat: End fight sends fightEnd and every board goes back to no fight',

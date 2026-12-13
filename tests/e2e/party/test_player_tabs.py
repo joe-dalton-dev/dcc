@@ -38,6 +38,8 @@ FOUR = ['status', 'roll', 'kit', 'edit']
 FOUR_LABELS = ['fight', 'roll', 'gear', 'sheet']
 SIX = ['party', 'status', 'roll', 'kit', 'log', 'edit']
 SIX_LABELS = ['party', 'status', 'roll', 'gear', 'log', 'edit']
+# Z2-AC6 (GM, 13 Dec 2026): the GM's edit tab on /p/<id> is labelled Sheet, like the player's (tab ids unchanged)
+GM_SIX_LABELS = ['party', 'status', 'roll', 'gear', 'log', 'sheet']
 
 
 def check(cid, cond, detail=''):
@@ -152,7 +154,8 @@ def t_setup():
 def t_ac1_ac2():
     pA, pB = S['pA'], S['pB']
     gm, un = tabs_of(pA), tabs_of(pB)
-    check('W1-AC1 the GM keeps today\'s six tabs and labels, in order', gm == [[i, l] for i, l in zip(SIX, SIX_LABELS)], gm)
+    check('W1-AC1 Z2-AC6 the GM keeps six tabs, in order, labelled Party, Status, Roll, Gear, Log, Sheet',
+          gm == [[i, l] for i, l in zip(SIX, GM_SIX_LABELS)], gm)
     check('W1-AC1 a player who has not claimed keeps today\'s six tabs and labels, in order',
           un == [[i, l] for i, l in zip(SIX, SIX_LABELS)], un)
     check('W1-AC2 a player who has not claimed sees the Party tab with the join box (claim buttons)',

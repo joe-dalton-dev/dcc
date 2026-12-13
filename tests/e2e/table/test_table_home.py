@@ -55,7 +55,7 @@ VIEWPORTS = [(1200, 900), (390, 800)]
 FRONT = '/table/'
 RUN = '/table/run/'
 PLAY = '/table/play/'
-NEW_PARTY = re.compile(r'new party', re.I)
+NEW_PARTY = re.compile(r'new game', re.I)  # Z2-AC1: the button reads New game (was New party)
 
 ID1 = '1' * 64
 ID2 = '2' * 64
@@ -301,11 +301,11 @@ def row_checks(p, me, role, tag, vp):
             check(f'T1-AC2 {tag}: {role} primary link is at least 44 px tall', h >= 44, h)
         play = row.locator('a[data-testid=table-party-play]')
         if role == 'gm':
-            check(f'T1-AC3 {tag}: gm row has a "Player screen" link to /p/<id>',
-                  play.count() == 1 and play.get_attribute('href') == f'/p/{pid}' and play.inner_text().strip() == 'Player screen',
+            check(f'T1-AC3 Z2-AC1 {tag}: gm row has a "Character sheets" link to /p/<id>',
+                  play.count() == 1 and play.get_attribute('href') == f'/p/{pid}' and play.inner_text().strip() == 'Character sheets',
                   play.count())
         else:
-            check(f'T1-AC3 {tag}: player row has no "Player screen" link', play.count() == 0, play.count())
+            check(f'T1-AC3 {tag}: player row has no "Character sheets" link', play.count() == 0, play.count())
 
 
 def common_end(p, tag, outside, n0, vp, shot=None):
@@ -360,8 +360,8 @@ def t_front(browser, base, vp, scheme, me, who):
     lo = st['logout']
     check(f'U2-AC1 {tag}: logout is an <a> to /cdn-cgi/access/logout', bool(lo) and lo['tag'] == 'a' and lo['href'] == '/cdn-cgi/access/logout', lo)
     t = st['tour']
-    check(f'U2-AC1 {tag}: front-tour is a link to /tour/ saying "New here? Take the tour"',
-          bool(t) and t['tag'] == 'a' and t['href'] == '/tour/' and t['text'] == 'New here? Take the tour', t)
+    check(f'U2-AC1 Z3-AC2 {tag}: front-tour is a link to /tour/ saying "Take the tour"',
+          bool(t) and t['tag'] == 'a' and t['href'] == '/tour/' and t['text'] == 'Take the tour', t)
     pl = st['play']
     check(f'U2-AC1 {tag}: front-play is a link to /play/ saying "Play a character"',
           bool(pl) and pl['tag'] == 'a' and pl['href'] == '/play/' and pl['text'] == 'Play a character', pl)
@@ -464,19 +464,19 @@ def t_run(browser, base, vp, scheme, me, who):
         de = lay['dmEmpty'] or ''
         check(f'U3-AC2 {tag}: with no games the DM section shows table-dm-empty "You don\'t run any games yet." (straight or curly quote)',
               lay['dmEmptyShown'] and de.replace('’', "'").startswith("You don't run any games yet."), de)
-        check(f'S1-AC3 {tag}: for a GM, table-dm-empty adds "Start one with New party."',
-              ('Start one with New party.' in de) == bool(me['gm']), [me['gm'], de])
+        check(f'S1-AC3 Z2-AC1 {tag}: for a GM, table-dm-empty adds "Start one with New game."',
+              ('Start one with New game.' in de) == bool(me['gm']), [me['gm'], de])
     if me['gm']:
-        check(f'S1-AC4 {tag}: "New party" (table-new-party) is inside the DM section, once, after the list',
+        check(f'S1-AC4 {tag}: "New game" (table-new-party) is inside the DM section, once, after the list',
               lay['newPartyInDm'] and lay['newPartyAll'] == 1 and lay['newPartyShown'] == 1 and (lay['newAfterList']),
               [lay['newPartyInDm'], lay['newPartyAll'], lay['newPartyShown'], lay['newAfterList']])
         shown = new_party_visible(p)
-        check(f'H1-AC6 {tag}: "New party" is shown to a GM (R3)', len(shown) >= 1, len(shown))
+        check(f'H1-AC6 {tag}: "New game" is shown to a GM (R3)', len(shown) >= 1, len(shown))
         if shown:
             h = shown[0].bounding_box()['height']
-            check(f'S1-AC7 {tag}: "New party" is at least 44 px tall', h >= 44, h)
+            check(f'S1-AC7 {tag}: "New game" is at least 44 px tall', h >= 44, h)
     else:
-        check(f'U3-AC2 {tag}: no "New party" for someone not on the GM list', lay['newPartyAll'] == 0 and not new_party_visible(p),
+        check(f'U3-AC2 {tag}: no "New game" for someone not on the GM list', lay['newPartyAll'] == 0 and not new_party_visible(p),
               [lay['newPartyAll'], lay['newPartyShown']])
     check(f'S1-AC4 {tag}: the status line (table-msg) is in the DM section', lay['msgInDm'], lay['msgInDm'])
     lib = p.locator('a[data-testid=table-library]')
@@ -511,7 +511,7 @@ def t_run_axe(browser, base, vp, scheme):
 
 def t_run_gm_click(browser, base):
     for label, sel, path in (('primary link', 'a[data-testid=table-party-open]', f'/b/{ID1}'),
-                             ('"Player screen"', 'a[data-testid=table-party-play]', f'/p/{ID1}')):
+                             ('"Character sheets"', 'a[data-testid=table-party-play]', f'/p/{ID1}')):
         n0 = len(ERRORS)
         ctx, p, resp, outside, api = open_page(browser, base, GM_ME, tag='t1-click-gm', path=RUN)
         wait_ready(p, 1, 'table-dm-empty')
@@ -680,8 +680,9 @@ def t_play_games(browser, base, vp, scheme, me, who):
         check(f'S1-AC5 {tag}: with player rows there is no table-empty line', lay['emptyAnywhere'] == 0, lay['emptyAnywhere'])
     else:
         check(f'S1-AC5 {tag}: with no rows the player section shows table-empty with the spec text',
-              lay['playEmptyShown'] and lay['playEmpty'] ==
-              'No games yet. Type a party code below to join one, or ask your DM to add you.', lay['playEmpty'])
+              # Z (words, "game code" was "party code"): either wording of the code is taken in this sentence
+              lay['playEmptyShown'] and lay['playEmpty'] in ('No games yet. Type a party code below to join one, or ask your DM to add you.',
+                  'No games yet. Type a game code below to join one, or ask your DM to add you.'), lay['playEmpty'])
     form, code, go, msg = join_parts(p)
     check(f'T1-AC5 S1-AC5 {tag}: the join form, code input, Join button, message and the table-join link are in the player section',
           len(lay['joinInPlay']) == 5 and lay['joinShown'], lay['joinInPlay'])
@@ -693,7 +694,7 @@ def t_play_games(browser, base, vp, scheme, me, who):
         lab2 = p.evaluate("""() => { const i = document.querySelector('[data-testid=table-join-code]');
             const id = i.getAttribute('aria-labelledby'); const e = id && document.getElementById(id);
             return e ? e.textContent : ''; }""")
-        check(f'T1-AC5 {tag}: the code input has an accessible label containing "Party code"', 'party code' in (label + lab2).lower(), label)
+        check(f'T1-AC5 Z2-AC2 {tag}: the code input has an accessible label containing "Game code"', 'game code' in (label + lab2).lower(), label)
         check(f'T1-AC5 {tag}: the Join button says "Join"', go.inner_text().strip() == 'Join', go.inner_text())
         h = go.bounding_box()['height'] if go.is_visible() else 0
         check(f'S1-AC7 {tag}: the Join button is at least 44 px tall', h >= 44, h)
@@ -720,12 +721,12 @@ def t_play_empty_join(browser, base):
     n0 = len(ERRORS)
     ctx, p, resp, outside, api = open_page(browser, base, EMPTY_ME, tag='empty', path=PLAY)
     p.wait_for_timeout(300)
-    check('H1-AC6 empty: a player with no parties gets /play/ with no error and no "New party"',
+    check('H1-AC6 empty: a player with no parties gets /play/ with no error and no "New game"',
           not new_party_visible(p) and len(ERRORS) == n0, ERRORS[n0:])
     ctx.close()
     ctx, p, resp, outside, api = open_page(browser, base, PLAYER_ME, tag='player-no-newparty', path=PLAY)
     wait_ready(p, 1, 'table-empty')
-    check('H1-AC6 player: "New party" is not shown to a player (R3)', not new_party_visible(p), p.inner_text('body')[:200])
+    check('H1-AC6 player: "New game" is not shown to a player (R3)', not new_party_visible(p), p.inner_text('body')[:200])
     ctx.close()
 
 
@@ -918,7 +919,7 @@ def t_chars(browser, base, vp, scheme):
     for cid_name, pid, unspent in (('Placed Pat', ID1, 2), ('Placed Quinn', ID2, 0)):
         r = p.locator(CHAR_ROW).filter(has_text=cid_name)
         play = r.locator('a[data-testid=char-play]')
-        edit = r.locator('a[data-testid=char-edit]')
+        edit = r.locator('a[data-testid=char-edit], a[data-testid=char-sheet]')  # Z2-AC6 names the placed row's link char-sheet
         lvl = r.locator('a[data-testid=char-levelup]')
         check(f'U5-AC2 {tag}: {cid_name}: char-play goes to /p/<partyId>?crawler=mine',
               play.count() == 1 and play.get_attribute('href') == f'/p/{pid}?crawler=mine', play.count())
@@ -1246,7 +1247,7 @@ def t_u8_placed_and_choice(browser, base):
     check('U8-AC6 the GM placed row shows the name, "Level 4" and the game it runs', 'Dee Em' in t and 'Thursday Crawl' in t
           and re.search(r'Level\s*4', t) is not None, t)
     play = placed.first.locator('a[data-testid=char-play]')
-    edit = placed.first.locator('a[data-testid=char-edit]')
+    edit = placed.first.locator('a[data-testid=char-edit], a[data-testid=char-sheet]')  # Z2-AC6 names the placed row's link char-sheet
     check('U8-AC6 the GM placed row has char-play to /p/<partyId>?crawler=mine',
           play.count() == 1 and play.get_attribute('href') == f'/p/{ID1}?crawler=mine', play.count())
     check('U8-AC6 the GM placed row has char-edit to /p/<partyId>?crawler=mine&tab=sheet',

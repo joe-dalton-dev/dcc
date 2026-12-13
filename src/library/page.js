@@ -757,15 +757,16 @@
     render(TAB[kind].p + '-new');
   }
   // "Start fight" (spec M4-AC5): the Library can't know which party is open, so it leaves the encounter for the
-  // tracker the GM last opened (the path that page noted, checked here so it can only be this site's tracker or a
-  // party page: no open redirect), else /tracker/. The tracker selects it on its board; nothing starts by itself.
-  const TRACKER_PATH = /^\/(tracker\/|p\/[0-9a-f]{64})$/;
+  // tracker the GM last opened (the path that page noted, checked here so it can only be this site's tracker, a
+  // party page or a DM board, spec Z4-AC2: no open redirect), else /run/ on the table (API store) and /tracker/ on the
+  // demo. The page selects it on its board; nothing starts by itself.
+  const TRACKER_PATH = /^\/(tracker\/|[pb]\/[0-9a-f]{64})$/;
   function trackerPath() {
     let p = null;
     try {
       p = storage ? storage.getItem('dcc.combat.tracker') : null;
     } catch (e) {}
-    return typeof p === 'string' && TRACKER_PATH.test(p) ? p : '/tracker/';
+    return typeof p === 'string' && TRACKER_PATH.test(p) ? p : mode === 'api' ? '/run/' : '/tracker/';
   }
   function startFight(id) {
     try {
@@ -2410,7 +2411,9 @@
             cls: 'mut sm',
             attrs: { id: 'enc-start-note' },
             text: saved
-              ? 'Opens the combat board in the tracker you used last, with this encounter picked. The fight starts when you press Start fight there.'
+              ? mode === 'api'
+                ? 'Opens the combat board of the game you ran last, with this encounter picked. The fight starts when you press Start fight there.'
+                : 'Opens the combat board in the tracker you used last, with this encounter picked. The fight starts when you press Start fight there.'
               : 'Save the encounter first',
           }),
         ];

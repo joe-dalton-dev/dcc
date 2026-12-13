@@ -455,6 +455,10 @@ def t_final():
         check('INT-4 table 44 px targets in the combat and kit panels', not small, small[:10])
     n = len(q.frames_out)
     T(q, 'combat-end').first.click()
+    q.wait_for_timeout(200)
+    # Z4-AC4: the first press of End asks first; only fight-end-confirm sends fightEnd
+    if q.locator('[data-testid="fight-end-confirm"]').count():
+        q.locator('[data-testid="fight-end-confirm"]').first.click()
     ok = wait_for(lambda: not shown(cb.locator('[data-testid="combat-round"]')), 10, page=q)
     check('INT-4 table combat: End fight sends fightEnd and the start card returns',
           ok and ops_sent(q, n, 'fightEnd'), ops_sent(q, n))
@@ -471,7 +475,7 @@ def t_setup():
     h = G.new_page()
     # Spec U3 (lead): New party is on /run/ since the front page split
     h.goto(base + '/run/')
-    btn = h.get_by_role('button', name=re.compile('new party', re.I))
+    btn = h.get_by_role('button', name=re.compile('new game', re.I))  # Z2-AC1 (was New party)
     btn.first.wait_for(timeout=15000)
     with h.expect_navigation(timeout=15000):
         btn.first.click()
@@ -996,9 +1000,14 @@ def t_h5_join():
         check('H5-AC1 a member added by email who owns no crawler sees the join screen', wait_for(lambda: H5.on_join_screen(d), 10, page=d))
         check('H5-AC1 J1 join-claim on each unassigned crawler only (Dana, Sam; not Fay\'s Marcus)',
               wait_for(lambda: H5.claim_ids(d) == sorted([ids['Dana'], ids['Sam']]), 5, page=d), H5.claim_ids(d))
-        check('H5-AC1 the join screen has join-import and join-import-go',
-              shown(d.locator('[data-testid="join-screen"] [data-testid="join-import"]'))
-              and shown(d.locator('[data-testid="join-screen"] [data-testid="join-import-go"]')))
+        # Z2-AC7 (site map issue 13): on the table the paste box and join-import-go are gone; a line points to
+        # Play a character instead (join-play-link to /play/). The demo keeps the paste box (test_party.py's H5).
+        check('Z2-AC7 the table join screen has no join-import and no join-import-go',
+              d.locator('[data-testid="join-screen"] [data-testid="join-import"]').count() == 0
+              and d.locator('[data-testid="join-screen"] [data-testid="join-import-go"]').count() == 0)
+        jl = d.locator('[data-testid="join-screen"] [data-testid="join-play-link"]')
+        check('Z2-AC7 ... and has join-play-link to /play/', jl.count() == 1 and jl.first.is_visible()
+              and (jl.first.get_attribute('href') or '').split('?')[0] in ('/play/', base + '/play/'), jl.count())
         if not H5.on_join_screen(d):
             raise RuntimeError('no join screen')
         if AXE:
@@ -1020,16 +1029,11 @@ def t_h5_join():
         check('H2-AC4 the link made Eve a player', (api_status(e, 'GET', f'/api/parties/{pid}/me')[1] or {}).get('role') == 'player')
         check('H5-AC1 after trading the link Eve sees the join screen with claim on Dana only',
               wait_for(lambda: H5.on_join_screen(e) and H5.claim_ids(e) == [ids['Dana']], 10, page=e), H5.claim_ids(e))
-        v0, n0 = party_version(e), len(crawler_ids(b))
-        for label, bad in (('not a code', 'nope'), ('a broken DCT1. code', 'DCT1.' + 'Z' * 30),
-                           ('two codes in one box (J2)', codes['Wren'] + ' ' + codes['Juno'])):
-            H5.submit_import(e, bad)
-            kind = wait_for(lambda: H5.join_msg(e)[0] == 'error' and 'error', 8, page=e)
-            e.wait_for_timeout(500)
-            check(f'H5-AC2 table, {label}: join-msg shows an error', kind == 'error', H5.join_msg(e))
-            check(f'H5-AC2 table, {label}: nothing changes (version, crawlers, still on the join screen)',
-                  party_version(e) == v0 and len(crawler_ids(b)) == n0 and H5.on_join_screen(e), (v0, party_version(e), n0))
-        H5.submit_import(e, codes['Wren'])
+        # Z2-AC7: the table join screen has no paste box, so the UI bad-code checks (join-msg) are demo-only now
+        # (test_party.py's H5). The server rule stays checked here: one import op from the player's own socket.
+        check('Z2-AC7 table: no join-import box on the join screen', e.locator('[data-testid="join-screen"] [data-testid="join-import"]').count() == 0)
+        r0 = H5.raw_op(e, pid, {'opId': 'h5tablefirst1', 'type': 'import', 'codes': [codes['Wren']]})
+        check('H5-AC2 table: one DCT1. import op from the player is accepted', (r0.get('result') or {}).get('type') == 'ack', r0)
         check('H5-AC2 importing one DCT1. code: the join screen goes away and party-role names Wren',
               wait_for(lambda: not H5.on_join_screen(e) and 'Wren' in txt(T(e, 'party-role')), 10, page=e), (H5.join_msg(e), txt(T(e, 'party-role'))))
         wait_for(lambda: 'Wren' in crawler_ids(b), 8, page=b)

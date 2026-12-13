@@ -1,4 +1,4 @@
-/* The Join screen (spec J2-AC2), on both sites: one field for the short party code. It formats the code as it is
+/* The Join screen (spec J2-AC2), on both sites: one field for the short game code. It formats the code as it is
    typed (XXXX-XXXX: upper case, I and L read as 1 and O as 0, anything else dropped), sends it to POST /api/join and,
    on success, goes to the party at /p/<id>, where the existing join screen lets the player claim a crawler. The
    server normalises and checks the code again. A classic script loaded after /js/dom.js; it makes no markup (text
@@ -10,10 +10,10 @@
   var ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
   var ID = /^[0-9a-f]{64}$/;
   var MESSAGES = {
-    not_found: 'No party has that code. Check it with your DM.',
+    not_found: 'No game has that code. Check it with your DM.',
     rate: 'Too many tries. Wait a bit and try again.',
-    busy: 'The live parties are busy today. Come back after midnight UTC.',
-    full: 'This party has no free seats. Ask your DM.',
+    busy: "The table has used up today's share. Come back after midnight UTC.",
+    full: 'This game has no free seats. Ask your DM.',
   };
 
   var input = document.getElementById('join-code');
@@ -46,7 +46,7 @@
     var chars = clean(input.value);
     input.value = format(chars);
     if (chars.length !== 8) {
-      say('A party code has 8 letters and numbers, like XXXX-XXXX.', true);
+      say('A game code has 8 letters and numbers, like XXXX-XXXX.', true);
       input.focus();
       return;
     }
@@ -71,7 +71,7 @@
       })
       .then(function (out) {
         if (out.status === 200 && ID.test(String(out.body.partyId))) {
-          say('Joined. Opening the party…');
+          say('Joined. Opening the game…');
           location.assign('/p/' + out.body.partyId);
           return;
         }
@@ -80,7 +80,7 @@
         go.disabled = false;
       })
       .catch(function () {
-        say("The party server can't be reached right now. Check the connection and try again.", true);
+        say("The game server can't be reached right now. Check the connection and try again.", true);
         go.disabled = false;
       });
   }

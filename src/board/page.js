@@ -13,6 +13,13 @@
     );
   const html = DCCDom.html;
   const FINAL = ['signed-out', 'missing', 'busy', 'error'];
+  const LAST_KEY = 'dccParty.last'; // spec Z3-AC3: { id, as: 'gm' } for the front page's Continue card
+  const COMBAT_TRACKER = 'dcc.combat.tracker'; // spec Z4-AC2: where the library's Start fight goes
+  const lsSet = (k, v) => {
+    try {
+      localStorage.setItem(k, v);
+    } catch (e) {}
+  };
   const CONN = { connecting: 'Connecting…', open: 'Live', reconnecting: 'Reconnecting…', closed: 'Offline' };
 
   const m = /^\/b\/([0-9a-f]{64})$/.exec(location.pathname);
@@ -39,7 +46,7 @@
   async function loadCode() {
     const r = await PartyApi.code(partyId);
     if (r.status === 200 && r.json && PARTY_CODE.test(String(r.json.partyCode))) code = r.json.partyCode;
-    else codeMsg = { kind: 'error', t: "Couldn't load the party code. Reload to try again." };
+    else codeMsg = { kind: 'error', t: "Couldn't load the game code. Reload to try again." };
     header();
   }
   // Copy text to the clipboard; when that is blocked, select the element showing it. The message to show.
@@ -55,13 +62,13 @@
   }
   async function codeAct(a) {
     codeAsk = a === 'reset';
-    if (a === 'copy' && code) codeMsg = await copyText(code, 'Party code', 'board-party-code');
+    if (a === 'copy' && code) codeMsg = await copyText(code, 'Game code', 'board-party-code');
     else if (a === 'confirm') {
       const r = await PartyApi.codeReset(partyId);
       const ok = r.status === 200 && r.json && PARTY_CODE.test(String(r.json.partyCode));
       if (ok) code = r.json.partyCode;
       codeMsg = ok
-        ? { kind: 'ok', t: 'New party code made. The old code no longer works.' }
+        ? { kind: 'ok', t: 'New game code made. The old code no longer works.' }
         : { kind: 'error', t: "Couldn't make a new code. Try again." };
     }
     header();
@@ -73,7 +80,7 @@
     const buttons = codeAsk
       ? `<p class="sm">The old code stops working. Players already in stay in.</p><div class="row"><button type="button" class="btn red" data-code="confirm" ${tid('board-party-code-reset-confirm')}>Make a new code</button><button type="button" class="btn" data-code="cancel" ${tid('board-party-code-reset-cancel')}>Keep this code</button></div>`
       : `<div class="row"><button type="button" class="btn" data-code="copy" ${tid('board-party-code-copy')} ${code ? '' : 'disabled'}>Copy code</button><button type="button" class="btn" data-code="reset" ${tid('board-party-code-reset')}>New code</button></div>`;
-    return `<div class="pcode"><span class="lbl">Party code</span><b class="pcode-v" ${tid('board-party-code')} aria-live="polite">${code ? esc(code) : '····-····'}</b><p class="sm">Read it out: players type it at <b>${esc(location.host)}/join/</b>.</p>${buttons}${msg}</div>`;
+    return `<div class="pcode"><span class="lbl">Game code</span><b class="pcode-v" ${tid('board-party-code')} aria-live="polite">${code ? esc(code) : '····-····'}</b><p class="sm">Read it out: players type it on Play a character or at <b>${esc(location.host)}/join/</b>.</p>${buttons}${msg}</div>`;
   }
   const readKept = () => {
     try {
@@ -161,7 +168,7 @@
   let renameMsg = '';
   const nameNow = () => {
     const s = store && store.state();
-    return s && s.party ? s.party.name : 'Live party';
+    return s && s.party && s.party.name ? s.party.name : 'Live game';
   };
   const canRename = () => role === 'gm' && !final && !!(store && store.state());
   function renameForm(name) {
@@ -249,13 +256,16 @@
       return;
     }
     const name = nameNow();
+    // Spec Z2-AC5: the board is titled with the game's name; a small "DM board" label sits above it
+    const title = `${name} · DM board`;
+    if (document.title !== title) document.title = title;
     const nameRow = renaming
       ? renameForm(name)
-      : `<small><b ${tid('party-name')}>${esc(name)}</b></small>${canRename() ? `<button type="button" class="btn rn-go" data-rn="open" ${tid('board-rename')}>Rename</button>` : ''}`;
+      : `<h1 ${tid('party-name')}>${esc(name)}</h1>${canRename() ? `<button type="button" class="btn rn-go" data-rn="open" ${tid('board-rename')}>Rename</button>` : ''}`;
     html(
       $('hdr'),
-      `<div class="in"><div class="r1"><h1>DM board</h1><span class="sv conn ${conn}" data-state="${conn}" role="status" ${tid('conn-state')}>${CONN[conn]}</span></div>
-      <div class="r1"><div class="rn-row">${nameRow}</div>${partyId && !final ? `<a class="hlink" href="/p/${partyId}" ${tid('board-tracker')}>Open the tracker</a>` : ''}${role === 'gm' && !final ? `<button type="button" class="btn red bd-del" data-board-delete="1" ${tid('party-delete')} ${deleting ? 'disabled aria-busy="true"' : ''}>${deleting ? 'Deleting…' : 'Delete party…'}</button>` : ''}</div>${deleteMsg && !final ? `<div class="msg" role="status" ${tid('party-delete-msg')}>${esc(deleteMsg)}</div>` : ''}</div>`,
+      `<div class="in"><small class="lbl bd-kicker" ${tid('board-label')}>DM board</small><div class="r1"><div class="rn-row">${nameRow}</div><span class="sv conn ${conn}" data-state="${conn}" role="status" ${tid('conn-state')}>${CONN[conn]}</span></div>
+      ${partyId && !final ? `<div class="r1"><a class="hlink" href="/p/${partyId}" ${tid('board-tracker')}>Character sheets</a>${role === 'gm' ? `<button type="button" class="btn red bd-del" data-board-delete="1" ${tid('party-delete')} ${deleting ? 'disabled aria-busy="true"' : ''}>${deleting ? 'Deleting…' : 'Delete party…'}</button>` : ''}</div>` : ''}${deleteMsg && !final ? `<div class="msg" role="status" ${tid('party-delete-msg')}>${esc(deleteMsg)}</div>` : ''}</div>`,
     );
     DCCLogout.place($('hdr'));
     if ($('board-invite-slot')) html($('board-invite-slot'), inviteStrip());
@@ -265,17 +275,17 @@
     'signed-out': [
       'signed-out',
       'This link no longer works',
-      'This device has no seat in this party. Ask the GM for the current link and open it here.',
+      'This device has no seat in this game. Ask the GM for the current link and open it here.',
     ],
     missing: [
       'party-missing',
-      'This party is gone',
+      'This game is gone',
       'The GM deleted it, or the link is wrong. Nothing about it is kept.',
     ],
     busy: [
       'party-busy',
-      'The live parties are busy today',
-      'The free demo used up its daily share. Your party is kept: come back tomorrow (after midnight UTC).',
+      'The live games are busy today',
+      "The site has used up today's share. Your game is kept: come back after midnight UTC.",
     ],
     error: ['party-error', 'Something went wrong', ''],
   };
@@ -287,11 +297,11 @@
     const [id, title, body] = NOTICES[kind];
     const t =
       kind === 'signed-out' && app === 'table'
-        ? "You aren't a member of this party, or it no longer exists. Ask the GM to add you."
+        ? "You aren't a member of this game, or it no longer exists. Ask the GM to add you."
         : body || why || 'Try again later.';
     html(
       $('board'),
-      `<div class="card warn notice" role="alert" ${tid(id)}><h2>${title}</h2><p>${esc(t)}</p><a class="btn pri" href="/tracker/" ${tid('party-home')}>Open the tracker on this device</a></div>`,
+      `<div class="card warn notice" role="alert" ${tid(id)}><h2>${title}</h2><p>${esc(t)}</p><a class="btn pri" href="/" ${tid('party-home')}>Back to the front page</a></div>`,
     );
     header();
   }
@@ -304,6 +314,8 @@
   async function boot() {
     header();
     if (!partyId) return showFinal('missing');
+    // Spec Z4-AC2: the library's Start fight comes back to this board (the party page notes /p/<id> the same way)
+    lsSet(COMBAT_TRACKER, location.pathname);
     const [a, me] = await Promise.all([detectApp(), PartyApi.me(partyId)]);
     app = a;
     DCCLogout.known(a === 'table');
@@ -320,13 +332,15 @@
       );
     }
     role = me.json.role === 'gm' ? 'gm' : 'player';
+    // Spec Z3-AC3: the front page's Continue card reads this; the GM's board is where the GM continues
+    if (role === 'gm') lsSet(LAST_KEY, JSON.stringify({ id: partyId, as: 'gm' }));
     invite = readKept();
     if (role === 'gm') loadCode();
     header();
     const root = $('board');
     let h = '';
     if (role !== 'gm')
-      h += `<div class="card gold" ${tid('board-gm-only')}><h2>The DM board is for the GM</h2><p>Your crawler is on the tracker.</p><a class="btn pri" href="/p/${partyId}" ${tid('board-player-link')}>Open the party tracker</a></div>`;
+      h += `<div class="card gold" ${tid('board-gm-only')}><h2>The DM board is for the GM</h2><p>Your character is on its sheet.</p><a class="btn pri" href="/p/${partyId}" ${tid('board-player-link')}>Open your character</a></div>`;
     const forMe = DCCBoard.panels().some((p) => p.roles.indexOf(role) >= 0 && p.apps.indexOf(app) >= 0);
     if (role !== 'gm' && !forMe) {
       html(root, h);

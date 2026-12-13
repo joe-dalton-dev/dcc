@@ -20,6 +20,7 @@ import sys, os, re, json, atexit, base64
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import test_party as TP  # noqa: E402  (the server, contexts and helpers of the live party suite)
+from kit_fold import open_kit_add  # noqa: E402  (SPEC Z5-AC3: the folded Add an item form)
 from test_party import T, txt, wait_for, fill, tab, ID_RE  # noqa: E402
 
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), 'combat'))
@@ -116,6 +117,7 @@ def t_setup():
     TP.synced(pA, pB)
     tab(pB, 'kit')
     for rec in (MOP, NASTY, PAIL):
+        open_kit_add(pB)  # Z5-AC3
         fill(T(pB, 'kit-add-code'), dit(rec))
         T(pB, 'kit-add-code-go').first.click()
         wait_for(lambda: pB.locator('[data-testid="kit-item"]').filter(has_text=rec['name']).count() > 0, 8, page=pB)
