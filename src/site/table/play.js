@@ -163,7 +163,18 @@
     var sel = form.querySelector('select');
     var go = form.querySelector('button');
     var msg = form.querySelector('[data-testid=char-use-msg]');
-    var id = li.getAttribute('data-id');
+    // The ids that reach the address come from the server's own answer, looked up by the row's key (never DOM text).
+    var key = li.getAttribute('data-id');
+    var mine = (chars.unplaced || []).filter(function (c) {
+      return c && c.id === key;
+    })[0];
+    var id = mine ? String(mine.id) : '';
+    function openParty(value) {
+      var hit = (chars.open || []).filter(function (o) {
+        return o && o.partyId === value;
+      })[0];
+      return hit ? String(hit.partyId) : '';
+    }
     function say(text, bad) {
       msg.textContent = text;
       msg.className = bad ? 'err' : 'mut';
@@ -192,9 +203,10 @@
             return;
           }
           say('Opening the game…');
-          location.assign(
-            '/p/' + String(partyId).match(/^[0-9a-f]{64}$/)[0] + '?crawler=mine&character=' + String(id).match(SAFE)[0],
-          );
+          // Literal checks on the two values themselves, right before they reach the address (no open redirect).
+          if (typeof partyId !== 'string' || !/^[0-9a-f]{64}$/.test(partyId)) return;
+          if (typeof id !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(id)) return;
+          location.assign('/p/' + partyId + '?crawler=mine&character=' + id);
         },
       );
     }
@@ -222,7 +234,7 @@
             }
             return place(r.partyId);
           })
-        : place(sel.value);
+        : place(openParty(sel.value));
       step.catch(function () {
         say("The party server can't be reached right now. Try again.", true);
         go.disabled = false;
