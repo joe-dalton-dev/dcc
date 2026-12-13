@@ -1946,7 +1946,7 @@ The GM (12 Dec 2026): one front page at `dcc.joedalton.us`; "login should happen
 
 ### U5. Play a character (`/play/`, the builder, the tracker)
 
-- AC1. `char-list`: one `char-row` per character (`data-kind` `placed` or `unplaced`, `data-id`), with name, level and the game's name or "Not in a game yet". `char-empty` when there are none: "No characters yet. Make one in the builder." `table-builder` ("Make a character") and `front-back`.
+- AC1. `char-list`: one `char-row` per character (`data-kind` `placed` or `unplaced`, `data-id`), with name, level and the game's name or "Not in a game yet". `char-empty` when there are none: "No characters yet. Make one in the builder." `table-builder` ("Make a new character", to `/builder/?new=1`, U7-AC1) and `front-back`.
 - AC2. A placed row: `char-play` (to `/p/<partyId>?crawler=mine`) and `char-edit` (to `/p/<partyId>?crawler=mine&tab=sheet`); `char-levelup` ("Level up") with the edit href when `unspent` > 0.
 - AC3. An unplaced row: `char-edit` (to `/builder/?character=<id>`), `char-delete` (asks first) and `char-use`, which opens `char-use-form`: `char-use-code` (formatted as J2-AC2) or `char-use-party` (a choice from `open`), `char-use-go`, `char-use-msg`. Success goes to `/p/<partyId>?crawler=mine&character=<id>` (U4-AC3). Errors use J2-AC2's lines plus "You already have a character in that game."
 - AC4. Games joined with no character stay as S1's player rows (`table-play`, `table-play-parties`, `table-party`, `table-party-open` to `/p/<id>`), and S1's join form keeps its testids under them.
@@ -1962,6 +1962,16 @@ The GM (12 Dec 2026): one front page at `dcc.joedalton.us`; "login should happen
 - AC4. A claimed player whose crawler has `unspent` > 0 sees `level-banner` at the top of the Fight tab ("Level up! N to spend") with `level-go`, which opens the Sheet tab. It appears within 1 s of the GM's `levelUp`, with no reload.
 - AC5. The Sheet tab then starts with `level-card`: the new level, N, and `level-done` ("Done, back to the fight"), which sends `levelSpend` and, on its ack, shows the Fight tab (`tab-status` selected) on the same page. The GM's edit view and `/tracker/` show the count and `level-done` in the Advance section, with no banner.
 - AC6. Style and checks as W1-AC7.
+
+### U7. Many characters per player (GM, 13 Dec 2026)
+
+The GM: "currently we only have the option to have one character. We need to expand the character creation to allow multiple characters and assign them to games individually." The server already keeps up to 20 characters per owner (U4); the builder did not: `table-builder` opened the device's one draft, so a second character meant overwriting or re-saving the first. Each character still lives in exactly one game, and a player still has at most one character per game.
+
+- AC1. `/play/`: `table-builder` reads "Make a new character" and links to `/builder/?new=1`. U5-AC1 is amended to this text and href.
+- AC2. Table builder, `/builder/?new=1`: starts from a blank draft at the first step and never reads or writes the device draft (`dccgen-draft5`), as `?character=<id>` does. The plain `/builder/` is unchanged.
+- AC3. The first successful save from `?new=1` (POST, 201 `{ id }`) turns the page into that character's editor: the address becomes `/builder/?character=<id>` with `history.replaceState`, and every later save on the page sends `PUT /api/characters/<id>` and no POST. One page never makes two characters.
+- AC4. After any successful save (POST or PUT) the last step shows, under `save-character-msg`, `save-character-list` ("Back to my characters", to `/play/`) and `save-character-new` ("Make another character", to `/builder/?new=1`).
+- AC5. Assigning stays per character (U5-AC3 "Use in a game"), with U4-AC3's one-game rule and `has_crawler`. No server change.
 
 ### U review fixes (lead, 13 Dec 2026, from review-U)
 
