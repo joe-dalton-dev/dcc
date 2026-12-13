@@ -23,7 +23,7 @@ const text = (site) => readFileSync(file(site), 'utf8');
 const conf = (site) => JSON.parse(text(site));
 const resolved = (site, p) => path.resolve(path.dirname(file(site)), p);
 
-const ORIGIN = { table: 'https://dm.dcc.joedalton.us', staging: 'https://staging.dcc.joedalton.us' };
+const ORIGIN = { table: 'https://dcc.joedalton.us', staging: 'https://staging.dcc.joedalton.us' };
 const DB = {
   table: { name: 'dcc-table', id: '8428a23e-cb8f-4076-942c-30c533a47a9c' },
   staging: { name: 'dcc-staging', id: 'aa1f001e-b495-43ad-9dd1-5e881e1c1b42' },
@@ -40,18 +40,18 @@ function* walk(v, at = []) {
   }
 }
 
-// R2: wrangler/demo.json as Phase 2 left it (commit 456835a), compatibility_date aside.
+// R2: wrangler/demo.json as Phase 2 left it (commit 456835a), compatibility_date aside; U1-AC2 removes its routes and
+// moves ORIGIN to the placeholder https://demo.dcc.joedalton.us (the demo is retired, not deployed).
 const DEMO = {
   name: 'dcc-demo',
   main: '../src/worker/index.js',
   workers_dev: false,
   preview_urls: false,
-  routes: [{ pattern: 'dcc.joedalton.us', custom_domain: true }],
   assets: { directory: '../dist/site', binding: 'ASSETS', run_worker_first: true },
   vars: {
     SITE: 'demo',
     APP: 'demo',
-    ORIGIN: 'https://dcc.joedalton.us',
+    ORIGIN: 'https://demo.dcc.joedalton.us',
     USAGE_LIMITS: '{"workerRequests":100000,"doRequests":100000,"rowsWritten":100000,"rowsRead":5000000}',
     BUSY_SHARE: '0.8',
   },
@@ -71,8 +71,8 @@ const DEMO = {
 };
 
 // ================================================================ D1-AC1
-test('D1-AC1 wrangler/table.json sets REDIRECT_HOSTS to "table.dcc.joedalton.us"', () => {
-  assert.equal(conf('table').vars?.REDIRECT_HOSTS, 'table.dcc.joedalton.us');
+test('D1-AC1 U1-AC1 wrangler/table.json sets REDIRECT_HOSTS to "dm.dcc.joedalton.us,table.dcc.joedalton.us"', () => {
+  assert.equal(conf('table').vars?.REDIRECT_HOSTS, 'dm.dcc.joedalton.us,table.dcc.joedalton.us');
 });
 
 for (const site of ['demo', 'staging']) {
@@ -177,7 +177,7 @@ test('H1-AC1 wrangler/staging.json keeps its v1 migration and drops the Usage bi
 });
 
 // ================================================================ H1-AC2 (E4 amended)
-test('H1-AC2 the demo config is unchanged from Phase 2 (R2; compatibility_date aside)', () => {
+test('H1-AC2 U1-AC2 the demo config is unchanged from Phase 2 except it has no routes and a placeholder ORIGIN (R2; compatibility_date aside)', () => {
   const c = conf('demo');
   assert.equal(typeof c.compatibility_date, 'string');
   const rest = { ...c };
@@ -206,12 +206,16 @@ for (const s of [
   });
 }
 
+test('U1-AC2 the demo config has no routes and workers_dev false', () => {
+  assert.equal(conf('demo').routes, undefined);
+  assert.equal(conf('demo').route, undefined);
+  assert.equal(conf('demo').workers_dev, false);
+});
+
 for (const site of ['table', 'staging']) {
-  test(`H1-AC2 wrangler/${site}.json carries no demo origin (R3)`, () => {
+  test(`H1-AC2 U1-AC4 wrangler/${site}.json carries no demo name, id or origin (R3)`, () => {
     // A regex, not includes(): this checks a config file's text, it is not URL sanitising (CodeQL js/incomplete-url-substring-sanitization).
-    assert.ok(!/https:\/\/dcc\.joedalton\.us/.test(text(site)), 'no https://dcc.joedalton.us');
-    const hosts = [...walk(conf(site))].filter(([, v]) => v === 'dcc.joedalton.us').map(([p]) => p.join('.'));
-    assert.deepEqual(hosts, [], 'no value that is the bare demo host');
+    assert.ok(!/demo\.dcc\.joedalton\.us/.test(text(site)), 'no demo origin');
     assert.ok(!text(site).includes('dcc-demo'), 'no demo Worker name');
   });
 }

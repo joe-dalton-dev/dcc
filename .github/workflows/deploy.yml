@@ -163,18 +163,10 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
           TAG: ${{ inputs.tag || format('main {0}', github.event.workflow_run.head_sha) }}
         run: npx wrangler deploy -c wrangler/table.json --message "$TAG"
-      - name: Smoke test table
-        run: bash scripts/smoke-access.sh https://dm.dcc.joedalton.us/
-      - name: Smoke test the old table name (Access login or a redirect to dm)
-        run: bash scripts/smoke-access.sh https://table.dcc.joedalton.us/
-      - name: Deploy dcc-demo
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
-          TAG: ${{ inputs.tag || format('main {0}', github.event.workflow_run.head_sha) }}
-        run: npx wrangler deploy -c wrangler/demo.json --message "$TAG"
-      - name: Smoke test demo (up, or the maintenance page, with every header)
+      - name: Smoke test table (spec U1-AC5)
+        run: bash scripts/smoke-access.sh https://dcc.joedalton.us/
+      - name: Smoke test the old table names (Access login or a redirect to dcc.joedalton.us)
         run: |
-          code="$(curl -s -o /dev/null --max-time 20 -w '%{http_code}' https://dcc.joedalton.us/)"
-          case "$code" in 200 | 503) echo "demo answers $code" ;; *) echo "demo answers $code"; exit 1 ;; esac
-          node scripts/check-headers.mjs https://dcc.joedalton.us/ demo
+          bash scripts/smoke-access.sh https://dm.dcc.joedalton.us/
+          bash scripts/smoke-access.sh https://table.dcc.joedalton.us/
+      # Spec U1-AC2: the demo is retired; dcc-demo is no longer deployed (the Worker and its data are kept).

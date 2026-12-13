@@ -11,8 +11,8 @@ This is a fan-made tool. It ships the game's mechanics, written in our own words
 
 ## Try it
 
-- The live demo: [https://dcc.joedalton.us/](https://dcc.joedalton.us/). No sign-in.
-- The guided tour: [https://dcc.joedalton.us/tour/](https://dcc.joedalton.us/tour/). Eight steps, about five minutes, from an empty sheet to a live combat round on two devices.
+- The site: [https://dcc.joedalton.us/](https://dcc.joedalton.us/), for the group, behind sign-in. The public demo is retired; an explanation page comes later.
+- The guided tour: [https://dcc.joedalton.us/tour/](https://dcc.joedalton.us/tour/) (after sign-in). Eight steps, about five minutes, from an empty sheet to a live combat round on two devices.
 
 | Build a crawler                                                                               | Play live on a phone                                                                           |
 | --------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |

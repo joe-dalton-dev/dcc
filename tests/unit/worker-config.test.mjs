@@ -14,8 +14,8 @@ const ROOT = path.resolve(here, '../..');
 const DIR = path.join(ROOT, 'wrangler');
 
 const SITES = {
-  demo: { name: 'dcc-demo', host: 'dcc.joedalton.us' },
-  table: { name: 'dcc-table', host: 'dm.dcc.joedalton.us' },
+  demo: { name: 'dcc-demo', host: null }, // U1-AC2: retired, no routes
+  table: { name: 'dcc-table', host: 'dcc.joedalton.us' },
   staging: { name: 'dcc-staging', host: 'staging.dcc.joedalton.us' },
 };
 const TABLE_DB = { name: 'dcc-table', id: '8428a23e-cb8f-4076-942c-30c533a47a9c' };
@@ -80,10 +80,17 @@ for (const [site, want] of Object.entries(SITES)) {
     assert.equal(conf(site).preview_urls, false);
   });
 
-  test(`E4-AC1 (D1-AC1): wrangler/${site}.json routes are the custom domain "${want.host}"${site === 'table' ? ' then the redirect-only table.dcc.joedalton.us' : ''}`, () => {
-    const routes = [{ pattern: want.host, custom_domain: true }];
-    if (site === 'table') routes.push({ pattern: 'table.dcc.joedalton.us', custom_domain: true });
-    assert.deepEqual(conf(site).routes, routes);
+  test(`E4-AC1 (U1-AC1 U1-AC2): wrangler/${site}.json routes ${site === 'demo' ? 'are none (retired)' : site === 'table' ? 'are the custom domains dcc., dm. and table.dcc.joedalton.us in order' : `are the custom domain "${want.host}"`}`, () => {
+    if (site === 'demo') {
+      assert.equal(conf(site).routes, undefined);
+    } else {
+      const routes = [{ pattern: want.host, custom_domain: true }];
+      if (site === 'table') {
+        routes.push({ pattern: 'dm.dcc.joedalton.us', custom_domain: true });
+        routes.push({ pattern: 'table.dcc.joedalton.us', custom_domain: true });
+      }
+      assert.deepEqual(conf(site).routes, routes);
+    }
     assert.equal(conf(site).route, undefined, 'no singular route key');
   });
 
@@ -151,11 +158,11 @@ test('E4-AC5: table and staging audience tags are not swapped', () => {
   assert.ok(!text('staging').includes(AUD.table));
 });
 
-test('E4-AC1: the three configs are the only Worker names and hosts, in order demo, table, staging', () => {
+test('E4-AC1 U1-AC1: the three configs are the only Worker names; the demo has no host, the table and staging lead with theirs', () => {
   const names = ['demo', 'table', 'staging'].map((s) => conf(s).name);
   assert.deepEqual(names, ['dcc-demo', 'dcc-table', 'dcc-staging']);
   const hosts = ['demo', 'table', 'staging'].map((s) => conf(s).routes?.[0]?.pattern);
-  assert.deepEqual(hosts, ['dcc.joedalton.us', 'dm.dcc.joedalton.us', 'staging.dcc.joedalton.us']);
+  assert.deepEqual(hosts, [undefined, 'dcc.joedalton.us', 'staging.dcc.joedalton.us']);
 });
 
 // E4-AC3 (amended for F4, 11 Dec 2026): the demo's only Durable Objects are its own PARTY (class Party) and USAGE
@@ -201,8 +208,8 @@ for (const [site, app] of [
   });
 }
 
-test('F4 the demo sets ORIGIN to https://dcc.joedalton.us', () => {
-  assert.equal(conf('demo').vars?.ORIGIN, 'https://dcc.joedalton.us');
+test('F4 U1-AC2 the demo sets ORIGIN to the placeholder https://demo.dcc.joedalton.us (retired, no route)', () => {
+  assert.equal(conf('demo').vars?.ORIGIN, 'https://demo.dcc.joedalton.us');
 });
 
 test('F4 the demo sets SESSION_KEY only as a secret, never as a var', () => {

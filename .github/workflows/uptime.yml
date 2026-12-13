@@ -1,4 +1,4 @@
-# Spec E6-AC5: an outside check of the public demo every 15 minutes.
+# Spec E6-AC5, U1-AC2: an outside check of the table's front page every 15 minutes (the demo is retired).
 # A failed run makes GitHub email the repository owner. No secrets, read-only.
 name: Uptime
 
@@ -12,7 +12,7 @@ permissions:
 
 jobs:
   demo:
-    name: dcc.joedalton.us is up with every header
+    name: dcc.joedalton.us is up (sent to the Access login)
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     steps:
@@ -20,14 +20,6 @@ jobs:
         with:
           persist-credentials: false
           sparse-checkout: |
-            scripts/check-headers.mjs
-            src/worker/headers.js
-            src/worker/package.json
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: '26'
-      - name: Up (HTTP 200 or the maintenance page) and every header present
-        run: |
-          code="$(curl -s -o /dev/null --max-time 20 -w '%{http_code}' --retry 2 --retry-all-errors https://dcc.joedalton.us/)"
-          case "$code" in 200 | 503) echo "demo answers $code" ;; *) echo "demo answers $code"; exit 1 ;; esac
-          node scripts/check-headers.mjs https://dcc.joedalton.us/ demo
+            scripts/smoke-access.sh
+      - name: Up (the Access login or a refusal, never served unsigned)
+        run: bash scripts/smoke-access.sh https://dcc.joedalton.us/
