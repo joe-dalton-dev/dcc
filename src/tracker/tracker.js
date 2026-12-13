@@ -974,6 +974,8 @@ function next() {
     // The record itself comes from the import op (F2-AC6); the one decoded here was the preview for the prompts
     const op = { type: 'import', codes: [q.code] };
     if (q.replace) op.replace = q.replace;
+    // A GM bringing in a saved character of their own (spec U8-AC5): `own` makes it the GM's crawler, not an unowned one
+    if (q.charId && isGm()) op.own = true;
     queue.shift();
     // In party mode the answer comes later: the next code waits for it (`waiting`), then next() goes on
     let waiting = false;
@@ -4741,7 +4743,8 @@ function syncParty() {
   }
   // /p/<id>?crawler=<cid> (the DM board's roster-open, spec H4-AC6): open on that crawler's Status, once.
   // ?crawler=mine (the table home's Play, T2): the player's own crawler, as soon as it has one (assigned or claimed).
-  if (st && pm.want === 'mine' && isGm()) pm.want = null;
+  // A GM who owns a crawler opens on it in the GM view; a GM who owns none sees no change (spec U8-AC5).
+  if (st && pm.want === 'mine' && isGm() && !myCrawler()) pm.want = null;
   const wantId = pm.want === 'mine' && !recs.some((r) => r.id === 'mine') ? (st ? myCrawler() : null) : pm.want;
   const wanted = !!wantId && recs.some((r) => r.id === wantId);
   if (wanted) {
@@ -4773,7 +4776,7 @@ function syncParty() {
       } else ui.tab = 'party';
     }
     pm.cl = cl;
-    if (pm.char && !isGm() && !prompt) bringCharacter();
+    if (pm.char && !prompt) bringCharacter(); // a GM's own character too (spec U8-AC5)
   }
   if (!ui.cur && recs.length) ui.cur = myCrawler() || recs[0].id;
 }

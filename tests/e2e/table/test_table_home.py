@@ -1156,6 +1156,98 @@ def t_char_listing(browser, base):
     ctx.close()
 
 
+# ------------------------------------------------------------------ U8: a DM's own character in a game they run
+GM_CHAR_ME = {'email': 'gm@example.test', 'gm': True, 'parties': [
+    {'id': ID1, 'name': 'Thursday Crawl', 'role': 'gm', 'updated': '2031-01-01 12:00:00'},
+    {'id': ID2, 'name': 'Second Floor Gang', 'role': 'gm', 'updated': '2031-01-02 12:00:00'},
+    {'id': ID3, 'name': 'Open Floor', 'role': 'player', 'updated': '2031-01-03 12:00:00'},
+]}
+GM_CHARS = {
+    'unplaced': [{'id': U1, 'name': 'Rook Test', 'updated': '2031-01-01 12:00:00'}],
+    'placed': [{'partyId': ID1, 'party': 'Thursday Crawl', 'crawlerId': 'g1', 'name': 'Dee Em', 'level': 4, 'unspent': 0,
+                'role': 'gm'}],
+    'open': [{'partyId': ID2, 'party': 'Second Floor Gang', 'role': 'gm'},
+             {'partyId': ID3, 'party': 'Open Floor', 'role': 'player'}],
+}
+
+
+def t_u8_placed_and_choice(browser, base):
+    n0 = len(ERRORS)
+    ctx, p, resp, outside, api = chars_open(browser, base, tag='u8-gm', chars=GM_CHARS, me=GM_CHAR_ME)
+    placed = p.locator(f'{CHAR_ROW}[data-kind=placed]')
+    check('U8-AC6 a DM\'s own character is one placed char-row', placed.count() == 1, placed.count())
+    t = placed.first.inner_text() if placed.count() else ''
+    check('U8-AC6 the GM placed row shows the name, "Level 4" and the game it runs', 'Dee Em' in t and 'Thursday Crawl' in t
+          and re.search(r'Level\s*4', t) is not None, t)
+    play = placed.first.locator('a[data-testid=char-play]')
+    edit = placed.first.locator('a[data-testid=char-edit]')
+    check('U8-AC6 the GM placed row has char-play to /p/<partyId>?crawler=mine',
+          play.count() == 1 and play.get_attribute('href') == f'/p/{ID1}?crawler=mine', play.count())
+    check('U8-AC6 the GM placed row has char-edit to /p/<partyId>?crawler=mine&tab=sheet',
+          edit.count() == 1 and edit.get_attribute('href') == f'/p/{ID1}?crawler=mine&tab=sheet', edit.count())
+    form, code, party, go, msg = use_form(p)
+    texts = party.first.inner_text() if party.count() else ''
+    check('U8-AC6 char-use-party lists a game the caller runs that holds no crawler of theirs', 'Second Floor Gang' in texts, texts)
+    check('U8-AC6 char-use-party still lists games the caller plays in', 'Open Floor' in texts, texts)
+    check('U8-AC6 char-use-party does not list the game where the DM already has a character', 'Thursday Crawl' not in texts, texts)
+    errs = errs_of(n0)
+    check('U8-AC6 no page error', not errs, errs)
+    ctx.close()
+
+
+def t_u8_place_gm_game(browser, base):
+    n0 = len(ERRORS)
+    dest = f'/p/{ID2}?crawler=mine&character={U1}'
+    ctx, p, resp, outside, api = chars_open(browser, base, tag='u8-go', chars=GM_CHARS, me=GM_CHAR_ME,
+                                            answers={f'POST /api/characters/{U1}/placing': (200, '{}')})
+    form, code, party, go, msg = use_form(p)
+    if party.count() and party.first.evaluate('e => e.tagName.toLowerCase()') == 'select':
+        party.first.select_option(value=ID2)
+    elif party.count():
+        party.first.get_by_text('Second Floor Gang').first.click()
+    go.click()
+    try:
+        p.wait_for_url(base + dest, timeout=5000)
+    except Exception:  # noqa: BLE001
+        pass
+    keys = [r['key'] for r in REQS if r['key'].startswith('POST ')]
+    check('U8-AC6 placing in a game the DM runs: no join, one placing, then /p/<partyId>?crawler=mine&character=<id>',
+          keys == [f'POST /api/characters/{U1}/placing'] and p.url == base + dest, [keys, p.url])
+    ctx.close()
+    ERRORS[n0:] = [e for e in ERRORS[n0:] if '404' not in e]
+
+
+REFUSALS = (
+    ('has_crawler', (409, '{"error":"has_crawler"}'), 'You already have a character in that game.'),
+    ('placing', (409, '{"error":"placing"}'), 'This character is already joining another game. Cancel that first.'),
+    ('404', (404, '{"error":"not_found"}'), "That game wasn't found, or you're not in it."),
+    ('409 gm', (409, '{"error":"gm"}'), "The character couldn't be placed. Try again."),
+    ('409 other', (409, '{"error":"limit"}'), "The character couldn't be placed. Try again."),
+    ('403', (403, '{"error":"forbidden"}'), "The character couldn't be placed. Try again."),
+    ('500', (500, '{"error":"server"}'), "The character couldn't be placed. Try again."),
+)
+
+
+def t_u8_refusals(browser, base):
+    for label, answer, words in REFUSALS:
+        n0 = len(ERRORS)
+        ctx, p, resp, outside, api = chars_open(browser, base, tag=f'u8-ref-{label}', chars=GM_CHARS, me=GM_CHAR_ME,
+                                                answers={f'POST /api/characters/{U1}/placing': answer})
+        form, code, party, go, msg = use_form(p)
+        if party.count() and party.first.evaluate('e => e.tagName.toLowerCase()') == 'select':
+            party.first.select_option(value=ID2)
+        go.click()
+        try:
+            p.get_by_text(words, exact=False).first.wait_for(timeout=5000)
+        except Exception:  # noqa: BLE001
+            pass
+        t = msg.first.inner_text() if msg.count() else ''
+        check(f'U8-AC6 refusal {label}: char-use-msg reads exactly "{words}"', t.strip() == words, t)
+        check(f'U8-AC6 refusal {label}: the page stays on /play/', '/p/' not in p.url and '/play/' in p.url, p.url)
+        ctx.close()
+        ERRORS[n0:] = [e for e in ERRORS[n0:] if str(answer[0]) not in e and '404' not in e]
+
+
 def main():
     print(f'# test_table_home.py site {SITE}', flush=True)
     v8cov.reset()
@@ -1194,6 +1286,9 @@ def main():
                 section('S1 cancel', t_char_placing, browser, base)
                 section('S1 has_crawler', t_char_has_crawler, browser, base)
                 section('S5 N3 listing', t_char_listing, browser, base)
+                section('U8 placed row and game choice', t_u8_placed_and_choice, browser, base)
+                section('U8 placing in a game the DM runs', t_u8_place_gm_game, browser, base)
+                section('U8 each refusal line', t_u8_refusals, browser, base)
                 section('T1 play empty and join form', t_play_empty_join, browser, base)
                 section('T1 play click', t_play_click, browser, base)
                 section('T1 play join', t_play_join, browser, base)

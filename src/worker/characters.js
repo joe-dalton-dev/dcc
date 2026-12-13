@@ -8,7 +8,7 @@
 //   GET    /api/characters/<id>              -> 200 { id, name, code, placing }
 //   PUT    /api/characters/<id>     { code } -> 200 { id, name, code, placing }
 //   DELETE /api/characters/<id>              -> 204
-//   POST   /api/characters/<id>/placing { partyId } -> 200 { id, partyId }; 404 not a member; 409 `gm`, `placing`, `has_crawler`
+//   POST   /api/characters/<id>/placing { partyId } -> 200 { id, partyId }; 404 not a member; 409 `placing`, `has_crawler`
 //   DELETE /api/characters/<id>/placing      -> 204 (clears the placing mark); 404 not the owner's
 //
 // The owner is the signed-in email; every statement is prepared, with bound parameters, and scoped by owner, so
@@ -114,8 +114,9 @@ export async function charactersApi(request, env, { pathname, email, now, readBo
 }
 
 // GET /api/characters (U4-AC2, AC4): the owner's saved characters, and from one statement over party_members, parties
-// and the D1 mirror (party_state, read with json_each) the parties the caller plays in: each crawler there whose
-// `player` is the caller (placed), and each such party with none (open). No Party object is called.
+// and the D1 mirror (party_state, read with json_each) the parties the caller is a member of, as GM or player (spec
+// U8-AC2): each crawler there whose `player` is the caller (placed), and each such party with none (open), each with
+// the caller's `role` there. No Party object is called.
 async function list(db, email) {
   const saved = await db
     .prepare('SELECT id, name, updated_at, placing FROM characters WHERE owner_email = ? ORDER BY updated_at DESC, id')
@@ -128,7 +129,7 @@ async function list(db, email) {
   });
   const games = await db
     .prepare(
-      'SELECT p.id AS party_id, p.name AS party, ' +
+      'SELECT p.id AS party_id, p.name AS party, m.role AS role, ' +
         "json_extract(c.value, '$.rec.id') AS crawler_id, " +
         "COALESCE(json_extract(c.value, '$.rec.identity.name'), 'Crawler') AS name, " +
         "json_extract(c.value, '$.rec.state.level') AS level, " +
@@ -136,7 +137,7 @@ async function list(db, email) {
         'FROM party_members m JOIN parties p ON p.id = m.party_id ' +
         'LEFT JOIN party_state s ON s.party_id = p.id ' +
         "LEFT JOIN json_each(CASE WHEN json_valid(s.state) THEN s.state ELSE '{}' END, '$.crawlers') c ON json_extract(c.value, '$.player') = m.email " +
-        "WHERE m.email = ? AND m.role = 'player' " +
+        "WHERE m.email = ? AND m.role IN ('gm', 'player') " +
         'ORDER BY COALESCE(p.updated_at, p.created_at) DESC, p.id, c.key',
     )
     .bind(email)
@@ -146,7 +147,8 @@ async function list(db, email) {
   // A mirror crawler with no id is never written (the object's records always carry one), so a null id is a party
   // with no crawler of the caller's: the LEFT JOIN's empty row.
   for (const r of games.results) {
-    if (r.crawler_id === null) open.push({ partyId: r.party_id, party: r.party });
+    const role = r.role; // 'gm' or 'player' (the WHERE and the table's CHECK)
+    if (r.crawler_id === null) open.push({ partyId: r.party_id, party: r.party, role });
     else
       placed.push({
         partyId: r.party_id,
@@ -155,6 +157,7 @@ async function list(db, email) {
         name: r.name ? String(r.name) : 'Crawler',
         level: Number(r.level) || 0,
         unspent: Number(r.unspent) || 0,
+        role,
       });
   }
   return json(200, { unplaced, placed, open });
@@ -197,9 +200,9 @@ async function replace(db, email, id, body, now) {
   return out.meta.changes > 0 ? getOne(db, email, id) : notFound();
 }
 
-// POST /api/characters/<id>/placing { partyId } (U4-AC2, AC3): the caller must be a player of that party. The row is
-// marked as being placed there; once marked, it is never placed in another party (409 `placing`), and marking it for
-// the same party again is a no-op. The tracker then imports the code with the `import` op and deletes the row.
+// POST /api/characters/<id>/placing { partyId } (U4-AC2, AC3, U8-AC1): the caller must be a member of that party, as
+// a player or its GM. The row is marked as being placed there; once marked, it is never placed in another party (409
+// `placing`), and marking it for the same party again is a no-op. The tracker then imports the code with the `import` op and deletes the row.
 async function place(db, email, id, body, now) {
   const parsed = parsePlacingBody(body);
   if (!parsed.ok) return error(parsed.code === 'too_big' ? 413 : 400, parsed.code);
@@ -211,14 +214,13 @@ async function place(db, email, id, body, now) {
   if (!row) return notFound();
   const role = await roleIn(db, partyId, email);
   if (!role) return notFound();
-  if (role === 'gm') return error(409, 'gm');
   // A placing for a party that is gone, or that no longer has the caller as a member, is stale: clear it.
   if (row.placing && row.placing !== partyId) {
     const old = await roleIn(db, row.placing, email);
     if (!old)
       await db.prepare('UPDATE characters SET placing = NULL WHERE id = ? AND owner_email = ?').bind(id, email).run();
   }
-  // One character per player per game: refuse when the caller already owns a crawler there (the D1 mirror).
+  // One character per member per game: refuse when the caller already owns a crawler there (the D1 mirror).
   if (row.placing !== partyId) {
     const has = await db
       .prepare(
