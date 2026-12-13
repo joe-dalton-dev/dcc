@@ -207,6 +207,7 @@ jobs:
           if [ "$PAGE" = tracker ]; then python tests/e2e/tracker/test_kit_list.py --base-url "http://localhost:8790/tracker/"; fi
           if [ "$PAGE" = tracker ]; then python tests/e2e/tracker/test_kit_weight.py --base-url "http://localhost:8790/tracker/"; fi
           if [ "$PAGE" = tracker ]; then python tests/e2e/combat/test_combat.py --base-url "http://localhost:8790/tracker/"; fi
+          if [ "$PAGE" = tracker ]; then python tests/e2e/tracker/test_x_loot_box.py --base-url "http://localhost:8790/tracker/"; fi
           if [ "$PAGE" = builder ] || [ "$PAGE" = tracker ]; then python "tests/e2e/$PAGE/test_visible_codes.py" --base-url "http://localhost:8790/$PAGE/"; fi
       - if: matrix.page != 'site'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
