@@ -388,6 +388,8 @@ def t_ac3():
     # hurt Marcus from the GM's page so a heal has something to do
     TP.take_damage(pA, 'Marcus', 6)
     TP.synced(pA, pB)
+    # the strip can render the damage a moment after the state syncs: wait for it before reading the baseline
+    wait_for(lambda: (TP.strip_pct(TP.strip_items(pB).filter(has_text='Marcus').first) or 100) < 100, 8, page=pB)
     p0 = TP.strip_pct(TP.strip_items(pB).filter(has_text='Marcus').first)
     sp = T(pB, 'fight-hot-item').filter(has_text='Salve Pot').first
     sp.click()

@@ -186,6 +186,10 @@ for (const [page, files] of Object.entries(PAGES)) {
   } catch (e) {
     fail('src/library/pack-data.json is not JSON');
   }
+  // The spell and ability cards are reference data for the GM's readable copy; DCCPack doesn't read them, so pages
+  // don't carry them
+  delete data.spells;
+  delete data.abilities;
   const json = JSON.stringify(data)
     .replace(/</g, '\\u003c')
     .replace(/\u2028/g, '\\u2028')
