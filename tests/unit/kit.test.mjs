@@ -92,7 +92,7 @@ const K_CRAWLER_OPS = [
   'advance',
   'lootRoll',
 ];
-const K_OPS = [...K_CRAWLER_OPS, 'levelUp'];
+const K_OPS = [...K_CRAWLER_OPS, 'levelUp', 'levelSpend']; // U6-AC3 adds levelSpend
 const F_OPS = [
   'roll',
   'degree',

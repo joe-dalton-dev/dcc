@@ -9,7 +9,8 @@ Writes reports/test_logout.json. Every check id starts with the AC id it covers.
 Readings (the spec names no testid; listed in the report):
 O-R1 The control has data-testid="logout" (the spec writes `logout`), is an <a>, href attribute exactly
      "/cdn-cgi/access/logout", no target attribute (same tab), visible text containing "log out" (any case).
-O-R2 Pages: the table home /, the DM board /b/<id>, the party page /p/<id>, /library/ (the GM is signed in on all four).
+O-R2 Pages: the table home /, /run/ and /play/ (U2-AC4: O1-AC1 gains them), the DM board /b/<id>, the party page /p/<id>,
+     /library/ (the GM is signed in on all of them).
 O-R3 Clicking: the test answers GET /cdn-cgi/access/logout itself (page.route), so nothing needs the network; the request
      must be made (the click navigates there). Storage is read on the page that results, which is the same origin.
 O-R4 AC3 (lead decision, 11 Dec): keys starting `dccParty.` in localStorage and keys starting `dcc` in sessionStorage are
@@ -49,7 +50,7 @@ def wait_logout(p):
 
 
 def pages_for(base, pid):
-    return [('home', base + '/'), ('board', f'{base}/b/{pid}'), ('party', f'{base}/p/{pid}'), ('library', base + '/library/')]
+    return [('home', base + '/'), ('run', base + '/run/'), ('play', base + '/play/'), ('board', f'{base}/b/{pid}'), ('party', f'{base}/p/{pid}'), ('library', base + '/library/')]
 
 
 def settle(p, url, ready=None):

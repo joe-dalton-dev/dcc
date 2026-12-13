@@ -63,6 +63,11 @@ const TABLE_FILES = [
   '/library/table.html',
   '/library/index.html',
   '/tracker/table.html',
+  '/builder/table.html', // U5-AC5
+  '/table/run/index.html', // U2-AC3, U3 (lead: the page files are /table/run/index.html and /table/play/index.html, as B1 and T3)
+  '/table/play/index.html',
+  '/tour/tour.css',
+  '/tour/img/step-1.png',
   '/js/notice.js', // Workstream N: dist/site holds the notice module and its stylesheet
   '/css/notice.css',
 ];
@@ -435,7 +440,14 @@ test('H1-AC5 the GM_EMAILS value never appears in a response or a log', async (t
 // ================================================================ H1-AC6
 const PAGES = {
   '/': '/table/index.html',
-  '/builder/': '/builder/index.html',
+  // U5-AC5: the table's builder page carries the characters meta and is built as builder/table.html
+  '/builder/': '/builder/table.html',
+  // U2-AC3: the table app serves the tour and its files; U3, U5: /run/ and /play/ are pages
+  '/tour/': '/tour/index.html',
+  '/tour/tour.css': '/tour/tour.css',
+  '/tour/img/step-1.png': '/tour/img/step-1.png',
+  '/run/': '/table/run/index.html',
+  '/play/': '/table/play/index.html',
   '/tracker/': '/tracker/table.html',
   [`/p/${ID}`]: '/tracker/table.html',
   [`/b/${ID}`]: '/board/index.html',
@@ -478,7 +490,14 @@ test('H1-AC6 HEAD on a page is served (200, no body)', async () => {
 const NOT_FOUND = [
   '/index.html',
   '/holding.html',
-  '/tour/',
+  '/run/x',
+  '/play/x',
+  '/run/index.html',
+  '/play/index.html',
+  '/table/run/index.html',
+  '/table/play/index.html',
+  '/table/index.html',
+  '/builder/table.html',
   '/nothing-here',
   '/p/',
   '/p/abc',
@@ -593,4 +612,63 @@ test('H1 objective: the demo app never reads a DB binding, and /api/me is not a 
     await res.text();
   }
   assert.deepEqual(touched, [], 'env.DB untouched on the demo');
+});
+
+// ================================================================ U2-AC3 / U5-AC5
+test('U2-AC3 /run/ and /play/ are pages: GET and HEAD 200, POST 405 with Allow: GET, HEAD, under the table headers', async () => {
+  const s = setup();
+  for (const path of ['/run/', '/play/', '/tour/']) {
+    const email = fresh('pg');
+    assert.equal((await call(s, 'GET', path, { email })).status, 200, path);
+    assert.equal((await call(s, 'HEAD', path, { email })).status, 200, path);
+    const post = await call(s, 'POST', path, { email, body: '{}' });
+    assert.equal(post.status, 405, path);
+    assert.equal(post.res.headers.get('Allow'), 'GET, HEAD');
+  }
+});
+
+test('U2-AC3 /run/, /play/ and /tour/ without an Access token are 403 and call nothing', async () => {
+  const s = setup();
+  for (const path of ['/run/', '/play/', '/tour/', '/tour/tour.css']) {
+    assert.equal((await call(s, 'GET', path)).status, 403, path);
+  }
+  assert.deepEqual(s.db.log, []);
+});
+
+test('U2-AC3 the tour is served only to the table through ASSETS; the page needs no D1 read beyond the account row', async () => {
+  const s = setup();
+  const r = await call(s, 'GET', '/tour/', { email: fresh('tour') });
+  assert.equal(r.status, 200);
+  assert.ok(s.env.ASSETS.calls.includes('/tour/') || s.env.ASSETS.calls.includes('/tour/index.html'));
+});
+
+test('U4 the characters routes exist on the table app (not 404) and refuse an unsigned caller with 403', async () => {
+  const s = setup();
+  for (const [method, path] of [
+    ['GET', '/api/characters'],
+    ['POST', '/api/characters'],
+    ['GET', '/api/characters/abc'],
+    ['PUT', '/api/characters/abc'],
+    ['DELETE', '/api/characters/abc'],
+    ['POST', '/api/characters/abc/placing'],
+  ]) {
+    assert.equal((await call(s, method, path)).status, 403, `${method} ${path}`);
+  }
+});
+
+test('U4-AC2 GET /api/characters for a new person: 200 { unplaced: [], placed: [], open: [] } without a Party object call', async () => {
+  const s = setup();
+  const r = await call(s, 'GET', '/api/characters', { email: fresh('uc') });
+  assert.equal(r.status, 200, r.text);
+  assert.deepEqual(r.json, { unplaced: [], placed: [], open: [] });
+  assert.deepEqual(s.party.calls, []);
+});
+
+test('U4-AC2 other methods on the characters routes are 405 (OPTIONS, PATCH on the item; DELETE on the collection)', async () => {
+  const s = setup();
+  const email = fresh('um');
+  assert.equal((await call(s, 'DELETE', '/api/characters', { email })).status, 405);
+  assert.equal((await call(s, 'PATCH', '/api/characters/abc', { email, body: '{}' })).status, 405);
+  assert.equal((await call(s, 'OPTIONS', '/api/characters', { email })).status, 405);
+  assert.equal((await call(s, 'GET', '/api/characters/abc/placing', { email })).status, 405);
 });

@@ -1,0 +1,217 @@
+// "My characters" on the table and staging (spec U4). Plain ES module, Web APIs only.
+// src/worker/table.js calls charactersApi() for every /api/characters path, after E3 (Access), the email check
+// (accounts.identity: trimmed and lower-cased) and the Origin check on every non-GET (H7-AC1); index.js adds E1's
+// headers and `no-store`. The demo never reaches this module: index.js answers 404 for /api/characters there.
+//
+//   GET    /api/characters                  -> 200 { unplaced, placed, open }
+//   POST   /api/characters          { code } -> 201 { id, name }; 400 `invalid`; 409 `limit` past MAX_CHARACTERS
+//   GET    /api/characters/<id>              -> 200 { id, name, code }
+//   PUT    /api/characters/<id>     { code } -> 200 { id, name, code }
+//   DELETE /api/characters/<id>              -> 204
+//   POST   /api/characters/<id>/placing { partyId } -> 200 { id, partyId }; 404 not a member; 409 `gm`, `placing`
+//
+// The owner is the signed-in email; every statement is prepared, with bound parameters, and scoped by owner, so
+// another person's id answers 404 like a missing one. Bodies are JSON only (415), at most 24 KiB (413), checked by
+// zod strict objects in schema.js. A code must be one the `import` op accepts: it is run through the same reducer
+// (DCCActions' import, so DCCPlay.fromCode's strict decoder and the import's name rule), on an empty party.
+// Nothing here logs; the audit row of a placing (`character_use`) holds no code and no email in its detail.
+import { audit, roleIn, sqlTime, touchUser } from './accounts.js';
+import { MAX_CHARACTER_BODY_BYTES, parseCharacterBody, parsePlacingBody } from './schema.js';
+
+/** Characters an owner may keep (spec U4-AC2: 409 `limit` past 20). */
+export const MAX_CHARACTERS = 20;
+const ID_ALPHABET = 'abcdefghijklmnopqrstuvwxyz234567';
+// /api/characters, /api/characters/<id> or /api/characters/<id>/placing; any other shape is 404.
+const PATH = /^\/api\/characters(?:\/(ch_[a-z2-7]{20})(\/placing)?)?$/;
+
+/** Whether a path belongs to the characters routes (used by index.js and table.js). */
+export const isCharactersPath = (pathname) => pathname === '/api/characters' || pathname.startsWith('/api/characters/');
+
+let actions = null;
+/** DCCActions, loaded once per isolate (dist/lib/dcc-rules.mjs, built by `node build.mjs`). */
+async function rules() {
+  actions = actions || (await import('../../dist/lib/dcc-rules.mjs')).DCCActions;
+  return actions;
+}
+
+const isJson = (request) =>
+  (request.headers.get('Content-Type') || '').split(';')[0].trim().toLowerCase() === 'application/json';
+function json(status, body, headers = {}) {
+  return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', ...headers } });
+}
+const error = (status, code, headers) => json(status, { error: code }, headers);
+const notFound = () => error(404, 'not_found');
+
+function newId() {
+  const bytes = crypto.getRandomValues(new Uint8Array(20));
+  let out = 'ch_';
+  for (const b of bytes) out += ID_ALPHABET[b & 31];
+  return out;
+}
+
+/**
+ * The character's name when the `import` op would accept the code, else null. The code goes through DCCActions'
+ * import on an empty party (as the GM, so only the code itself is judged), which decodes it strictly.
+ */
+async function nameOf(code, now) {
+  const A = await rules();
+  try {
+    const out = A.applyOp(
+      A.newState([]),
+      { type: 'import', codes: [code] },
+      { rng: () => 0, now: () => now, actor: { role: 'gm', seat: '', label: '' } },
+    );
+    return out.state.crawlers[0].rec.identity.name;
+  } catch {
+    return null;
+  }
+}
+
+/** A checked { code } body -> { ok, code, name } or { ok: false, res }. */
+async function readCode(body, now) {
+  const parsed = parseCharacterBody(body);
+  if (!parsed.ok) return { ok: false, res: error(parsed.code === 'too_big' ? 413 : 400, parsed.code) };
+  const code = parsed.value.code;
+  const name = await nameOf(code, now);
+  return name === null ? { ok: false, res: error(400, 'invalid') } : { ok: true, code, name };
+}
+
+/**
+ * One /api/characters request on the table app. `email` is the checked identity; `now` the clock in ms; `readBody(request,
+ * max)` reads the body as text, or null when it is over `max` bytes.
+ */
+export async function charactersApi(request, env, { pathname, email, now, readBody }) {
+  const m = PATH.exec(pathname);
+  if (!m) return notFound();
+  const [, id, placing] = m;
+  const allowed = placing ? ['POST'] : id ? ['GET', 'PUT', 'DELETE'] : ['GET', 'POST'];
+  if (!allowed.includes(request.method)) return error(405, 'method', { Allow: allowed.join(', ') });
+
+  let body = '';
+  if (request.method !== 'GET') {
+    const hasBody = request.body !== null && request.headers.get('Content-Length') !== '0';
+    if ((hasBody || request.method !== 'DELETE') && !isJson(request)) return error(415, 'content_type');
+    body = hasBody ? await readBody(request, MAX_CHARACTER_BODY_BYTES) : '';
+    if (body === null) return error(413, 'too_big');
+  }
+  // H1-AC4: every table request refreshes the account; the users row is also the owner's foreign key.
+  await touchUser(env.DB, email, now);
+  const db = env.DB;
+
+  if (placing) return place(db, email, id, body, now);
+  if (!id) return request.method === 'GET' ? list(db, email) : create(db, email, body, now);
+  if (request.method === 'GET') return getOne(db, email, id);
+  if (request.method === 'DELETE') {
+    const out = await db.prepare('DELETE FROM characters WHERE id = ? AND owner_email = ?').bind(id, email).run();
+    return out.meta.changes > 0 ? new Response(null, { status: 204 }) : notFound();
+  }
+  return replace(db, email, id, body, now);
+}
+
+// GET /api/characters (U4-AC2, AC4): the owner's saved characters, and from one statement over party_members, parties
+// and the D1 mirror (party_state, read with json_each) the parties the caller plays in: each crawler there whose
+// `player` is the caller (placed), and each such party with none (open). No Party object is called.
+async function list(db, email) {
+  const saved = await db
+    .prepare('SELECT id, name, updated_at, placing FROM characters WHERE owner_email = ? ORDER BY updated_at DESC, id')
+    .bind(email)
+    .all();
+  const unplaced = saved.results.map((r) => {
+    const row = { id: r.id, name: r.name, updated: r.updated_at };
+    if (r.placing) row.placing = r.placing;
+    return row;
+  });
+  const games = await db
+    .prepare(
+      'SELECT p.id AS party_id, p.name AS party, ' +
+        "json_extract(c.value, '$.rec.id') AS crawler_id, " +
+        "json_extract(c.value, '$.rec.identity.name') AS name, " +
+        "json_extract(c.value, '$.rec.state.level') AS level, " +
+        "json_extract(c.value, '$.rec.state.unspent') AS unspent " +
+        'FROM party_members m JOIN parties p ON p.id = m.party_id ' +
+        'LEFT JOIN party_state s ON s.party_id = p.id ' +
+        "LEFT JOIN json_each(s.state, '$.crawlers') c ON json_extract(c.value, '$.player') = m.email " +
+        "WHERE m.email = ? AND m.role = 'player' " +
+        'ORDER BY COALESCE(p.updated_at, p.created_at) DESC, p.id, c.key',
+    )
+    .bind(email)
+    .all();
+  const placed = [];
+  const open = [];
+  // A mirror crawler with no id is never written (the object's records always carry one), so a null id is a party
+  // with no crawler of the caller's: the LEFT JOIN's empty row.
+  for (const r of games.results) {
+    if (r.crawler_id === null) open.push({ partyId: r.party_id, party: r.party });
+    else
+      placed.push({
+        partyId: r.party_id,
+        party: r.party,
+        crawlerId: String(r.crawler_id),
+        name: String(r.name),
+        level: Number(r.level) || 0,
+        unspent: Number(r.unspent) || 0,
+      });
+  }
+  return json(200, { unplaced, placed, open });
+}
+
+// POST /api/characters { code }: a new row, unless the owner already keeps MAX_CHARACTERS. The count and the insert
+// are one statement, so two saves at once cannot pass the limit.
+async function create(db, email, body, now) {
+  const read = await readCode(body, now);
+  if (!read.ok) return read.res;
+  const id = newId();
+  const at = sqlTime(now);
+  const out = await db
+    .prepare(
+      'INSERT INTO characters (id, owner_email, name, code, created_at, updated_at) ' +
+        'SELECT ?, ?, ?, ?, ?, ? WHERE (SELECT COUNT(*) FROM characters WHERE owner_email = ?) < ?',
+    )
+    .bind(id, email, read.name, read.code, at, at, email, MAX_CHARACTERS)
+    .run();
+  if (out.meta.changes === 0) return error(409, 'limit');
+  return json(201, { id, name: read.name });
+}
+
+async function getOne(db, email, id) {
+  const row = await db
+    .prepare('SELECT id, name, code FROM characters WHERE id = ? AND owner_email = ?')
+    .bind(id, email)
+    .first();
+  return row ? json(200, { id: row.id, name: row.name, code: row.code }) : notFound();
+}
+
+// PUT /api/characters/<id> { code }: replaces the code (the same checks as a new one).
+async function replace(db, email, id, body, now) {
+  const read = await readCode(body, now);
+  if (!read.ok) return read.res;
+  const out = await db
+    .prepare('UPDATE characters SET name = ?, code = ?, updated_at = ? WHERE id = ? AND owner_email = ?')
+    .bind(read.name, read.code, sqlTime(now), id, email)
+    .run();
+  return out.meta.changes > 0 ? json(200, { id, name: read.name, code: read.code }) : notFound();
+}
+
+// POST /api/characters/<id>/placing { partyId } (U4-AC2, AC3): the caller must be a player of that party. The row is
+// marked as being placed there; once marked, it is never placed in another party (409 `placing`), and marking it for
+// the same party again is a no-op. The tracker then imports the code with the `import` op and deletes the row.
+async function place(db, email, id, body, now) {
+  const parsed = parsePlacingBody(body);
+  if (!parsed.ok) return error(parsed.code === 'too_big' ? 413 : 400, parsed.code);
+  const { partyId } = parsed.value;
+  const row = await db
+    .prepare('SELECT placing FROM characters WHERE id = ? AND owner_email = ?')
+    .bind(id, email)
+    .first();
+  if (!row) return notFound();
+  const role = await roleIn(db, partyId, email);
+  if (!role) return notFound();
+  if (role === 'gm') return error(409, 'gm');
+  const out = await db
+    .prepare('UPDATE characters SET placing = ? WHERE id = ? AND owner_email = ? AND (placing IS NULL OR placing = ?)')
+    .bind(partyId, id, email, partyId)
+    .run();
+  if (out.meta.changes === 0) return error(409, 'placing');
+  if (row.placing !== partyId) await audit(db, email, 'character_use', partyId, undefined, now);
+  return json(200, { id, partyId });
+}

@@ -57,6 +57,8 @@ var DCCActions = (function () {
     'advance',
     'lootRoll',
     'levelUp',
+    // Spending the granted levels (spec U6-AC3): the owner or the GM
+    'levelSpend',
     // The player's Fight tab (spec W2-B): act on targets, and pull a junk item out of the inventory
     'act',
     'junkPull',
@@ -1418,6 +1420,7 @@ var DCCActions = (function () {
     'advance',
     'lootRoll',
     'junkPull',
+    'levelSpend',
   ].forEach(function (t) {
     CRAWLER[t] = kit;
   });

@@ -7,7 +7,7 @@
 // membership in D1 checked first on every party route and upgrade (a non-member gets 404 and no Party object is
 // called), the invite exchange that adds the caller as a player, members and the WebSocket. The Party object gets the
 // role and email from here only (X-DCC-Role, X-DCC-Seat) and the Access token's exp (X-DCC-Exp). Nothing here logs.
-// The library routes (H3) are in library-routes.js.
+// The library routes (H3) are in library-routes.js, the characters routes (U4) in characters.js.
 import {
   addMember,
   audit,
@@ -32,6 +32,7 @@ import { hashSecret } from './tokens.js';
 import { codeKey } from './join.js';
 import { lookupCode } from './codes.js';
 import { isLibraryPath, libraryApi } from './library-routes.js';
+import { charactersApi, isCharactersPath } from './characters.js';
 
 const HOUR = 3600 * 1000;
 const DEFAULT_NAME = 'New party';
@@ -55,8 +56,14 @@ const PARTY_ROUTES = [
 // Pages (H1-AC6), each read from its file with a bare request (method only), as the holding pages are.
 // The tracker on the table is tracker/table.html: the demo's page plus <meta name="dcc-library" content="api">, so the
 // loot panel reads the GM's D1 loot tables (Phase 4c request).
+// Workstream U: the front page is / (table/index.html), with "Run a game" at /run/ (table/run/index.html) and "Play a
+// character" at /play/ (table/play/index.html) (U2-AC3); the builder on the table is builder/table.html, the demo's
+// page plus <meta name="dcc-characters" content="api"> (U5-AC5).
 const PAGES = new Map([
   ['/', '/table/'],
+  ['/run/', '/table/run/'],
+  ['/play/', '/table/play/'],
+  ['/builder/', '/builder/table'],
   ['/tracker/', '/tracker/table'],
   ['/join/', '/join/'], // spec J2-AC2: the Join screen, behind Access like every page
 ]);
@@ -64,10 +71,12 @@ const PAGE_ROUTES = [
   [new RegExp(`^/p/${PARTY_ID.slice(1, -1)}$`), '/tracker/table'],
   [new RegExp(`^/b/${PARTY_ID.slice(1, -1)}$`), '/board/'],
 ];
-// The builder page and the pages' own files: served as they are. Index files are reached only through the page routes
-// above (the table home only at /, the library's API-store page only at /library/, the table tracker only at /tracker/
-// and /p/<id>), so /library/index.html (the demo's this-device page), /table/index.html and /tracker/table.html answer
-// 404.
+// The pages' own files: served as they are. Index files are reached only through the page routes above (the table
+// home only at /, its run and play pages only at /run/ and /play/, the table builder only at /builder/, the library's
+// API-store page only at /library/, the table tracker only at /tracker/ and /p/<id>), so /library/index.html (the
+// demo's this-device page), /builder/index.html (the demo's builder), /builder/table.html, /table/index.html,
+// /table/run/index.html, /table/play/index.html and /tracker/table.html answer 404. The tour (U2-AC3) is served as
+// it is, /tour/ included.
 const FILE_PREFIXES = [
   '/builder/',
   '/tracker/',
@@ -77,13 +86,15 @@ const FILE_PREFIXES = [
   '/combat/',
   '/kit/',
   '/join/',
+  '/tour/',
   '/js/',
   '/css/',
   '/vendor/',
   '/fonts/',
 ];
-const FILES = new Set(['/builder/', '/site.css', '/favicon.svg']);
-const NO_DIRECT = /^\/(?:library|table)\/(?:index(?:\.html)?)?$|^\/(?:library|tracker)\/table(?:\.html)?$/;
+const FILES = new Set(['/tour/', '/site.css', '/favicon.svg']);
+const NO_DIRECT =
+  /^\/(?:library|table|table\/run|table\/play|builder)\/(?:index(?:\.html)?)?$|^\/table\/(?:run|play)(?:\.html)?$|^\/(?:library|tracker|builder)\/table(?:\.html)?$/;
 
 const isUpgrade = (request) => String(request.headers.get('Upgrade')).toLowerCase() === 'websocket';
 const isJson = (request) =>
@@ -136,6 +147,8 @@ async function api(request, env, pathname, who, readBody) {
   if (changes && !(env.ORIGIN && request.headers.get('Origin') === env.ORIGIN)) return error(403, 'origin');
   // H3: the library routes (src/worker/library-routes.js) read their own bodies, up to 16 KiB.
   if (isLibraryPath(pathname)) return libraryApi(request, env, { pathname, email, now, readBody });
+  // U4: the characters routes read their own bodies, up to 24 KiB.
+  if (isCharactersPath(pathname)) return charactersApi(request, env, { pathname, email, now, readBody });
   let body = '';
   if (request.method !== 'GET') {
     const hasBody = request.body !== null && request.headers.get('Content-Length') !== '0';

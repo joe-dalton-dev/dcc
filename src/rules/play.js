@@ -478,6 +478,9 @@ var DCCPlay = (function () {
     var fx = FX().clean(st.effects, strict), pop = FX().cleanPop(st.pop, strict);
     if (fx.length) state.effects = fx;
     if (pop.awards.length || pop.losses.length) state.pop = pop;
+    // Levels granted and not yet spent (spec U6-AC1): optional, 0 is absent, so older records stay byte-identical
+    var un = c.int(st.unspent, 0, 98, 0, 'unspent levels');
+    if (un) state.unspent = un;
     var up = c.obj(o.updated, 'updated');
     var origin = c.str(o.origin, 8000, 'origin');
     if (origin && !/^DCC5\.[A-Za-z0-9+/=]*$/.test(origin)) origin = c.fail('origin code damaged (cleared)', '');
