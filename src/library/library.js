@@ -80,6 +80,8 @@ var DCCLibrary = (function () {
     resist: { id: 'resist', name: 'Resistance to one damage type' },
     dr: { id: 'dr', name: '+1 DR' },
     recovery: { id: 'recovery', name: 'Full Health or Mana once per Floor' },
+    // Spec X5 decision (1): extra Hotlist slots while worn; on no d6 table, the GM picks it in the item form
+    hotlist: { id: 'hotlist', name: '+X Hotlist slots' },
   };
   var GENERAL = [B.stat, B.skill, B.buff, B.passive, B.spell, B.unique];
   var BENEFIT_TABLES = {
@@ -91,6 +93,18 @@ var DCCLibrary = (function () {
     accessory: [B.stat, B.skill, B.buff, B.recovery, B.spell, B.unique],
   };
   var BENEFIT_KINDS = Object.keys(B);
+  // Spec X5-AC6: the kinds the item form offers per item type: the d6 table, plus the ones on no table
+  var BENEFIT_PICKS = {};
+  Object.keys(BENEFIT_TABLES).forEach(function (k) {
+    BENEFIT_PICKS[k] = BENEFIT_TABLES[k].concat(['armour', 'accessory', 'gear'].indexOf(k) >= 0 ? [B.hotlist] : []);
+  });
+  // Every benefit kind's name, by id ('+X Hotlist slots' for hotlist)
+  var BENEFIT_NAMES = {};
+  BENEFIT_KINDS.forEach(function (k) {
+    BENEFIT_NAMES[k] = B[k].name;
+  });
+  // Spec X5 decision (1): a hotlist benefit's x, a whole number of slots
+  var HOTLIST_X = { min: 1, max: 10 };
 
   // Caps (spec L "Records (v 1)", "Share codes")
   var LIMITS = {
@@ -571,6 +585,12 @@ var DCCLibrary = (function () {
         if (!absent(own(b, 'skill'))) r.skill = text(b, 'skill', p, LIMITS.short, true, c);
         if (!absent(own(b, 'text'))) r.text = text(b, 'text', p, LIMITS.text, true, c);
         var x = own(b, 'x');
+        if (r.kind === 'hotlist') {
+          // Spec X5-AC1: a whole number of slots, 1-10 (a percentage or a string is `type`), only when equipped
+          r.x = int(b, 'x', p, HOTLIST_X.min, HOTLIST_X.max, true, HOTLIST_X.min, c);
+          r.when = oneOf(b, 'when', p, ['equipped'], false, 'equipped', c);
+          return r;
+        }
         if (absent(x)) r.x = 0;
         else if (typeof x === 'string') {
           var t = x.trim();
@@ -1053,12 +1073,19 @@ var DCCLibrary = (function () {
   function signed(x) {
     return typeof x === 'number' ? (x >= 0 ? '+' + x : '-' + -x) : str(x);
   }
+  /** A benefit kind's name ('+X Hotlist slots'), or '' for an unknown kind. */
+  function benefitName(id) {
+    var k = own(B, str(id));
+    return k ? k.name : '';
+  }
+  /** A benefit as one line ('+2 DEX', '+4 Hotlist slots: four deep pockets', 'Glows (when carried)'). */
   function benefitLine(b) {
     var kind = own(B, str(own(b, 'kind')));
     var name = kind ? kind.name : '';
     var x = own(b, 'x');
     var line = '';
-    if (own(b, 'stat')) line = signed(x) + ' ' + own(b, 'stat');
+    if (kind === B.hotlist) line = signed(x) + ' Hotlist slots';
+    else if (own(b, 'stat')) line = signed(x) + ' ' + own(b, 'stat');
     else if (own(b, 'skill')) line = signed(x) + ' ' + own(b, 'skill');
     if (own(b, 'text')) line = line ? line + ': ' + own(b, 'text') : own(b, 'text');
     if (!line) line = name;
@@ -1135,6 +1162,11 @@ var DCCLibrary = (function () {
     WEIGHT_IDS: WEIGHT_IDS,
     STATUSES: STATUSES,
     BENEFIT_TABLES: BENEFIT_TABLES,
+    BENEFIT_KINDS: BENEFIT_KINDS,
+    BENEFIT_NAMES: BENEFIT_NAMES,
+    BENEFIT_PICKS: BENEFIT_PICKS,
+    HOTLIST_X: HOTLIST_X,
+    benefitName: benefitName,
     LIMITS: LIMITS,
     validateMonster: validateMonster,
     validateItem: validateItem,

@@ -189,6 +189,8 @@ jobs:
           if [ "$PAGE" = library ]; then python tests/e2e/library/test_x_library.py dist/library.html || status=1; fi
           if [ "$PAGE" = tracker ]; then python tests/e2e/tracker/test_x_loot_box.py dist/tracker.html || status=1; fi
           if [ "$PAGE" = tracker ]; then python tests/e2e/combat/test_x_board_aitext.py dist/tracker.html || status=1; fi
+          # Spec X5: extra Hotlist slots from worn gear
+          if [ "$PAGE" = tracker ]; then python tests/e2e/tracker/test_x5_pockets.py dist/tracker.html || status=1; fi
           # Spec V1: visible crawler codes in the builder (the tracker's V suite runs in the party job: it needs wrangler)
           if [ "$PAGE" = builder ]; then python tests/e2e/builder/test_visible_codes.py "$target" || status=1; fi
           exit $status
@@ -208,6 +210,7 @@ jobs:
           if [ "$PAGE" = tracker ]; then python tests/e2e/tracker/test_kit_weight.py --base-url "http://localhost:8790/tracker/"; fi
           if [ "$PAGE" = tracker ]; then python tests/e2e/combat/test_combat.py --base-url "http://localhost:8790/tracker/"; fi
           if [ "$PAGE" = tracker ]; then python tests/e2e/tracker/test_x_loot_box.py --base-url "http://localhost:8790/tracker/"; fi
+          if [ "$PAGE" = tracker ]; then python tests/e2e/tracker/test_x5_pockets.py --base-url "http://localhost:8790/tracker/"; fi
           if [ "$PAGE" = builder ] || [ "$PAGE" = tracker ]; then python "tests/e2e/$PAGE/test_visible_codes.py" --base-url "http://localhost:8790/$PAGE/"; fi
       - if: matrix.page != 'site'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -263,6 +266,9 @@ jobs:
       # Spec X4-AC3, AC4: system AI text on the player's Fight tab (its own wrangler dev)
       - name: Player AI text checks (X4)
         run: python tests/e2e/party/test_x_player_aitext.py
+      # Spec X5-AC5: the Hotlist cap and pocket slots on the player's Fight tab (its own wrangler dev)
+      - name: Player Hotlist pockets checks (X5)
+        run: python tests/e2e/party/test_x5_fight_pockets.py
       # Spec M3: the combat board and the mob strip with a GM and a player device (its own wrangler dev)
       - name: Combat checks, party mode
         run: python tests/e2e/combat/test_combat.py --party

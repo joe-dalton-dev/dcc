@@ -1553,8 +1553,38 @@ function fightRound(c, v) {
     : `<span class="pips" role="img" aria-label="${st.actions} of ${max} actions left" ${tid('action-pips')} data-left="${st.actions}">${Array.from({ length: Math.max(st.actions, max) }, (_, i) => `<span class="pip${i < st.actions ? ' f' : ''}"></span>`).join('')}</span>`;
   return `<div class="ft-round" ${tid('fight-round')}><span>${v ? `<b>Round ${esc(v.round)}</b> · ${yours ? 'your turn' : esc(step ? step.name : '')}` : '<b>In combat</b>'}</span><span class="ft-pips">${pips}<span ${tid('actions-left')}>${st.actions} of ${max} actions</span></span></div>`;
 }
+// Spec X5-AC4, AC5: the Hotlist as its slots: the base ones as plain boxes, the extra ones from worn gear drawn as
+// pockets (CSS only: a gold outline with a stitched flap), each naming the item that gives it. The Gear tab's strip
+// (named) shows what is in each slot; the Fight tab's is compact, its names in the label.
+function hotSlotsHtml(c, pre, named) {
+  const slots = DCCKit.hotSlots(c);
+  const li = (s) => {
+    const x = s.entry,
+      pocket = s.source !== 'base',
+      what = x ? x.name + (x.type === 'spell' ? ' (spell)' : '') : 'empty',
+      say = (pocket ? 'Pocket from ' + s.from : 'Hotlist slot ' + (s.index + 1)) + ': ' + what,
+      cls = 'hs' + (pocket ? ' pk' : '') + (x ? ' on' : '') + (x && x.type === 'spell' ? ' sp' : '');
+    const body = named
+      ? x
+        ? `<span class="hsn">${esc(x.name)}</span>`
+        : `<span class="hsl" aria-hidden="true">${pocket ? '' : s.index + 1}</span>`
+      : '';
+    return `<li class="${cls}" ${tid(pre + '-hot-slot')} data-index="${s.index}" data-filled="${!!x}" data-source="${esc(s.source)}" title="${esc(say)}" aria-label="${esc(say)}">${body}</li>`;
+  };
+  const extra = DCCKit.hotSources(c)
+    .filter((s) => s.x > 0)
+    .map((s) => `<span class="sm hx" ${tid(pre + '-hot-extra')}>+${s.x} from ${esc(s.name)}</span>`)
+    .join('');
+  return `<ol class="hslots${named ? '' : ' cmp'}" ${tid(pre + '-hot-slots')} aria-label="Hotlist slots">${slots.map(li).join('')}</ol>${named && extra ? `<div class="hxs">${extra}</div>` : ''}`;
+}
 function fightHotHtml(c) {
-  const hot = kitOf(c).items.filter((e) => e.at === 'hot');
+  const hot = kitOf(c).items.filter((e) => e.at === 'hot'),
+    n = DCCKit.hotlist(c).length,
+    cap = DCCKit.hotlistCap(c),
+    inPocket = {};
+  DCCKit.hotSlots(c).forEach((s) => {
+    if (s.source !== 'base' && s.entry && s.entry.type === 'item') inPocket[s.entry.id] = s.from;
+  });
   const card = (e) => {
     const it = e.item,
       sum = it.weapon
@@ -1566,9 +1596,10 @@ function fightHotHtml(c) {
       left = it.uses > 0 && e.left !== undefined ? e.left + '/' + it.uses + ' uses' : '';
     const sub = [e.qty > 1 || it.kind === 'consumable' ? '×' + e.qty : '', left, sum].filter(Boolean).join(' · ');
     const on = fui.item === e.id || (!!fui.sel && fui.sel.itemId === e.id);
-    return `<button class="ft-it${on ? ' on' : ''}" data-act="fight-hot" data-id="${esc(e.id)}" data-name="${esc(e.id)}" aria-pressed="${on}" ${tid('fight-hot-item')}><span>${esc(it.name)}</span>${sub ? `<small>${esc(sub)}</small>` : ''}</button>`;
+    const pk = own(inPocket, e.id);
+    return `<button class="ft-it${on ? ' on' : ''}${pk ? ' pk' : ''}" data-act="fight-hot" data-id="${esc(e.id)}" data-name="${esc(e.id)}" aria-pressed="${on}" ${tid('fight-hot-item')}${pk ? ` title="${esc('In a pocket from ' + pk)}"` : ''}><span>${esc(it.name)}</span>${sub ? `<small>${esc(sub)}</small>` : ''}</button>`;
   };
-  return `<section class="ft-sec" aria-labelledby="fth"><h2 class="ft-lbl" id="fth">Hotlist · tap to use</h2>${hot.length ? `<div class="ft-hot">${hot.map(card).join('')}</div>` : `<p class="sm mut" ${tid('fight-hot-empty')}>No items on the Hotlist. Put them there below (Inventory) or on the Gear tab.</p>`}</section>`;
+  return `<section class="ft-sec" aria-labelledby="fth"><div class="ft-hh"><h2 class="ft-lbl" id="fth">Hotlist · tap to use</h2><span class="sm mut" ${tid('fight-hot-cap')}>Hotlist ${n}/${cap}</span></div>${hotSlotsHtml(c, 'fight', false)}${hot.length ? `<div class="ft-hot">${hot.map(card).join('')}</div>` : `<p class="sm mut" ${tid('fight-hot-empty')}>No items on the Hotlist. Put them there below (Inventory) or on the Gear tab.</p>`}</section>`;
 }
 function fightActionsHtml(c, d) {
   const ro = cantAct(c);
@@ -1694,10 +1725,10 @@ function fightMoreHtml(c, d) {
 }
 function fightInventoryHtml(c) {
   const k = kitOf(c),
-    L = DCCKit.LIMITS,
     inC = !!c.state.inCombat,
     hot = DCCKit.hotlist(c),
-    full = hot.length >= L.hotlist,
+    cap = DCCKit.hotlistCap(c),
+    full = hot.length >= cap,
     nItems = hot.filter((x) => x.type === 'item').length;
   const held = (s) => k.items.find((e) => e.at === s);
   const h1 = held('held1'),
@@ -1720,7 +1751,7 @@ function fightInventoryHtml(c) {
       : ''
   }</div>`;
   return `<section class="ft-sec" aria-labelledby="fti"><h2 class="ft-lbl" id="fti">Inventory</h2>
-  <div class="ft-hands" ${tid('fight-hands')}><span>Hand 1: <b>${esc(h1 ? h1.item.name : 'Fists')}</b></span><span>Hand 2: <b>${esc(h2 ? h2.item.name : 'empty')}</b></span><span>Hotlist ${hot.length}/${L.hotlist} · ${nItems} item${nItems === 1 ? '' : 's'}, ${hot.length - nItems} spell${hot.length - nItems === 1 ? '' : 's'}</span><span>Gold <b>${k.gold}</b></span><span>Junk <b>${k.junk}</b></span></div>
+  <div class="ft-hands" ${tid('fight-hands')}><span>Hand 1: <b>${esc(h1 ? h1.item.name : 'Fists')}</b></span><span>Hand 2: <b>${esc(h2 ? h2.item.name : 'empty')}</b></span><span>Hotlist ${hot.length}/${cap} · ${nItems} item${nItems === 1 ? '' : 's'}, ${hot.length - nItems} spell${hot.length - nItems === 1 ? '' : 's'}</span><span>Gold <b>${k.gold}</b></span><span>Junk <b>${k.junk}</b></span></div>
   <div class="ft-inv">${rows}${junk}</div>
   <p class="sm mut">${inC ? 'In a fight, Retrieve (pack to hand or Hotlist) costs 1 action; a Hotlist weapon swaps in free with an Attack.' : 'Out of combat moving gear is free.'} Worn gear is on the Gear tab.</p></section>`;
 }
@@ -3420,7 +3451,8 @@ function kitHtml(c) {
   const k = kitOf(c),
     L = DCCKit.LIMITS,
     hot = DCCKit.hotlist(c),
-    full = hot.length >= L.hotlist,
+    cap = DCCKit.hotlistCap(c),
+    full = hot.length >= cap,
     notes = DCCKit.notes(c),
     others = recs.some((r) => r.id !== c.id),
     acc = k.items.filter((e) => DCCKit.ACCESSORY_SLOTS.indexOf(e.at) >= 0),
@@ -3461,7 +3493,8 @@ function kitHtml(c) {
   return `<div class="cols"><div class="col"><div class="panel-h"><h2>Gear · ${esc(sname(c))}</h2><span class="sv">Only worn gear changes numbers</span></div>
   ${kui.msg ? `<div class="msg" role="alert" ${tid('kit-msg')}>${esc(kui.msg)}</div>` : ''}
   <div class="g2">${money('gold', 'Gold')}${money('junk', 'Junk')}</div>
-  <div class="card"><div class="h4"><h3 ${tid('kit-hot-count')}>Hotlist ${hot.length}/${L.hotlist}</h3></div>
+  <div class="card"><div class="h4"><h3 ${tid('kit-hot-count')}>Hotlist ${hot.length}/${cap}</h3></div>
+  ${hotSlotsHtml(c, 'kit', true)}
   ${hot.length ? `<div class="chips">${hot.map((x) => (x.type === 'item' ? `<span class="ch ai" ${tid('kit-hot')} data-id="${esc(x.id)}">${esc(x.name)}</span>` : `<span class="ch" ${tid('kit-hot')} data-name="${esc(x.name)}">${esc(x.name)}</span>`)).join('')}</div>` : '<p class="sm mut">Nothing on the Hotlist yet.</p>'}
   ${
     spells.length
@@ -3518,18 +3551,25 @@ function figureHtml(lay, on) {
 }
 function dollHtml(c, k, lay, accN) {
   const f = DOLL_FIG[lay],
-    on = {};
+    on = {},
+    pockets = {};
+  // Spec X5-AC4: a worn item that gives Hotlist slots carries a +N Hotlist badge on its box
+  DCCKit.hotSources(c).forEach((s) => {
+    pockets[s.id] = s.x;
+  });
   const cell = (slot) => {
-    const worn = k.items.filter((e) => e.at === slot);
+    const worn = k.items.filter((e) => e.at === slot),
+      extra = worn.reduce((n, e) => n + (own(pockets, e.id) || 0), 0),
+      badge = extra ? `<span class="kph" ${tid('kit-pos-hot')}>+${extra} Hotlist</span>` : '';
     if (slot === 'tail' && lay === 'biped' && !worn.length) return '';
     const label = slotLabel(slot, lay),
       names = worn.map((e) => e.item.name),
       filled = names.length > 0,
       side = f.L.indexOf(slot) >= 0 ? 'L' : 'R',
       row = f[side].indexOf(slot),
-      say = label + ': ' + (filled ? names.join(', ') : 'empty');
+      say = label + ': ' + (filled ? names.join(', ') : 'empty') + (extra ? ', +' + extra + ' Hotlist slots' : '');
     on[slot] = filled ? 'on' : 'off';
-    return `<button class="kp ${filled ? 'on' : 'off'} k${side} r${row}" data-act="kit-pos" data-slot="${slot}" data-filled="${filled}" aria-label="${esc(say)}" title="${esc(say)}" ${tid('kit-pos')}>${filled ? `<span class="kpn">${names.map(esc).join(', ')}</span>` : `<span class="kpl">${esc(label)}</span>`}</button>`;
+    return `<button class="kp ${filled ? 'on' : 'off'} k${side} r${row}" data-act="kit-pos" data-slot="${slot}" data-filled="${filled}" aria-label="${esc(say)}" title="${esc(say)}" ${tid('kit-pos')}>${filled ? `<span class="kpn">${names.map(esc).join(', ')}</span>` : `<span class="kpl">${esc(label)}</span>`}${badge}</button>`;
   };
   const cells = DOLL[lay].map(cell).join('');
   const tog = (v, t) =>
