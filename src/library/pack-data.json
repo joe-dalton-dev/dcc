@@ -3078,11 +3078,11 @@
         "tier": "bronze",
         "weight": "light",
         "uses": 1,
-        "description": "Casts Gravel Sneeze at rank 3 | Damage: 2d4 + INT bludgeoning | Range: 20 ft cone | Roll: Attack vs each target's Evade | Reference: spell Gravel Sneeze, rank 3. You sneeze a cone of grit and pebbles.",
+        "description": "Casts Gravel Sneeze at rank 3 | Damage: 1d4 + INT bludgeoning | Range: 15 ft cone | Roll: Attack vs each target's Evade | Reference: spell Gravel Sneeze, rank 3. You sneeze a cone of grit and pebbles.",
         "aiText": "You inhale deeply, think of dust, and blast a cone of gravel out of your face. Medically inadvisable. Tactically adorable. Your sinuses have filed a complaint with Management, and Management laughed.",
         "use": {
           "effect": "damage",
-          "dice": "2d4",
+          "dice": "1d4",
           "damageType": "Bludgeoning",
           "targets": "enemies",
           "area": true,
@@ -3176,11 +3176,11 @@
         "tier": "bronze",
         "weight": "light",
         "uses": 1,
-        "description": "Casts Static Cling at rank 3 | Damage: 2d4 + INT electric | Range: Touch | Roll: Melee attack vs the target's Evade | Reference: spell Static Cling, rank 3. Your hand crackles; whatever you slap sticks to you. On a hit the target can't move more than 5 ft away from you on its next turn.",
+        "description": "Casts Static Cling at rank 3 | Damage: 1d4 + INT electric | Range: Touch | Roll: Melee attack vs the target's Evade | Reference: spell Static Cling, rank 3. Your hand crackles; whatever you slap sticks to you. On a hit the target can't move more than 5 ft away from you on its next turn.",
         "aiText": "Rub your feet on the carpet of the apocalypse and slap someone. They take a jolt and stick to you like a sock fresh out of the dryer. Congratulations, you have invented the world's worst hug.",
         "use": {
           "effect": "damage",
-          "dice": "2d4",
+          "dice": "1d4",
           "damageType": "Electric",
           "targets": "enemies",
           "area": false,
@@ -3225,11 +3225,11 @@
         "tier": "silver",
         "weight": "light",
         "uses": 1,
-        "description": "Casts Brain Freeze at rank 5 | Damage: 2d6 + INT ice | Range: 35 ft | Roll: Attack vs the target's Evade | Also: Woozy lasts 2 rounds | Reference: spell Brain Freeze, rank 5. A spike of cold right behind the eyes. On a hit the target is Woozy for 1 round.",
+        "description": "Casts Brain Freeze at rank 5 | Damage: 2d4 + INT ice | Range: 30 ft | Roll: Attack vs the target's Evade | Also: Woozy lasts 2 rounds | Reference: spell Brain Freeze, rank 5. A spike of cold right behind the eyes. On a hit the target is Woozy for 1 round.",
         "aiText": "An icy spike straight to the frontal lobe, like slamming a slushie but with intent. Rank five, so it hurts twice. Watch them clutch their forehead and question every decision. Relatable.",
         "use": {
           "effect": "damage",
-          "dice": "2d6",
+          "dice": "2d4",
           "damageType": "Ice",
           "targets": "enemies",
           "area": false,
@@ -3281,11 +3281,11 @@
         "tier": "silver",
         "weight": "light",
         "uses": 1,
-        "description": "Casts Grudge Spike at rank 3 | Damage: 2d6 + INT piercing | Range: 55 ft | Roll: Attack vs the target's Evade | Reference: spell Grudge Spike, rank 3. A thorn of pure resentment. Roll the damage dice twice if the target damaged you last round.",
+        "description": "Casts Grudge Spike at rank 3 | Damage: 1d6 + INT piercing | Range: 50 ft | Roll: Attack vs the target's Evade | Reference: spell Grudge Spike, rank 3. A thorn of pure resentment. Roll the damage dice twice if the target damaged you last round.",
         "aiText": "You remember. Oh, you remember. That thing hit you and now a spike of crystallised pettiness is flying at its face. This is the healthiest you have ever processed an emotion.",
         "use": {
           "effect": "damage",
-          "dice": "2d6",
+          "dice": "1d6",
           "damageType": "Piercing",
           "targets": "enemies",
           "area": false,
@@ -5524,66 +5524,18 @@
       "attack": "Attack vs each target's Evade",
       "range": "15 ft cone",
       "favor": "AI Favor 1",
-      "growth": "Every 3 ranks: +1 damage die and +5 ft range (or cone). Ranks 5 and 10: the damage die steps up (d4, d6, d8, d10).",
+      "rank5": "+1d4 base damage; a target hit by a natural 20 is Staggered for 1 round",
       "chart": [
         {
-          "rank": 1,
+          "rank": "1-4",
           "effect": "1d4 + INT bludgeoning",
           "range": "15 ft cone",
           "extra": ""
         },
         {
-          "rank": 2,
-          "effect": "1d4 + INT bludgeoning",
+          "rank": "5-9",
+          "effect": "2d4 + INT bludgeoning",
           "range": "15 ft cone",
-          "extra": ""
-        },
-        {
-          "rank": 3,
-          "effect": "2d4 + INT bludgeoning",
-          "range": "20 ft cone",
-          "extra": ""
-        },
-        {
-          "rank": 4,
-          "effect": "2d4 + INT bludgeoning",
-          "range": "20 ft cone",
-          "extra": ""
-        },
-        {
-          "rank": 5,
-          "effect": "2d6 + INT bludgeoning",
-          "range": "20 ft cone",
-          "extra": "A target hit by a natural 20 is Staggered for 1 round."
-        },
-        {
-          "rank": 6,
-          "effect": "3d6 + INT bludgeoning",
-          "range": "25 ft cone",
-          "extra": "A target hit by a natural 20 is Staggered for 1 round."
-        },
-        {
-          "rank": 7,
-          "effect": "3d6 + INT bludgeoning",
-          "range": "25 ft cone",
-          "extra": "A target hit by a natural 20 is Staggered for 1 round."
-        },
-        {
-          "rank": 8,
-          "effect": "3d6 + INT bludgeoning",
-          "range": "25 ft cone",
-          "extra": "A target hit by a natural 20 is Staggered for 1 round."
-        },
-        {
-          "rank": 9,
-          "effect": "4d6 + INT bludgeoning",
-          "range": "30 ft cone",
-          "extra": "A target hit by a natural 20 is Staggered for 1 round."
-        },
-        {
-          "rank": 10,
-          "effect": "4d8 + INT bludgeoning",
-          "range": "30 ft cone",
           "extra": "A target hit by a natural 20 is Staggered for 1 round."
         }
       ]
@@ -5600,66 +5552,18 @@
       "attack": "Attack vs the target's Evade",
       "range": "40 ft",
       "favor": "AI Favor 1",
-      "growth": "Every 3 ranks: +1 damage die and +5 ft range (or cone). Ranks 5 and 10: the damage die steps up (d4, d6, d8, d10).",
+      "rank5": "+1d6 base damage; on a hit the target is also Burned for 1 round",
       "chart": [
         {
-          "rank": 1,
+          "rank": "1-4",
           "effect": "1d6 + INT fire",
           "range": "40 ft",
           "extra": ""
         },
         {
-          "rank": 2,
-          "effect": "1d6 + INT fire",
+          "rank": "5-9",
+          "effect": "2d6 + INT fire",
           "range": "40 ft",
-          "extra": ""
-        },
-        {
-          "rank": 3,
-          "effect": "2d6 + INT fire",
-          "range": "45 ft",
-          "extra": ""
-        },
-        {
-          "rank": 4,
-          "effect": "2d6 + INT fire",
-          "range": "45 ft",
-          "extra": ""
-        },
-        {
-          "rank": 5,
-          "effect": "2d8 + INT fire",
-          "range": "45 ft",
-          "extra": "On a hit the target is also Burned for 1 round."
-        },
-        {
-          "rank": 6,
-          "effect": "3d8 + INT fire",
-          "range": "50 ft",
-          "extra": "On a hit the target is also Burned for 1 round."
-        },
-        {
-          "rank": 7,
-          "effect": "3d8 + INT fire",
-          "range": "50 ft",
-          "extra": "On a hit the target is also Burned for 1 round."
-        },
-        {
-          "rank": 8,
-          "effect": "3d8 + INT fire",
-          "range": "50 ft",
-          "extra": "On a hit the target is also Burned for 1 round."
-        },
-        {
-          "rank": 9,
-          "effect": "4d8 + INT fire",
-          "range": "55 ft",
-          "extra": "On a hit the target is also Burned for 1 round."
-        },
-        {
-          "rank": 10,
-          "effect": "4d10 + INT fire",
-          "range": "55 ft",
           "extra": "On a hit the target is also Burned for 1 round."
         }
       ]
@@ -5676,65 +5580,17 @@
       "attack": "Melee attack vs the target's Evade",
       "range": "Touch",
       "favor": "AI Favor 2",
-      "growth": "Every 3 ranks: +1 damage die. Ranks 5 and 10: the damage die steps up (d4, d6, d8, d10).",
+      "rank5": "+1d4 base damage; on a hit the target is also Shocked for 1 round",
       "chart": [
         {
-          "rank": 1,
+          "rank": "1-4",
           "effect": "1d4 + INT electric",
           "range": "Touch",
           "extra": ""
         },
         {
-          "rank": 2,
-          "effect": "1d4 + INT electric",
-          "range": "Touch",
-          "extra": ""
-        },
-        {
-          "rank": 3,
+          "rank": "5-9",
           "effect": "2d4 + INT electric",
-          "range": "Touch",
-          "extra": ""
-        },
-        {
-          "rank": 4,
-          "effect": "2d4 + INT electric",
-          "range": "Touch",
-          "extra": ""
-        },
-        {
-          "rank": 5,
-          "effect": "2d6 + INT electric",
-          "range": "Touch",
-          "extra": "On a hit the target is also Shocked for 1 round."
-        },
-        {
-          "rank": 6,
-          "effect": "3d6 + INT electric",
-          "range": "Touch",
-          "extra": "On a hit the target is also Shocked for 1 round."
-        },
-        {
-          "rank": 7,
-          "effect": "3d6 + INT electric",
-          "range": "Touch",
-          "extra": "On a hit the target is also Shocked for 1 round."
-        },
-        {
-          "rank": 8,
-          "effect": "3d6 + INT electric",
-          "range": "Touch",
-          "extra": "On a hit the target is also Shocked for 1 round."
-        },
-        {
-          "rank": 9,
-          "effect": "4d6 + INT electric",
-          "range": "Touch",
-          "extra": "On a hit the target is also Shocked for 1 round."
-        },
-        {
-          "rank": 10,
-          "effect": "4d8 + INT electric",
           "range": "Touch",
           "extra": "On a hit the target is also Shocked for 1 round."
         }
@@ -5752,66 +5608,18 @@
       "attack": "Attack vs the target's Evade",
       "range": "30 ft",
       "favor": "AI Favor 1",
-      "growth": "Every 3 ranks: +1 damage die and +5 ft range (or cone). Ranks 5 and 10: the damage die steps up (d4, d6, d8, d10).",
+      "rank5": "+1d4 base damage; Woozy lasts 2 rounds",
       "chart": [
         {
-          "rank": 1,
+          "rank": "1-4",
           "effect": "1d4 + INT ice",
           "range": "30 ft",
           "extra": ""
         },
         {
-          "rank": 2,
-          "effect": "1d4 + INT ice",
+          "rank": "5-9",
+          "effect": "2d4 + INT ice",
           "range": "30 ft",
-          "extra": ""
-        },
-        {
-          "rank": 3,
-          "effect": "2d4 + INT ice",
-          "range": "35 ft",
-          "extra": ""
-        },
-        {
-          "rank": 4,
-          "effect": "2d4 + INT ice",
-          "range": "35 ft",
-          "extra": ""
-        },
-        {
-          "rank": 5,
-          "effect": "2d6 + INT ice",
-          "range": "35 ft",
-          "extra": "Woozy lasts 2 rounds."
-        },
-        {
-          "rank": 6,
-          "effect": "3d6 + INT ice",
-          "range": "40 ft",
-          "extra": "Woozy lasts 2 rounds."
-        },
-        {
-          "rank": 7,
-          "effect": "3d6 + INT ice",
-          "range": "40 ft",
-          "extra": "Woozy lasts 2 rounds."
-        },
-        {
-          "rank": 8,
-          "effect": "3d6 + INT ice",
-          "range": "40 ft",
-          "extra": "Woozy lasts 2 rounds."
-        },
-        {
-          "rank": 9,
-          "effect": "4d6 + INT ice",
-          "range": "45 ft",
-          "extra": "Woozy lasts 2 rounds."
-        },
-        {
-          "rank": 10,
-          "effect": "4d8 + INT ice",
-          "range": "45 ft",
           "extra": "Woozy lasts 2 rounds."
         }
       ]
@@ -5828,66 +5636,18 @@
       "attack": "Attack vs the target's Evade",
       "range": "50 ft",
       "favor": "AI Favor 1",
-      "growth": "Every 3 ranks: +1 damage die and +5 ft range (or cone). Ranks 5 and 10: the damage die steps up (d4, d6, d8, d10).",
+      "rank5": "+1d6 base damage; the double damage also applies against anyone who damaged an ally last round",
       "chart": [
         {
-          "rank": 1,
+          "rank": "1-4",
           "effect": "1d6 + INT piercing",
           "range": "50 ft",
           "extra": ""
         },
         {
-          "rank": 2,
-          "effect": "1d6 + INT piercing",
+          "rank": "5-9",
+          "effect": "2d6 + INT piercing",
           "range": "50 ft",
-          "extra": ""
-        },
-        {
-          "rank": 3,
-          "effect": "2d6 + INT piercing",
-          "range": "55 ft",
-          "extra": ""
-        },
-        {
-          "rank": 4,
-          "effect": "2d6 + INT piercing",
-          "range": "55 ft",
-          "extra": ""
-        },
-        {
-          "rank": 5,
-          "effect": "2d8 + INT piercing",
-          "range": "55 ft",
-          "extra": "The double damage also applies against anyone who damaged an ally last round."
-        },
-        {
-          "rank": 6,
-          "effect": "3d8 + INT piercing",
-          "range": "60 ft",
-          "extra": "The double damage also applies against anyone who damaged an ally last round."
-        },
-        {
-          "rank": 7,
-          "effect": "3d8 + INT piercing",
-          "range": "60 ft",
-          "extra": "The double damage also applies against anyone who damaged an ally last round."
-        },
-        {
-          "rank": 8,
-          "effect": "3d8 + INT piercing",
-          "range": "60 ft",
-          "extra": "The double damage also applies against anyone who damaged an ally last round."
-        },
-        {
-          "rank": 9,
-          "effect": "4d8 + INT piercing",
-          "range": "65 ft",
-          "extra": "The double damage also applies against anyone who damaged an ally last round."
-        },
-        {
-          "rank": 10,
-          "effect": "4d10 + INT piercing",
-          "range": "65 ft",
           "extra": "The double damage also applies against anyone who damaged an ally last round."
         }
       ]
@@ -5903,67 +5663,19 @@
       "damage": "1d6 + INT slashing",
       "attack": "Attack vs each target's Evade",
       "range": "10 ft burst within 30 ft",
-      "growth": "Every 3 ranks: +1 damage die and +5 ft range (or cone). Ranks 5 and 10: the damage die steps up (d4, d6, d8, d10).",
+      "rank5": "+1d6 base damage",
       "chart": [
         {
-          "rank": 1,
+          "rank": "1-4",
           "effect": "1d6 + INT slashing",
           "range": "10 ft burst within 30 ft",
           "extra": ""
         },
         {
-          "rank": 2,
-          "effect": "1d6 + INT slashing",
+          "rank": "5-9",
+          "effect": "2d6 + INT slashing",
           "range": "10 ft burst within 30 ft",
           "extra": ""
-        },
-        {
-          "rank": 3,
-          "effect": "2d6 + INT slashing",
-          "range": "10 ft burst within 35 ft",
-          "extra": ""
-        },
-        {
-          "rank": 4,
-          "effect": "2d6 + INT slashing",
-          "range": "10 ft burst within 35 ft",
-          "extra": ""
-        },
-        {
-          "rank": 5,
-          "effect": "2d8 + INT slashing",
-          "range": "10 ft burst within 35 ft",
-          "extra": ""
-        },
-        {
-          "rank": 6,
-          "effect": "3d8 + INT slashing",
-          "range": "10 ft burst within 40 ft",
-          "extra": ""
-        },
-        {
-          "rank": 7,
-          "effect": "3d8 + INT slashing",
-          "range": "10 ft burst within 40 ft",
-          "extra": ""
-        },
-        {
-          "rank": 8,
-          "effect": "3d8 + INT slashing",
-          "range": "10 ft burst within 40 ft",
-          "extra": ""
-        },
-        {
-          "rank": 9,
-          "effect": "4d8 + INT slashing",
-          "range": "10 ft burst within 45 ft",
-          "extra": ""
-        },
-        {
-          "rank": 10,
-          "effect": "4d10 + INT slashing",
-          "range": "10 ft burst within 45 ft",
-          "extra": "The burst is 15 ft."
         }
       ]
     },
@@ -5978,65 +5690,17 @@
       "heal": "1d4 Health Bar slots",
       "attack": "No roll",
       "range": "Touch",
-      "growth": "Every 3 ranks: +1 healing die. Ranks 5 and 10: the die steps up (d4, d6, d8, d10).",
+      "rank5": "+1d4 healing; also ends Blood Trail",
       "chart": [
         {
-          "rank": 1,
+          "rank": "1-4",
           "effect": "1d4 Health Bar slots",
           "range": "Touch",
           "extra": ""
         },
         {
-          "rank": 2,
-          "effect": "1d4 Health Bar slots",
-          "range": "Touch",
-          "extra": ""
-        },
-        {
-          "rank": 3,
+          "rank": "5-9",
           "effect": "2d4 Health Bar slots",
-          "range": "Touch",
-          "extra": ""
-        },
-        {
-          "rank": 4,
-          "effect": "2d4 Health Bar slots",
-          "range": "Touch",
-          "extra": ""
-        },
-        {
-          "rank": 5,
-          "effect": "2d6 Health Bar slots",
-          "range": "Touch",
-          "extra": "Also ends Blood Trail."
-        },
-        {
-          "rank": 6,
-          "effect": "3d6 Health Bar slots",
-          "range": "Touch",
-          "extra": "Also ends Blood Trail."
-        },
-        {
-          "rank": 7,
-          "effect": "3d6 Health Bar slots",
-          "range": "Touch",
-          "extra": "Also ends Blood Trail."
-        },
-        {
-          "rank": 8,
-          "effect": "3d6 Health Bar slots",
-          "range": "Touch",
-          "extra": "Also ends Blood Trail."
-        },
-        {
-          "rank": 9,
-          "effect": "4d6 Health Bar slots",
-          "range": "Touch",
-          "extra": "Also ends Blood Trail."
-        },
-        {
-          "rank": 10,
-          "effect": "4d8 Health Bar slots",
           "range": "Touch",
           "extra": "Also ends Blood Trail."
         }
@@ -6053,65 +5717,17 @@
       "heal": "1d6 Health Bar slots",
       "attack": "No roll",
       "range": "Self",
-      "growth": "Every 3 ranks: +1 healing die. Ranks 5 and 10: the die steps up (d4, d6, d8, d10).",
+      "rank5": "+1d6 healing; you are no longer Fatigued afterwards",
       "chart": [
         {
-          "rank": 1,
+          "rank": "1-4",
           "effect": "1d6 Health Bar slots",
           "range": "Self",
           "extra": ""
         },
         {
-          "rank": 2,
-          "effect": "1d6 Health Bar slots",
-          "range": "Self",
-          "extra": ""
-        },
-        {
-          "rank": 3,
+          "rank": "5-9",
           "effect": "2d6 Health Bar slots",
-          "range": "Self",
-          "extra": ""
-        },
-        {
-          "rank": 4,
-          "effect": "2d6 Health Bar slots",
-          "range": "Self",
-          "extra": ""
-        },
-        {
-          "rank": 5,
-          "effect": "2d8 Health Bar slots",
-          "range": "Self",
-          "extra": "You are no longer Fatigued afterwards."
-        },
-        {
-          "rank": 6,
-          "effect": "3d8 Health Bar slots",
-          "range": "Self",
-          "extra": "You are no longer Fatigued afterwards."
-        },
-        {
-          "rank": 7,
-          "effect": "3d8 Health Bar slots",
-          "range": "Self",
-          "extra": "You are no longer Fatigued afterwards."
-        },
-        {
-          "rank": 8,
-          "effect": "3d8 Health Bar slots",
-          "range": "Self",
-          "extra": "You are no longer Fatigued afterwards."
-        },
-        {
-          "rank": 9,
-          "effect": "4d8 Health Bar slots",
-          "range": "Self",
-          "extra": "You are no longer Fatigued afterwards."
-        },
-        {
-          "rank": 10,
-          "effect": "4d10 Health Bar slots",
           "range": "Self",
           "extra": "You are no longer Fatigued afterwards."
         }
@@ -6128,66 +5744,18 @@
       "heal": "1d4 Health Bar slots",
       "attack": "No roll",
       "range": "20 ft around you",
-      "growth": "Every 3 ranks: +1 healing die (and +5 ft radius where it has one). Ranks 5 and 10: the die steps up (d4, d6, d8, d10).",
+      "rank5": "+1d4 healing; if the fight is being watched, the GM may grant a small Popularity bump",
       "chart": [
         {
-          "rank": 1,
+          "rank": "1-4",
           "effect": "1d4 Health Bar slots",
           "range": "20 ft around you",
           "extra": ""
         },
         {
-          "rank": 2,
-          "effect": "1d4 Health Bar slots",
+          "rank": "5-9",
+          "effect": "2d4 Health Bar slots",
           "range": "20 ft around you",
-          "extra": ""
-        },
-        {
-          "rank": 3,
-          "effect": "2d4 Health Bar slots",
-          "range": "25 ft around you",
-          "extra": ""
-        },
-        {
-          "rank": 4,
-          "effect": "2d4 Health Bar slots",
-          "range": "25 ft around you",
-          "extra": ""
-        },
-        {
-          "rank": 5,
-          "effect": "2d6 Health Bar slots",
-          "range": "25 ft around you",
-          "extra": "If the fight is being watched, the GM may grant a small Popularity bump."
-        },
-        {
-          "rank": 6,
-          "effect": "3d6 Health Bar slots",
-          "range": "30 ft around you",
-          "extra": "If the fight is being watched, the GM may grant a small Popularity bump."
-        },
-        {
-          "rank": 7,
-          "effect": "3d6 Health Bar slots",
-          "range": "30 ft around you",
-          "extra": "If the fight is being watched, the GM may grant a small Popularity bump."
-        },
-        {
-          "rank": 8,
-          "effect": "3d6 Health Bar slots",
-          "range": "30 ft around you",
-          "extra": "If the fight is being watched, the GM may grant a small Popularity bump."
-        },
-        {
-          "rank": 9,
-          "effect": "4d6 Health Bar slots",
-          "range": "35 ft around you",
-          "extra": "If the fight is being watched, the GM may grant a small Popularity bump."
-        },
-        {
-          "rank": 10,
-          "effect": "4d8 Health Bar slots",
-          "range": "35 ft around you",
           "extra": "If the fight is being watched, the GM may grant a small Popularity bump."
         }
       ]
@@ -6205,67 +5773,19 @@
       "attack": "CON check to resist",
       "range": "30 ft",
       "favor": "AI Favor 2",
-      "growth": "Every 3 ranks: +5 ft range. Ranks 5 and 10: +1 round.",
+      "rank5": "hits everyone in a 10 ft burst, and the check is made with Disadvantage",
       "chart": [
         {
-          "rank": 1,
+          "rank": "1-4",
           "effect": "Stiff Legs, 2 rounds",
           "range": "30 ft",
           "extra": ""
         },
         {
-          "rank": 2,
+          "rank": "5-9",
           "effect": "Stiff Legs, 2 rounds",
           "range": "30 ft",
-          "extra": ""
-        },
-        {
-          "rank": 3,
-          "effect": "Stiff Legs, 2 rounds",
-          "range": "35 ft",
-          "extra": ""
-        },
-        {
-          "rank": 4,
-          "effect": "Stiff Legs, 2 rounds",
-          "range": "35 ft",
-          "extra": ""
-        },
-        {
-          "rank": 5,
-          "effect": "Stiff Legs, 3 rounds",
-          "range": "35 ft",
-          "extra": "Hits everyone in a 10 ft burst."
-        },
-        {
-          "rank": 6,
-          "effect": "Stiff Legs, 3 rounds",
-          "range": "40 ft",
-          "extra": "Hits everyone in a 10 ft burst."
-        },
-        {
-          "rank": 7,
-          "effect": "Stiff Legs, 3 rounds",
-          "range": "40 ft",
-          "extra": "Hits everyone in a 10 ft burst."
-        },
-        {
-          "rank": 8,
-          "effect": "Stiff Legs, 3 rounds",
-          "range": "40 ft",
-          "extra": "Hits everyone in a 10 ft burst."
-        },
-        {
-          "rank": 9,
-          "effect": "Stiff Legs, 3 rounds",
-          "range": "45 ft",
-          "extra": "Hits everyone in a 10 ft burst."
-        },
-        {
-          "rank": 10,
-          "effect": "Stiff Legs, 4 rounds",
-          "range": "45 ft",
-          "extra": "Hits everyone in a 10 ft burst. The check is made with Disadvantage."
+          "extra": "Hits everyone in a 10 ft burst, and the check is made with Disadvantage."
         }
       ]
     },
@@ -6281,66 +5801,18 @@
       "check": "CHA check to resist",
       "attack": "CHA check to resist",
       "range": "40 ft",
-      "growth": "Every 3 ranks: +5 ft range. Ranks 5 and 10: +1 round.",
+      "rank5": "the check is made with Disadvantage",
       "chart": [
         {
-          "rank": 1,
+          "rank": "1-4",
           "effect": "Terrified, 2 rounds",
           "range": "40 ft",
           "extra": ""
         },
         {
-          "rank": 2,
+          "rank": "5-9",
           "effect": "Terrified, 2 rounds",
           "range": "40 ft",
-          "extra": ""
-        },
-        {
-          "rank": 3,
-          "effect": "Terrified, 2 rounds",
-          "range": "45 ft",
-          "extra": ""
-        },
-        {
-          "rank": 4,
-          "effect": "Terrified, 2 rounds",
-          "range": "45 ft",
-          "extra": ""
-        },
-        {
-          "rank": 5,
-          "effect": "Terrified, 3 rounds",
-          "range": "45 ft",
-          "extra": ""
-        },
-        {
-          "rank": 6,
-          "effect": "Terrified, 3 rounds",
-          "range": "50 ft",
-          "extra": ""
-        },
-        {
-          "rank": 7,
-          "effect": "Terrified, 3 rounds",
-          "range": "50 ft",
-          "extra": ""
-        },
-        {
-          "rank": 8,
-          "effect": "Terrified, 3 rounds",
-          "range": "50 ft",
-          "extra": ""
-        },
-        {
-          "rank": 9,
-          "effect": "Terrified, 3 rounds",
-          "range": "55 ft",
-          "extra": ""
-        },
-        {
-          "rank": 10,
-          "effect": "Terrified, 4 rounds",
-          "range": "55 ft",
           "extra": "The check is made with Disadvantage."
         }
       ]
@@ -6358,66 +5830,18 @@
       "attack": "CON check to resist",
       "range": "20 ft",
       "favor": "AI Favor 1",
-      "growth": "Every 3 ranks: +5 ft range. Ranks 5 and 10: +1 round.",
+      "rank5": "a target that fails by 5 or more is also Poisoned for 1 round",
       "chart": [
         {
-          "rank": 1,
+          "rank": "1-4",
           "effect": "Queasy, 3 rounds",
           "range": "20 ft",
           "extra": ""
         },
         {
-          "rank": 2,
+          "rank": "5-9",
           "effect": "Queasy, 3 rounds",
           "range": "20 ft",
-          "extra": ""
-        },
-        {
-          "rank": 3,
-          "effect": "Queasy, 3 rounds",
-          "range": "25 ft",
-          "extra": ""
-        },
-        {
-          "rank": 4,
-          "effect": "Queasy, 3 rounds",
-          "range": "25 ft",
-          "extra": ""
-        },
-        {
-          "rank": 5,
-          "effect": "Queasy, 4 rounds",
-          "range": "25 ft",
-          "extra": "A target that fails by 5 or more is also Poisoned for 1 round."
-        },
-        {
-          "rank": 6,
-          "effect": "Queasy, 4 rounds",
-          "range": "30 ft",
-          "extra": "A target that fails by 5 or more is also Poisoned for 1 round."
-        },
-        {
-          "rank": 7,
-          "effect": "Queasy, 4 rounds",
-          "range": "30 ft",
-          "extra": "A target that fails by 5 or more is also Poisoned for 1 round."
-        },
-        {
-          "rank": 8,
-          "effect": "Queasy, 4 rounds",
-          "range": "30 ft",
-          "extra": "A target that fails by 5 or more is also Poisoned for 1 round."
-        },
-        {
-          "rank": 9,
-          "effect": "Queasy, 4 rounds",
-          "range": "35 ft",
-          "extra": "A target that fails by 5 or more is also Poisoned for 1 round."
-        },
-        {
-          "rank": 10,
-          "effect": "Queasy, 5 rounds",
-          "range": "35 ft",
           "extra": "A target that fails by 5 or more is also Poisoned for 1 round."
         }
       ]
@@ -6434,66 +5858,18 @@
       "check": "CON check to resist",
       "attack": "CON check to resist",
       "range": "30 ft",
-      "growth": "Every 3 ranks: +5 ft range. Ranks 5 and 10: +1 round.",
+      "rank5": "None",
       "chart": [
         {
-          "rank": 1,
+          "rank": "1-4",
           "effect": "Muted, 1 round",
           "range": "30 ft",
           "extra": ""
         },
         {
-          "rank": 2,
+          "rank": "5-9",
           "effect": "Muted, 1 round",
           "range": "30 ft",
-          "extra": ""
-        },
-        {
-          "rank": 3,
-          "effect": "Muted, 1 round",
-          "range": "35 ft",
-          "extra": ""
-        },
-        {
-          "rank": 4,
-          "effect": "Muted, 1 round",
-          "range": "35 ft",
-          "extra": ""
-        },
-        {
-          "rank": 5,
-          "effect": "Muted, 2 rounds",
-          "range": "35 ft",
-          "extra": ""
-        },
-        {
-          "rank": 6,
-          "effect": "Muted, 2 rounds",
-          "range": "40 ft",
-          "extra": ""
-        },
-        {
-          "rank": 7,
-          "effect": "Muted, 2 rounds",
-          "range": "40 ft",
-          "extra": ""
-        },
-        {
-          "rank": 8,
-          "effect": "Muted, 2 rounds",
-          "range": "40 ft",
-          "extra": ""
-        },
-        {
-          "rank": 9,
-          "effect": "Muted, 2 rounds",
-          "range": "45 ft",
-          "extra": ""
-        },
-        {
-          "rank": 10,
-          "effect": "Muted, 3 rounds",
-          "range": "45 ft",
           "extra": ""
         }
       ]
@@ -6509,66 +5885,18 @@
       "duration": "10 minutes",
       "attack": "No roll",
       "range": "60 ft",
-      "growth": "Every 3 ranks: more range where it has one. Ranks 5 and 10: the duration doubles where it lasts a while.",
+      "rank5": "you can also tell whether a container is trapped",
       "chart": [
         {
-          "rank": 1,
+          "rank": "1-4",
           "effect": "10 minutes",
           "range": "60 ft",
           "extra": ""
         },
         {
-          "rank": 2,
+          "rank": "5-9",
           "effect": "10 minutes",
           "range": "60 ft",
-          "extra": ""
-        },
-        {
-          "rank": 3,
-          "effect": "10 minutes",
-          "range": "80 ft",
-          "extra": ""
-        },
-        {
-          "rank": 4,
-          "effect": "10 minutes",
-          "range": "80 ft",
-          "extra": ""
-        },
-        {
-          "rank": 5,
-          "effect": "20 minutes",
-          "range": "80 ft",
-          "extra": "You can also tell whether a container is trapped."
-        },
-        {
-          "rank": 6,
-          "effect": "20 minutes",
-          "range": "100 ft",
-          "extra": "You can also tell whether a container is trapped."
-        },
-        {
-          "rank": 7,
-          "effect": "20 minutes",
-          "range": "100 ft",
-          "extra": "You can also tell whether a container is trapped."
-        },
-        {
-          "rank": 8,
-          "effect": "20 minutes",
-          "range": "100 ft",
-          "extra": "You can also tell whether a container is trapped."
-        },
-        {
-          "rank": 9,
-          "effect": "20 minutes",
-          "range": "120 ft",
-          "extra": "You can also tell whether a container is trapped."
-        },
-        {
-          "rank": 10,
-          "effect": "40 minutes",
-          "range": "120 ft",
           "extra": "You can also tell whether a container is trapped."
         }
       ]
@@ -6584,67 +5912,19 @@
       "duration": "Instant",
       "attack": "No roll",
       "range": "Touch",
-      "growth": "Every 3 ranks: more range where it has one. Ranks 5 and 10: the duration doubles where it lasts a while.",
+      "rank5": "opens complex locks too, and you may knock quietly",
       "chart": [
         {
-          "rank": 1,
+          "rank": "1-4",
           "effect": "Instant",
           "range": "Touch",
           "extra": ""
         },
         {
-          "rank": 2,
+          "rank": "5-9",
           "effect": "Instant",
           "range": "Touch",
-          "extra": ""
-        },
-        {
-          "rank": 3,
-          "effect": "Instant",
-          "range": "Touch",
-          "extra": ""
-        },
-        {
-          "rank": 4,
-          "effect": "Instant",
-          "range": "Touch",
-          "extra": ""
-        },
-        {
-          "rank": 5,
-          "effect": "Instant",
-          "range": "Touch",
-          "extra": "Opens complex locks too."
-        },
-        {
-          "rank": 6,
-          "effect": "Instant",
-          "range": "Touch",
-          "extra": "Opens complex locks too."
-        },
-        {
-          "rank": 7,
-          "effect": "Instant",
-          "range": "Touch",
-          "extra": "Opens complex locks too."
-        },
-        {
-          "rank": 8,
-          "effect": "Instant",
-          "range": "Touch",
-          "extra": "Opens complex locks too."
-        },
-        {
-          "rank": 9,
-          "effect": "Instant",
-          "range": "Touch",
-          "extra": "Opens complex locks too."
-        },
-        {
-          "rank": 10,
-          "effect": "Instant",
-          "range": "Touch",
-          "extra": "Opens complex locks too. You may knock quietly."
+          "extra": "Opens complex locks too, and you may knock quietly."
         }
       ]
     },
@@ -6659,66 +5939,18 @@
       "duration": "1 minute",
       "attack": "No roll",
       "range": "100 ft",
-      "growth": "Every 3 ranks: more range where it has one. Ranks 5 and 10: the duration doubles where it lasts a while.",
+      "rank5": "None",
       "chart": [
         {
-          "rank": 1,
+          "rank": "1-4",
           "effect": "1 minute",
           "range": "100 ft",
           "extra": ""
         },
         {
-          "rank": 2,
+          "rank": "5-9",
           "effect": "1 minute",
           "range": "100 ft",
-          "extra": ""
-        },
-        {
-          "rank": 3,
-          "effect": "1 minute",
-          "range": "120 ft",
-          "extra": ""
-        },
-        {
-          "rank": 4,
-          "effect": "1 minute",
-          "range": "120 ft",
-          "extra": ""
-        },
-        {
-          "rank": 5,
-          "effect": "2 minutes",
-          "range": "120 ft",
-          "extra": ""
-        },
-        {
-          "rank": 6,
-          "effect": "2 minutes",
-          "range": "140 ft",
-          "extra": ""
-        },
-        {
-          "rank": 7,
-          "effect": "2 minutes",
-          "range": "140 ft",
-          "extra": ""
-        },
-        {
-          "rank": 8,
-          "effect": "2 minutes",
-          "range": "140 ft",
-          "extra": ""
-        },
-        {
-          "rank": 9,
-          "effect": "2 minutes",
-          "range": "160 ft",
-          "extra": ""
-        },
-        {
-          "rank": 10,
-          "effect": "4 minutes",
-          "range": "160 ft",
           "extra": ""
         }
       ]
@@ -6734,64 +5966,16 @@
       "duration": "Next thing anyone does",
       "attack": "No roll",
       "range": "Everyone in the fight",
-      "growth": "Every 3 ranks: more range where it has one. Ranks 5 and 10: the duration doubles where it lasts a while.",
+      "rank5": "Choose laughter, applause or a long, judgemental 'ooooh'",
       "chart": [
         {
-          "rank": 1,
+          "rank": "1-4",
           "effect": "Next thing anyone does",
           "range": "Everyone in the fight",
           "extra": ""
         },
         {
-          "rank": 2,
-          "effect": "Next thing anyone does",
-          "range": "Everyone in the fight",
-          "extra": ""
-        },
-        {
-          "rank": 3,
-          "effect": "Next thing anyone does",
-          "range": "Everyone in the fight",
-          "extra": ""
-        },
-        {
-          "rank": 4,
-          "effect": "Next thing anyone does",
-          "range": "Everyone in the fight",
-          "extra": ""
-        },
-        {
-          "rank": 5,
-          "effect": "Next thing anyone does",
-          "range": "Everyone in the fight",
-          "extra": "Choose laughter, applause or a long, judgemental 'ooooh'."
-        },
-        {
-          "rank": 6,
-          "effect": "Next thing anyone does",
-          "range": "Everyone in the fight",
-          "extra": "Choose laughter, applause or a long, judgemental 'ooooh'."
-        },
-        {
-          "rank": 7,
-          "effect": "Next thing anyone does",
-          "range": "Everyone in the fight",
-          "extra": "Choose laughter, applause or a long, judgemental 'ooooh'."
-        },
-        {
-          "rank": 8,
-          "effect": "Next thing anyone does",
-          "range": "Everyone in the fight",
-          "extra": "Choose laughter, applause or a long, judgemental 'ooooh'."
-        },
-        {
-          "rank": 9,
-          "effect": "Next thing anyone does",
-          "range": "Everyone in the fight",
-          "extra": "Choose laughter, applause or a long, judgemental 'ooooh'."
-        },
-        {
-          "rank": 10,
+          "rank": "5-9",
           "effect": "Next thing anyone does",
           "range": "Everyone in the fight",
           "extra": "Choose laughter, applause or a long, judgemental 'ooooh'."
@@ -6809,65 +5993,17 @@
       "duration": "1 minute",
       "attack": "No roll",
       "range": "30 ft",
-      "growth": "Every 3 ranks: more range where it has one. Ranks 5 and 10: the duration doubles where it lasts a while.",
+      "rank5": "two pigeons; one can carry a single small item up to 50 ft",
       "chart": [
         {
-          "rank": 1,
+          "rank": "1-4",
           "effect": "1 minute",
           "range": "30 ft",
           "extra": ""
         },
         {
-          "rank": 2,
+          "rank": "5-9",
           "effect": "1 minute",
-          "range": "30 ft",
-          "extra": ""
-        },
-        {
-          "rank": 3,
-          "effect": "1 minute",
-          "range": "30 ft",
-          "extra": ""
-        },
-        {
-          "rank": 4,
-          "effect": "1 minute",
-          "range": "30 ft",
-          "extra": ""
-        },
-        {
-          "rank": 5,
-          "effect": "2 minutes",
-          "range": "30 ft",
-          "extra": "Two pigeons; one can carry a single small item up to 50 ft."
-        },
-        {
-          "rank": 6,
-          "effect": "2 minutes",
-          "range": "30 ft",
-          "extra": "Two pigeons; one can carry a single small item up to 50 ft."
-        },
-        {
-          "rank": 7,
-          "effect": "2 minutes",
-          "range": "30 ft",
-          "extra": "Two pigeons; one can carry a single small item up to 50 ft."
-        },
-        {
-          "rank": 8,
-          "effect": "2 minutes",
-          "range": "30 ft",
-          "extra": "Two pigeons; one can carry a single small item up to 50 ft."
-        },
-        {
-          "rank": 9,
-          "effect": "2 minutes",
-          "range": "30 ft",
-          "extra": "Two pigeons; one can carry a single small item up to 50 ft."
-        },
-        {
-          "rank": 10,
-          "effect": "4 minutes",
           "range": "30 ft",
           "extra": "Two pigeons; one can carry a single small item up to 50 ft."
         }
