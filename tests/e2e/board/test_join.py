@@ -48,7 +48,7 @@ ANN = 'ann@example.test'
 BOB = 'bob@example.test'
 EMAILS = [GM, ANN, BOB]
 CODE = r'[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}'
-NOT_FOUND = 'No party has that code. Check it with your DM.'
+NOT_FOUND = 'No game has that code. Check it with your DM.'  # Z2-AC2 words
 RATE = 'Too many tries. Wait a bit and try again.'
 
 

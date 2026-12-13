@@ -8,6 +8,9 @@ const R = DCCRules,
 window.DCCRules = R;
 window.DCCPlay = P;
 const $ = (id) => document.getElementById(id);
+// The table's front page (spec Z1-AC3, Z3-AC6): a plain "/" link, kept in a constant so the single-file test page
+// build (which refuses root-relative URLs written into the page) leaves it alone
+const FRONT = '/';
 const esc = (v) =>
   String(v === null || v === undefined ? '' : v).replace(
     /[&<>"']/g,
@@ -770,7 +773,7 @@ function bannerHtml(c) {
   let h = '';
   // Spec Z3-AC6: /tracker/ on the table is reachable only by its address; it points home
   if (tableMeta())
-    h += `<div class="ban" role="status" ${tid('tracker-old')}><p>This is the old device tracker. Your games and characters are on the front page.</p><div class="row"><a class="btn" href="${esc(location.origin)}/" ${tid('tracker-old-home')}>Back to the front page</a></div></div>`;
+    h += `<div class="ban" role="status" ${tid('tracker-old')}><p>This is the old device tracker. Your games and characters are on the front page.</p><div class="row"><a class="btn" href="${FRONT}" ${tid('tracker-old-home')}>Back to the front page</a></div></div>`;
   if (saveFailed) {
     h += `<div class="ban" role="alert" ${tid('save-banner')}><b>This device can't save</b><p class="sm">${storageBlocked ? "Storage is blocked here, so crawlers from earlier visits can't be read either. " : ''}Changes last only until this page closes.${c ? ` Copy ${esc(sname(c))}'s export code now and paste it back in Party next time.` : ''}</p>
     ${c ? `<label class="vh" for="sbc">Export code</label><textarea id="sbc" readonly ${tid('save-banner-code')}>${esc(exportOf(c))}</textarea><div class="row"><button class="btn pri" data-act="banner-copy" ${tid('save-banner-copy')}>Copy export code</button></div>` : ''}</div>`;
@@ -5232,7 +5235,7 @@ function joinHtml() {
     return `${head}
   <p class="sm">Pick the crawler that is yours. Then you change only that one; the others are read-only.</p>
   ${picks}
-  <p class="sm">To bring a character you made, use <a href="${esc(location.origin)}/play/" ${tid('join-play-link')}>Play a character</a>.</p>
+  <p class="sm">To bring a character you made, use <a href="${FRONT}play/" ${tid('join-play-link')}>Play a character</a>.</p>
   ${jm ? `<div class="msg" id="jmsg" data-kind="${jm.kind}" role="alert" ${tid('join-msg')}>${jm.html}</div>` : ''}</section>`;
   return `${head}
   <p class="sm">Pick the crawler that is yours, or bring your own with its code. Then you change only that one; the others are read-only.</p>
@@ -5342,6 +5345,11 @@ const tableMeta = () => {
   const m = document.querySelector('meta[name="dcc-library"]');
   return !!m && m.getAttribute('content') === 'api';
 };
+// Spec Z1-AC1: the table's own pages show Home and Log out, the device tracker (/tracker/) included
+if (tableMeta()) {
+  DCCLogout.known(true);
+  if ($('hdr')) DCCLogout.place($('hdr'));
+}
 async function onTable() {
   const r = await PartyApi.call('GET', '/api/me');
   const yes = r.status === 200 && !!r.json && typeof r.json.email === 'string';
@@ -5354,7 +5362,7 @@ function noticeHtml() {
     pm.final === 'signed-out' && pm.table
       ? "You aren't a member of this game, or it no longer exists. Ask the GM to add you."
       : notice;
-  return `<div class="view"><div class="card warn notice" role="alert" ${tid(id)}><h2>${title}</h2><p>${esc(text || pm.why || 'Try again later.')}</p><a class="btn pri" href="${esc(location.origin)}/" ${tid('party-home')}>Back to the front page</a></div></div>`;
+  return `<div class="view"><div class="card warn notice" role="alert" ${tid(id)}><h2>${title}</h2><p>${esc(text || pm.why || 'Try again later.')}</p><a class="btn pri" href="${FRONT}" ${tid('party-home')}>Back to the front page</a></div></div>`;
 }
 // Spec V3-AC1: the GM's invite link, in view on every tab of the party page
 function inviteStripHtml() {

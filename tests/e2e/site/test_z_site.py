@@ -13,7 +13,7 @@ Readings (where the spec leaves a detail open):
 ZS1 Z1-AC4 busy.html: its text (tags stripped, spaces folded) holds "has used up today's share" (straight or curly
     apostrophe) and "midnight UTC", and never "free demo" or "No sign-in".
 ZS2 Z3-AC4 the steps are found by their ids today: builder steps step-path, step-lifepath, step-finish (/builder/);
-    play steps step-tracker, step-roll (/play/); party, invite and round steps step-live, step-join, step-round
+    play step step-roll (/play/); the GM's steps step-tracker, step-live, step-join, step-round
     (/run/). Each step's tour-try links are the `a[data-testid=tour-try]` inside its tour-step.
 ZS3 Z3-AC4 "the time line": the element with class `time` (today `p.sub.time`); its text is exactly
     "Takes about 5 minutes.". "No sign-in" is in no text of the page.
@@ -100,7 +100,7 @@ def read(rel):
 
 
 def text_of(html):
-    t = re.sub(r'<script\b.*?</script>|<style\b.*?</style>', ' ', html or '', flags=re.S | re.I)
+    t = re.sub(r'<script\b.*?</script\s*>|<style\b.*?</style\s*>', ' ', html or '', flags=re.S | re.I)
     t = re.sub(r'<[^>]*>', ' ', t).replace('&#39;', "'").replace('&rsquo;', '’').replace('&amp;', '&')
     return re.sub(r'\s+', ' ', t).strip()
 
@@ -126,8 +126,8 @@ def t_busy():
 
 # ------------------------------------------------------------------ Z3-AC4 the tour
 BUILDER_STEPS = ['step-path', 'step-lifepath', 'step-finish']
-PLAY_STEPS = ['step-tracker', 'step-roll']
-RUN_STEPS = ['step-live', 'step-join', 'step-round']
+PLAY_STEPS = ['step-roll']
+RUN_STEPS = ['step-tracker', 'step-live', 'step-join', 'step-round']  # step 4 is the GM's: Run a game
 
 
 def t_tour(browser, base):

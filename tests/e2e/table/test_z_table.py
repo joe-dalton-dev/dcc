@@ -317,7 +317,7 @@ def t_board(b):
     for k, v in labels:
         seen.setdefault(k, re.sub(r'^[^A-Za-z]+', '', v))  # the tab's icon glyph is not part of its label
     check('Z2-AC6 table party page: the GM\'s tabs read Party, Status, Roll, Gear, Log, Sheet',
-          [seen.get(k) for k in ('party', 'status', 'roll', 'gear', 'log', 'edit')] == ['Party', 'Status', 'Roll', 'Gear', 'Log', 'Sheet'], seen)
+          [seen.get(k) for k in ('party', 'status', 'roll', 'kit', 'log', 'edit')] == ['Party', 'Status', 'Roll', 'Gear', 'Log', 'Sheet'], seen)
     check('Z3-AC3 ZT6 table party page: loading it as the GM writes dccParty.last {id, as:"gm"}',
           last_of(p) == {'id': pid, 'as': 'gm'}, last_of(p))
     p.close()

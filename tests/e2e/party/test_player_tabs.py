@@ -37,7 +37,8 @@ S = TP.S  # the party suite's state dict: browser, base (new_ctx reads them)
 FOUR = ['status', 'roll', 'kit', 'edit']
 FOUR_LABELS = ['fight', 'roll', 'gear', 'sheet']
 SIX = ['party', 'status', 'roll', 'kit', 'log', 'edit']
-SIX_LABELS = ['party', 'status', 'roll', 'gear', 'log', 'edit']
+# Z2-AC6 (lead): every `edit` tab reads Sheet, the device tracker's and an unclaimed player's too
+SIX_LABELS = ['party', 'status', 'roll', 'gear', 'log', 'sheet']
 # Z2-AC6 (GM, 13 Dec 2026): the GM's edit tab on /p/<id> is labelled Sheet, like the player's (tab ids unchanged)
 GM_SIX_LABELS = ['party', 'status', 'roll', 'gear', 'log', 'sheet']
 
@@ -361,8 +362,8 @@ def t_ac6():
           fold.count() == 1 and shown(fold) and fold.first.evaluate('(e) => e.tagName === "DETAILS"'), fold.count())
     below = at_bottom(pB, "document.querySelector('[data-testid=crawler-code-fold]')")
     check('W1-AC6 ... at the bottom of the Sheet tab', below == [], below)
-    check('W1-AC6 ... folded to start with, summary "Show crawler code" (V2-AC4 behaviour)',
-          fold.count() == 1 and not fold.first.evaluate('(e) => e.open') and re.search(r'show crawler code', txt(fold.first.locator('summary')), re.I) is not None)
+    check('W1-AC6 ... folded to start with, summary "Show character code" (V2-AC4 behaviour, Z2 words)',
+          fold.count() == 1 and not fold.first.evaluate('(e) => e.open') and re.search(r'show character code', txt(fold.first.locator('summary')), re.I) is not None)
     fold.first.locator('summary').first.click()
     top = T(pB, 'crawler-code-top')
     v = top.first.input_value() if top.count() and top.first.evaluate('(e) => "value" in e') else txt(top)

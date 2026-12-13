@@ -320,7 +320,7 @@ def t_import(page):
     msg = import_codes(page, ['DCC5.@@@@not-base64'])
     check('B1-AC2 damaged code refused with reason "damaged"', 'damaged' in msg, msg)
     msg = import_codes(page, ['hello'])
-    check('B1-AC2 unknown text refused: not a crawler code', 'not a crawler code' in msg, msg)
+    check('B1-AC2 unknown text refused: not a character code (Z2 words)', 'not a character code' in msg, msg)
     hostile_ok = CODES['hostile']
     msg = import_codes(page, [hostile_ok, OLD_CODE])
     check('B1-AC2 a good code with a bad one: nothing added', len(recs(page)) == 5, f'{len(recs(page))} records; {msg}')

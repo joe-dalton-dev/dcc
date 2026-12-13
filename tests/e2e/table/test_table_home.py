@@ -544,7 +544,7 @@ def t_new_party(browser, base):
     cases = [
         ('501 not_ready', (501, '{"error":"not_ready"}'), 'next release'),
         ('403 forbidden', (403, '{"error":"forbidden"}'), 'Only a GM'),
-        ('409 limit', (409, '{"error":"limit"}'), '20 parties'),
+        ('409 limit', (409, '{"error":"limit"}'), '20 games'),  # Z2-AC1 words
         ('a body that is not JSON', (500, 'oops'), 'could not be started'),
         ('a failed request', 'abort', 'could not be started'),
     ]
@@ -819,7 +819,7 @@ def t_play_join(browser, base):
     check('T1-AC5 join: fewer than 8 chars sends no request', not [r for r in REQS[n:] if r['key'] == 'POST /api/join'], REQS[n:])
     ctx.close()
     cases = [
-        ('404', (404, '{"error":"not_found"}'), 'No party has that code'),
+        ('404', (404, '{"error":"not_found"}'), 'No game has that code'),
         ('429', (429, '{"error":"rate_limited"}'), 'Too many tries'),
     ]
     for label, answer, words in cases:
@@ -1087,7 +1087,7 @@ def t_char_use(browser, base):
         check('U5-AC3 use: fewer than 8 characters shows a message containing "8" and sends no request',
               '8' in msg.inner_text() and not [r for r in REQS[n:] if r['key'].startswith('POST ')], [msg.inner_text(), REQS[n:]])
     ctx.close()
-    for label, answer, words in (('404', (404, '{"error":"not_found"}'), 'No party has that code'),
+    for label, answer, words in (('404', (404, '{"error":"not_found"}'), 'No game has that code'),
                                  ('429', (429, '{"error":"rate_limited"}'), 'Too many tries')):
         n0 = len(ERRORS)
         ctx, p, resp, outside, api = chars_open(browser, base, tag=f'u5-use-{label}', answers={'POST /api/join': answer})

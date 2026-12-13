@@ -259,8 +259,9 @@
     // Spec Z2-AC5: the board is titled with the game's name; a small "DM board" label sits above it
     const title = `${name} · DM board`;
     if (document.title !== title) document.title = title;
+    // While the rename form is open the page keeps its one heading, read by screen readers only (U9-AC6)
     const nameRow = renaming
-      ? renameForm(name)
+      ? `<h1 class="vh">${esc(name)}</h1>${renameForm(name)}`
       : `<h1 ${tid('party-name')}>${esc(name)}</h1>${canRename() ? `<button type="button" class="btn rn-go" data-rn="open" ${tid('board-rename')}>Rename</button>` : ''}`;
     html(
       $('hdr'),

@@ -50,9 +50,11 @@ var DCCLogout = (function () {
     on = isTable === true;
   }
 
-  // The front page "/" is home itself, so it gets no Home link (Z1-AC1)
+  // The front page ("/", body data-testid table-home) is home itself, so it gets no Home link (Z1-AC1)
   function atHome() {
     try {
+      var b = typeof document !== 'undefined' && document.body;
+      if (b && b.getAttribute('data-testid') === 'table-home') return true;
       return typeof location !== 'undefined' && location.pathname === '/';
     } catch (e) {
       return false;
