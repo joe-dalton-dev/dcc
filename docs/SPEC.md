@@ -1974,6 +1974,17 @@ The GM: "currently we only have the option to have one character. We need to exp
 - AC4. After any successful save (POST or PUT) the last step shows, under `save-character-msg`, `save-character-list` ("Back to my characters", to `/play/`) and `save-character-new` ("Make another character", to `/builder/?new=1`).
 - AC5. Assigning stays per character (U5-AC3 "Use in a game"), with U4-AC3's one-game rule and `has_crawler`. No server change.
 
+### U8. A DM's own character in a game they run (GM, 13 Dec 2026)
+
+The GM tried "Use in a game" with the party code of a game he runs and got "The character couldn't be placed. Try again." The server refused it (409 `gm`, U4-AC2) and the page hid the reason. The GM chose: a DM may put one of their own characters into a game they run and play it there ("I need to be able to add characters to test"). This amends U4-AC2 and U4-AC3 (no more 409 `gm`) and H2-AC6 (a GM may own one crawler).
+
+- AC1. `POST /api/characters/<id>/placing` accepts a party the caller runs (role `gm`) as it does one they play in. `has_crawler` (the caller already owns a crawler there, read from the D1 mirror's `player`) and `placing` are unchanged; 409 `gm` is no longer answered.
+- AC2. `GET /api/characters`: `placed` and `open` cover every party the caller is a member of, `gm` or `player`. Each `placed` and `open` entry gains `role` (`gm` or `player`).
+- AC3. Op `import` gains an optional `own: true` (zod: `z.literal(true).optional()`). With `own`, the import must have exactly one code and no `replace`, and the caller must own no crawler in the party; otherwise `forbidden`. A GM's import with `own` makes the new crawler the GM's own (owner = the GM's seat, which on the table is the GM's email). A player's import is owned as before, with or without `own`. A GM's import without `own` is unchanged (unowned crawlers). `authorize` keeps 100% branches.
+- AC4. `you.crawlerId` (snapshot and events) names the caller's own crawler for a GM too, not only for a player. A GM's socket gets its new `you` in the event after an `own` import or an `assign` to the GM's email, as a player's does.
+- AC5. Tracker on `/p/<id>`: `character=<id>` (U5-AC6) also runs for a GM: the import is sent with `own: true`, and on the ack the saved row is deleted and the parameter dropped. `crawler=mine` for a GM who owns a crawler selects that crawler (the GM view stays: no four-tab player screen, every crawler stays editable). A GM who owns none sees no change.
+- AC6. `/play/`: a DM's own character shows as a `placed` row ("Level N · in <game>") with `char-play` and `char-edit` as U5-AC2. The `char-use-party` choice lists games the caller runs that hold no crawler of theirs, as well as games they play in. Every refusal of `placing` gets its own line in `char-use-msg`: `has_crawler` "You already have a character in that game."; `placing` "This character is already joining another game. Cancel that first."; 404 "That game wasn't found, or you're not in it."; any other answer "The character couldn't be placed. Try again."
+
 ### U review fixes (lead, 13 Dec 2026, from review-U)
 
 - `levelUp` is refused `invalid` only when every named crawler is already at level 99; one crawler at 99 no longer blocks the rest (U6-AC2's "result unchanged").
