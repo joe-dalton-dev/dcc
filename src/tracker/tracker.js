@@ -349,6 +349,8 @@ const ui = {
   exportMsg: '',
   codeMsg: '',
   codeOpen: null,
+  headCopied: 0, // V2-AC5: when the header's crawler code button last copied (this page only)
+  headBlocked: false, // V2-AC5: copying was blocked, so the code shows selected in a banner under the header
   addSkill: { name: '', stat: '?', rank: '1', msg: '' },
   rem: { kind: 'Minor Injury', text: '' },
   fx: { kind: FX.CATALOGUE[0].id, text: '', rounds: '' },
@@ -746,7 +748,7 @@ function restoreFocus(k) {
 function headerHtml(c) {
   const bad = pm ? !partyLive() : saveFailed || conflict;
   const chip = pm ? (partyLive() ? 'Live ✓' : 'Offline') : saveFailed || conflict ? 'Not saved!' : 'Saved ✓';
-  return `<div class="in"><div class="r1"><h1 ${tid('app-title')}>${c ? esc(dname(c)) : 'Party'}</h1><span class="hb"><span class="sv${bad ? ' bad' : ''}" ${tid('save-state')}>${chip}</span>${headerCodeHtml()}${combatButtonHtml()}</span></div>
+  return `<div class="in"><div class="r1"><h1 ${tid('app-title')}>${c ? esc(dname(c)) : 'Party'}</h1><span class="hb"><span class="sv${bad ? ' bad' : ''}" ${tid('save-state')}>${chip}</span>${headerCodeHtml()}${c ? crawlerCodeHeadHtml(c) : ''}${combatButtonHtml()}</span></div>
   ${c ? `<div class="r1" ${tid('app-sub')}><small>#${esc(c.identity.no || '—')} · ${esc(c.identity.species || '—')} · ${esc(c.identity.size || '')}</small><small><b><span ${tid('status-level')}>Level ${c.state.level}</span> · <span ${tid('status-floor')}>Floor ${c.state.floor}</span></b></small></div>` : `<small>${recs.length} crawler${recs.length === 1 ? '' : 's'} ${pm ? 'in this party' : 'on this device'}</small>`}${pm && !pm.final ? partyBarHtml() : ''}</div>`;
 }
 function bannerHtml(c) {
@@ -760,6 +762,8 @@ function bannerHtml(c) {
     h += `<div class="ban" role="alert" ${tid('conflict-banner')}><b>Changed in another tab</b><p class="sm">${esc(conflict.name)} was changed or removed in another tab or window on this device. This tab's last change was not saved, so nothing was overwritten. Reload to see the latest.</p><div class="row"><button class="btn pri" data-act="conflict-reload" ${tid('conflict-reload')}>Reload</button></div></div>`;
   if (loadNotes.length)
     h += `<div class="ban" role="status" ${tid('load-notice')}><b>Some saved data was trimmed to fit</b><p class="sm">${loadNotes.map(esc).join('<br>')}</p><div class="row"><button class="btn" data-act="notice-ok" ${tid('load-notice-ok')}>OK</button></div></div>`;
+  if (c && ui.headBlocked && exportOf(c))
+    h += `<div class="ban" role="status" ${tid('crawler-code-blocked')}><b>Copying was blocked here</b><p class="sm">The crawler code is selected: copy it yourself.</p><label class="vh" for="cct">Crawler code</label><textarea class="inp" id="cct" readonly rows="3" ${tid('crawler-code-top')}>${esc(exportOf(c))}</textarea><div class="row"><button class="btn" data-act="code-head-ok" ${tid('crawler-code-blocked-ok')}>OK</button></div></div>`;
   if (loadProblems)
     h += `<div class="ban" role="alert" ${tid('load-problem')}><b>${loadProblems} saved crawler${loadProblems === 1 ? '' : 's'} couldn't be read</b><p class="sm">They were left untouched on this device.</p></div>`;
   return h;
@@ -1061,6 +1065,44 @@ function crawlerCodeCard(c, fold) {
     return `<details class="card code-fold" ${tid('crawler-code-fold')} data-cid="${esc(c.id)}"${ui.codeOpen === c.id ? ' open' : ''}><summary>Show crawler code</summary><div ${tid('crawler-code-card')}>${body}</div></details>`;
   return `<div class="card" ${tid('crawler-code-card')}><div class="h4"><b class="lbl">Crawler code</b></div>${body}</div>`;
 }
+// Spec V2-AC5 (GM, 13 Dec 2026): on /tracker/ the crawler code sits in the header beside Saved; a click copies it.
+// Header buttons hold <small>, never <span>: the header's .hb class shares the health bar's `.hb span` styles.
+function crawlerCodeHeadHtml(c) {
+  if (pm) return '';
+  const code = exportOf(c);
+  const done = ui.headCopied && Date.now() - ui.headCopied < 2000;
+  const shown = code ? code.slice(0, 11) + '…' : 'Too big';
+  return `<button class="btn hcode" data-act="code-head-copy" title="Click to copy this crawler's code" ${tid('crawler-code-head')}><small class="num" ${tid('crawler-code-head-value')}>${esc(shown)}</small><small class="hcl">${done ? 'Copied' : 'Copy crawler code'}</small></button>`;
+}
+function copyHead(c) {
+  const code = exportOf(c);
+  if (!code) {
+    toast(TOO_BIG);
+    return;
+  }
+  copyText(code, null).then((m) => {
+    if (m === 'Copied.') {
+      ui.headCopied = Date.now();
+      ui.headBlocked = false;
+      toast('Crawler code copied.');
+      setTimeout(() => {
+        if (ui.headCopied && Date.now() - ui.headCopied >= 2000) {
+          ui.headCopied = 0;
+          render();
+        }
+      }, 2100);
+      render();
+      return;
+    }
+    ui.headBlocked = true;
+    render();
+    const el = $('cct');
+    if (el) {
+      el.focus();
+      el.select();
+    }
+  });
+}
 // Spec W1-AC3: one button per crawler at the top of Fight; the player's own is marked You
 function partyStripHtml(c) {
   const mine = myCrawler();
@@ -1086,7 +1128,6 @@ function statusHtml(c) {
     h += `<div class="dying" role="status" ${tid('dead-banner')}><h2>Countdown over</h2><p>The Dying countdown reached 0: ${esc(sname(c))} is dead. The GM has the final word; Undo still works.</p></div>`;
   else if (dying(c))
     h += `<div class="dying" role="status" ${tid('dying-banner')}><h2>Dying</h2><div class="cd" ${tid('dying-count')}>${st.dying}</div><p>rounds left · countdown started at CON mod (${sg(d.mods.CON)})</p><div class="u-jc row"><button class="btn gold" data-act="dying-tick" ${tid('dying-tick')}>Clean Up tick<small>&nbsp;countdown −1</small></button></div></div>`;
-  if (!pm) h += crawlerCodeCard(c, false);
   const cp = claimedPlayer();
   if (cp) h = partyStripHtml(c) + h;
   h += `<div class="cols st-cols"><div class="col">${healthHtml(c, d)}
@@ -4107,6 +4148,8 @@ function act(a, el) {
       ui.exportMsg = '';
       ui.codeMsg = '';
       ui.codeOpen = null;
+      ui.headCopied = 0;
+      ui.headBlocked = false;
       saveUi();
       window.scrollTo(0, 0);
       break;
@@ -4441,6 +4484,12 @@ function act(a, el) {
         render();
       });
       return;
+    case 'code-head-copy':
+      copyHead(c);
+      return;
+    case 'code-head-ok':
+      ui.headBlocked = false;
+      break;
     case 'code-top-copy':
       copyText(exportOf(c), $('cct')).then((m) => {
         ui.codeMsg = m;

@@ -8,7 +8,8 @@ Part 1 (V2-AC1, AC2, V4) runs against the page in either mode. Part 2 (V2-AC3, V
 state and session key outside the repository) and runs in file mode only, so one run of the script does not start
 the server twice. Writes reports/test_visible_codes_tracker.json. Every check id starts with the AC id it covers.
 
-Testids (docs/TRACKER-UI.md "Visible codes"): crawler-code-card, crawler-code-top, crawler-code-top-copy (Status tab);
+Testids (docs/TRACKER-UI.md "Visible codes"): crawler-code-head, crawler-code-head-value (header, /tracker/: V2-AC5),
+crawler-code-blocked, crawler-code-blocked-ok, crawler-code-top (blocked-copy banner); crawler-code-fold (in a party);
 invite-strip, invite-strip-link, invite-strip-copy, invite-strip-new (GM, Party tab of /p/<id>, folded: W3-AC2), header-code, header-code-value (GM header: W3-AC1). Existing: export-code
 (Edit tab), import-code, import-add, party-start, link-invite, claim, party-row, tab-<name>. Readings V-R1 to V-R5
 are in tests/support/vcommon.py. In addition:
@@ -38,7 +39,6 @@ AXE = V.AXE
 R = V.Suite('test_visible_codes_tracker')
 check, section, T, S = R.check, R.section, V.T, R.S
 GOLD = {c['id']: c for c in json.load(open(ROOT + '/tests/golden/builder_golden.json'))['crawlers']}
-CARD_LINE = "Paste this into a party's import box to bring this crawler."
 
 
 def make_codes():
@@ -97,44 +97,69 @@ def local_page(b, tag, vp=(1200, 900), scheme='light'):
 
 
 # ------------------------------------------------------------------ part 1: this-device tracker
+def head_bar(p):
+    """The header row holding the Saved chip (save-state) and its neighbours."""
+    return p.locator('.top .hb').first
+
+
 def t_card(b):
     ctx, p = local_page(b, 'card')
     import_codes(p, [CODES['5'], CODES['2']])
     check('V2 setup: two crawlers imported', len(names(p)) == 2, names(p))
     select_local(p, 'Dana')
-    card = T(p, 'crawler-code-card')
-    ok = check('V2-AC1 the Status tab shows the Crawler code card (crawler-code-card)', V.shown(card), card.count())
-    top = T(p, 'crawler-code-top')
-    f = V.field(top) if top.count() else None
-    check('V2-AC1 crawler-code-top holds a DCT1. code as text', f and f['value'].startswith('DCT1.') and len(f['value']) > 20, f)
-    check('V2-AC1 crawler-code-top is a read-only, selectable field (V-R1)', f and f['readonly'] and f['selectable'], f)
-    check('V2-AC1 the card is inside crawler-code-card and says "Crawler code"', ok and re.search(r'crawler code', txt_of(card), re.I), txt_of(card)[:200])
-    check('V2-AC1 VT1 the card has the one line "Paste this into a party\'s import box to bring this crawler."',
-          ok and CARD_LINE in re.sub(r'\s+', ' ', txt_of(card)).replace('’', "'"), txt_of(card)[:300])
-    check('V2-AC1 V-R5 the card is near the top of the Status tab',
-          ok and card.first.evaluate('(e) => e.getBoundingClientRect().top') < 700, None)
-    cp = T(p, 'crawler-code-top-copy')
-    check('V2-AC1 a Copy button (crawler-code-top-copy) sits in the card', cp.count() == 1 and V.shown(cp) and
-          card.first.evaluate('(e) => !!e.querySelector("[data-testid=crawler-code-top-copy]")') if ok else False, cp.count())
-    clip = V.clip_after(p, cp) if cp.count() else ''
-    check('V2-AC1 the code shown equals what Copy puts on the clipboard (V-R2)', f and clip == f['value'], (clip[:30], (f or {}).get('value', '')[:30]))
+    # V2-AC5 (GM, 13 Dec 2026): on /tracker/ the code sits in the header beside Saved, not in a Status card
+    check('V2-AC5 the Status tab has no Crawler code card on /tracker/', T(p, 'crawler-code-card').count() == 0, T(p, 'crawler-code-card').count())
+    hd = T(p, 'crawler-code-head')
+    check('V2-AC5 a crawler code button (crawler-code-head) is in the header', hd.count() == 1 and V.shown(hd) and
+          p.evaluate("() => !!document.querySelector('.top [data-testid=crawler-code-head]')"), hd.count())
+    check('V2-AC5 ... in the same header group as the Saved chip', hd.count() and
+          head_bar(p).evaluate("(e) => !!e.querySelector('[data-testid=save-state]') && !!e.querySelector('[data-testid=crawler-code-head]')"), None)
+    check('V2-AC5 ... and it sits right after the Saved chip', hd.count() and
+          p.evaluate("() => { const s = document.querySelector('[data-testid=save-state]'); return !!s && s.nextElementSibling === document.querySelector('[data-testid=crawler-code-head]'); }"), None)
+    shown = T(p, 'crawler-code-head-value')
+    st = shown.first.inner_text() if shown.count() else ''
+    check('V2-AC5 the button shows the start of the DCT1. code', st.startswith('DCT1.'), st)
+    check('V2-AC5 the button holds no <span> (header .hb clashes with the health bar)', hd.count() and hd.first.evaluate("(e) => !e.querySelector('span')"), None)
+    clip = V.clip_after(p, hd) if hd.count() else ''
+    check('V2-AC5 clicking the code copies the whole DCT1. code', clip.startswith('DCT1.') and len(clip) > 20 and st.rstrip('…') and clip.startswith(st.rstrip('…')), clip[:30])
+    check('V2-AC5 the button then says Copied', re.search(r'copied', hd.first.inner_text(), re.I) if hd.count() else False, hd.first.inner_text() if hd.count() else '')
     # AC2: the Edit tab keeps its move box
     tab(p, 'edit')
     ex = T(p, 'export-code')
     check('V2-AC2 the Edit tab keeps export-code (Move ... to another device)', V.shown(ex), ex.count())
-    check('V2-AC2 ... and its DCT1. code equals the one on the Status card', f and ex.count() and ex.first.input_value() == f['value'], None)
+    check('V2-AC2 ... and its DCT1. code equals the one the header copies', clip and ex.count() and ex.first.input_value() == clip, None)
     check('V2-AC2 ... and the box is still labelled for moving to another device', re.search(r'another device', p.inner_text('body'), re.I), None)
+    check('V2-AC5 the header button stays on other tabs', V.shown(T(p, 'crawler-code-head')), None)
     # a second crawler gets its own code
     select_local(p, 'Marcus')
-    f2 = V.field(T(p, 'crawler-code-top')) if T(p, 'crawler-code-top').count() else None
-    check('V2-AC1 each crawler\'s card shows its own code', f and f2 and f2['value'].startswith('DCT1.') and f2['value'] != f['value'], None)
-    # round trip: the shown code moves the crawler to another device
-    if f:
+    clip2 = V.clip_after(p, T(p, 'crawler-code-head')) if T(p, 'crawler-code-head').count() else ''
+    check('V2-AC5 each crawler\'s header button copies its own code', clip2.startswith('DCT1.') and clip2 != clip, None)
+    # round trip: the copied code moves the crawler to another device
+    if clip:
         ctx2, p2 = local_page(b, 'card-device2')
-        import_codes(p2, [f['value']])
-        check('V2-AC1 round trip: pasting the shown code into another tracker gives the same crawler', names(p2) == ['Dana'], names(p2))
+        import_codes(p2, [clip])
+        check('V2-AC5 round trip: pasting the copied code into another tracker gives the same crawler', names(p2) == ['Dana'], names(p2))
         ctx2.close()
-    served_checks(check, 'tracker crawler code card')
+    served_checks(check, 'tracker crawler code header')
+    ctx.close()
+    # clipboard blocked: the code shows selected in a banner under the header
+    ctx, p = local_page(b, 'card-blocked')
+    import_codes(p, [CODES['5']])
+    select_local(p, 'Dana')
+    p.evaluate("() => { navigator.clipboard.writeText = () => Promise.reject(new Error('blocked')); }")
+    T(p, 'crawler-code-head').first.click()
+    top = T(p, 'crawler-code-top')
+    try:
+        top.first.wait_for(timeout=4000)
+    except Exception:
+        pass
+    f = V.field(top) if top.count() else None
+    check('V2-AC5 blocked copy shows the code in a read-only field (crawler-code-top)', f and f['readonly'] and f['value'].startswith('DCT1.'), f)
+    check('V2-AC5 ... selected for the person to copy', top.count() and top.first.evaluate('(e) => document.activeElement === e && e.selectionEnd - e.selectionStart === e.value.length'), None)
+    ok = T(p, 'crawler-code-blocked-ok')
+    if ok.count():
+        ok.first.click()
+    check('V2-AC5 ... and OK closes it', T(p, 'crawler-code-top').count() == 0, None)
     ctx.close()
 
 
@@ -150,17 +175,15 @@ def t_quality(b):
             import_codes(p, [CODES['5']])
             select_local(p, 'Dana')
             ok, sw = V.no_sideways(p)
-            check(f'V4-AC1 Status tab with the code card has no horizontal scroll ({tag})', ok, sw)
-            top = T(p, 'crawler-code-top')
-            f = V.field(top) if top.count() else None
-            check(f'V4-AC1 the long code wraps inside its field ({tag})', f is not None and not f['overflowX'] and
-                  top.first.evaluate('(e) => e.getBoundingClientRect().right <= document.documentElement.clientWidth + 1'), f)
-            cp = T(p, 'crawler-code-top-copy')
-            check(f'V4-AC1 the Copy button is at least 44 px tall ({tag})', cp.count() and V.height_of(cp) >= 43.5, V.height_of(cp))
+            check(f'V4-AC1 Status tab with the header code has no horizontal scroll ({tag})', ok, sw)
+            cp = T(p, 'crawler-code-head')
+            check(f'V4-AC1 the header code button fits the screen ({tag})', cp.count() and
+                  cp.first.evaluate('(e) => e.getBoundingClientRect().right <= document.documentElement.clientWidth + 1'), None)
+            check(f'V4-AC1 the header code button is at least 44 px tall ({tag})', cp.count() and V.height_of(cp) >= 43.5, V.height_of(cp))
             if AXE:
                 inject_axe(p, AXE)
                 v = p.evaluate("""async () => (await axe.run(document, {resultTypes: ['violations']})).violations.map(x => x.id + ' x' + x.nodes.length)""")
-                check(f'V4-AC2 axe clean on the Status tab with the code card ({tag})', not v, v)
+                check(f'V4-AC2 axe clean on the Status tab with the header code ({tag})', not v, v)
             served_checks(check, f'tracker quality {tag}')
             ctx.close()
 
@@ -593,7 +616,7 @@ def main():
     v8cov.reset()
     with sync_playwright() as pw:
         b = pw.chromium.launch()
-        section('V2-AC1 code card', t_card, b)
+        section('V2-AC5 header code', t_card, b)
         section('V4 quality', t_quality, b)
         b.close()
         if not SERVED:

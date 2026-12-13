@@ -668,7 +668,7 @@ In this-device mode the viewer is the GM (stage 1), so the GM controls show.
 ## Visible codes (spec Workstream V)
 
 Builder: `sheet-code` (last step), `crawler-code` (many, `data-name`), `crawler-code-copy` (many) on the Party tab.
-Tracker: `crawler-code-card`, `crawler-code-top`, `crawler-code-top-copy` (Status tab), `crawler-code-fold` (in a party); `invite-strip`, `invite-strip-link`, `invite-strip-copy`, `invite-strip-new` (GM, every tab of `/p/<id>`).
+Tracker: `crawler-code-head`, `crawler-code-head-value` (header beside Saved, `/tracker/` only, V2-AC5), `crawler-code-blocked`, `crawler-code-blocked-ok`, `crawler-code-top` (banner when copying is blocked); in a party `crawler-code-fold` holding `crawler-code-card`, `crawler-code-top`, `crawler-code-top-copy`; `invite-strip`, `invite-strip-link`, `invite-strip-copy`, `invite-strip-new` (GM, every tab of `/p/<id>`).
 Board: `board-invite`, `board-invite-link`, `board-invite-copy`, `board-invite-new` (board header, GM).
 
 ## Claimed player layout (spec Workstream W1)
