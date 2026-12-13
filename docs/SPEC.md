@@ -2145,3 +2145,9 @@ The GM (13 Dec 2026), after the design review "Crawler Tools: design review and 
 ### Z6. Docs
 
 - AC1. `docs/LIBRARY-UI.md` and `docs/TRACKER-UI.md` list the browser keys `dcc.combat.tracker`, `dcc.combat.pending` and `dccParty.last`.
+
+### Z7. Loose ends from the review (GM, 13 Dec 2026, "and the other issues you discovered")
+
+- AC1. Spoils after a fight. When the GM's End combat confirm succeeds, the Combat panel (party page and DM board) shows a card `fight-spoils` ("Spoils") listing each defeated mob from the `fightEnd` result (`spoil-row`, "A Cog Hound"), with its loot text when it has any, else "No loot". Each row with loot has a crawler select `spoil-who` (the game's crawlers, first one chosen) and a button `spoil-give` ("Give"); Give sends the existing `itemAdd` op with `{ cid, item: { name: <loot text, trimmed, at most the item name limit> } }` (a plain gear item, no effects) and the row then reads "Given to <name>" with no button. A refusal shows its reason in `spoil-msg`. `spoils-done` ("Done") closes the card. The card is GM-only, kept only in the page (a reload drops it), and a new fight replaces it.
+- AC2. Undo after a reload brings back log entries too. An undo step's `log` (the log entries a step changed or dropped: a reroll, an Evade roll used) is kept in the party server's stored undo row (`stepRow` / `stepOf`), so undoing such a step after the Party object restarts puts those entries back, as it does without a restart. Rows stored before this change load as today.
+- AC3. The Gear tab remembers Two legs / Four legs per character on this device: localStorage `dcc.kit.layout.<character id>` = `"biped"` or `"quadruped"`, read when the Gear tab draws; with no value the default stays as today (four legs for an animal, two otherwise).
