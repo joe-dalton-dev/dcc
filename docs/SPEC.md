@@ -2151,3 +2151,55 @@ The GM (13 Dec 2026), after the design review "Crawler Tools: design review and 
 - AC1. Spoils after a fight. When the GM's End combat confirm succeeds, the Combat panel (party page and DM board) shows a card `fight-spoils` ("Spoils") listing each defeated mob from the `fightEnd` result (`spoil-row`, "A Cog Hound"), with its loot text when it has any, else "No loot". Each row with loot has a crawler select `spoil-who` (the game's crawlers, first one chosen) and a button `spoil-give` ("Give"); Give sends the existing `itemAdd` op with `{ cid, item: { name: <loot text, trimmed, at most the item name limit> } }` (a plain gear item, no effects) and the row then reads "Given to <name>" with no button. A refusal shows its reason in `spoil-msg`. `spoils-done` ("Done") closes the card. The card is GM-only, kept only in the page (a reload drops it), and a new fight replaces it.
 - AC2. Undo after a reload brings back log entries too. An undo step's `log` (the log entries a step changed or dropped: a reroll, an Evade roll used) is kept in the party server's stored undo row (`stepRow` / `stepOf`), so undoing such a step after the Party object restarts puts those entries back, as it does without a restart. Rows stored before this change load as today.
 - AC3. The Gear tab remembers Two legs / Four legs per character on this device: localStorage `dcc.kit.layout.<character id>` = `"biped"` or `"quadruped"`, read when the Gear tab draws; with no value the default stays as today (four legs for an animal, two otherwise).
+
+## Workstream ZB: Second review pass (GM, 13 Dec 2026)
+
+The GM (13 Dec 2026): after Z, "run another critical pass over the application and fix those and run another pass. Auto approve recommended changes." An independent review ran the table locally as a DM and two players at 390 and 1200 px, light and dark (screenshots in the project files, `screens/review-pass2/`). Each item below is its finding, with the lead's call. Deleting games and characters stays with the other thread: ZB changes no delete control. Renaming a game from `/run/` needs a new server route and is left for later; the board's Rename stays the way to do it.
+
+### Decisions (lead, under the GM's "auto approve recommended changes")
+
+- **DM, not GM, on screen.** Every visible label, heading, hint and message says DM ("DM library", "DM only", "Send this to your DM", "Your DM says what each level buys", "· DM" role label). Code, testids, ops, API fields and the spec keep "gm".
+- The table's party page is for playing and for character sheets. On the table the DM board is the one place to run a fight, give loot and invite players.
+- New games on the table still get the three sample crawlers (tests and first-time play rely on them), but they are marked as samples and the DM can clear them in one step.
+
+### ZB1. Things that look broken
+
+- AC1. On the table, the GM's Party tab on `/p/<id>` shows no GM link and no "New GM link" (`link-reset-gm`, `link-gm-copy` absent), and not the line "Anyone with the GM link runs the party". A failed link reset (any status) never switches the page to "This game is gone": it shows an error line in the card and the game stays open. The demo is unchanged.
+- AC2. The table builder's "Save to my characters" control is present whenever the last step shows, including when the page loads straight onto the last step (a reload, or coming back to a finished character).
+- AC3. `/play/` "Games you play in" lists every game the caller is a member of (as a player), each with Play (`/p/<id>?crawler=mine`), whether or not one of their characters is already in it. The empty text shows only when they are in no game as a player.
+- AC4. Unknown paths on the table answer 404 with a styled page in the site's style (fan notice included) that says "Page not found" and links "Back to the front page" (`notfound-home`, to `/`). API paths keep their JSON errors.
+- AC5. A player (non-GM member) who opens `/b/<id>` sees only the notice `board-gm-only` and its `board-player-link`; no board header name, connection pill or Character sheets link.
+- AC6. `/tracker/` on the table, opened by someone who is not on the GM list: no loot card and no library error ("Couldn't read your library").
+
+### ZB2. One way to join, with your own character
+
+- AC1. `/play/` join form: after the game code is accepted, if the caller has characters not yet in a game, the page shows "Bring which character?" (`join-bring`) listing them (`join-bring-pick`, one button each, "Bring <name>") and "Not now" (`join-bring-skip`, goes to the game as today). Picking one places it in that game with the same request "Use in a game" uses, then opens `/p/<id>?crawler=mine`. A refusal shows its reason in `join-bring-msg`. With no unplaced characters, the flow is as today.
+- AC2. The party page's join screen on the table also lists the caller's unplaced characters (from the characters API) as "Bring <name>" buttons (`join-bring-pick`); picking one places it in this game and claims it. The `join-play-link` line stays for when there are none.
+- AC3. "Use in a game" on `/play/` offers only the picker of games the caller joined (its separate game code box is gone); the join form at the top of "Games you play in" is the one place to type a code.
+- AC4. A wrong game code on `/play/` and `/join/` gives no console error (the page may answer a 404 as today, but the page script handles it without logging).
+
+### ZB3. Words
+
+- AC1. DM everywhere on screen (see Decisions). The library's `<h1>` reads "DM library".
+- AC2. `/run/`'s name field is labelled "Game name" with the placeholder "e.g. Saturday crew"; the server's default name for a new game (no name typed) is "New game" (was "New party"). The board's rename label reads "Game name".
+- AC3. The GM's Party tab card "Party links" reads "Invite links"; the invite fold (`invite-strip`) shows a disclosure marker (▸ closed, ▾ open) and uses the board's sentence: "Read it out: players type it on Play a character or at <host>/join/."
+- AC4. The party page header: for the GM and for a player who has not claimed a crawler, the `<h1>` (`app-title`) is the game's name; the selected crawler's name moves to the sub-line. For a claimed player the `<h1>` stays the crawler's name and the party bar no longer repeats it after the role ("Player", not "Player · Wren").
+
+### ZB4. The DM board as the only place to run the game (table)
+
+- AC1. On the table, the GM's `/p/<id>` has no Combat button or overlay and no loot panel; where they were, a link `run-on-board` "Run the fight on the DM board" goes to `/b/<id>`. The GM's invite fold is gone from `/p/<id>` on the table (the board has it). The demo is unchanged.
+- AC2. On the table the board's invite strip shows the game code only (copy and new code); invite links stay in the Members and links panel alone.
+- AC3. Sample crawlers: a crawler made from the samples (its record's number is one of the three sample numbers in DCCSamples) shows a "Sample" chip (`sample-chip`) in the board roster, the Level up panel and the party page's Party tab. The Level up panel leaves samples unticked by default. The roster panel has `roster-clear-samples` ("Remove the sample crawlers", shown only while there are unclaimed samples) which removes every unclaimed sample with the existing remove op, after an inline confirm (`roster-clear-confirm`, `roster-clear-cancel`). On the table, the join screen does not offer samples as "This is me" when the caller has characters of their own to bring.
+- AC4. Level up asks first: `lvlb-go` swaps for an inline confirm (`lvlb-confirm` "Level up N", `lvlb-cancel` "Cancel"); only the confirm sends `levelUp`. The party page's GM Level up (`lvl-go`) does the same with `lvl-confirm`, `lvl-cancel`.
+- AC5. Level-ups (`levelUp` log entries) are not shown in a player's "Recent rolls" on the Roll tab; the full Log keeps them.
+- AC6. Start fight: when the board picks up a pending encounter, it opens the Combat panel (even if it was collapsed), scrolls it into view and moves focus to its heading. While an encounter is chosen in the start form, the single-monster fields (monster and how many) are hidden.
+- AC7. The library's Start fight on the table, when the caller runs more than one game: it asks which game first (`lib-fight-game`, a list of the games they run, by name, the one opened last chosen; `lib-fight-go`) and opens that game's board. With one game it goes straight there.
+
+### ZB5. Phones and small things
+
+- AC1. Player Fight tab: after choosing an attack or spell, the enemy list (or the first target list the action needs) scrolls into view; mobs that are down are not offered as targets.
+- AC2. Tap targets: the Level up tick boxes (`lvlb-pick`, `lvl-all`) and the rules-gate tick box have a 44 px tall clickable label row.
+- AC3. The join screen's `join-play-link` uses the site's link colour, meeting 4.5:1 contrast in dark mode.
+- AC4. Builder: on the table the one-tab strip (`t-intake` alone) is not shown. Under 600 px the step dots are replaced by "Step N of M" and a progress bar (`step-progress`); the dots keep their order and the stats and combat steps show their words ("Stats", "Combat") in their titles.
+- AC5. Builder "Crawler number" accepts digits only, 500,000 to 12,900,000; anything else shows a message under the field and is not saved.
+- AC6. The library header carries the site brand "Crawler Tools" like the other table pages; the "Table" chip is gone.
