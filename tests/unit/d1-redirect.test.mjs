@@ -8,7 +8,7 @@ import { AUD_TABLE, TEAM, assertE1, load, need } from '../support/worker-fixture
 const indexMod = await load('../../src/worker/index.js', import.meta.url);
 const createHandler = (deps) => need(indexMod, 'createHandler', 'src/worker/index.js')(deps);
 
-const NEW = 'https://dm.dcc.joedalton.us';
+const NEW = 'https://dcc.joedalton.us';
 const boom = (what) => () => {
   throw new Error(`${what} used`);
 };
@@ -32,32 +32,31 @@ function setup(over = {}) {
     ASSETS: { fetch: boom('ASSETS') },
     DB: { prepare: boom('DB'), batch: boom('DB') },
     PARTY: { idFromName: boom('PARTY'), get: boom('PARTY') },
-    REDIRECT_HOSTS: 'table.dcc.joedalton.us',
+    REDIRECT_HOSTS: 'dm.dcc.joedalton.us,table.dcc.joedalton.us',
     ...over,
   };
   return { handler, env, fetched };
 }
 
-test('D1-AC2 a listed host gets 301 to ORIGIN + path + query, for every method, with E1 headers', async () => {
-  for (const method of ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS']) {
-    const s = setup();
-    const res = await s.handler(
-      new Request(`https://table.dcc.joedalton.us/api/parties?a=1&b=%20x`, { method }),
-      s.env,
-      ctx,
-    );
-    assert.equal(res.status, 301, method);
-    assert.equal(res.headers.get('Location'), `${NEW}/api/parties?a=1&b=%20x`, method);
-    assertE1(res, 'table', `${method} redirect`);
-    assert.deepEqual(s.fetched, [], `${method}: no Access certs fetched`);
-  }
+test('U1-AC3 D1-AC2 each old host gets 301 to ORIGIN + path + query, for every method, with E1 headers', async () => {
+  for (const host of ['dm.dcc.joedalton.us', 'table.dcc.joedalton.us'])
+    for (const method of ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS']) {
+      const s = setup();
+      const res = await s.handler(new Request(`https://${host}/api/parties?a=1&b=%20x`, { method }), s.env, ctx);
+      assert.equal(res.status, 301, method);
+      assert.equal(res.headers.get('Location'), `${NEW}/api/parties?a=1&b=%20x`, method);
+      assertE1(res, 'table', `${method} redirect`);
+      assert.deepEqual(s.fetched, [], `${method}: no Access certs fetched`);
+    }
 });
 
 test('D1-AC2 the bare path redirects to ORIGIN/', async () => {
-  const s = setup();
-  const res = await s.handler(new Request('https://table.dcc.joedalton.us/'), s.env, ctx);
-  assert.equal(res.status, 301);
-  assert.equal(res.headers.get('Location'), `${NEW}/`);
+  for (const host of ['dm.dcc.joedalton.us', 'table.dcc.joedalton.us']) {
+    const s = setup();
+    const res = await s.handler(new Request(`https://${host}/`), s.env, ctx);
+    assert.equal(res.status, 301, host);
+    assert.equal(res.headers.get('Location'), `${NEW}/`, host);
+  }
 });
 
 test('D1-AC2 a WebSocket upgrade request on the listed host is redirected too, before any routing', async () => {
@@ -72,7 +71,7 @@ test('D1-AC2 a WebSocket upgrade request on the listed host is redirected too, b
   assert.equal(res.status, 301);
 });
 
-test('D1-AC2 an unlisted host is not redirected (unsigned request: 403)', async () => {
+test('D1-AC2 U1 the new origin host is not redirected (unsigned request: 403)', async () => {
   const s = setup();
   const res = await s.handler(new Request(`${NEW}/x`), s.env, ctx);
   assert.equal(res.status, 403);

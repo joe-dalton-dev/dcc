@@ -45,7 +45,8 @@ import { newOpId } from '../../support/f3-readings.mjs';
 export { env };
 export const AUD = 'e5561b155be14e542934c6de159821740365bd762f4ca140c6fca54c7a3808df';
 export const ORIGIN = ORIGIN_OF.table;
-export const DEMO_ORIGIN = 'https://dcc.joedalton.us';
+// U1-AC4: the old table name, refused as an Origin on the table
+export const OLD_ORIGIN = 'https://dm.dcc.joedalton.us';
 export const ID_RE = /^[0-9a-f]{64}$/;
 export const SECRET_RE = /^[A-Za-z0-9_-]{22}$/;
 export const GM = 'gm@example.test';

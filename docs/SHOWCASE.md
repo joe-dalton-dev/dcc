@@ -1,6 +1,6 @@
 # Showcase: how Crawler Tools was built and secured
 
-Crawler Tools is a fan-made builder and party tracker for game night, live at [https://dcc.joedalton.us/](https://dcc.joedalton.us/), with a [five-minute guided tour](https://dcc.joedalton.us/tour/). This page is for people judging the work: how it was built, what it defends against, and the evidence that it works. Every claim points at something in this repository you can check.
+Crawler Tools is a fan-made builder and party tracker for game night, run at [https://dcc.joedalton.us/](https://dcc.joedalton.us/) for one group behind sign-in (the public demo is retired), with a five-minute guided tour at `/tour/`. This page is for people judging the work: how it was built, what it defends against, and the evidence that it works. Every claim points at something in this repository you can check.
 
 ## How it's built
 

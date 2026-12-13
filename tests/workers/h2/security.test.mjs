@@ -6,7 +6,7 @@ import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
 import { sha256Forms } from '../f4-review.mjs';
 import { closeAll } from '../helpers.mjs';
 import {
-  DEMO_ORIGIN,
+  OLD_ORIGIN,
   ORIGIN,
   addMember,
   added,
@@ -45,7 +45,8 @@ const routes = (partyId, secret) => [
 
 describe('H7-AC1 Origin on the H2 routes', () => {
   for (const [label, origin] of [
-    ['the demo origin', DEMO_ORIGIN],
+    ['the old table origin dm.dcc.joedalton.us (U1-AC4)', OLD_ORIGIN],
+    ['a foreign origin', 'https://evil.example'],
     ['no Origin', null],
     ['staging', 'https://staging.dcc.joedalton.us'],
     ['the table origin with a trailing slash', `${ORIGIN}/`],

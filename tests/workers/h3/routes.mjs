@@ -600,7 +600,7 @@ export function librarySuite(site) {
       const before = await count(KINDS[0], GM);
       for (const origin of [
         null,
-        'https://dcc.joedalton.us',
+        'https://dm.dcc.joedalton.us',
         OTHER_ORIGIN,
         `${ORIGIN}/`,
         `${ORIGIN}:443`,
