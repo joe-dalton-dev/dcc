@@ -28,6 +28,7 @@ ZS5 Z5-AC6 "the :root palette" is the custom properties declared in :root of src
     "Nothing changes on screen": on each such page, in light and in dark, a probe element coloured `var(--x)` computes
     to the same colour as before, for every palette variable.
 """
+from html.parser import HTMLParser
 import sys, os, re, json, traceback
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
@@ -99,10 +100,32 @@ def read(rel):
         return None
 
 
+class _Text(HTMLParser):
+    """The page's visible text: everything outside <script> and <style>, as the browser would read it."""
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.skip = 0
+        self.parts = []
+
+    def handle_starttag(self, tag, attrs):
+        if tag in ('script', 'style'):
+            self.skip += 1
+
+    def handle_endtag(self, tag):
+        if tag in ('script', 'style') and self.skip:
+            self.skip -= 1
+
+    def handle_data(self, data):
+        if not self.skip:
+            self.parts.append(data)
+
+
 def text_of(html):
-    t = re.sub(r'<script\b.*?</script\s*>|<style\b.*?</style\s*>', ' ', html or '', flags=re.S | re.I)
-    t = re.sub(r'<[^>]*>', ' ', t).replace('&#39;', "'").replace('&rsquo;', '’').replace('&amp;', '&')
-    return re.sub(r'\s+', ' ', t).strip()
+    p = _Text()
+    p.feed(html or '')
+    p.close()
+    return re.sub(r'\s+', ' ', ' '.join(p.parts)).strip()
 
 
 def rgb(hexv):
