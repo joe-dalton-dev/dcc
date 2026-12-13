@@ -1979,7 +1979,7 @@
         "benefits": [
           {
             "kind": "passive",
-            "text": "After a swig, your next spell within 1 minute costs 1 less mana (minimum 1).",
+            "text": "Ability Sugar Rush: After a swig, your next spell within 1 minute costs 1 less mana (minimum 1).",
             "x": 1,
             "when": "used"
           }
@@ -2613,7 +2613,7 @@
         "benefits": [
           {
             "kind": "buff",
-            "text": "+1 Evade while worn (no vision behind you).",
+            "text": "Ability Tunnel Vision: +1 Evade while worn (no vision behind you).",
             "x": 1,
             "when": "equipped"
           }
@@ -2759,7 +2759,7 @@
         "benefits": [
           {
             "kind": "unique",
-            "text": "Once per floor: reroll one d20 after seeing it, keep either result.",
+            "text": "Ability Second Glance: Once per floor: reroll one d20 after seeing it, keep either result.",
             "x": 0,
             "when": "carried"
           }
@@ -3036,7 +3036,7 @@
         "benefits": [
           {
             "kind": "unique",
-            "text": "Carry 4 extra small items; drawing one from a pocket takes no action.",
+            "text": "Ability Bottomless Pockets: Carry 4 extra small items; drawing one from a pocket takes no action.",
             "x": 4,
             "when": "equipped"
           }
@@ -3078,18 +3078,22 @@
         "tier": "bronze",
         "weight": "light",
         "uses": 1,
-        "description": "Cast Gravel Sneeze once at rank 3, no mana. You sneeze a 15 ft cone of grit and pebbles. Roll an attack against each target's Evade; each hit takes 1d4 + INT bludgeoning.",
+        "description": "Casts Gravel Sneeze at rank 3 | Damage: 2d4 + INT bludgeoning | Range: 20 ft cone | Roll: Attack vs each target's Evade | Reference: spell Gravel Sneeze, rank 3. You sneeze a cone of grit and pebbles.",
         "aiText": "You inhale deeply, think of dust, and blast a cone of gravel out of your face. Medically inadvisable. Tactically adorable. Your sinuses have filed a complaint with Management, and Management laughed.",
         "use": {
           "effect": "damage",
-          "dice": "1d4",
+          "dice": "2d4",
           "damageType": "Bludgeoning",
           "targets": "enemies",
           "area": true,
           "rank": 3
         }
       },
-      "boxes": ["adventurer", "survivor", "roughluck"]
+      "boxes": ["adventurer", "survivor", "roughluck"],
+      "spell": {
+        "key": "s-gravel-sneeze",
+        "rank": 3
+      }
     },
     {
       "key": "i-s-tome-gravel-sneeze",
@@ -3102,14 +3106,18 @@
         "benefits": [
           {
             "kind": "spell",
-            "text": "Teaches Gravel Sneeze (Attack, Bludgeoning). 2 mana, 15 ft cone, AI Favor 1. Rank 1: 1d4 + INT bludgeoning to each target hit. Rank 5: +1d4, and a target hit by a natural 20 is Staggered for 1 round.",
+            "text": "Spell Gravel Sneeze, rank 1 | 2 mana | 1d4 + INT bludgeoning | Range: 15 ft cone | grows with rank, see spell Gravel Sneeze",
             "when": "used"
           }
         ],
-        "description": "Read it to learn Gravel Sneeze permanently at rank 1. The book is used up.",
+        "description": "Teaches Gravel Sneeze at rank 1, permanently | Mana: 2 | Reference: spell Gravel Sneeze.",
         "aiText": "A slim volume bound in sandpaper. Chapter one is just the word 'ACHOO' in increasingly large fonts. The author died of a nosebleed. Read it anyway. Nobody here is getting out with clean sinuses."
       },
-      "boxes": ["quest", "adventurer", "survivor"]
+      "boxes": ["quest", "adventurer", "survivor"],
+      "spell": {
+        "key": "s-gravel-sneeze",
+        "rank": 1
+      }
     },
     {
       "key": "i-s-scroll-hot-take",
@@ -3119,7 +3127,7 @@
         "tier": "bronze",
         "weight": "light",
         "uses": 1,
-        "description": "Cast Hot Take once at rank 2, no mana. A spitting blob of flame flies up to 40 ft at one target. Attack vs Evade; on a hit, 1d6 + INT fire.",
+        "description": "Casts Hot Take at rank 2 | Damage: 1d6 + INT fire | Range: 40 ft | Roll: Attack vs the target's Evade | Reference: spell Hot Take, rank 2. A spitting blob of flame flies at one target.",
         "aiText": "You blurt out an opinion so scorching it physically ignites. Range forty feet. Nobody asked. Nobody ever asks. The audience loves it anyway, because the audience is made of people who type in all caps.",
         "use": {
           "effect": "damage",
@@ -3130,7 +3138,11 @@
           "rank": 2
         }
       },
-      "boxes": ["adventurer", "asshole"]
+      "boxes": ["adventurer", "asshole"],
+      "spell": {
+        "key": "s-hot-take",
+        "rank": 2
+      }
     },
     {
       "key": "i-s-tome-hot-take",
@@ -3143,14 +3155,18 @@
         "benefits": [
           {
             "kind": "spell",
-            "text": "Teaches Hot Take (Attack, Fire). 2 mana, 40 ft, single target, AI Favor 1. Rank 1: 1d6 + INT fire. Rank 5: +1d6, and the target is Burned for 1 round on a hit.",
+            "text": "Spell Hot Take, rank 1 | 2 mana | 1d6 + INT fire | Range: 40 ft | grows with rank, see spell Hot Take",
             "when": "used"
           }
         ],
-        "description": "Read it to learn Hot Take permanently at rank 1. The book is used up.",
+        "description": "Teaches Hot Take at rank 1, permanently | Mana: 2 | Reference: spell Hot Take.",
         "aiText": "Four hundred pages of opinions nobody wanted, each one technically on fire. Reading it teaches you to weaponise being unbearable. You were already halfway there. This just adds a damage die."
       },
-      "boxes": ["quest", "asshole", "boss"]
+      "boxes": ["quest", "asshole", "boss"],
+      "spell": {
+        "key": "s-hot-take",
+        "rank": 1
+      }
     },
     {
       "key": "i-s-scroll-static-cling",
@@ -3160,18 +3176,22 @@
         "tier": "bronze",
         "weight": "light",
         "uses": 1,
-        "description": "Cast Static Cling once at rank 3, no mana. Touch one target (melee attack vs Evade). On a hit: 1d4 + INT electric, and the target can't move more than 5 ft away from you on its next turn.",
+        "description": "Casts Static Cling at rank 3 | Damage: 2d4 + INT electric | Range: Touch | Roll: Melee attack vs the target's Evade | Reference: spell Static Cling, rank 3. Your hand crackles; whatever you slap sticks to you. On a hit the target can't move more than 5 ft away from you on its next turn.",
         "aiText": "Rub your feet on the carpet of the apocalypse and slap someone. They take a jolt and stick to you like a sock fresh out of the dryer. Congratulations, you have invented the world's worst hug.",
         "use": {
           "effect": "damage",
-          "dice": "1d4",
+          "dice": "2d4",
           "damageType": "Electric",
           "targets": "enemies",
           "area": false,
           "rank": 3
         }
       },
-      "boxes": ["adventurer", "mechanic"]
+      "boxes": ["adventurer", "mechanic"],
+      "spell": {
+        "key": "s-static-cling",
+        "rank": 3
+      }
     },
     {
       "key": "i-s-tome-static-cling",
@@ -3184,14 +3204,18 @@
         "benefits": [
           {
             "kind": "spell",
-            "text": "Teaches Static Cling (Attack, Electric). 1 mana, melee, AI Favor 2. Rank 1: 1d4 + INT electric, and the target can't move more than 5 ft from you next turn. Rank 5: +1d4, and the target is Shocked for 1 round.",
+            "text": "Spell Static Cling, rank 1 | 1 mana | 1d4 + INT electric | Range: Touch | grows with rank, see spell Static Cling",
             "when": "used"
           }
         ],
-        "description": "Read it to learn Static Cling permanently at rank 1. The book is used up.",
+        "description": "Teaches Static Cling at rank 1, permanently | Mana: 1 | Reference: spell Static Cling.",
         "aiText": "The pages are fused together and crackle when you peel them apart. Every hair on your body now stands up when you read. It will stay that way. This is your look now. Lean in."
       },
-      "boxes": ["quest", "mechanic", "adventurer"]
+      "boxes": ["quest", "mechanic", "adventurer"],
+      "spell": {
+        "key": "s-static-cling",
+        "rank": 1
+      }
     },
     {
       "key": "i-s-scroll-brain-freeze",
@@ -3201,18 +3225,22 @@
         "tier": "silver",
         "weight": "light",
         "uses": 1,
-        "description": "Cast Brain Freeze once at rank 5, no mana. One target within 30 ft (attack vs Evade) takes 2d4 + INT ice and is Woozy for 1 round.",
+        "description": "Casts Brain Freeze at rank 5 | Damage: 2d6 + INT ice | Range: 35 ft | Roll: Attack vs the target's Evade | Also: Woozy lasts 2 rounds | Reference: spell Brain Freeze, rank 5. A spike of cold right behind the eyes. On a hit the target is Woozy for 1 round.",
         "aiText": "An icy spike straight to the frontal lobe, like slamming a slushie but with intent. Rank five, so it hurts twice. Watch them clutch their forehead and question every decision. Relatable.",
         "use": {
           "effect": "damage",
-          "dice": "2d4",
+          "dice": "2d6",
           "damageType": "Ice",
           "targets": "enemies",
           "area": false,
           "rank": 5
         }
       },
-      "boxes": ["adventurer", "assassin", "longshot"]
+      "boxes": ["adventurer", "assassin", "longshot"],
+      "spell": {
+        "key": "s-brain-freeze",
+        "rank": 5
+      }
     },
     {
       "key": "i-s-tome-brain-freeze",
@@ -3225,21 +3253,25 @@
         "benefits": [
           {
             "kind": "spell",
-            "text": "Teaches Brain Freeze (Attack, Ice). 3 mana, 30 ft, single target, AI Favor 1. Rank 1: 1d4 + INT ice, and the target is Woozy for 1 round. Rank 5: +1d4, and Woozy lasts 2 rounds.",
+            "text": "Spell Brain Freeze, rank 1 | 3 mana | 1d4 + INT ice | Range: 30 ft | grows with rank, see spell Brain Freeze",
             "when": "used"
           },
           {
             "kind": "buff",
-            "text": "While carried: +1 to Ice spell attack checks.",
+            "text": "Ability Lingering Chill: While carried: +1 to Ice spell attack checks.",
             "x": 1,
             "when": "carried"
           }
         ],
-        "description": "Read it to learn Brain Freeze permanently at rank 1, and keep its cold: while you carry the empty cover, +1 to Ice spell attack checks.",
+        "description": "Teaches Brain Freeze at rank 1, permanently | Mana: 3 | Reference: spell Brain Freeze. While you carry the empty cover, +1 to Ice spell attack checks.",
         "aiText": "Bound in frost-bitten vinyl that smells faintly of blue raspberry. The cover stays cold forever, which is the closest thing to air conditioning you will see on this floor. Treasure it, peasant."
       },
       "boxes": ["boss", "quest", "assassin"],
-      "significant": true
+      "significant": true,
+      "spell": {
+        "key": "s-brain-freeze",
+        "rank": 1
+      }
     },
     {
       "key": "i-s-scroll-grudge-spike",
@@ -3249,18 +3281,22 @@
         "tier": "silver",
         "weight": "light",
         "uses": 1,
-        "description": "Cast Grudge Spike once at rank 3, no mana. A thorn of pure resentment flies 50 ft at one target. Attack vs Evade; 1d6 + INT piercing, plus another 1d6 if that target damaged you last round.",
+        "description": "Casts Grudge Spike at rank 3 | Damage: 2d6 + INT piercing | Range: 55 ft | Roll: Attack vs the target's Evade | Reference: spell Grudge Spike, rank 3. A thorn of pure resentment. Roll the damage dice twice if the target damaged you last round.",
         "aiText": "You remember. Oh, you remember. That thing hit you and now a spike of crystallised pettiness is flying at its face. This is the healthiest you have ever processed an emotion.",
         "use": {
           "effect": "damage",
-          "dice": "1d6",
+          "dice": "2d6",
           "damageType": "Piercing",
           "targets": "enemies",
           "area": false,
           "rank": 3
         }
       },
-      "boxes": ["adventurer", "savage", "survivor"]
+      "boxes": ["adventurer", "savage", "survivor"],
+      "spell": {
+        "key": "s-grudge-spike",
+        "rank": 3
+      }
     },
     {
       "key": "i-s-tome-grudge-spike",
@@ -3273,7 +3309,7 @@
         "benefits": [
           {
             "kind": "spell",
-            "text": "Teaches Grudge Spike (Attack, Piercing). 3 mana, 50 ft, single target, AI Favor 1. Rank 1: 1d6 + INT piercing, +1d6 if the target damaged you last round. Rank 5: +1d6 base, and the bonus die also applies against anyone who damaged an ally.",
+            "text": "Spell Grudge Spike, rank 1 | 3 mana | 1d6 + INT piercing | Range: 50 ft | grows with rank, see spell Grudge Spike",
             "when": "used"
           },
           {
@@ -3284,11 +3320,15 @@
             "when": "used"
           }
         ],
-        "description": "Read it to learn Grudge Spike permanently at rank 1. The book is used up, but you keep the grudge.",
+        "description": "Teaches Grudge Spike at rank 1, permanently | Mana: 3 | Reference: spell Grudge Spike.",
         "aiText": "A seven-hundred-page memoir by someone who never let a single thing go. Every chapter ends with 'and I never forgave them.' Reading it unlocks the part of your brain that keeps receipts. Sharpen it."
       },
       "boxes": ["boss", "savage", "quest"],
-      "significant": true
+      "significant": true,
+      "spell": {
+        "key": "s-grudge-spike",
+        "rank": 1
+      }
     },
     {
       "key": "i-s-scroll-pocket-sand-storm",
@@ -3298,7 +3338,7 @@
         "tier": "silver",
         "weight": "light",
         "uses": 1,
-        "description": "Cast Grit Squall once at rank 2, no mana. A 10 ft burst of whirling grit centred within 30 ft. Attack vs each target's Evade; each hit takes 1d6 + INT slashing.",
+        "description": "Casts Grit Squall at rank 2 | Damage: 1d6 + INT slashing | Range: 10 ft burst within 30 ft | Roll: Attack vs each target's Evade | Reference: spell Grit Squall, rank 2. A whirling burst of grit scours everything in the area.",
         "aiText": "You reach into your pocket and pull out an entire desert. Where were you keeping that? Don't answer. Everyone within the burst gets exfoliated to the bone. Spa day is mandatory.",
         "use": {
           "effect": "damage",
@@ -3309,7 +3349,11 @@
           "rank": 2
         }
       },
-      "boxes": ["adventurer", "blast", "looter"]
+      "boxes": ["adventurer", "blast", "looter"],
+      "spell": {
+        "key": "s-grit-squall",
+        "rank": 2
+      }
     },
     {
       "key": "i-s-scroll-duct-tape-mending",
@@ -3319,7 +3363,7 @@
         "tier": "bronze",
         "weight": "light",
         "uses": 1,
-        "description": "Cast Duct Tape Mending once, no mana. Touch an ally (or yourself): they heal 1d4 Health Bar slots as glowing silver tape wraps their wounds.",
+        "description": "Casts Duct Tape Mending at rank 1 | Heals: 1d4 Health Bar slots | Range: Touch | Roll: No roll | Reference: spell Duct Tape Mending, rank 1. Glowing silver tape wraps the wounds and holds them shut.",
         "aiText": "Silver tape wraps itself around your wound and holds you together out of spite. It is not medicine. It is not sterile. It is the same thing holding your car bumper on, and it works, so shut up.",
         "use": {
           "effect": "heal",
@@ -3327,7 +3371,11 @@
           "targets": "allies"
         }
       },
-      "boxes": ["adventurer", "mechanic", "survivor"]
+      "boxes": ["adventurer", "mechanic", "survivor"],
+      "spell": {
+        "key": "s-duct-tape-mending",
+        "rank": 1
+      }
     },
     {
       "key": "i-s-tome-duct-tape-mending",
@@ -3340,14 +3388,18 @@
         "benefits": [
           {
             "kind": "spell",
-            "text": "Teaches Duct Tape Mending (Healing, touch). 2 mana. Rank 1: heal 1d4 Health Bar slots on one ally or yourself. Rank 5: heals 2d4, and also ends Bleed.",
+            "text": "Spell Duct Tape Mending, rank 1 | 2 mana | 1d4 Health Bar slots | Range: Touch | grows with rank, see spell Duct Tape Mending",
             "when": "used"
           }
         ],
-        "description": "Read it to learn Duct Tape Mending permanently at rank 1. The book is used up.",
+        "description": "Teaches Duct Tape Mending at rank 1, permanently | Mana: 2 | Reference: spell Duct Tape Mending.",
         "aiText": "A stained orange manual. Every illustration shows a guy taping something that should not be taped. A leg. A dog. Another guy. By the end you understand: everything is tape-able. Everything."
       },
-      "boxes": ["quest", "mechanic", "survivor"]
+      "boxes": ["quest", "mechanic", "survivor"],
+      "spell": {
+        "key": "s-duct-tape-mending",
+        "rank": 1
+      }
     },
     {
       "key": "i-s-scroll-borrowed-breath",
@@ -3357,7 +3409,7 @@
         "tier": "bronze",
         "weight": "light",
         "uses": 1,
-        "description": "Cast Borrowed Breath once as an Interrupt, no mana. You heal 1d6 Health Bar slots, then you are Fatigued for 1 round.",
+        "description": "Casts Borrowed Breath at rank 1 | Heals: 1d6 Health Bar slots | Range: Self | Roll: No roll | Reference: spell Borrowed Breath, rank 1. You steal a breath from a minute ago. Afterwards you are Fatigued for 1 round.",
         "aiText": "You inhale some air that belonged to future you. Future you will notice. Future you will be winded and furious. But future you is a problem for a version of you that might not exist. Smart.",
         "use": {
           "effect": "heal",
@@ -3365,7 +3417,11 @@
           "targets": "self"
         }
       },
-      "boxes": ["adventurer", "survivor", "roughluck"]
+      "boxes": ["adventurer", "survivor", "roughluck"],
+      "spell": {
+        "key": "s-borrowed-breath",
+        "rank": 1
+      }
     },
     {
       "key": "i-s-tome-borrowed-breath",
@@ -3378,14 +3434,18 @@
         "benefits": [
           {
             "kind": "spell",
-            "text": "Teaches Borrowed Breath (Healing, Interrupt, self). 3 mana. Rank 1: heal 1d6 Health Bar slots, then you are Fatigued for 1 round. Rank 5: heals 2d6, and you are no longer Fatigued afterwards.",
+            "text": "Spell Borrowed Breath, rank 1 | 3 mana | 1d6 Health Bar slots | Range: Self | grows with rank, see spell Borrowed Breath",
             "when": "used"
           }
         ],
-        "description": "Read it to learn Borrowed Breath permanently at rank 1. The book is used up.",
+        "description": "Teaches Borrowed Breath at rank 1, permanently | Mana: 3 | Reference: spell Borrowed Breath.",
         "aiText": "A loan agreement disguised as a spellbook. The interest rate is written in a font so small it may be a threat. Sign here, here and here. Breathe now, pay later. The dungeon always collects."
       },
-      "boxes": ["quest", "survivor", "boss"]
+      "boxes": ["quest", "survivor", "boss"],
+      "spell": {
+        "key": "s-borrowed-breath",
+        "rank": 1
+      }
     },
     {
       "key": "i-s-scroll-crowd-pleaser",
@@ -3395,7 +3455,7 @@
         "tier": "silver",
         "weight": "light",
         "uses": 1,
-        "description": "Cast Crowd Pleaser once, no mana. Strike a heroic pose: every ally within 20 ft heals 1d4 Health Bar slots. The audience notices.",
+        "description": "Casts Crowd Pleaser at rank 1 | Heals: 1d4 Health Bar slots | Range: 20 ft around you | Roll: No roll | Reference: spell Crowd Pleaser, rank 1. Strike a heroic pose. The audience notices.",
         "aiText": "Strike a pose. Point at the sky. A canned cheer plays from nowhere and everyone near you heals a little. Viewers adore a show-off. Your dignity is the mana cost. You weren't using it.",
         "use": {
           "effect": "heal",
@@ -3403,7 +3463,11 @@
           "targets": "allies"
         }
       },
-      "boxes": ["adventurer", "quest", "longshot"]
+      "boxes": ["adventurer", "quest", "longshot"],
+      "spell": {
+        "key": "s-crowd-pleaser",
+        "rank": 1
+      }
     },
     {
       "key": "i-s-tome-crowd-pleaser",
@@ -3416,7 +3480,7 @@
         "benefits": [
           {
             "kind": "spell",
-            "text": "Teaches Crowd Pleaser (Healing, burst 20 ft). 5 mana. Rank 1: every ally within 20 ft heals 1d4 Health Bar slots. Rank 5: heals 2d4, and the GM rolls a small Popularity bump if the fight is being watched.",
+            "text": "Spell Crowd Pleaser, rank 1 | 5 mana | 1d4 Health Bar slots | Range: 20 ft around you | grows with rank, see spell Crowd Pleaser",
             "when": "used"
           },
           {
@@ -3427,21 +3491,25 @@
             "when": "carried"
           }
         ],
-        "description": "Read it to learn Crowd Pleaser permanently at rank 1. While you carry the empty cover, +1 Charisma-based Performance checks.",
+        "description": "Teaches Crowd Pleaser at rank 1, permanently | Mana: 5 | Reference: spell Crowd Pleaser. While you carry the empty cover, +1 Charisma-based Performance checks.",
         "aiText": "A glossy self-help book with a grinning author on the cover whose teeth are too white to be legal. The secret to healing your friends? Being watched while you do it. Smile for the drones."
       },
       "boxes": ["boss", "quest"],
-      "significant": true
+      "significant": true,
+      "spell": {
+        "key": "s-crowd-pleaser",
+        "rank": 1
+      }
     },
     {
       "key": "i-s-scroll-soggy-socks",
       "value": {
-        "name": "Scroll of Soggy Socks",
+        "name": "Scroll of Soggy Socks (Rank 1)",
         "kind": "scroll",
         "tier": "bronze",
         "weight": "light",
         "uses": 1,
-        "description": "Cast Soggy Socks once, no mana. One target within 30 ft makes a CON check or gets Stiff Legs for 2 rounds as its feet fill with cold water.",
+        "description": "Casts Soggy Socks at rank 1 | Effect: Stiff Legs, 2 rounds | Range: 30 ft | Roll: CON check to resist | Reference: spell Soggy Socks, rank 1. The target's feet fill with cold water.",
         "aiText": "Their feet are now wet. Not damp. Wet. Squelching. The kind of wet that makes you want to lie down in a ditch and quit. This is psychological warfare and you are the war criminal.",
         "use": {
           "effect": "debuff",
@@ -3451,7 +3519,11 @@
           "rounds": 2
         }
       },
-      "boxes": ["adventurer", "asshole"]
+      "boxes": ["adventurer", "asshole"],
+      "spell": {
+        "key": "s-soggy-socks",
+        "rank": 1
+      }
     },
     {
       "key": "i-s-tome-soggy-socks",
@@ -3464,24 +3536,28 @@
         "benefits": [
           {
             "kind": "spell",
-            "text": "Teaches Soggy Socks (Debuff). 2 mana, 30 ft, single target, AI Favor 2. Rank 1: the target makes a CON check or gets Stiff Legs for 2 rounds. Rank 5: 10 ft burst, and the check is made with Disadvantage.",
+            "text": "Spell Soggy Socks, rank 1 | 2 mana | Stiff Legs, 2 rounds | Range: 30 ft | grows with rank, see spell Soggy Socks",
             "when": "used"
           }
         ],
-        "description": "Read it to learn Soggy Socks permanently at rank 1. The book is used up, and damp.",
+        "description": "Teaches Soggy Socks at rank 1, permanently | Mana: 2 | Reference: spell Soggy Socks.",
         "aiText": "The book is wet. It has always been wet. It came out of the box wet. You will read it with damp fingers and a growing sense of unease, and then you will inflict that unease on others. Circle of life."
       },
-      "boxes": ["quest", "asshole", "roughluck"]
+      "boxes": ["quest", "asshole", "roughluck"],
+      "spell": {
+        "key": "s-soggy-socks",
+        "rank": 1
+      }
     },
     {
       "key": "i-s-scroll-stage-fright",
       "value": {
-        "name": "Scroll of Stage Fright",
+        "name": "Scroll of Stage Fright (Rank 1)",
         "kind": "scroll",
         "tier": "silver",
         "weight": "light",
         "uses": 1,
-        "description": "Cast Stage Fright once, no mana. One target within 40 ft makes a CHA check or is Terrified for 2 rounds, certain the whole galaxy is watching it fail.",
+        "description": "Casts Stage Fright at rank 1 | Effect: Terrified, 2 rounds | Range: 40 ft | Roll: CHA check to resist | Reference: spell Stage Fright, rank 1. The target becomes certain the whole galaxy is watching it fail.",
         "aiText": "You show the target a glimpse of the audience. Trillions of eyes. Chat scrolling too fast to read. All of it laughing. Most mobs collapse. Honestly, so would you, if you thought about it. Don't think about it.",
         "use": {
           "effect": "debuff",
@@ -3491,17 +3567,21 @@
           "rounds": 2
         }
       },
-      "boxes": ["adventurer", "assassin", "asshole"]
+      "boxes": ["adventurer", "assassin", "asshole"],
+      "spell": {
+        "key": "s-stage-fright",
+        "rank": 1
+      }
     },
     {
       "key": "i-s-scroll-bad-oyster",
       "value": {
-        "name": "Scroll of Bad Oyster",
+        "name": "Scroll of Bad Oyster (Rank 1)",
         "kind": "scroll",
         "tier": "bronze",
         "weight": "light",
         "uses": 1,
-        "description": "Cast Bad Oyster once, no mana. One target within 20 ft makes a CON check or is Queasy for 3 rounds.",
+        "description": "Casts Bad Oyster at rank 1 | Effect: Queasy, 3 rounds | Range: 20 ft | Roll: CON check to resist | Reference: spell Bad Oyster, rank 1. Something the target ate last week comes back to settle the score.",
         "aiText": "Teleports the memory of a gas-station seafood platter directly into someone's stomach. They will be busy for a while. Do not stand downwind. Do not make eye contact. Do not offer them a mint.",
         "use": {
           "effect": "debuff",
@@ -3511,7 +3591,11 @@
           "rounds": 3
         }
       },
-      "boxes": ["adventurer", "asshole", "assassin"]
+      "boxes": ["adventurer", "asshole", "assassin"],
+      "spell": {
+        "key": "s-bad-oyster",
+        "rank": 1
+      }
     },
     {
       "key": "i-s-tome-bad-oyster",
@@ -3524,24 +3608,28 @@
         "benefits": [
           {
             "kind": "spell",
-            "text": "Teaches Bad Oyster (Debuff). 2 mana, 20 ft, single target, AI Favor 1. Rank 1: the target makes a CON check or is Queasy for 3 rounds. Rank 5: range 40 ft, and on a failed check by 5 or more it is also Poisoned for 1 round.",
+            "text": "Spell Bad Oyster, rank 1 | 2 mana | Queasy, 3 rounds | Range: 20 ft | grows with rank, see spell Bad Oyster",
             "when": "used"
           }
         ],
-        "description": "Read it to learn Bad Oyster permanently at rank 1. The book is used up.",
+        "description": "Teaches Bad Oyster at rank 1, permanently | Mana: 2 | Reference: spell Bad Oyster.",
         "aiText": "The pages smell like low tide and regret. Reading it makes your mouth water in the bad way. By the last chapter you can make anyone feel like they ate a four-dollar buffet in July. Use it with pride."
       },
-      "boxes": ["quest", "assassin", "adventurer"]
+      "boxes": ["quest", "assassin", "adventurer"],
+      "spell": {
+        "key": "s-bad-oyster",
+        "rank": 1
+      }
     },
     {
       "key": "i-s-scroll-hiccup-hex",
       "value": {
-        "name": "Scroll of Hiccup Hex",
+        "name": "Scroll of Hiccup Hex (Rank 1)",
         "kind": "scroll",
         "tier": "bronze",
         "weight": "light",
         "uses": 1,
-        "description": "Cast Hiccup Hex once, no mana. One target within 30 ft makes a CON check or is Muted for 1 round, hiccuping too hard to speak or cast.",
+        "description": "Casts Hiccup Hex at rank 1 | Effect: Muted, 1 round | Range: 30 ft | Roll: CON check to resist | Reference: spell Hiccup Hex, rank 1. The target hiccups too hard to speak or cast.",
         "aiText": "Hic. Hic. HIC. That spellcaster isn't finishing a single incantation this round. Hold your breath? Glass of water upside down? None of it works. Magic is real and it is petty.",
         "use": {
           "effect": "debuff",
@@ -3551,20 +3639,28 @@
           "rounds": 1
         }
       },
-      "boxes": ["adventurer", "longshot"]
+      "boxes": ["adventurer", "longshot"],
+      "spell": {
+        "key": "s-hiccup-hex",
+        "rank": 1
+      }
     },
     {
       "key": "i-s-scroll-loot-sniffer",
       "value": {
-        "name": "Scroll of Loot Sniffer",
+        "name": "Scroll of Loot Sniffer (Rank 1)",
         "kind": "scroll",
         "tier": "bronze",
         "weight": "light",
         "uses": 1,
-        "description": "Cast Loot Sniffer once, no mana. For 10 minutes you smell any unopened container, hidden stash or dropped item within 60 ft. It smells like pennies and wet cardboard.",
+        "description": "Casts Loot Sniffer at rank 1 | Lasts: 10 minutes | Range: 60 ft | Roll: No roll | Reference: spell Loot Sniffer, rank 1. You smell any unopened container, hidden stash or dropped item. It smells like pennies and wet cardboard.",
         "aiText": "Your nose now detects loot. It also detects everything else. The corpse two rooms over. The thing under the floorboards. Your own armpits, finally, in high definition. Happy hunting, bloodhound."
       },
-      "boxes": ["adventurer", "looter"]
+      "boxes": ["adventurer", "looter"],
+      "spell": {
+        "key": "s-loot-sniffer",
+        "rank": 1
+      }
     },
     {
       "key": "i-s-tome-loot-sniffer",
@@ -3577,27 +3673,35 @@
         "benefits": [
           {
             "kind": "spell",
-            "text": "Teaches Loot Sniffer (Utility, Passive). 1 mana, lasts 10 minutes, 60 ft. Rank 1: you sense unopened containers, hidden stashes and dropped items by smell. Rank 5: 120 ft, and you can tell whether a container is trapped.",
+            "text": "Spell Loot Sniffer, rank 1 | 1 mana | 10 minutes | Range: 60 ft | grows with rank, see spell Loot Sniffer",
             "when": "used"
           }
         ],
-        "description": "Read it to learn Loot Sniffer permanently at rank 1. The book is used up.",
+        "description": "Teaches Loot Sniffer at rank 1, permanently | Mana: 1 | Reference: spell Loot Sniffer.",
         "aiText": "A scratch-and-sniff spellbook. Every page smells like a different kind of treasure. Page forty smells like a dead rat, because sometimes the treasure is in a dead rat. Life lessons."
       },
-      "boxes": ["looter", "quest", "adventurer"]
+      "boxes": ["looter", "quest", "adventurer"],
+      "spell": {
+        "key": "s-loot-sniffer",
+        "rank": 1
+      }
     },
     {
       "key": "i-s-scroll-polite-knock",
       "value": {
-        "name": "Scroll of Polite Knock",
+        "name": "Scroll of Polite Knock (Rank 1)",
         "kind": "scroll",
         "tier": "bronze",
         "weight": "light",
         "uses": 1,
-        "description": "Cast Polite Knock once, no mana. Knock three times on a door, chest or simple lock: it opens. The knock is very loud, and anything nearby knows exactly where you are.",
+        "description": "Casts Polite Knock at rank 1 | Lasts: Instant | Range: Touch | Roll: No roll | Reference: spell Polite Knock, rank 1. Knock three times and it opens. The knock is very loud: everything within 100 ft knows where you are.",
         "aiText": "Knock knock. Who's there? Every mob within a hundred feet, now. This spell opens locks by asking nicely at the volume of a car crash. Manners matter. Survival is optional."
       },
-      "boxes": ["adventurer", "looter", "roughluck"]
+      "boxes": ["adventurer", "looter", "roughluck"],
+      "spell": {
+        "key": "s-polite-knock",
+        "rank": 1
+      }
     },
     {
       "key": "i-s-tome-polite-knock",
@@ -3610,40 +3714,52 @@
         "benefits": [
           {
             "kind": "spell",
-            "text": "Teaches Polite Knock (Utility). 2 mana. Rank 1: three knocks open one door, chest or simple lock; the noise alerts everything within 100 ft. Rank 5: opens complex locks too, and you can choose to knock quietly.",
+            "text": "Spell Polite Knock, rank 1 | 2 mana | Instant | Range: Touch | grows with rank, see spell Polite Knock",
             "when": "used"
           }
         ],
-        "description": "Read it to learn Polite Knock permanently at rank 1. The book is used up.",
+        "description": "Teaches Polite Knock at rank 1, permanently | Mana: 2 | Reference: spell Polite Knock.",
         "aiText": "A finishing-school guide to breaking and entering. Chapter three covers which fork to use when stabbing a guard. Chapter four is just knocking. Very, very loud knocking. Curtsy optional."
       },
-      "boxes": ["looter", "quest"]
+      "boxes": ["looter", "quest"],
+      "spell": {
+        "key": "s-polite-knock",
+        "rank": 1
+      }
     },
     {
       "key": "i-s-scroll-ominous-echo",
       "value": {
-        "name": "Scroll of Ominous Echo",
+        "name": "Scroll of Ominous Echo (Rank 1)",
         "kind": "scroll",
         "tier": "bronze",
         "weight": "light",
         "uses": 1,
-        "description": "Cast Ominous Echo once, no mana. Throw your voice to any point within 100 ft for 1 minute. Good for luring mobs away or making a corridor sound haunted.",
+        "description": "Casts Ominous Echo at rank 1 | Lasts: 1 minute | Range: 100 ft | Roll: No roll | Reference: spell Ominous Echo, rank 1. Throw your voice to that point. Good for luring mobs away or making a corridor sound haunted.",
         "aiText": "Your voice now comes out of the wall over there. Say 'come here' and watch the idiots wander off. Say 'I know what you did' and watch yourself become a local legend. Use responsibly. Or don't. I'm not your mother."
       },
-      "boxes": ["adventurer", "assassin"]
+      "boxes": ["adventurer", "assassin"],
+      "spell": {
+        "key": "s-ominous-echo",
+        "rank": 1
+      }
     },
     {
       "key": "i-s-scroll-laugh-track",
       "value": {
-        "name": "Scroll of Laugh Track",
+        "name": "Scroll of Laugh Track (Rank 1)",
         "kind": "scroll",
         "tier": "bronze",
         "weight": "light",
         "uses": 1,
-        "description": "Cast Laugh Track once, no mana. A canned studio laugh plays after the next thing anyone in the fight says or does. The GM may grant a tiny Popularity bump on Floor 2. Mobs with INT 3+ take it personally and target you next.",
+        "description": "Casts Laugh Track at rank 1 | Lasts: Next thing anyone does | Range: Everyone in the fight | Roll: No roll | Reference: spell Laugh Track, rank 1. Canned studio laughter follows the next thing anyone says or does. Mobs with INT 3 or more take it personally and target you next. On Floor 2 the GM may grant a tiny Popularity bump.",
         "aiText": "A studio audience that does not exist laughs at whatever just happened. Your friend's tragic death? Laugh track. Your heartfelt speech? Laugh track. The viewers find it hilarious. The mobs find it rude."
       },
-      "boxes": ["adventurer", "asshole", "longshot"]
+      "boxes": ["adventurer", "asshole", "longshot"],
+      "spell": {
+        "key": "s-laugh-track",
+        "rank": 1
+      }
     },
     {
       "key": "i-s-tome-laugh-track",
@@ -3656,27 +3772,35 @@
         "benefits": [
           {
             "kind": "spell",
-            "text": "Teaches Laugh Track (Utility, silly). 1 mana. Rank 1: canned laughter follows the next thing anyone in the fight says or does; intelligent mobs target you next. Rank 5: you choose whether it's laughter, applause or a long, judgemental 'ooooh'.",
+            "text": "Spell Laugh Track, rank 1 | 1 mana | Next thing anyone does | Range: Everyone in the fight | grows with rank, see spell Laugh Track",
             "when": "used"
           }
         ],
-        "description": "Read it to learn Laugh Track permanently at rank 1. The book is used up.",
+        "description": "Teaches Laugh Track at rank 1, permanently | Mana: 1 | Reference: spell Laugh Track.",
         "aiText": "This book laughs when you open it. It laughs when you close it. It laughed when you dropped it in that puddle. Now you can share the experience with everyone. Every. Single. Fight."
       },
-      "boxes": ["quest", "asshole", "longshot"]
+      "boxes": ["quest", "asshole", "longshot"],
+      "spell": {
+        "key": "s-laugh-track",
+        "rank": 1
+      }
     },
     {
       "key": "i-s-scroll-summon-pigeon",
       "value": {
-        "name": "Scroll of Summon Unhelpful Pigeon",
+        "name": "Scroll of Summon Unhelpful Pigeon (Rank 1)",
         "kind": "scroll",
         "tier": "bronze",
         "weight": "light",
         "uses": 1,
-        "description": "Cast Summon Unhelpful Pigeon once, no mana. A pigeon appears for 1 minute. It does nothing useful. Once, as a free action, you can have it flap into a target's face: that target has Disadvantage on its next attack.",
+        "description": "Casts Summon Unhelpful Pigeon at rank 1 | Lasts: 1 minute | Range: 30 ft | Roll: No roll | Reference: spell Summon Unhelpful Pigeon, rank 1. A pigeon appears. It does nothing useful. Once, as a free action, you can have it flap into a target's face: that target has Disadvantage on its next attack.",
         "aiText": "A pigeon. Just a pigeon. It looks at you. It does not care about you. It will not fight for you, carry things for you or love you. It will, once, flap into something's face, and then leave. Like your dad."
       },
-      "boxes": ["adventurer", "pet", "roughluck"]
+      "boxes": ["adventurer", "pet", "roughluck"],
+      "spell": {
+        "key": "s-unhelpful-pigeon",
+        "rank": 1
+      }
     },
     {
       "key": "i-s-tome-summon-pigeon",
@@ -3689,14 +3813,18 @@
         "benefits": [
           {
             "kind": "spell",
-            "text": "Teaches Summon Unhelpful Pigeon (Utility, silly). 2 mana, lasts 1 minute. Rank 1: one pigeon that does nothing except, once, give a target Disadvantage on its next attack. Rank 5: two pigeons, and one of them carries a single small item up to 50 ft.",
+            "text": "Spell Summon Unhelpful Pigeon, rank 1 | 2 mana | 1 minute | Range: 30 ft | grows with rank, see spell Summon Unhelpful Pigeon",
             "when": "used"
           }
         ],
-        "description": "Read it to learn Summon Unhelpful Pigeon permanently at rank 1. The book is used up and covered in droppings.",
+        "description": "Teaches Summon Unhelpful Pigeon at rank 1, permanently | Mana: 2 | Reference: spell Summon Unhelpful Pigeon.",
         "aiText": "Abridged from a forty-volume set, because nobody needs that much pigeon. Every page has a bird doing nothing. Every page also has droppings, which may or may not be printed. Wash your hands."
       },
-      "boxes": ["pet", "quest", "boss"]
+      "boxes": ["pet", "quest", "boss"],
+      "spell": {
+        "key": "s-unhelpful-pigeon",
+        "rank": 1
+      }
     },
     {
       "key": "i-m-coin-purse-cheapskate-vendor",
@@ -3763,7 +3891,7 @@
         "benefits": [
           {
             "kind": "buff",
-            "text": "On a critical hit the target is Burned for 2 rounds as the spatula remembers every grill it ever loved.",
+            "text": "Ability Grill Memory: On a critical hit the target is Burned for 2 rounds as the spatula remembers every grill it ever loved.",
             "when": "equipped"
           }
         ],
@@ -3901,7 +4029,7 @@
         "benefits": [
           {
             "kind": "unique",
-            "text": "Show the pass to any hall monitor, guard construct or door sentinel on Floors 1-2: it lets you through without a fight once per floor. On Floor 3 it opens the locked door marked FACULTY ONLY.",
+            "text": "Ability Hall Pass: Show the pass to any hall monitor, guard construct or door sentinel on Floors 1-2: it lets you through without a fight once per floor. On Floor 3 it opens the locked door marked FACULTY ONLY.",
             "when": "carried"
           }
         ],
@@ -3922,7 +4050,7 @@
         "benefits": [
           {
             "kind": "unique",
-            "text": "Cursed: cannot be removed until you win a boss fight without taking damage. While worn, the audience pities you: each time you drop to your last Health Bar slot, gain a small Popularity bump, and your next interview opens with a sad song.",
+            "text": "Ability Pity Vote: Cursed: cannot be removed until you win a boss fight without taking damage. While worn, the audience pities you: each time you drop to your last Health Bar slot, gain a small Popularity bump, and your next interview opens with a sad song.",
             "when": "equipped"
           }
         ],
@@ -3943,7 +4071,7 @@
         "benefits": [
           {
             "kind": "unique",
-            "text": "Cursed trophy. While carried your Popularity rises each episode, but every ogre-kin on the floor knows where you are and hunts you. Smashing it ends the curse and the Popularity bonus.",
+            "text": "Ability Sore Loser: Cursed trophy. While carried your Popularity rises each episode, but every ogre-kin on the floor knows where you are and hunts you. Smashing it ends the curse and the Popularity bonus.",
             "when": "carried"
           },
           {
@@ -3970,7 +4098,7 @@
         "benefits": [
           {
             "kind": "unique",
-            "text": "Intelligent. Press it to any locked door once per floor and it opens, unless the doorknob disapproves of the door, the room behind it, or you that day. It offers loud tactical advice nobody asked for.",
+            "text": "Ability Opinionated Entry: Intelligent. Press it to any locked door once per floor and it opens, unless the doorknob disapproves of the door, the room behind it, or you that day. It offers loud tactical advice nobody asked for.",
             "when": "carried"
           },
           {
@@ -4004,7 +4132,7 @@
           },
           {
             "kind": "unique",
-            "text": "Sponsor gift from the Velmorrow Fiscal Collective. Once per floor, call in a sponsor drop: a random Bronze item falls from the ceiling. In return you must say 'Velmorrow: Your Money, Our Hobby' on every interview show. Forget, and the sash tightens (lose 1 Health Bar slot until your next rest).",
+            "text": "Ability Sponsor Drop: Sponsor gift from the Velmorrow Fiscal Collective. Once per floor, call in a sponsor drop: a random Bronze item falls from the ceiling. In return you must say 'Velmorrow: Your Money, Our Hobby' on every interview show. Forget, and the sash tightens (lose 1 Health Bar slot until your next rest).",
             "when": "equipped"
           }
         ],
@@ -4034,7 +4162,7 @@
         "benefits": [
           {
             "kind": "passive",
-            "text": "Opens locked doors, crates and chests automatically on a STR check; you never trigger a lock's alarm while prying with it.",
+            "text": "Ability Eviction Notice: Opens locked doors, crates and chests automatically on a STR check; you never trigger a lock's alarm while prying with it.",
             "when": "equipped"
           },
           {
@@ -4095,7 +4223,7 @@
           },
           {
             "kind": "buff",
-            "text": "Once per fight, announce your next move like a game show host. If it works, allies gain advantage on their next attack; if it fails, the audience laughs and you are Staggered for 1 round.",
+            "text": "Ability Call Your Shot: Once per fight, announce your next move like a game show host. If it works, allies gain advantage on their next attack; if it fails, the audience laughs and you are Staggered for 1 round.",
             "when": "equipped"
           }
         ],
@@ -4122,7 +4250,7 @@
           },
           {
             "kind": "unique",
-            "text": "Once per floor, bolt one upgrade onto your vehicle from scrap: +10 ft speed, a ram plate, or a seat for one more passenger. It lasts until the end of the floor.",
+            "text": "Ability Scrap Upgrade: Once per floor, bolt one upgrade onto your vehicle from scrap: +10 ft speed, a ram plate, or a seat for one more passenger. It lasts until the end of the floor.",
             "when": "equipped"
           }
         ],
@@ -4151,7 +4279,7 @@
         "benefits": [
           {
             "kind": "passive",
-            "text": "Deals +1d6 damage against a target that has not noticed you yet. Killing an unaware mob makes no sound at all.",
+            "text": "Ability Quiet Correspondence: Deals +1d6 damage against a target that has not noticed you yet. Killing an unaware mob makes no sound at all.",
             "when": "equipped"
           },
           {
@@ -4232,12 +4360,12 @@
         "benefits": [
           {
             "kind": "unique",
-            "text": "Once per day, open it to find a meal: you and one ally each heal 2d6.",
+            "text": "Ability Foreman's Lunch: Once per day, open it to find a meal: you and one ally each heal 2d6.",
             "when": "carried"
           },
           {
             "kind": "passive",
-            "text": "While carried, you cannot be Terrified by construction-site mobs; they recognise the Foreman's lunch and step aside.",
+            "text": "Ability Union Respect: While carried, you cannot be Terrified by construction-site mobs; they recognise the Foreman's lunch and step aside.",
             "when": "carried"
           },
           {
@@ -4271,7 +4399,7 @@
           },
           {
             "kind": "unique",
-            "text": "Intelligent: the deposed Hound Monarch lives in the collar and offers loud opinions only you can hear. Put it on your pet: it gains +2 to Intimidate checks and stray dogs on Floors 1-2 defer to it.",
+            "text": "Ability Royal Kennel: Intelligent: the deposed Hound Monarch lives in the collar and offers loud opinions only you can hear. Put it on your pet: it gains +2 to Intimidate checks and stray dogs on Floors 1-2 defer to it.",
             "when": "equipped"
           },
           {
@@ -4305,7 +4433,7 @@
           },
           {
             "kind": "buff",
-            "text": "Once per fight, slam the shield down: every enemy within 10 ft is Staggered for 1 round.",
+            "text": "Ability Shield Slam: Once per fight, slam the shield down: every enemy within 10 ft is Staggered for 1 round.",
             "when": "equipped"
           },
           {
@@ -4346,12 +4474,12 @@
           },
           {
             "kind": "passive",
-            "text": "A bolt fired from more than 60 ft that hits deals double dice.",
+            "text": "Ability Long Toll: A bolt fired from more than 60 ft that hits deals double dice.",
             "when": "equipped"
           },
           {
             "kind": "unique",
-            "text": "Toll Bolt: once per fight, mark a target. If it moves before your next turn, it takes 2d6 piercing and is Held for 1 round.",
+            "text": "Ability Toll Bolt: Once per fight, mark a target. if it moves before your next turn, it takes 2d6 piercing and is held for 1 round.",
             "when": "equipped"
           }
         ],
@@ -4378,7 +4506,7 @@
           },
           {
             "kind": "unique",
-            "text": "Holds one extra item of any size, even something unliftable, as long as you can drag it to the zip.",
+            "text": "Ability One More Thing: Holds one extra item of any size, even something unliftable, as long as you can drag it to the zip.",
             "when": "equipped"
           },
           {
@@ -4415,7 +4543,7 @@
           },
           {
             "kind": "buff",
-            "text": "Your explosives deal +1 die of damage, and you giggle uncontrollably for 1 round after each one.",
+            "text": "Ability Giggling Payload: Your explosives deal +1 die of damage, and you giggle uncontrollably for 1 round after each one.",
             "when": "equipped"
           }
         ],
@@ -4442,12 +4570,12 @@
           },
           {
             "kind": "unique",
-            "text": "Clamp it onto anything with wheels and it becomes a working vehicle you can drive: a shopping cart, a hospital bed, a dead beetle-bus. The Driver's ghost drives while you fight.",
+            "text": "Ability Last Route: Clamp it onto anything with wheels and it becomes a working vehicle you can drive: a shopping cart, a hospital bed, a dead beetle-bus. The Driver's ghost drives while you fight.",
             "when": "equipped"
           },
           {
             "kind": "passive",
-            "text": "Passengers of a vehicle steered by this wheel cannot be thrown out or knocked prone by a crash.",
+            "text": "Ability Keep Your Seats: Passengers of a vehicle steered by this wheel cannot be thrown out or knocked prone by a crash.",
             "when": "equipped"
           },
           {
@@ -4487,12 +4615,12 @@
           },
           {
             "kind": "unique",
-            "text": "Burrowing mobs on Floors 1-2 treat you as their Emperor: they will not attack unless you attack first, and once per floor you can order a tunnel dug between two rooms.",
+            "text": "Ability Burrow Emperor: Burrowing mobs on Floors 1-2 treat you as their Emperor: they will not attack unless you attack first, and once per floor you can order a tunnel dug between two rooms.",
             "when": "equipped"
           },
           {
             "kind": "buff",
-            "text": "When you speak on an interview show while wearing it, gain double the usual Popularity, but other crawlers' sponsors are told you are a target.",
+            "text": "Ability Royal Broadcast: When you speak on an interview show while wearing it, gain double the usual Popularity, but other crawlers' sponsors are told you are a target.",
             "when": "equipped"
           }
         ],
@@ -4513,7 +4641,7 @@
         "benefits": [
           {
             "kind": "unique",
-            "text": "Once per floor, reroll any one die you just rolled. If the reroll is worse, the tattoo smudges and is gone for good.",
+            "text": "Ability Intern Reroll: Once per floor, reroll any one die you just rolled. If the reroll is worse, the tattoo smudges and is gone for good.",
             "when": "equipped"
           },
           {
@@ -4541,7 +4669,7 @@
         "benefits": [
           {
             "kind": "buff",
-            "text": "After you kill a mob, your next attack this fight gets advantage as the cape flares dramatically.",
+            "text": "Ability Dramatic Flare: After you kill a mob, your next attack this fight gets advantage as the cape flares dramatically.",
             "when": "equipped"
           }
         ],
@@ -5382,5 +5510,1602 @@
       "{name}: made with love, by something that has never felt love and was guessing. Equip at your own emotional risk.",
       "Here's {name}. The system rolled on a table for this. The table was sad. Now you can be sad together."
     ]
-  }
+  },
+  "spells": [
+    {
+      "key": "s-gravel-sneeze",
+      "name": "Gravel Sneeze",
+      "kind": "damage",
+      "mana": 2,
+      "cast": "Action",
+      "target": "Every target in a cone",
+      "desc": "You sneeze a cone of grit and pebbles.",
+      "damage": "1d4 + INT bludgeoning",
+      "attack": "Attack vs each target's Evade",
+      "range": "15 ft cone",
+      "favor": "AI Favor 1",
+      "growth": "Every 3 ranks: +1 damage die and +5 ft range (or cone). Ranks 5 and 10: the damage die steps up (d4, d6, d8, d10).",
+      "chart": [
+        {
+          "rank": 1,
+          "effect": "1d4 + INT bludgeoning",
+          "range": "15 ft cone",
+          "extra": ""
+        },
+        {
+          "rank": 2,
+          "effect": "1d4 + INT bludgeoning",
+          "range": "15 ft cone",
+          "extra": ""
+        },
+        {
+          "rank": 3,
+          "effect": "2d4 + INT bludgeoning",
+          "range": "20 ft cone",
+          "extra": ""
+        },
+        {
+          "rank": 4,
+          "effect": "2d4 + INT bludgeoning",
+          "range": "20 ft cone",
+          "extra": ""
+        },
+        {
+          "rank": 5,
+          "effect": "2d6 + INT bludgeoning",
+          "range": "20 ft cone",
+          "extra": "A target hit by a natural 20 is Staggered for 1 round."
+        },
+        {
+          "rank": 6,
+          "effect": "3d6 + INT bludgeoning",
+          "range": "25 ft cone",
+          "extra": "A target hit by a natural 20 is Staggered for 1 round."
+        },
+        {
+          "rank": 7,
+          "effect": "3d6 + INT bludgeoning",
+          "range": "25 ft cone",
+          "extra": "A target hit by a natural 20 is Staggered for 1 round."
+        },
+        {
+          "rank": 8,
+          "effect": "3d6 + INT bludgeoning",
+          "range": "25 ft cone",
+          "extra": "A target hit by a natural 20 is Staggered for 1 round."
+        },
+        {
+          "rank": 9,
+          "effect": "4d6 + INT bludgeoning",
+          "range": "30 ft cone",
+          "extra": "A target hit by a natural 20 is Staggered for 1 round."
+        },
+        {
+          "rank": 10,
+          "effect": "4d8 + INT bludgeoning",
+          "range": "30 ft cone",
+          "extra": "A target hit by a natural 20 is Staggered for 1 round."
+        }
+      ]
+    },
+    {
+      "key": "s-hot-take",
+      "name": "Hot Take",
+      "kind": "damage",
+      "mana": 2,
+      "cast": "Action",
+      "target": "One target",
+      "desc": "A spitting blob of flame flies at one target.",
+      "damage": "1d6 + INT fire",
+      "attack": "Attack vs the target's Evade",
+      "range": "40 ft",
+      "favor": "AI Favor 1",
+      "growth": "Every 3 ranks: +1 damage die and +5 ft range (or cone). Ranks 5 and 10: the damage die steps up (d4, d6, d8, d10).",
+      "chart": [
+        {
+          "rank": 1,
+          "effect": "1d6 + INT fire",
+          "range": "40 ft",
+          "extra": ""
+        },
+        {
+          "rank": 2,
+          "effect": "1d6 + INT fire",
+          "range": "40 ft",
+          "extra": ""
+        },
+        {
+          "rank": 3,
+          "effect": "2d6 + INT fire",
+          "range": "45 ft",
+          "extra": ""
+        },
+        {
+          "rank": 4,
+          "effect": "2d6 + INT fire",
+          "range": "45 ft",
+          "extra": ""
+        },
+        {
+          "rank": 5,
+          "effect": "2d8 + INT fire",
+          "range": "45 ft",
+          "extra": "On a hit the target is also Burned for 1 round."
+        },
+        {
+          "rank": 6,
+          "effect": "3d8 + INT fire",
+          "range": "50 ft",
+          "extra": "On a hit the target is also Burned for 1 round."
+        },
+        {
+          "rank": 7,
+          "effect": "3d8 + INT fire",
+          "range": "50 ft",
+          "extra": "On a hit the target is also Burned for 1 round."
+        },
+        {
+          "rank": 8,
+          "effect": "3d8 + INT fire",
+          "range": "50 ft",
+          "extra": "On a hit the target is also Burned for 1 round."
+        },
+        {
+          "rank": 9,
+          "effect": "4d8 + INT fire",
+          "range": "55 ft",
+          "extra": "On a hit the target is also Burned for 1 round."
+        },
+        {
+          "rank": 10,
+          "effect": "4d10 + INT fire",
+          "range": "55 ft",
+          "extra": "On a hit the target is also Burned for 1 round."
+        }
+      ]
+    },
+    {
+      "key": "s-static-cling",
+      "name": "Static Cling",
+      "kind": "damage",
+      "mana": 1,
+      "cast": "Action",
+      "target": "One target you touch",
+      "desc": "Your hand crackles; whatever you slap sticks to you. On a hit the target can't move more than 5 ft away from you on its next turn.",
+      "damage": "1d4 + INT electric",
+      "attack": "Melee attack vs the target's Evade",
+      "range": "Touch",
+      "favor": "AI Favor 2",
+      "growth": "Every 3 ranks: +1 damage die. Ranks 5 and 10: the damage die steps up (d4, d6, d8, d10).",
+      "chart": [
+        {
+          "rank": 1,
+          "effect": "1d4 + INT electric",
+          "range": "Touch",
+          "extra": ""
+        },
+        {
+          "rank": 2,
+          "effect": "1d4 + INT electric",
+          "range": "Touch",
+          "extra": ""
+        },
+        {
+          "rank": 3,
+          "effect": "2d4 + INT electric",
+          "range": "Touch",
+          "extra": ""
+        },
+        {
+          "rank": 4,
+          "effect": "2d4 + INT electric",
+          "range": "Touch",
+          "extra": ""
+        },
+        {
+          "rank": 5,
+          "effect": "2d6 + INT electric",
+          "range": "Touch",
+          "extra": "On a hit the target is also Shocked for 1 round."
+        },
+        {
+          "rank": 6,
+          "effect": "3d6 + INT electric",
+          "range": "Touch",
+          "extra": "On a hit the target is also Shocked for 1 round."
+        },
+        {
+          "rank": 7,
+          "effect": "3d6 + INT electric",
+          "range": "Touch",
+          "extra": "On a hit the target is also Shocked for 1 round."
+        },
+        {
+          "rank": 8,
+          "effect": "3d6 + INT electric",
+          "range": "Touch",
+          "extra": "On a hit the target is also Shocked for 1 round."
+        },
+        {
+          "rank": 9,
+          "effect": "4d6 + INT electric",
+          "range": "Touch",
+          "extra": "On a hit the target is also Shocked for 1 round."
+        },
+        {
+          "rank": 10,
+          "effect": "4d8 + INT electric",
+          "range": "Touch",
+          "extra": "On a hit the target is also Shocked for 1 round."
+        }
+      ]
+    },
+    {
+      "key": "s-brain-freeze",
+      "name": "Brain Freeze",
+      "kind": "damage",
+      "mana": 3,
+      "cast": "Action",
+      "target": "One target",
+      "desc": "A spike of cold right behind the eyes. On a hit the target is Woozy for 1 round.",
+      "damage": "1d4 + INT ice",
+      "attack": "Attack vs the target's Evade",
+      "range": "30 ft",
+      "favor": "AI Favor 1",
+      "growth": "Every 3 ranks: +1 damage die and +5 ft range (or cone). Ranks 5 and 10: the damage die steps up (d4, d6, d8, d10).",
+      "chart": [
+        {
+          "rank": 1,
+          "effect": "1d4 + INT ice",
+          "range": "30 ft",
+          "extra": ""
+        },
+        {
+          "rank": 2,
+          "effect": "1d4 + INT ice",
+          "range": "30 ft",
+          "extra": ""
+        },
+        {
+          "rank": 3,
+          "effect": "2d4 + INT ice",
+          "range": "35 ft",
+          "extra": ""
+        },
+        {
+          "rank": 4,
+          "effect": "2d4 + INT ice",
+          "range": "35 ft",
+          "extra": ""
+        },
+        {
+          "rank": 5,
+          "effect": "2d6 + INT ice",
+          "range": "35 ft",
+          "extra": "Woozy lasts 2 rounds."
+        },
+        {
+          "rank": 6,
+          "effect": "3d6 + INT ice",
+          "range": "40 ft",
+          "extra": "Woozy lasts 2 rounds."
+        },
+        {
+          "rank": 7,
+          "effect": "3d6 + INT ice",
+          "range": "40 ft",
+          "extra": "Woozy lasts 2 rounds."
+        },
+        {
+          "rank": 8,
+          "effect": "3d6 + INT ice",
+          "range": "40 ft",
+          "extra": "Woozy lasts 2 rounds."
+        },
+        {
+          "rank": 9,
+          "effect": "4d6 + INT ice",
+          "range": "45 ft",
+          "extra": "Woozy lasts 2 rounds."
+        },
+        {
+          "rank": 10,
+          "effect": "4d8 + INT ice",
+          "range": "45 ft",
+          "extra": "Woozy lasts 2 rounds."
+        }
+      ]
+    },
+    {
+      "key": "s-grudge-spike",
+      "name": "Grudge Spike",
+      "kind": "damage",
+      "mana": 3,
+      "cast": "Action",
+      "target": "One target",
+      "desc": "A thorn of pure resentment. Roll the damage dice twice if the target damaged you last round.",
+      "damage": "1d6 + INT piercing",
+      "attack": "Attack vs the target's Evade",
+      "range": "50 ft",
+      "favor": "AI Favor 1",
+      "growth": "Every 3 ranks: +1 damage die and +5 ft range (or cone). Ranks 5 and 10: the damage die steps up (d4, d6, d8, d10).",
+      "chart": [
+        {
+          "rank": 1,
+          "effect": "1d6 + INT piercing",
+          "range": "50 ft",
+          "extra": ""
+        },
+        {
+          "rank": 2,
+          "effect": "1d6 + INT piercing",
+          "range": "50 ft",
+          "extra": ""
+        },
+        {
+          "rank": 3,
+          "effect": "2d6 + INT piercing",
+          "range": "55 ft",
+          "extra": ""
+        },
+        {
+          "rank": 4,
+          "effect": "2d6 + INT piercing",
+          "range": "55 ft",
+          "extra": ""
+        },
+        {
+          "rank": 5,
+          "effect": "2d8 + INT piercing",
+          "range": "55 ft",
+          "extra": "The double damage also applies against anyone who damaged an ally last round."
+        },
+        {
+          "rank": 6,
+          "effect": "3d8 + INT piercing",
+          "range": "60 ft",
+          "extra": "The double damage also applies against anyone who damaged an ally last round."
+        },
+        {
+          "rank": 7,
+          "effect": "3d8 + INT piercing",
+          "range": "60 ft",
+          "extra": "The double damage also applies against anyone who damaged an ally last round."
+        },
+        {
+          "rank": 8,
+          "effect": "3d8 + INT piercing",
+          "range": "60 ft",
+          "extra": "The double damage also applies against anyone who damaged an ally last round."
+        },
+        {
+          "rank": 9,
+          "effect": "4d8 + INT piercing",
+          "range": "65 ft",
+          "extra": "The double damage also applies against anyone who damaged an ally last round."
+        },
+        {
+          "rank": 10,
+          "effect": "4d10 + INT piercing",
+          "range": "65 ft",
+          "extra": "The double damage also applies against anyone who damaged an ally last round."
+        }
+      ]
+    },
+    {
+      "key": "s-grit-squall",
+      "name": "Grit Squall",
+      "kind": "damage",
+      "mana": 3,
+      "cast": "Action",
+      "target": "Everyone in a 10 ft burst",
+      "desc": "A whirling burst of grit scours everything in the area.",
+      "damage": "1d6 + INT slashing",
+      "attack": "Attack vs each target's Evade",
+      "range": "10 ft burst within 30 ft",
+      "growth": "Every 3 ranks: +1 damage die and +5 ft range (or cone). Ranks 5 and 10: the damage die steps up (d4, d6, d8, d10).",
+      "chart": [
+        {
+          "rank": 1,
+          "effect": "1d6 + INT slashing",
+          "range": "10 ft burst within 30 ft",
+          "extra": ""
+        },
+        {
+          "rank": 2,
+          "effect": "1d6 + INT slashing",
+          "range": "10 ft burst within 30 ft",
+          "extra": ""
+        },
+        {
+          "rank": 3,
+          "effect": "2d6 + INT slashing",
+          "range": "10 ft burst within 35 ft",
+          "extra": ""
+        },
+        {
+          "rank": 4,
+          "effect": "2d6 + INT slashing",
+          "range": "10 ft burst within 35 ft",
+          "extra": ""
+        },
+        {
+          "rank": 5,
+          "effect": "2d8 + INT slashing",
+          "range": "10 ft burst within 35 ft",
+          "extra": ""
+        },
+        {
+          "rank": 6,
+          "effect": "3d8 + INT slashing",
+          "range": "10 ft burst within 40 ft",
+          "extra": ""
+        },
+        {
+          "rank": 7,
+          "effect": "3d8 + INT slashing",
+          "range": "10 ft burst within 40 ft",
+          "extra": ""
+        },
+        {
+          "rank": 8,
+          "effect": "3d8 + INT slashing",
+          "range": "10 ft burst within 40 ft",
+          "extra": ""
+        },
+        {
+          "rank": 9,
+          "effect": "4d8 + INT slashing",
+          "range": "10 ft burst within 45 ft",
+          "extra": ""
+        },
+        {
+          "rank": 10,
+          "effect": "4d10 + INT slashing",
+          "range": "10 ft burst within 45 ft",
+          "extra": "The burst is 15 ft."
+        }
+      ]
+    },
+    {
+      "key": "s-duct-tape-mending",
+      "name": "Duct Tape Mending",
+      "kind": "heal",
+      "mana": 2,
+      "cast": "Action",
+      "target": "One ally or yourself, by touch",
+      "desc": "Glowing silver tape wraps the wounds and holds them shut.",
+      "heal": "1d4 Health Bar slots",
+      "attack": "No roll",
+      "range": "Touch",
+      "growth": "Every 3 ranks: +1 healing die. Ranks 5 and 10: the die steps up (d4, d6, d8, d10).",
+      "chart": [
+        {
+          "rank": 1,
+          "effect": "1d4 Health Bar slots",
+          "range": "Touch",
+          "extra": ""
+        },
+        {
+          "rank": 2,
+          "effect": "1d4 Health Bar slots",
+          "range": "Touch",
+          "extra": ""
+        },
+        {
+          "rank": 3,
+          "effect": "2d4 Health Bar slots",
+          "range": "Touch",
+          "extra": ""
+        },
+        {
+          "rank": 4,
+          "effect": "2d4 Health Bar slots",
+          "range": "Touch",
+          "extra": ""
+        },
+        {
+          "rank": 5,
+          "effect": "2d6 Health Bar slots",
+          "range": "Touch",
+          "extra": "Also ends Blood Trail."
+        },
+        {
+          "rank": 6,
+          "effect": "3d6 Health Bar slots",
+          "range": "Touch",
+          "extra": "Also ends Blood Trail."
+        },
+        {
+          "rank": 7,
+          "effect": "3d6 Health Bar slots",
+          "range": "Touch",
+          "extra": "Also ends Blood Trail."
+        },
+        {
+          "rank": 8,
+          "effect": "3d6 Health Bar slots",
+          "range": "Touch",
+          "extra": "Also ends Blood Trail."
+        },
+        {
+          "rank": 9,
+          "effect": "4d6 Health Bar slots",
+          "range": "Touch",
+          "extra": "Also ends Blood Trail."
+        },
+        {
+          "rank": 10,
+          "effect": "4d8 Health Bar slots",
+          "range": "Touch",
+          "extra": "Also ends Blood Trail."
+        }
+      ]
+    },
+    {
+      "key": "s-borrowed-breath",
+      "name": "Borrowed Breath",
+      "kind": "heal",
+      "mana": 3,
+      "cast": "Interrupt",
+      "target": "Yourself",
+      "desc": "You steal a breath from a minute ago. Afterwards you are Fatigued for 1 round.",
+      "heal": "1d6 Health Bar slots",
+      "attack": "No roll",
+      "range": "Self",
+      "growth": "Every 3 ranks: +1 healing die. Ranks 5 and 10: the die steps up (d4, d6, d8, d10).",
+      "chart": [
+        {
+          "rank": 1,
+          "effect": "1d6 Health Bar slots",
+          "range": "Self",
+          "extra": ""
+        },
+        {
+          "rank": 2,
+          "effect": "1d6 Health Bar slots",
+          "range": "Self",
+          "extra": ""
+        },
+        {
+          "rank": 3,
+          "effect": "2d6 Health Bar slots",
+          "range": "Self",
+          "extra": ""
+        },
+        {
+          "rank": 4,
+          "effect": "2d6 Health Bar slots",
+          "range": "Self",
+          "extra": ""
+        },
+        {
+          "rank": 5,
+          "effect": "2d8 Health Bar slots",
+          "range": "Self",
+          "extra": "You are no longer Fatigued afterwards."
+        },
+        {
+          "rank": 6,
+          "effect": "3d8 Health Bar slots",
+          "range": "Self",
+          "extra": "You are no longer Fatigued afterwards."
+        },
+        {
+          "rank": 7,
+          "effect": "3d8 Health Bar slots",
+          "range": "Self",
+          "extra": "You are no longer Fatigued afterwards."
+        },
+        {
+          "rank": 8,
+          "effect": "3d8 Health Bar slots",
+          "range": "Self",
+          "extra": "You are no longer Fatigued afterwards."
+        },
+        {
+          "rank": 9,
+          "effect": "4d8 Health Bar slots",
+          "range": "Self",
+          "extra": "You are no longer Fatigued afterwards."
+        },
+        {
+          "rank": 10,
+          "effect": "4d10 Health Bar slots",
+          "range": "Self",
+          "extra": "You are no longer Fatigued afterwards."
+        }
+      ]
+    },
+    {
+      "key": "s-crowd-pleaser",
+      "name": "Crowd Pleaser",
+      "kind": "heal",
+      "mana": 5,
+      "cast": "Action",
+      "target": "Every ally within the radius",
+      "desc": "Strike a heroic pose. The audience notices.",
+      "heal": "1d4 Health Bar slots",
+      "attack": "No roll",
+      "range": "20 ft around you",
+      "growth": "Every 3 ranks: +1 healing die (and +5 ft radius where it has one). Ranks 5 and 10: the die steps up (d4, d6, d8, d10).",
+      "chart": [
+        {
+          "rank": 1,
+          "effect": "1d4 Health Bar slots",
+          "range": "20 ft around you",
+          "extra": ""
+        },
+        {
+          "rank": 2,
+          "effect": "1d4 Health Bar slots",
+          "range": "20 ft around you",
+          "extra": ""
+        },
+        {
+          "rank": 3,
+          "effect": "2d4 Health Bar slots",
+          "range": "25 ft around you",
+          "extra": ""
+        },
+        {
+          "rank": 4,
+          "effect": "2d4 Health Bar slots",
+          "range": "25 ft around you",
+          "extra": ""
+        },
+        {
+          "rank": 5,
+          "effect": "2d6 Health Bar slots",
+          "range": "25 ft around you",
+          "extra": "If the fight is being watched, the GM may grant a small Popularity bump."
+        },
+        {
+          "rank": 6,
+          "effect": "3d6 Health Bar slots",
+          "range": "30 ft around you",
+          "extra": "If the fight is being watched, the GM may grant a small Popularity bump."
+        },
+        {
+          "rank": 7,
+          "effect": "3d6 Health Bar slots",
+          "range": "30 ft around you",
+          "extra": "If the fight is being watched, the GM may grant a small Popularity bump."
+        },
+        {
+          "rank": 8,
+          "effect": "3d6 Health Bar slots",
+          "range": "30 ft around you",
+          "extra": "If the fight is being watched, the GM may grant a small Popularity bump."
+        },
+        {
+          "rank": 9,
+          "effect": "4d6 Health Bar slots",
+          "range": "35 ft around you",
+          "extra": "If the fight is being watched, the GM may grant a small Popularity bump."
+        },
+        {
+          "rank": 10,
+          "effect": "4d8 Health Bar slots",
+          "range": "35 ft around you",
+          "extra": "If the fight is being watched, the GM may grant a small Popularity bump."
+        }
+      ]
+    },
+    {
+      "key": "s-soggy-socks",
+      "name": "Soggy Socks",
+      "kind": "debuff",
+      "mana": 2,
+      "cast": "Action",
+      "target": "One target",
+      "desc": "The target's feet fill with cold water.",
+      "debuff": "Stiff Legs for 2 rounds",
+      "check": "CON check to resist",
+      "attack": "CON check to resist",
+      "range": "30 ft",
+      "favor": "AI Favor 2",
+      "growth": "Every 3 ranks: +5 ft range. Ranks 5 and 10: +1 round.",
+      "chart": [
+        {
+          "rank": 1,
+          "effect": "Stiff Legs, 2 rounds",
+          "range": "30 ft",
+          "extra": ""
+        },
+        {
+          "rank": 2,
+          "effect": "Stiff Legs, 2 rounds",
+          "range": "30 ft",
+          "extra": ""
+        },
+        {
+          "rank": 3,
+          "effect": "Stiff Legs, 2 rounds",
+          "range": "35 ft",
+          "extra": ""
+        },
+        {
+          "rank": 4,
+          "effect": "Stiff Legs, 2 rounds",
+          "range": "35 ft",
+          "extra": ""
+        },
+        {
+          "rank": 5,
+          "effect": "Stiff Legs, 3 rounds",
+          "range": "35 ft",
+          "extra": "Hits everyone in a 10 ft burst."
+        },
+        {
+          "rank": 6,
+          "effect": "Stiff Legs, 3 rounds",
+          "range": "40 ft",
+          "extra": "Hits everyone in a 10 ft burst."
+        },
+        {
+          "rank": 7,
+          "effect": "Stiff Legs, 3 rounds",
+          "range": "40 ft",
+          "extra": "Hits everyone in a 10 ft burst."
+        },
+        {
+          "rank": 8,
+          "effect": "Stiff Legs, 3 rounds",
+          "range": "40 ft",
+          "extra": "Hits everyone in a 10 ft burst."
+        },
+        {
+          "rank": 9,
+          "effect": "Stiff Legs, 3 rounds",
+          "range": "45 ft",
+          "extra": "Hits everyone in a 10 ft burst."
+        },
+        {
+          "rank": 10,
+          "effect": "Stiff Legs, 4 rounds",
+          "range": "45 ft",
+          "extra": "Hits everyone in a 10 ft burst. The check is made with Disadvantage."
+        }
+      ]
+    },
+    {
+      "key": "s-stage-fright",
+      "name": "Stage Fright",
+      "kind": "debuff",
+      "mana": 3,
+      "cast": "Action",
+      "target": "One target",
+      "desc": "The target becomes certain the whole galaxy is watching it fail.",
+      "debuff": "Terrified for 2 rounds",
+      "check": "CHA check to resist",
+      "attack": "CHA check to resist",
+      "range": "40 ft",
+      "growth": "Every 3 ranks: +5 ft range. Ranks 5 and 10: +1 round.",
+      "chart": [
+        {
+          "rank": 1,
+          "effect": "Terrified, 2 rounds",
+          "range": "40 ft",
+          "extra": ""
+        },
+        {
+          "rank": 2,
+          "effect": "Terrified, 2 rounds",
+          "range": "40 ft",
+          "extra": ""
+        },
+        {
+          "rank": 3,
+          "effect": "Terrified, 2 rounds",
+          "range": "45 ft",
+          "extra": ""
+        },
+        {
+          "rank": 4,
+          "effect": "Terrified, 2 rounds",
+          "range": "45 ft",
+          "extra": ""
+        },
+        {
+          "rank": 5,
+          "effect": "Terrified, 3 rounds",
+          "range": "45 ft",
+          "extra": ""
+        },
+        {
+          "rank": 6,
+          "effect": "Terrified, 3 rounds",
+          "range": "50 ft",
+          "extra": ""
+        },
+        {
+          "rank": 7,
+          "effect": "Terrified, 3 rounds",
+          "range": "50 ft",
+          "extra": ""
+        },
+        {
+          "rank": 8,
+          "effect": "Terrified, 3 rounds",
+          "range": "50 ft",
+          "extra": ""
+        },
+        {
+          "rank": 9,
+          "effect": "Terrified, 3 rounds",
+          "range": "55 ft",
+          "extra": ""
+        },
+        {
+          "rank": 10,
+          "effect": "Terrified, 4 rounds",
+          "range": "55 ft",
+          "extra": "The check is made with Disadvantage."
+        }
+      ]
+    },
+    {
+      "key": "s-bad-oyster",
+      "name": "Bad Oyster",
+      "kind": "debuff",
+      "mana": 2,
+      "cast": "Action",
+      "target": "One target",
+      "desc": "Something the target ate last week comes back to settle the score.",
+      "debuff": "Queasy for 3 rounds",
+      "check": "CON check to resist",
+      "attack": "CON check to resist",
+      "range": "20 ft",
+      "favor": "AI Favor 1",
+      "growth": "Every 3 ranks: +5 ft range. Ranks 5 and 10: +1 round.",
+      "chart": [
+        {
+          "rank": 1,
+          "effect": "Queasy, 3 rounds",
+          "range": "20 ft",
+          "extra": ""
+        },
+        {
+          "rank": 2,
+          "effect": "Queasy, 3 rounds",
+          "range": "20 ft",
+          "extra": ""
+        },
+        {
+          "rank": 3,
+          "effect": "Queasy, 3 rounds",
+          "range": "25 ft",
+          "extra": ""
+        },
+        {
+          "rank": 4,
+          "effect": "Queasy, 3 rounds",
+          "range": "25 ft",
+          "extra": ""
+        },
+        {
+          "rank": 5,
+          "effect": "Queasy, 4 rounds",
+          "range": "25 ft",
+          "extra": "A target that fails by 5 or more is also Poisoned for 1 round."
+        },
+        {
+          "rank": 6,
+          "effect": "Queasy, 4 rounds",
+          "range": "30 ft",
+          "extra": "A target that fails by 5 or more is also Poisoned for 1 round."
+        },
+        {
+          "rank": 7,
+          "effect": "Queasy, 4 rounds",
+          "range": "30 ft",
+          "extra": "A target that fails by 5 or more is also Poisoned for 1 round."
+        },
+        {
+          "rank": 8,
+          "effect": "Queasy, 4 rounds",
+          "range": "30 ft",
+          "extra": "A target that fails by 5 or more is also Poisoned for 1 round."
+        },
+        {
+          "rank": 9,
+          "effect": "Queasy, 4 rounds",
+          "range": "35 ft",
+          "extra": "A target that fails by 5 or more is also Poisoned for 1 round."
+        },
+        {
+          "rank": 10,
+          "effect": "Queasy, 5 rounds",
+          "range": "35 ft",
+          "extra": "A target that fails by 5 or more is also Poisoned for 1 round."
+        }
+      ]
+    },
+    {
+      "key": "s-hiccup-hex",
+      "name": "Hiccup Hex",
+      "kind": "debuff",
+      "mana": 2,
+      "cast": "Action",
+      "target": "One target",
+      "desc": "The target hiccups too hard to speak or cast.",
+      "debuff": "Muted for 1 round",
+      "check": "CON check to resist",
+      "attack": "CON check to resist",
+      "range": "30 ft",
+      "growth": "Every 3 ranks: +5 ft range. Ranks 5 and 10: +1 round.",
+      "chart": [
+        {
+          "rank": 1,
+          "effect": "Muted, 1 round",
+          "range": "30 ft",
+          "extra": ""
+        },
+        {
+          "rank": 2,
+          "effect": "Muted, 1 round",
+          "range": "30 ft",
+          "extra": ""
+        },
+        {
+          "rank": 3,
+          "effect": "Muted, 1 round",
+          "range": "35 ft",
+          "extra": ""
+        },
+        {
+          "rank": 4,
+          "effect": "Muted, 1 round",
+          "range": "35 ft",
+          "extra": ""
+        },
+        {
+          "rank": 5,
+          "effect": "Muted, 2 rounds",
+          "range": "35 ft",
+          "extra": ""
+        },
+        {
+          "rank": 6,
+          "effect": "Muted, 2 rounds",
+          "range": "40 ft",
+          "extra": ""
+        },
+        {
+          "rank": 7,
+          "effect": "Muted, 2 rounds",
+          "range": "40 ft",
+          "extra": ""
+        },
+        {
+          "rank": 8,
+          "effect": "Muted, 2 rounds",
+          "range": "40 ft",
+          "extra": ""
+        },
+        {
+          "rank": 9,
+          "effect": "Muted, 2 rounds",
+          "range": "45 ft",
+          "extra": ""
+        },
+        {
+          "rank": 10,
+          "effect": "Muted, 3 rounds",
+          "range": "45 ft",
+          "extra": ""
+        }
+      ]
+    },
+    {
+      "key": "s-loot-sniffer",
+      "name": "Loot Sniffer",
+      "kind": "utility",
+      "mana": 1,
+      "cast": "Action",
+      "target": "Yourself",
+      "desc": "You smell any unopened container, hidden stash or dropped item. It smells like pennies and wet cardboard.",
+      "duration": "10 minutes",
+      "attack": "No roll",
+      "range": "60 ft",
+      "growth": "Every 3 ranks: more range where it has one. Ranks 5 and 10: the duration doubles where it lasts a while.",
+      "chart": [
+        {
+          "rank": 1,
+          "effect": "10 minutes",
+          "range": "60 ft",
+          "extra": ""
+        },
+        {
+          "rank": 2,
+          "effect": "10 minutes",
+          "range": "60 ft",
+          "extra": ""
+        },
+        {
+          "rank": 3,
+          "effect": "10 minutes",
+          "range": "80 ft",
+          "extra": ""
+        },
+        {
+          "rank": 4,
+          "effect": "10 minutes",
+          "range": "80 ft",
+          "extra": ""
+        },
+        {
+          "rank": 5,
+          "effect": "20 minutes",
+          "range": "80 ft",
+          "extra": "You can also tell whether a container is trapped."
+        },
+        {
+          "rank": 6,
+          "effect": "20 minutes",
+          "range": "100 ft",
+          "extra": "You can also tell whether a container is trapped."
+        },
+        {
+          "rank": 7,
+          "effect": "20 minutes",
+          "range": "100 ft",
+          "extra": "You can also tell whether a container is trapped."
+        },
+        {
+          "rank": 8,
+          "effect": "20 minutes",
+          "range": "100 ft",
+          "extra": "You can also tell whether a container is trapped."
+        },
+        {
+          "rank": 9,
+          "effect": "20 minutes",
+          "range": "120 ft",
+          "extra": "You can also tell whether a container is trapped."
+        },
+        {
+          "rank": 10,
+          "effect": "40 minutes",
+          "range": "120 ft",
+          "extra": "You can also tell whether a container is trapped."
+        }
+      ]
+    },
+    {
+      "key": "s-polite-knock",
+      "name": "Polite Knock",
+      "kind": "utility",
+      "mana": 2,
+      "cast": "Action",
+      "target": "One door, chest or lock you touch",
+      "desc": "Knock three times and it opens. The knock is very loud: everything within 100 ft knows where you are.",
+      "duration": "Instant",
+      "attack": "No roll",
+      "range": "Touch",
+      "growth": "Every 3 ranks: more range where it has one. Ranks 5 and 10: the duration doubles where it lasts a while.",
+      "chart": [
+        {
+          "rank": 1,
+          "effect": "Instant",
+          "range": "Touch",
+          "extra": ""
+        },
+        {
+          "rank": 2,
+          "effect": "Instant",
+          "range": "Touch",
+          "extra": ""
+        },
+        {
+          "rank": 3,
+          "effect": "Instant",
+          "range": "Touch",
+          "extra": ""
+        },
+        {
+          "rank": 4,
+          "effect": "Instant",
+          "range": "Touch",
+          "extra": ""
+        },
+        {
+          "rank": 5,
+          "effect": "Instant",
+          "range": "Touch",
+          "extra": "Opens complex locks too."
+        },
+        {
+          "rank": 6,
+          "effect": "Instant",
+          "range": "Touch",
+          "extra": "Opens complex locks too."
+        },
+        {
+          "rank": 7,
+          "effect": "Instant",
+          "range": "Touch",
+          "extra": "Opens complex locks too."
+        },
+        {
+          "rank": 8,
+          "effect": "Instant",
+          "range": "Touch",
+          "extra": "Opens complex locks too."
+        },
+        {
+          "rank": 9,
+          "effect": "Instant",
+          "range": "Touch",
+          "extra": "Opens complex locks too."
+        },
+        {
+          "rank": 10,
+          "effect": "Instant",
+          "range": "Touch",
+          "extra": "Opens complex locks too. You may knock quietly."
+        }
+      ]
+    },
+    {
+      "key": "s-ominous-echo",
+      "name": "Ominous Echo",
+      "kind": "utility",
+      "mana": 1,
+      "cast": "Action",
+      "target": "A point you choose",
+      "desc": "Throw your voice to that point. Good for luring mobs away or making a corridor sound haunted.",
+      "duration": "1 minute",
+      "attack": "No roll",
+      "range": "100 ft",
+      "growth": "Every 3 ranks: more range where it has one. Ranks 5 and 10: the duration doubles where it lasts a while.",
+      "chart": [
+        {
+          "rank": 1,
+          "effect": "1 minute",
+          "range": "100 ft",
+          "extra": ""
+        },
+        {
+          "rank": 2,
+          "effect": "1 minute",
+          "range": "100 ft",
+          "extra": ""
+        },
+        {
+          "rank": 3,
+          "effect": "1 minute",
+          "range": "120 ft",
+          "extra": ""
+        },
+        {
+          "rank": 4,
+          "effect": "1 minute",
+          "range": "120 ft",
+          "extra": ""
+        },
+        {
+          "rank": 5,
+          "effect": "2 minutes",
+          "range": "120 ft",
+          "extra": ""
+        },
+        {
+          "rank": 6,
+          "effect": "2 minutes",
+          "range": "140 ft",
+          "extra": ""
+        },
+        {
+          "rank": 7,
+          "effect": "2 minutes",
+          "range": "140 ft",
+          "extra": ""
+        },
+        {
+          "rank": 8,
+          "effect": "2 minutes",
+          "range": "140 ft",
+          "extra": ""
+        },
+        {
+          "rank": 9,
+          "effect": "2 minutes",
+          "range": "160 ft",
+          "extra": ""
+        },
+        {
+          "rank": 10,
+          "effect": "4 minutes",
+          "range": "160 ft",
+          "extra": ""
+        }
+      ]
+    },
+    {
+      "key": "s-laugh-track",
+      "name": "Laugh Track",
+      "kind": "utility",
+      "mana": 1,
+      "cast": "Action",
+      "target": "The whole fight",
+      "desc": "Canned studio laughter follows the next thing anyone says or does. Mobs with INT 3 or more take it personally and target you next. On Floor 2 the GM may grant a tiny Popularity bump.",
+      "duration": "Next thing anyone does",
+      "attack": "No roll",
+      "range": "Everyone in the fight",
+      "growth": "Every 3 ranks: more range where it has one. Ranks 5 and 10: the duration doubles where it lasts a while.",
+      "chart": [
+        {
+          "rank": 1,
+          "effect": "Next thing anyone does",
+          "range": "Everyone in the fight",
+          "extra": ""
+        },
+        {
+          "rank": 2,
+          "effect": "Next thing anyone does",
+          "range": "Everyone in the fight",
+          "extra": ""
+        },
+        {
+          "rank": 3,
+          "effect": "Next thing anyone does",
+          "range": "Everyone in the fight",
+          "extra": ""
+        },
+        {
+          "rank": 4,
+          "effect": "Next thing anyone does",
+          "range": "Everyone in the fight",
+          "extra": ""
+        },
+        {
+          "rank": 5,
+          "effect": "Next thing anyone does",
+          "range": "Everyone in the fight",
+          "extra": "Choose laughter, applause or a long, judgemental 'ooooh'."
+        },
+        {
+          "rank": 6,
+          "effect": "Next thing anyone does",
+          "range": "Everyone in the fight",
+          "extra": "Choose laughter, applause or a long, judgemental 'ooooh'."
+        },
+        {
+          "rank": 7,
+          "effect": "Next thing anyone does",
+          "range": "Everyone in the fight",
+          "extra": "Choose laughter, applause or a long, judgemental 'ooooh'."
+        },
+        {
+          "rank": 8,
+          "effect": "Next thing anyone does",
+          "range": "Everyone in the fight",
+          "extra": "Choose laughter, applause or a long, judgemental 'ooooh'."
+        },
+        {
+          "rank": 9,
+          "effect": "Next thing anyone does",
+          "range": "Everyone in the fight",
+          "extra": "Choose laughter, applause or a long, judgemental 'ooooh'."
+        },
+        {
+          "rank": 10,
+          "effect": "Next thing anyone does",
+          "range": "Everyone in the fight",
+          "extra": "Choose laughter, applause or a long, judgemental 'ooooh'."
+        }
+      ]
+    },
+    {
+      "key": "s-unhelpful-pigeon",
+      "name": "Summon Unhelpful Pigeon",
+      "kind": "utility",
+      "mana": 2,
+      "cast": "Action",
+      "target": "An empty space",
+      "desc": "A pigeon appears. It does nothing useful. Once, as a free action, you can have it flap into a target's face: that target has Disadvantage on its next attack.",
+      "duration": "1 minute",
+      "attack": "No roll",
+      "range": "30 ft",
+      "growth": "Every 3 ranks: more range where it has one. Ranks 5 and 10: the duration doubles where it lasts a while.",
+      "chart": [
+        {
+          "rank": 1,
+          "effect": "1 minute",
+          "range": "30 ft",
+          "extra": ""
+        },
+        {
+          "rank": 2,
+          "effect": "1 minute",
+          "range": "30 ft",
+          "extra": ""
+        },
+        {
+          "rank": 3,
+          "effect": "1 minute",
+          "range": "30 ft",
+          "extra": ""
+        },
+        {
+          "rank": 4,
+          "effect": "1 minute",
+          "range": "30 ft",
+          "extra": ""
+        },
+        {
+          "rank": 5,
+          "effect": "2 minutes",
+          "range": "30 ft",
+          "extra": "Two pigeons; one can carry a single small item up to 50 ft."
+        },
+        {
+          "rank": 6,
+          "effect": "2 minutes",
+          "range": "30 ft",
+          "extra": "Two pigeons; one can carry a single small item up to 50 ft."
+        },
+        {
+          "rank": 7,
+          "effect": "2 minutes",
+          "range": "30 ft",
+          "extra": "Two pigeons; one can carry a single small item up to 50 ft."
+        },
+        {
+          "rank": 8,
+          "effect": "2 minutes",
+          "range": "30 ft",
+          "extra": "Two pigeons; one can carry a single small item up to 50 ft."
+        },
+        {
+          "rank": 9,
+          "effect": "2 minutes",
+          "range": "30 ft",
+          "extra": "Two pigeons; one can carry a single small item up to 50 ft."
+        },
+        {
+          "rank": 10,
+          "effect": "4 minutes",
+          "range": "30 ft",
+          "extra": "Two pigeons; one can carry a single small item up to 50 ft."
+        }
+      ]
+    }
+  ],
+  "abilities": [
+    {
+      "key": "a-sugar-rush",
+      "name": "Sugar Rush",
+      "kind": "passive",
+      "when": "After drinking, within 1 minute",
+      "effect": "After a swig, your next spell within 1 minute costs 1 less mana (minimum 1).",
+      "item": "i-c-blue-crash-mana-syrup"
+    },
+    {
+      "key": "a-tunnel-vision",
+      "name": "Tunnel Vision",
+      "kind": "buff",
+      "when": "While worn",
+      "effect": "+1 Evade while worn (no vision behind you).",
+      "item": "i-c-cone-of-shame-helm"
+    },
+    {
+      "key": "a-second-glance",
+      "name": "Second Glance",
+      "kind": "unique",
+      "when": "Once per floor",
+      "effect": "Once per floor: reroll one d20 after seeing it, keep either result.",
+      "item": "i-c-lucky-pocket-lint"
+    },
+    {
+      "key": "a-bottomless-pockets",
+      "name": "Bottomless Pockets",
+      "kind": "unique",
+      "when": "While worn",
+      "effect": "Carry 4 extra small items; drawing one from a pocket takes no action.",
+      "item": "i-c-expanding-cargo-pants"
+    },
+    {
+      "key": "a-lingering-chill",
+      "name": "Lingering Chill",
+      "kind": "buff",
+      "when": "While carried",
+      "effect": "While carried: +1 to Ice spell attack checks.",
+      "item": "i-s-tome-brain-freeze"
+    },
+    {
+      "key": "a-grill-memory",
+      "name": "Grill Memory",
+      "kind": "buff",
+      "when": "On a critical hit",
+      "effect": "On a critical hit the target is Burned for 2 rounds as the spatula remembers every grill it ever loved.",
+      "item": "i-m-spatula-furious-fry-deity"
+    },
+    {
+      "key": "a-hall-pass",
+      "name": "Hall Pass",
+      "kind": "unique",
+      "when": "Once per floor",
+      "effect": "Show the pass to any hall monitor, guard construct or door sentinel on Floors 1-2: it lets you through without a fight once per floor. On Floor 3 it opens the locked door marked FACULTY ONLY.",
+      "item": "i-m-hall-pass-absent-principal"
+    },
+    {
+      "key": "a-pity-vote",
+      "name": "Pity Vote",
+      "kind": "unique",
+      "when": "While worn (cursed)",
+      "effect": "Cursed: cannot be removed until you win a boss fight without taking damage. While worn, the audience pities you: each time you drop to your last Health Bar slot, gain a small Popularity bump, and your next interview opens with a sad song.",
+      "item": "i-m-participation-ribbon-pitying-judges"
+    },
+    {
+      "key": "a-sore-loser",
+      "name": "Sore Loser",
+      "kind": "unique",
+      "when": "While carried (cursed)",
+      "effect": "Cursed trophy. While carried your Popularity rises each episode, but every ogre-kin on the floor knows where you are and hunts you. Smashing it ends the curse and the Popularity bonus.",
+      "item": "i-m-bowling-trophy-sore-loser-ogre"
+    },
+    {
+      "key": "a-opinionated-entry",
+      "name": "Opinionated Entry",
+      "kind": "unique",
+      "when": "Once per floor",
+      "effect": "Intelligent. Press it to any locked door once per floor and it opens, unless the doorknob disapproves of the door, the room behind it, or you that day. It offers loud tactical advice nobody asked for.",
+      "item": "i-m-talking-doorknob-opinionated-lich"
+    },
+    {
+      "key": "a-sponsor-drop",
+      "name": "Sponsor Drop",
+      "kind": "unique",
+      "when": "Once per floor",
+      "effect": "Sponsor gift from the Velmorrow Fiscal Collective. Once per floor, call in a sponsor drop: a random Bronze item falls from the ceiling. In return you must say 'Velmorrow: Your Money, Our Hobby' on every interview show. Forget, and the sash tightens (lose 1 Health Bar slot until your next rest).",
+      "item": "i-m-sash-benevolent-shareholders"
+    },
+    {
+      "key": "a-eviction-notice",
+      "name": "Eviction Notice",
+      "kind": "passive",
+      "when": "Always",
+      "effect": "Opens locked doors, crates and chests automatically on a STR check; you never trigger a lock's alarm while prying with it.",
+      "item": "i-m-crowbar-relentless-landlord"
+    },
+    {
+      "key": "a-call-your-shot",
+      "name": "Call Your Shot",
+      "kind": "buff",
+      "when": "Once per fight",
+      "effect": "Once per fight, announce your next move like a game show host. If it works, allies gain advantage on their next attack; if it fails, the audience laughs and you are Staggered for 1 round.",
+      "item": "i-m-microphone-washed-up-host"
+    },
+    {
+      "key": "a-scrap-upgrade",
+      "name": "Scrap Upgrade",
+      "kind": "unique",
+      "when": "Once per floor",
+      "effect": "Once per floor, bolt one upgrade onto your vehicle from scrap: +10 ft speed, a ram plate, or a seat for one more passenger. It lasts until the end of the floor.",
+      "item": "i-m-toolbelt-unlicensed-mechanic-spirit"
+    },
+    {
+      "key": "a-quiet-correspondence",
+      "name": "Quiet Correspondence",
+      "kind": "passive",
+      "when": "Against unaware targets",
+      "effect": "Deals +1d6 damage against a target that has not noticed you yet. Killing an unaware mob makes no sound at all.",
+      "item": "i-m-letter-opener-courteous-murder-clerk"
+    },
+    {
+      "key": "a-foreman-s-lunch",
+      "name": "Foreman's Lunch",
+      "kind": "unique",
+      "when": "Once per day",
+      "effect": "Once per day, open it to find a meal: you and one ally each heal 2d6.",
+      "item": "i-m-lunchbox-dead-foreman"
+    },
+    {
+      "key": "a-union-respect",
+      "name": "Union Respect",
+      "kind": "passive",
+      "when": "While carried",
+      "effect": "While carried, you cannot be Terrified by construction-site mobs; they recognise the Foreman's lunch and step aside.",
+      "item": "i-m-lunchbox-dead-foreman"
+    },
+    {
+      "key": "a-royal-kennel",
+      "name": "Royal Kennel",
+      "kind": "unique",
+      "when": "While your pet wears it",
+      "effect": "Intelligent: the deposed Hound Monarch lives in the collar and offers loud opinions only you can hear. Put it on your pet: it gains +2 to Intimidate checks and stray dogs on Floors 1-2 defer to it.",
+      "item": "i-m-collar-exiled-hound-monarch"
+    },
+    {
+      "key": "a-shield-slam",
+      "name": "Shield Slam",
+      "kind": "buff",
+      "when": "Once per fight",
+      "effect": "Once per fight, slam the shield down: every enemy within 10 ft is Staggered for 1 round.",
+      "item": "i-m-riot-shield-paranoid-mall-cop-deity"
+    },
+    {
+      "key": "a-long-toll",
+      "name": "Long Toll",
+      "kind": "passive",
+      "when": "Shots from more than 60 ft",
+      "effect": "A bolt fired from more than 60 ft that hits deals double dice.",
+      "item": "i-m-crossbow-vindictive-bridge-troll"
+    },
+    {
+      "key": "a-toll-bolt",
+      "name": "Toll Bolt",
+      "kind": "unique",
+      "when": "Once per fight",
+      "effect": "Once per fight, mark a target. if it moves before your next turn, it takes 2d6 piercing and is held for 1 round.",
+      "item": "i-m-crossbow-vindictive-bridge-troll"
+    },
+    {
+      "key": "a-one-more-thing",
+      "name": "One More Thing",
+      "kind": "unique",
+      "when": "Always",
+      "effect": "Holds one extra item of any size, even something unliftable, as long as you can drag it to the zip.",
+      "item": "i-m-fanny-pack-infinite-scavenger-cult"
+    },
+    {
+      "key": "a-giggling-payload",
+      "name": "Giggling Payload",
+      "kind": "buff",
+      "when": "Every explosive you use",
+      "effect": "Your explosives deal +1 die of damage, and you giggle uncontrollably for 1 round after each one.",
+      "item": "i-m-detonator-ring-giggling-sapper"
+    },
+    {
+      "key": "a-last-route",
+      "name": "Last Route",
+      "kind": "unique",
+      "when": "Any time",
+      "effect": "Clamp it onto anything with wheels and it becomes a working vehicle you can drive: a shopping cart, a hospital bed, a dead beetle-bus. The Driver's ghost drives while you fight.",
+      "item": "i-m-steering-wheel-last-bus-driver"
+    },
+    {
+      "key": "a-keep-your-seats",
+      "name": "Keep Your Seats",
+      "kind": "passive",
+      "when": "While you drive",
+      "effect": "Passengers of a vehicle steered by this wheel cannot be thrown out or knocked prone by a crash.",
+      "item": "i-m-steering-wheel-last-bus-driver"
+    },
+    {
+      "key": "a-burrow-emperor",
+      "name": "Burrow Emperor",
+      "kind": "unique",
+      "when": "Floors 1-2",
+      "effect": "Burrowing mobs on Floors 1-2 treat you as their Emperor: they will not attack unless you attack first, and once per floor you can order a tunnel dug between two rooms.",
+      "item": "i-m-crown-self-appointed-mole-emperor"
+    },
+    {
+      "key": "a-royal-broadcast",
+      "name": "Royal Broadcast",
+      "kind": "buff",
+      "when": "On interview shows",
+      "effect": "When you speak on an interview show while wearing it, gain double the usual Popularity, but other crawlers' sponsors are told you are a target.",
+      "item": "i-m-crown-self-appointed-mole-emperor"
+    },
+    {
+      "key": "a-intern-reroll",
+      "name": "Intern Reroll",
+      "kind": "unique",
+      "when": "Once per floor",
+      "effect": "Once per floor, reroll any one die you just rolled. If the reroll is worse, the tattoo smudges and is gone for good.",
+      "item": "i-m-tattoo-unpaid-intern-god"
+    },
+    {
+      "key": "a-dramatic-flare",
+      "name": "Dramatic Flare",
+      "kind": "buff",
+      "when": "After a kill",
+      "effect": "After you kill a mob, your next attack this fight gets advantage as the cape flares dramatically.",
+      "item": "i-m-cape-moody-alley-chief"
+    }
+  ]
 }
