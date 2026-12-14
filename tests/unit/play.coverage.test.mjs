@@ -1043,3 +1043,11 @@ test('DM loadStored: a record that cannot be read or upgraded is reported, not l
     /bad/,
   );
 });
+
+test('ZC4-AC1 sanitize keeps a boolean sample mark and drops any other value', () => {
+  const base = rec(1);
+  assert.equal(P.sanitize({ ...clone(base), sample: true }).sample, true);
+  assert.equal(P.sanitize({ ...clone(base), sample: false }).sample, false);
+  assert.equal('sample' in P.sanitize({ ...clone(base), sample: 'yes' }), false);
+  assert.equal('sample' in P.sanitize(clone(base)), false);
+});

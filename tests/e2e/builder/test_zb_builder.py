@@ -26,7 +26,8 @@ ZBB2 ZB5-AC4 "the one-tab strip is not shown": #t-intake (and its nav.tabs) is n
 ZBB3 ZB5-AC5 the Crawler number field (#f-no) is on the "Who walks into the dungeon?" step. "Not saved": after the
      input, dccgen-draft5's `no` keeps the last good value. "A message under the field": the text of the field's
      .fld box grows (a message appears) after a bad value, and is back to its plain text after a good one. Bad: "abc",
-     "499999", "12900001", "1,000,000", "12 900 000", "-600000"; good: "500000", "12900000", "600000".
+     "499999", "12900001", "-600000"; good: "500000", "12900000", "600000" and, since ZC5-AC5, "1,000,000" and
+     "12 900 000" (saved as 1000000 and 12900000).
 ZBB4 ZB5-AC2 the rules gate opens on a context whose dccRules.v1.owned key is removed after the preset; the
      <label> holding rules-gate-check (input.labels[0] or the closest label) is at least 44 px tall (1 px slack).
 ZBB5 ZB3-AC1 the visible text (body innerText) holds no "GM" word (case-sensitive) on the first step, the "Who walks
@@ -174,16 +175,18 @@ def t_number(browser, base):
     p.wait_for_timeout(200)
     plain = fld_text(p)
     check('ZB5-AC5 ZBB3 a good number (600000) is saved', stored_no(p) == '600000', stored_no(p))
-    for bad in ('abc', '499999', '12900001', '1,000,000', '12 900 000', '-600000'):
+    # ZC5-AC5 moved "1,000,000" and "12 900 000" from bad to good: commas and spaces are stripped before the check and the
+    # digits are stored (tests/e2e/builder/test_zc_builder.py pins the typing, the stored digits and the hint)
+    for bad in ('abc', '499999', '12900001', '-600000'):
         f.fill(bad)
         p.wait_for_timeout(250)
         check(f'ZB5-AC5 ZBB3 "{bad}" is not saved', stored_no(p) == '600000', stored_no(p))
         t = fld_text(p)
         check(f'ZB5-AC5 ZBB3 "{bad}" shows a message under the field', t is not None and t != plain and len(t) > len(plain), (t, plain))
-    for good in ('500000', '12900000'):
+    for good, digits in (('500000', '500000'), ('12900000', '12900000'), ('1,000,000', '1000000'), ('12 900 000', '12900000')):
         f.fill(good)
         p.wait_for_timeout(250)
-        check(f'ZB5-AC5 ZBB3 "{good}" is accepted and saved, and no message shows', stored_no(p) == good and fld_text(p) == plain,
+        check(f'ZB5-AC5 ZC5-AC5 ZBB3 "{good}" is accepted and saved as digits, and no message shows', stored_no(p) == digits and fld_text(p) == plain,
               (stored_no(p), fld_text(p)))
     ctx.close()
 

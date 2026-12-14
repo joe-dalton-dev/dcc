@@ -338,16 +338,7 @@
     joinSay('Joining…');
     T.joinByCode(typed)
       .then(function (r) {
-        if (r.partyId) {
-          if (bringable().length) {
-            joinSay('Joined.');
-            offerBring(r.partyId);
-            return;
-          }
-          joinSay('Joined. Opening the game…');
-          location.assign('/p/' + r.partyId);
-          return;
-        }
+        if (r.partyId) return afterJoin(r.partyId);
         joinSay(r.message, true);
         go.disabled = false;
       })
@@ -355,6 +346,30 @@
         joinSay("The game server can't be reached right now. Check the connection and try again.", true);
         go.disabled = false;
       });
+  }
+
+  // ZC2-AC1: once the code is accepted, read the games and characters again. A game that already holds one of the
+  // caller's characters (in `placed`, or not in `open`) opens straight away; only a game in `open` offers Bring.
+  function afterJoin(partyId) {
+    return Promise.all([loadMe(), loadChars()]).then(function (r) {
+      if (myParties) renderParties(myParties);
+      if (r[1]) renderChars();
+      var theirs =
+        r[1] &&
+        (r[1].placed.some(function (c) {
+          return c && c.partyId === partyId;
+        }) ||
+          !r[1].open.some(function (o) {
+            return o && o.partyId === partyId;
+          }));
+      if (!theirs && bringable().length) {
+        joinSay('Joined.');
+        offerBring(partyId);
+        return;
+      }
+      joinSay('Joined. Opening the game…');
+      location.assign('/p/' + partyId + (theirs ? '?crawler=mine' : ''));
+    });
   }
 
   // ZB2-AC1: the caller's characters not yet in a game (and not on their way into one)
@@ -446,31 +461,38 @@
   });
 
   // ---- loading
-  var meDone = T.loadMe()
-    .then(function (me) {
-      (me.parties || []).forEach(function (p) {
-        if (p && T.ID.test(p.id)) games[p.id] = p.name;
+  function loadMe() {
+    return T.loadMe()
+      .then(function (me) {
+        (me.parties || []).forEach(function (p) {
+          if (p && T.ID.test(p.id)) games[p.id] = p.name;
+        });
+        myParties = me.parties || [];
+      })
+      .catch(function () {
+        $('who').hidden = true;
+        T.html($('play-parties'), '<p class="err">Your games could not be loaded. Reload the page to try again.</p>');
       });
-      myParties = me.parties || [];
-    })
-    .catch(function () {
-      $('who').hidden = true;
-      T.html($('play-parties'), '<p class="err">Your games could not be loaded. Reload the page to try again.</p>');
-    });
+  }
 
-  var charsDone = T.call('/api/characters', 'GET')
-    .then(function (out) {
-      if (out.status !== 200) throw new Error('status');
-      chars = out.body;
-      chars.unplaced = chars.unplaced || [];
-      chars.placed = chars.placed || [];
-      chars.open = chars.open || [];
-      return chars;
-    })
-    .catch(function () {
-      T.html($('chars'), '<p class="err">Your characters could not be loaded. Reload the page to try again.</p>');
-      return null;
-    });
+  function loadChars() {
+    return T.call('/api/characters', 'GET')
+      .then(function (out) {
+        if (out.status !== 200) throw new Error('status');
+        chars = out.body;
+        chars.unplaced = chars.unplaced || [];
+        chars.placed = chars.placed || [];
+        chars.open = chars.open || [];
+        return chars;
+      })
+      .catch(function () {
+        T.html($('chars'), '<p class="err">Your characters could not be loaded. Reload the page to try again.</p>');
+        return null;
+      });
+  }
+
+  var meDone = loadMe();
+  var charsDone = loadChars();
 
   // the names of games being joined come from /api/me or `open`, so draw the characters once both are in
   Promise.all([meDone, charsDone]).then(function (r) {

@@ -133,6 +133,9 @@ if python3 "$t"; then record "$t" PASS; else record "$t" FAIL; fi
 # Spec ZB: the second review pass on the player screen (its own wrangler dev)
 t=tests/e2e/party/test_zb_party.py; echo "-- $t"
 if python3 "$t"; then record "$t" PASS; else record "$t" FAIL; fi
+# Spec ZC: the third review pass on the player screen (its own wrangler dev)
+t=tests/e2e/party/test_zc_party.py; echo "-- $t"
+if python3 "$t"; then record "$t" PASS; else record "$t" FAIL; fi
 # Spec M3: the combat suite in party mode (it starts its own wrangler dev, like the party suite)
 t=tests/e2e/combat/test_combat.py; echo "-- $t  (--party)"
 if python3 "$t" --party; then record "$t (party)" PASS; else record "$t (party)" FAIL; fi
@@ -154,6 +157,9 @@ t=tests/e2e/board/test_z_board.py; echo "-- $t"
 if python3 "$t"; then record "$t" PASS; else record "$t" FAIL; fi
 # Spec ZB: the second review pass on the DM board (its own wrangler dev)
 t=tests/e2e/board/test_zb_board.py; echo "-- $t"
+if python3 "$t"; then record "$t" PASS; else record "$t" FAIL; fi
+# Spec ZC: the third review pass on the DM board (its own wrangler dev)
+t=tests/e2e/board/test_zc_board.py; echo "-- $t"
 if python3 "$t"; then record "$t" PASS; else record "$t" FAIL; fi
 # Spec ZA7-AC1: the spoils card after End combat (its own wrangler dev)
 t=tests/e2e/combat/test_z7_spoils.py; echo "-- $t"

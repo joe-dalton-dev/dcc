@@ -448,6 +448,7 @@
     lists: { monsters: [], items: [], encounters: [], loot: [] },
     loaded: { monsters: false, items: false, encounters: false, loot: false },
     error: '',
+    dmOnly: false,
     rng: Math.random,
     ed: {},
   };
@@ -687,7 +688,9 @@
     const r = await listAll(kind);
     S.loaded[kind] = true;
     if (!r.ok) {
-      failed('load', kind, r);
+      // Spec ZC1-AC3: a 403 means the caller is not a DM; the page shows one notice, not an editor and an error
+      if (r.status === 403) S.dmOnly = true;
+      else failed('load', kind, r);
       return;
     }
     S.lists[kind] = r.value;
@@ -951,6 +954,23 @@
   function render(then) {
     const k = focusKey();
     parts = [];
+    if (S.dmOnly) {
+      document.getElementById('tabs').parentNode.hidden = true;
+      document.getElementById('pack').hidden = true;
+      document.getElementById('err').replaceChildren();
+      document
+        .getElementById('main')
+        .replaceChildren(
+          h(
+            'section',
+            { tid: 'lib-dm-only', cls: 'card', attrs: { role: 'status' } },
+            h('p', { text: 'The DM library is for DMs.' }),
+            h('a', { tid: 'lib-dm-only-home', cls: 'btn', attrs: { href: '/' }, text: 'Back to the front page' }),
+          ),
+        );
+      renderMode();
+      return;
+    }
     renderTabs();
     renderMode();
     renderPack();
@@ -1156,7 +1176,7 @@
           ? h(
               'div',
               { tid: t.p + '-empty', cls: 'empty' },
-              h('p', { text: 'No ' + t.many + ' yet. Your library starts empty: nothing here is made for you.' }),
+              h('p', { text: 'No ' + t.many + ' yet. Make one, or load the Sample pack.' }),
               btn('Create your first ' + t.one, { tid: t.p + '-empty-new', cls: 'pri', click: () => fresh(kind) }),
             )
           : h(

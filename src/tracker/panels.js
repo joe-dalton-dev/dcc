@@ -322,7 +322,21 @@
     return self;
   }
 
+  // Spec ZC4-AC1: a crawler is a sample only when the server seeded it as one (`sample: true` on the record).
+  // A record with no `sample` key at all (stored before ZC) counts only if it is among the game's first three
+  // crawlers and its number is one of DCCSamples' numbers. `list` is the game's records in order.
+  const isSample = (rec, list) => {
+    if (!rec) return false;
+    if (rec.sample === true) return true;
+    if ('sample' in rec) return false;
+    const nos =
+      typeof DCCSamples !== 'undefined' && DCCSamples.DRAFTS ? DCCSamples.DRAFTS.map((d) => String(d.no)) : [];
+    const i = Array.isArray(list) ? list.findIndex((r) => r && r.id === rec.id) : -1;
+    return i >= 0 && i < 3 && nos.indexOf(String((rec.identity && rec.identity.no) || '')) >= 0;
+  };
+
   const panels = (window.DCCPanels = window.DCCPanels || {});
+  panels.isSample = isSample;
   panels.feed = mounter(feedPanel);
   panels.popularity = mounter(popPanel);
   window.DCCFeedView = { esc, rowHtml, rows, popText };

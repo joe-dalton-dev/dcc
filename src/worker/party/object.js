@@ -236,6 +236,16 @@ function stepOf(saved, label, by) {
   return step;
 }
 
+// ZC4-AC1: the three starting sample crawlers carry `sample: true` at the top of the record, set here and nowhere else. Imports
+// go through DCCPlay.sanitize, which builds a fixed set of keys, so an incoming `sample` is dropped; edits copy the
+// record and keep it.
+function sampleRecords(R, now) {
+  return R.DCCSamples.codes().map((code, i) => ({
+    ...R.DCCPlay.fromCode(code, { now, id: `c${now.toString(36)}s${i}` }),
+    sample: true,
+  }));
+}
+
 export class Party {
   constructor(ctx, env) {
     this.ctx = ctx;
@@ -288,6 +298,22 @@ export class Party {
   }
   seat(seat) {
     return this.sql.exec('SELECT seat, role, epoch FROM seats WHERE seat = ?', seat).toArray()[0] || null;
+  }
+  /**
+   * ZC4-AC1: records stored before ZC carry no `sample` key (new games say true, imports false). Before a socket gets
+   * its snapshot, the first three crawlers by order with no key and a DCCSamples number are marked `sample: true`.
+   */
+  async markOldSamples() {
+    const old = this.crawlers()
+      .slice(0, 3)
+      .filter((c) => !('sample' in c.rec));
+    if (old.length === 0) return;
+    const R = await loadRules();
+    const nos = R.DCCSamples.DRAFTS.map((d) => String(d.no));
+    for (const c of old) {
+      if (nos.indexOf(String(c.rec.identity.no)) < 0) continue;
+      this.sql.exec('UPDATE crawlers SET rec = ? WHERE id = ?', JSON.stringify({ ...c.rec, sample: true }), c.rec.id);
+    }
   }
   crawlers() {
     let rows;
@@ -546,6 +572,7 @@ export class Party {
       case 'admin-delete':
         return this.storedMeta() ? this.destroy() : error(404, 'not_found');
       case 'ws':
+        await this.markOldSamples();
         return this.connect(request);
       default:
         return error(404, 'not_found');
@@ -563,9 +590,7 @@ export class Party {
     const partyId = this.ctx.id.toString();
     const partyCode = await this.makeCode(partyId);
     const seat = newSecret();
-    const records = R.DCCSamples.codes().map((code, i) =>
-      R.DCCPlay.fromCode(code, { now, id: `c${now.toString(36)}s${i}` }),
-    );
+    const records = sampleRecords(R, now);
     this.ctx.storage.transactionSync(() => {
       for (const t of TABLES) this.sql.exec(t);
       const meta = {
@@ -620,9 +645,7 @@ export class Party {
     const now = Date.now();
     const partyId = this.ctx.id.toString();
     const partyCode = await this.makeCode(partyId);
-    const records = R.DCCSamples.codes().map((code, i) =>
-      R.DCCPlay.fromCode(code, { now, id: `c${now.toString(36)}s${i}` }),
-    );
+    const records = sampleRecords(R, now);
     this.ctx.storage.transactionSync(() => {
       for (const t of [...TABLES, MIRROR_TABLE]) this.sql.exec(t);
       const meta = {

@@ -1,131 +1,85 @@
 #!/usr/bin/env python3
-"""Make the guided tour's screenshots (spec G1): src/site/tour/img/*.png.
+"""Make the guided tour's screenshots (spec G1, ZC5-AC7): src/site/tour/img/*.png.
 
 Usage: node build.mjs && python3 scripts/tour-shots.py [--out src/site/tour/img]
 
-Runs the demo locally the way the party suite does: `wrangler dev` with the demo config on a free localhost port,
-a session key made for the run in a temporary .dev.vars outside the repository, and a temporary state folder; all
-removed at the end. Only the original sample crawlers and one golden test crawler (tests/golden) appear. This-device
-dice are seeded, so those screens come out the same each run; live-party dice are rolled by the server.
+Runs the TABLE app locally the way the live suites do (tests/support/vcommon.py Server('table'): wrangler dev with the
+board-table test config, a test Access key and a temporary local D1, all removed at the end). A DM and two players
+(example.test addresses) sign in with test Access tokens, the DM makes a game, a player brings a saved character.
+Only the original sample crawlers and one invented crawler (a golden test draft, renamed) appear. Game codes are never
+shown: the DM board's code is overwritten with a fixed fake before the picture, and the join screen shows the same
+fake. Live dice are rolled by the server, so a rolled number can differ between runs; the pictures show the layout.
 Re-run it when the screens change, then check the images by eye before committing.
 """
-import base64
 import json
 import os
 import re
-import secrets
-import shutil
-import signal
-import socket
-import subprocess
 import sys
-import tempfile
-import time
-import urllib.error
-import urllib.request
-
-from playwright.sync_api import sync_playwright
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT + '/tests/support')
+os.makedirs(ROOT + '/reports', exist_ok=True)
+import vcommon as V  # noqa: E402
+import zc_live as Z  # noqa: E402
+from playwright.sync_api import sync_playwright  # noqa: E402
+
 OUT = os.path.join(ROOT, 'src', 'site', 'tour', 'img')
 if '--out' in sys.argv:
     OUT = os.path.abspath(sys.argv[sys.argv.index('--out') + 1])
 DESK = {'width': 1200, 'height': 760}
 PHONE = {'width': 390, 'height': 760}
 GOLD = {c['id']: c for c in json.load(open(os.path.join(ROOT, 'tests', 'golden', 'builder_golden.json')))['crawlers']}
-# A small seeded random source for this-device dice (mulberry32)
-SEED_RNG = """(() => { let a = 20261211; window.__dccTracker.setRng(() => { a |= 0; a = (a + 0x6d2b79f5) | 0;
-  let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-  return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }); })()"""
-
-
-# Spec N3-AC4: the screenshots show the tools, not the rules gate. Every context starts with the gate's key set,
-# before any page script runs (the same thing a visitor's Continue stores).
+FAKE_CODE = 'WXYZ-2345'  # shown wherever a game code would be; it is not any real game's code
+DM, ANN, BEA = Z.GM, Z.ANN, Z.BEA
+# The rules gate's key (spec N3-AC4): the pictures show the tools, not the gate
 OWNED = "try { localStorage.setItem('dccRules.v1.owned', '1') } catch (e) {}"
+T = V.T
 
 
-def context(browser, **kw):
+class Quiet:
+    """The bits of a vcommon suite that a context needs; nothing is checked here."""
+
+    def __init__(self):
+        self.csp, self.outside, self.errors = [], [], []
+
+
+def context(browser, base, tokens, email, vp):
+    kw = {'viewport': vp, 'color_scheme': 'light', 'extra_http_headers': {'Cf-Access-Jwt-Assertion': tokens[email]}}
+    if vp['width'] < 500:
+        kw.update(is_mobile=True, has_touch=True, device_scale_factor=1)
     ctx = browser.new_context(**kw)
     ctx.add_init_script(OWNED)
     return ctx
 
 
-def free_port():
-    s = socket.socket()
-    s.bind(('127.0.0.1', 0))
-    port = s.getsockname()[1]
-    s.close()
-    return port
-
-
-class Server:
-    """wrangler dev with the demo config, in its own process group."""
-
-    def __init__(self):
-        self.tmp = tempfile.mkdtemp(prefix='dcc-tour-')
-        self.port = free_port()
-        self.base = f'http://localhost:{self.port}'
-        key = base64.urlsafe_b64encode(secrets.token_bytes(32)).decode().rstrip('=')
-        self.vars = os.path.join(self.tmp, '.dev.vars')
-        with open(self.vars, 'w') as f:
-            f.write(f'SESSION_KEY={key}\n')
-        os.chmod(self.vars, 0o600)
-        self.log = open(os.path.join(self.tmp, 'wrangler.log'), 'w')
-        self.proc = None
-
-    def start(self, timeout=90):
-        wr = os.path.join(ROOT, 'node_modules', '.bin', 'wrangler')
-        cmd = ([wr] if os.path.exists(wr) else ['npx', 'wrangler']) + [
-            'dev', '-c', 'wrangler/demo.json', '--local', '--port', str(self.port),
-            '--local-upstream', f'localhost:{self.port}', '--var', f'ORIGIN:{self.base}',
-            '--persist-to', os.path.join(self.tmp, 'state'), '--env-file', self.vars,
-            '--inspector-port', str(free_port()), '--show-interactive-dev-session=false']
-        env = {**os.environ, 'WRANGLER_SEND_METRICS': 'false', 'NO_COLOR': '1', 'CI': '1'}
-        self.proc = subprocess.Popen(cmd, cwd=ROOT, stdout=self.log, stderr=subprocess.STDOUT, env=env,
-                                     start_new_session=True)
-        end = time.time() + timeout
-        while time.time() < end:
-            if self.proc.poll() is not None:
-                raise RuntimeError(f'wrangler dev exited with {self.proc.returncode}')
-            try:
-                urllib.request.urlopen(self.base + '/favicon.svg', timeout=2)
-                return
-            except urllib.error.HTTPError:
-                return
-            except Exception:  # noqa: BLE001
-                time.sleep(0.3)
-        raise RuntimeError('wrangler dev did not start')
-
-    def stop(self):
-        if self.proc and self.proc.poll() is None:
-            try:
-                os.killpg(self.proc.pid, signal.SIGTERM)
-                self.proc.wait(timeout=15)
-            except Exception:  # noqa: BLE001
-                os.killpg(self.proc.pid, signal.SIGKILL)
-        shutil.rmtree(self.tmp, ignore_errors=True)
-
-
 def shot(p, name, clip=None):
-    """Save one screenshot. Link fields are masked, so no secret is ever in an image."""
-    mask = [p.locator('[data-testid="link-gm"]'), p.locator('[data-testid="link-invite"]')]
     path = os.path.join(OUT, name + '.png')
-    p.screenshot(path=path, clip=clip, mask=mask, mask_color='#d9cfd2', animations='disabled', caret='hide')
+    p.screenshot(path=path, clip=clip, animations='disabled', caret='hide')
     print(f'wrote {os.path.relpath(path, ROOT)} ({os.path.getsize(path)} bytes)')
-
-
-def T(p, tid):
-    return p.get_by_test_id(tid).first
 
 
 def nav_forward(p):
     p.locator('#card .nav button').last.click()
 
 
+def fake_code(p, base):
+    """Overwrite every game code in the page text with the fixed fake, and the local host name with a made-up one
+    (display only, never a real code or address)."""
+    p.evaluate("""([fake, host]) => {
+      const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+      const re = /\\b[A-Z0-9]{4}-[A-Z0-9]{4}\\b/g;
+      for (let n = w.nextNode(); n; n = w.nextNode()) {
+        const t = n.nodeValue.replace(re, fake).split(host).join('dcc.example.test');
+        if (t !== n.nodeValue) n.nodeValue = t;
+      }
+    }""", [FAKE_CODE, base.replace('http://', '')])
+
+
 def builder(ctx, base):
     p = ctx.new_page()
     p.goto(base + '/builder/')
     p.wait_for_selector('#card [data-mode]')
+    p.wait_for_timeout(300)
     shot(p, 'builder-path')
     d = GOLD[1]['draft']
     p.click(f'#card [data-mode="{d["m"]}"]')
@@ -145,110 +99,122 @@ def builder(ctx, base):
     p.click(f'#card [data-cb="{d["cb"]["k"]}"]')
     p.click(f'#card [data-wp="{d["cb"]["n"]}"]')
     nav_forward(p)
-    for f in ['n', 'no', 'pr', 't', 'l', 'r', 'cl', 'pk', 'od']:
-        if d.get(f):
+    for f, v in (('n', 'Wren'), ('no', '7310099')):
+        p.fill(f'#f-{f}', v)
+    for f in ['pr', 't', 'l', 'r', 'cl', 'pk', 'od']:
+        if d.get(f) and p.locator(f'#f-{f}').count():
             p.fill(f'#f-{f}', d[f])
     p.locator('#f-od').evaluate('e => e.blur()')
-    p.locator('#toParty').evaluate("e => { e.scrollIntoView({ block: 'end' }); window.scrollBy(0, 130); }")
+    p.get_by_test_id('save-character').first.evaluate("e => { e.scrollIntoView({ block: 'end' }); window.scrollBy(0, 130); }")
+    p.wait_for_timeout(300)
     box = p.locator('#card').bounding_box()
     shot(p, 'builder-finish', clip={'x': box['x'] - 16, 'y': 0, 'width': box['width'] + 32, 'height': DESK['height']})
     p.close()
 
 
-def tracker(ctx, base):
-    p = ctx.new_page()
-    p.goto(base + '/tracker/')
-    T(p, 'import-code').wait_for()
-    codes = p.evaluate('() => DCCSamples.codes()')
-    T(p, 'import-code').fill('\n'.join(codes))
-    T(p, 'import-add').click()
-    p.locator('[data-testid="party-row"]').first.wait_for()
-    p.evaluate(SEED_RNG)
-    shot(p, 'tracker-party')
-    # Dana takes a hit, then rolls an attack
-    p.locator('[data-testid="party-row-name"]', has_text='Dana').first.click()
-    T(p, 'tab-status').click()
-    T(p, 'open-damage').click()
-    T(p, 'dmg-amount').fill('7')
-    T(p, 'dmg-amount').evaluate('e => e.blur()')
-    T(p, 'dmg-apply').click()
-    p.wait_for_function("() => !document.querySelector('#toast.on')", timeout=15000)
-    T(p, 'tab-roll').click()
-    T(p, 'roll-kind-attack').click()
+def roll_attack(p):
+    """Open the Roll tab, pick the first attack, roll it and call a Success (the server rolls the dice)."""
+    Z.tab(p, 'roll')
+    p.get_by_test_id('roll-kind-attack').first.click()
     p.locator('[data-testid="roll-option"]').first.click()
-    T(p, 'roll-go').click()
-    T(p, 'roll-result').wait_for()
+    p.get_by_test_id('roll-go').first.click()
+    p.get_by_test_id('roll-result').first.wait_for()
     if p.get_by_test_id('degree-success').count():
-        T(p, 'degree-success').click()
-    p.wait_for_timeout(300)
-    p.evaluate('window.scrollTo(0, 0)')
-    shot(p, 'tracker-roll')
-    p.close()
-
-
-def live(browser, base):
-    gm_ctx = context(browser, viewport=DESK, color_scheme='light')
-    g = gm_ctx.new_page()
-    g.goto(base + '/tracker/')
-    T(g, 'party-start').click()
-    g.wait_for_url(re.compile(r'/p/[0-9a-f]{64}'))
-    T(g, 'party-links').wait_for()
-    g.locator('[data-testid="party-row"]').first.wait_for()
-    invite = g.evaluate("""() => { const el = document.querySelector('[data-testid="link-invite"]');
-        const t = [el.value, el.textContent, el.getAttribute('href')].concat([...el.querySelectorAll('*')]
-          .map((e) => e.value || e.textContent || e.getAttribute('href'))).join(' ');
-        return (t.match(/https?:\\/\\/\\S+#join=[A-Za-z0-9_-]+/) || [null])[0]; }""")
-    g.evaluate('window.scrollTo(0, 0)')
-    shot(g, 'party-links')
-    # A player joins on a phone and claims a crawler
-    ph_ctx = context(browser, viewport=PHONE, color_scheme='light', is_mobile=True, has_touch=True,
-                     device_scale_factor=1)
-    ph = ph_ctx.new_page()
-    ph.goto(invite)
-    ph.locator('[data-testid="party-row"]').first.wait_for()
-    ph.wait_for_timeout(500)
-    shot(ph, 'party-join')
-    rid = ph.locator('[data-testid="party-row"]', has_text='Marcus').first.get_attribute('data-id')
-    ph.locator(f'[data-testid="claim"][data-id="{rid}"]').first.click()
-    ph.wait_for_function("() => !document.querySelector('#toast.on')", timeout=15000)
-    # The GM runs a round: combat on, Marcus attacks from the phone, the GM sees it
-    T(ph, 'tab-status').click()
-    if T(ph, 'combat-toggle').get_attribute('aria-pressed') != 'true':
-        T(ph, 'combat-toggle').click()
-    T(ph, 'tab-roll').click()
-    T(ph, 'roll-kind-attack').click()
-    ph.locator('[data-testid="roll-option"]').first.click()
-    T(ph, 'roll-go').click()
-    T(ph, 'roll-result').wait_for()
-    if ph.get_by_test_id('degree-success').count():
-        T(ph, 'degree-success').click()
-    ph.wait_for_timeout(800)
-    ph.evaluate('window.scrollTo(0, 0)')
-    shot(ph, 'party-round-phone')
-    g.locator('[data-testid="party-row-name"]', has_text='Marcus').first.click()
-    T(g, 'tab-log').click()
-    g.wait_for_timeout(800)
-    g.evaluate('window.scrollTo(0, 0)')
-    shot(g, 'party-round-gm')
-    ph_ctx.close()
-    gm_ctx.close()
+        p.get_by_test_id('degree-success').first.click()
+    p.wait_for_timeout(500)
 
 
 def main():
     os.makedirs(OUT, exist_ok=True)
-    server = Server()
+    srv = V.Server('table', emails=Z.EMAILS, gm=f'{Z.GM},{Z.GM2}', tag='tour')
     try:
-        server.start()
+        srv.start()
+        base, tok = srv.base, srv.tokens
+        S = {'base': base, 'tokens': tok}
+        R = Quiet()
         with sync_playwright() as pw:
-            browser = pw.chromium.launch()
-            ctx = context(browser, viewport=DESK, color_scheme='light')
-            builder(ctx, server.base)
-            tracker(ctx, server.base)
-            ctx.close()
-            live(browser, server.base)
-            browser.close()
+            b = pw.chromium.launch()
+            # the DM makes a game ("Game night": three sample crawlers come with it) and adds the two players
+            dm = context(b, base, tok, DM, DESK)
+            pid = Z.new_game(R, b, S, dm, 'Game night')
+            h = dm.new_page()
+            h.goto(base + '/run/')
+            for email in (ANN, BEA):
+                r = Z.api(h, 'POST', f'/api/parties/{pid}/members', json.dumps({'email': email}))
+                assert r[0] in (200, 201), r
+            h.close()
+            # Ann (a player) makes characters in the builder, then has Juno saved to bring in
+            ann = context(b, base, tok, ANN, DESK)
+            builder(ann, base)
+            a = ann.new_page()
+            Z.settle(a, base + '/play/', 200)
+            r = Z.api(a, 'POST', '/api/characters', json.dumps({'code': Z.make_code('DCC5', 'Juno', '7310042')}))
+            assert r[0] == 201, r
+            a.close()
+            # step 4: the DM opens the game's character sheets
+            d = dm.new_page()
+            Z.settle(d, f'{base}/p/{pid}')
+            Z.party_ready(d)
+            d.locator('[data-testid="party-row"]').first.wait_for()
+            fake_code(d, base)
+            d.evaluate('window.scrollTo(0, 0)')
+            shot(d, 'tracker-party')
+            # step 6: the DM board header with the game code strip
+            bd = dm.new_page()
+            Z.settle(bd, f'{base}/b/{pid}')
+            Z.board_ready(bd)
+            V.wait_for(lambda: re.search(r'[A-Z0-9]{4}-[A-Z0-9]{4}', V.txt(T(bd, 'board-party-code'))), 10, page=bd)
+            fake_code(bd, base)
+            bd.evaluate('window.scrollTo(0, 0)')
+            shot(bd, 'board-header')
+            bd.close()
+            # step 7: a player on a phone sees the game's crawlers on the join screen, code typed in the code box
+            bea = context(b, base, tok, BEA, PHONE)
+            j = bea.new_page()
+            Z.settle(j, f'{base}/p/{pid}')
+            V.wait_for(lambda: V.shown(T(j, 'join-screen')), 15, page=j)
+            j.evaluate('window.scrollTo(0, 0)')
+            shot(j, 'party-join')
+            j.close()
+            # step 5 and 8: Ann brings Juno, takes a hit and attacks
+            ap = ann.new_page()
+            Z.settle(ap, f'{base}/p/{pid}')
+            V.wait_for(lambda: V.shown(T(ap, 'join-screen')), 15, page=ap)
+            ap.locator('[data-testid="join-bring-pick"]').filter(has_text='Juno').first.click()
+            V.wait_for(lambda: not V.shown(T(ap, 'join-screen')), 20, page=ap)
+            ap.wait_for_timeout(600)
+            ap.evaluate('window.scrollTo(0, 0)')
+            # step 5: Juno takes a hit (30 health, 7 damage), then rolls an attack on the Roll tab
+            Z.tab(ap, 'status')
+            ap.get_by_test_id('open-damage').first.click()
+            ap.get_by_test_id('dmg-amount').first.fill('7')
+            ap.get_by_test_id('dmg-amount').first.evaluate('e => e.blur()')
+            ap.get_by_test_id('dmg-apply').first.click()
+            ap.wait_for_function("() => !document.querySelector('#toast.on')", timeout=15000)
+            roll_attack(ap)
+            ap.evaluate('window.scrollTo(0, 0)')
+            shot(ap, 'tracker-roll')
+            ap.close()
+            # step 8: the same on her phone, and the DM's roll log
+            ph_ctx = context(b, base, tok, ANN, PHONE)
+            ph = ph_ctx.new_page()
+            Z.settle(ph, f'{base}/p/{pid}')
+            Z.party_ready(ph)
+            roll_attack(ph)
+            ph.wait_for_timeout(800)
+            ph.evaluate('window.scrollTo(0, 0)')
+            shot(ph, 'party-round-phone')
+            d.reload()
+            Z.party_ready(d)
+            Z.tab(d, 'log')
+            d.wait_for_timeout(800)
+            fake_code(d, base)
+            d.evaluate('window.scrollTo(0, 0)')
+            shot(d, 'party-round-gm')
+            ph_ctx.close()
+            b.close()
     finally:
-        server.stop()
+        srv.cleanup()
 
 
 if __name__ == '__main__':

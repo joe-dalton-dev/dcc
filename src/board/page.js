@@ -251,6 +251,13 @@
       DCCLogout.place($('hdr'));
       return;
     }
+    // Spec ZC1-AC4: a signed-in email that is not in the game sees no game name, pill or "DM board" label
+    if (final === 'signed-out' && app === 'table') {
+      document.title = "You're not in this game";
+      html($('hdr'), `<div class="in"><h1 ${tid('board-label')}>DM board</h1></div>`);
+      DCCLogout.place($('hdr'));
+      return;
+    }
     const st = store ? store.status() : 'connecting';
     const conn = FINAL.indexOf(st) >= 0 || final ? 'closed' : st;
     if (renaming && !canRename()) renaming = false;
@@ -305,7 +312,8 @@
     if (text) why = text;
     DCCBoard.stop();
     if (store) store.stop();
-    const [id, title, body] = NOTICES[kind];
+    const [id, title0, body] = NOTICES[kind];
+    const title = kind === 'signed-out' && app === 'table' ? "You're not in this game" : title0;
     const t =
       kind === 'signed-out' && app === 'table'
         ? "You aren't a member of this game, or it no longer exists. Ask the DM to add you."

@@ -493,6 +493,8 @@ var DCCPlay = (function () {
     };
     // Gear (spec K1-AC2): DCCKit checks the kit field with this checker; no kit gives an empty one
     out.kit = (typeof DCCKit !== 'undefined' ? DCCKit : require('./kit.js')).sanitizeKit(o.kit, out, c);
+    // Spec ZC4-AC1: the sample mark is kept as it is when it is a boolean (an import then sets it false)
+    if (typeof o.sample === 'boolean') out.sample = o.sample;
     return out;
   }
   // Keep at most LIMITS.reminders: drop the oldest reminders that carry no penalty first, then the oldest of the rest

@@ -588,7 +588,9 @@ def t_empty(page):
     check('M3-AC1 the Combat panel mounts (combat-board)', shown(board(page)))
     e = T(page, 'combat-empty')
     check('M3-AC1 an empty library shows combat-empty', shown(e))
-    check('M3-AC1 it says "Create your first monster in the Library"', 'Create your first monster in the Library' in ntxt(e), ntxt(e))
+    # ZC5-AC2: every mention is "DM library" (was "the Library"); the link reads "Open the DM library"
+    check('M3-AC1 ZC5-AC2 it says "Create your first monster in the DM library"', 'Create your first monster in the DM library' in ntxt(e), ntxt(e))
+    check('M3-AC1 ZC5-AC2 its link reads "Open the DM library"', 'Open the DM library' in ntxt(e.locator('a[href="/library/"]')), ntxt(e))
     check('M3-AC1 it links /library/ (a[href="/library/"])', e.locator('a[href="/library/"]').count() == 1)
     check('M3-AC1 with an empty library there is no Start fight button', not shown(T(page, 'combat-start-btn')))
     close_board(page)

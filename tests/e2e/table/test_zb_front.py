@@ -52,6 +52,9 @@ ERRORS = TH.ERRORS
 U4 = 'u4' + 'd' * 30
 TWO_FREE = json.loads(json.dumps(TH.CHARS))
 TWO_FREE['unplaced'].append({'id': U4, 'name': 'Moth Wing', 'updated': '2031-01-04 12:00:00'})
+# ZC2-AC1: Bring which character? is offered only for a game the caller is in with no character of theirs yet (`open`), so the
+# game the fixtures join is listed there (it was not before ZC, when any accepted code offered it)
+TWO_FREE['open'].append({'partyId': JOIN_ID, 'party': 'Joined game'})
 ALL_PLACED = {'unplaced': [], 'placed': TH.CHARS['placed'], 'open': []}
 
 

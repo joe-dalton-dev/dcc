@@ -223,7 +223,8 @@ def roles(me, role):
 LAYOUT = """() => {
     const dm = document.querySelector('section[data-testid=table-dm]');
     const play = document.querySelector('section[data-testid=table-play]');
-    const shown = (e) => !!e && !e.closest('[hidden]') && e.getClientRects().length > 0
+    // ZC1-AC1: what is drawn, not the hidden attribute (a [hidden] ancestor no longer counts as not shown by itself)
+    const shown = (e) => !!e && e.getClientRects().length > 0
         && getComputedStyle(e).visibility !== 'hidden';
     const label = (e) => { if (!e) return null; const id = e.getAttribute('aria-labelledby');
         const h = id && document.getElementById(id);
@@ -327,7 +328,8 @@ FRONT_ALLOWED = {'/tour/', '/run/', '/play/', '/cdn-cgi/access/logout', '/'}
 
 def front_state(p):
     return p.evaluate("""() => {
-        const shown = (e) => !!e && !e.closest('[hidden]') && e.getClientRects().length > 0;
+        // ZC1-AC1: drawn means has client rects; the old `closest('[hidden]')` shortcut hid the front-run bug
+        const shown = (e) => !!e && e.getClientRects().length > 0;
         const t = (id) => [...document.querySelectorAll(`[data-testid=${id}]`)];
         const a = (id) => { const e = t(id).filter(shown)[0]; return e ? { tag: e.tagName.toLowerCase(), href: e.getAttribute('href'),
             text: e.textContent.trim(), h: e.getBoundingClientRect().height } : null; };
@@ -463,7 +465,9 @@ def t_run(browser, base, vp, scheme, me, who):
     else:
         de = lay['dmEmpty'] or ''
         check(f'U3-AC2 {tag}: with no games the DM section shows table-dm-empty "You don\'t run any games yet." (straight or curly quote)',
-              lay['dmEmptyShown'] and de.replace('’', "'").startswith("You don't run any games yet."), de)
+              lay['dmEmptyShown'] and (de.replace('’', "'").startswith("You don't run any games yet.") if me['gm'] else
+                                       de == "Only DMs on the table's list can start a game. Ask your DM to add you to theirs."), de)
+        # ZC1-AC2: for someone not on the DM list the empty text is only that sentence
         check(f'S1-AC3 ZA2-AC1 {tag}: for a GM, table-dm-empty adds "Start one with New game."',
               ('Start one with New game.' in de) == bool(me['gm']), [me['gm'], de])
     if me['gm']:
@@ -482,9 +486,11 @@ def t_run(browser, base, vp, scheme, me, who):
     lib = p.locator('a[data-testid=table-library]')
     check(f'U3-AC1 H1-AC6 {tag}: table-library is a link to /library/ (R5)', lib.count() == 1 and lib.get_attribute('href') == '/library/',
           lib.count())
+    if not me['gm']:  # ZC1-AC2: the DM library link is not drawn for someone not on the DM list
+        check(f'ZC1-AC2 {tag}: table-library is not shown to someone not on the DM list', not lib.first.is_visible(), None)
     back = p.locator('a[data-testid=front-back]')
     check(f'U3-AC1 {tag}: front-back is a link to /', back.count() == 1 and back.get_attribute('href') == '/', back.count())
-    for tid in ('table-library', 'front-back'):
+    for tid in ('table-library', 'front-back') if me['gm'] else ('front-back',):  # ZC1-AC2 hides table-library
         loc = p.locator(f'[data-testid={tid}]')
         h = loc.first.bounding_box()['height'] if loc.count() and loc.first.is_visible() else 0
         check(f'S1-AC7 {tag}: {tid} is at least 44 px tall', h >= 44, h)
@@ -851,8 +857,9 @@ def t_play_join(browser, base):
     form, code, go, msg = join_parts(p)
     code.fill('abcdefgh')
     go.click()
-    p.wait_for_url(base + f'/p/{JOIN_ID}', timeout=5000)
-    check('T1-AC5 join 200: the page goes to /p/<partyId>', p.url == base + f'/p/{JOIN_ID}', p.url)
+    # ZC2-AC1: this fixture's characters answer has no open entry for the game, so the page opens the caller's own crawler
+    p.wait_for_url(re.compile(re.escape(base + f'/p/{JOIN_ID}')), timeout=5000)
+    check('T1-AC5 ZC2-AC1 join 200: the page goes to /p/<partyId>', p.url.split('?')[0] == base + f'/p/{JOIN_ID}', p.url)
     ctx.close()
     ERRORS[n0:] = [e for e in ERRORS[n0:] if '404' not in e]
 
