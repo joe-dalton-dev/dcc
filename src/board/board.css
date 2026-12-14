@@ -73,6 +73,7 @@ body.board-page {
   }
 }
 .bp {
+  scroll-margin-top: 12px; /* ZB4-AC6: a panel scrolled to the top keeps a little room above its heading */
   border: 2px solid var(--ink);
   border-radius: 14px;
   background: var(--bg);
