@@ -5592,7 +5592,7 @@ function linksHtml() {
   ${lm ? `<div class="msg${lm.kind === 'ok' ? ' okm' : ''}" data-kind="${lm.kind}" role="status" ${tid('link-msg')}>${esc(lm.t)}</div>` : ''}
   <p class="sm mut">${table ? '' : 'Anyone with the DM link runs the party. '}Players open the invite link, then tap This is me on their crawler.</p></div>
   <div class="card warn"><div class="h4"><h3>Delete this party</h3></div><p class="sm">Removes every crawler, roll and link, for everyone. It can't be undone.</p>
-  <button class="btn red" data-act="party-delete" ${tid('party-delete')} ${pm.deleteBusy ? 'disabled aria-busy="true"' : ''}>${pm.deleteBusy ? 'Deleting…' : 'Delete party…'}</button></div>`;
+  <button class="btn red" data-act="party-delete" ${tid('party-delete')} ${pm.deleteBusy ? 'disabled aria-busy="true"' : pm.store && pm.store.state() ? '' : 'disabled'}>${pm.deleteBusy ? 'Deleting…' : 'Delete party…'}</button></div>`;
 }
 // Controls that change state: disabled while not Live, and on a crawler this player didn't claim (read-only)
 const FREE_ACTS = new Set([
