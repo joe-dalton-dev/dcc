@@ -30,17 +30,6 @@
   src: url(fonts/barlow-latin-700-normal.woff2) format('woff2');
 }
 
-:root {
-  color-scheme: light dark;
-  --bg: light-dark(#fff, #150b0f);
-  --ink: light-dark(#1a1214, #f7eef0);
-  --mut: light-dark(#6b5a5f, #bda8af);
-  --pan: light-dark(#f7f1f2, #21141a);
-  --line: light-dark(#e4d6d9, #3c2731);
-  --red: #d4163c;
-  --gold: #ffc929;
-  --gink: #2a1d00;
-}
 * {
   box-sizing: border-box;
   min-width: 0;

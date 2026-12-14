@@ -3,8 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Crawler Intake</title>
+<title>Make a character</title>
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/css/tokens.css">
 <link rel="stylesheet" href="/builder/builder.css">
 <link rel="stylesheet" href="/builder/pdf.css">
 <link rel="stylesheet" href="/css/notice.css">
@@ -13,10 +14,10 @@
 
 <header class="band top">
   <div class="in">
-    <h1>Crawler intake</h1>
+    <h1>Make a character</h1>
     <p>Build yourself as a crawler, by personality or by real-world measures. Everyone uses the book's standard array and the same skill ranks, so the party starts even.</p>
     <nav class="tabs" aria-label="Views">
-      <a href="#intake" id="t-intake">Make your crawler</a>
+      <a href="#intake" id="t-intake">Make your character</a>
       <a href="#party" id="t-party">Party</a>
       <a href="#rules" id="t-rules">GM rules</a>
     </nav>
@@ -40,8 +41,8 @@
 <section class="band view" id="v-party">
   <div class="in">
     <h2 class="u-h2v">Your party, side by side</h2>
-    <p class="u-mut u-w65">Each player copies their party code from the last step and sends it to you. Paste codes here, one or several at a time.</p>
-    <div class="fld"><label for="paste">Party codes</label><textarea id="paste" placeholder="DCC5.eyJu…"></textarea></div>
+    <p class="u-mut u-w65">Each player copies their character code from the last step and sends it to you. Paste codes here, one or several at a time.</p>
+    <div class="fld"><label for="paste">Character codes</label><textarea id="paste" placeholder="DCC5.eyJu…"></textarea></div>
     <div class="row"><button class="btn pri" id="addCode">Add to party</button><button class="btn" id="clearParty">Clear party</button></div>
     <div class="msg" id="pmsg"></div>
     <div id="pbody"></div>
@@ -80,6 +81,7 @@
 <script src="/js/dcc-rules.js"></script>
 <script src="/js/dom.js"></script>
 <script src="/js/confirm.js"></script>
+<script src="/js/logout.js"></script>
 <script src="/builder/builder.js"></script>
 </body>
 </html>

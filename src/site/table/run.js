@@ -1,5 +1,5 @@
 /* The table's run page (spec U3, H1-AC6, S1): the games the signed-in email runs, the DM board link of each, and "New
-   party" for a GM only. Needs /table/common.js. */
+   game" for a DM only (ZA2-AC1). Needs /table/common.js. */
 /* global DCCTable, DCCConfirm, location, document */
 (function () {
   'use strict';
@@ -24,7 +24,7 @@
       id +
       '">Open the DM board</a><a class="alt-link" data-testid="table-party-play" href="/p/' +
       id +
-      '">Player screen</a><button type="button" class="alt-link del" data-testid="table-party-delete" data-delete="' +
+      '">Character sheets</a><button type="button" class="alt-link del" data-testid="table-party-delete" data-delete="' +
       id +
       '">Delete</button></p></li>'
     );
@@ -85,27 +85,27 @@
   });
 
   var MESSAGES = {
-    forbidden: 'Only a GM can start a party.',
-    limit: 'You already have 20 parties. Delete one to start another.',
-    not_ready: 'Starting a party on the table arrives in the next release.',
+    forbidden: 'Only a GM can start a game.',
+    limit: 'You already have 20 games. Delete one to start another.',
+    not_ready: 'Starting a game on the table arrives in the next release.',
   };
 
   function newParty() {
     var button = $('new-party');
     button.disabled = true;
     var name = $('new-party-name').value.trim();
-    say('Starting a party…');
+    say('Starting a game…');
     T.call('/api/parties', 'POST', name ? { name: name } : {})
       .then(function (out) {
         if (out.status === 201 && T.ID.test(String(out.body.partyId))) {
           location.assign('/b/' + out.body.partyId);
           return;
         }
-        say(MESSAGES[out.body.error] || 'The party could not be started. Try again.', true);
+        say(MESSAGES[out.body.error] || 'The game could not be started. Try again.', true);
         button.disabled = false;
       })
       .catch(function () {
-        say('The party could not be started. Try again.', true);
+        say('The game could not be started. Try again.', true);
         button.disabled = false;
       });
   }
@@ -121,7 +121,7 @@
         runs.length
           ? '<ul class="parties">' + runs.map(row).join('') + '</ul>'
           : '<p class="mut" data-testid="table-dm-empty">You don’t run any games yet.' +
-              (isGm ? ' Start one with New party.' : '') +
+              (isGm ? ' Start one with New game.' : '') +
               '</p>',
       );
       if (isGm) {
@@ -130,7 +130,7 @@
           '<label for="new-party-name" class="lbl">Party name</label>' +
             '<input id="new-party-name" class="name-in" data-testid="table-new-party-name" type="text" ' +
             'autocomplete="off" maxlength="40" placeholder="New party" />' +
-            '<button type="button" class="go" id="new-party" data-testid="table-new-party">New party</button>',
+            '<button type="button" class="go" id="new-party" data-testid="table-new-party">New game</button>',
         );
         $('new-party').addEventListener('click', newParty);
         // U9-AC1: Enter in the name starts the party, as the button does

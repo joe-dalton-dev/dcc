@@ -22,6 +22,7 @@
 //     js/logout.js      src/shared/logout.js: the table's Log out link (spec O1)
 //     js/confirm.js     src/shared/confirm.js: the approve pop-up for every delete (spec Z1, DCCConfirm)
 //     js/notice.js, css/notice.css   src/shared/notice.{js,css}: the fan notice and rules gate (spec N2, N3)
+//     css/tokens.css        src/shared/tokens.css: the one colour palette (spec ZA5-AC6)
 //     vendor/           the PDF libraries, byte for byte from vendor/node_modules (pinned by vendor/package-lock.json)
 //   dist/lib/dcc-rules.mjs     the same text as js/dcc-rules.js plus a `require` binding and one export line, for the Worker
 //                              (src/worker/** and src/library/store.js import it)
@@ -323,7 +324,11 @@ const noticeCss = read(join(ROOT, 'src/shared/notice.css'));
 checkInlineable('src/shared/notice.css', noticeCss, 'style');
 mkdirSync(join(SITE, 'css'), { recursive: true });
 writeFileSync(join(SITE, 'css/notice.css'), noticeCss);
-count += 2;
+// css/tokens.css: the one colour palette (spec ZA5-AC6), loaded by every page before its own stylesheet
+const tokensCss = read(join(ROOT, 'src/shared/tokens.css'));
+checkInlineable('src/shared/tokens.css', tokensCss, 'style');
+writeFileSync(join(SITE, 'css/tokens.css'), tokensCss);
+count += 3;
 
 // vendor/: byte-identical copies of the pinned libraries
 const vendorDir = join(ROOT, 'vendor/node_modules');

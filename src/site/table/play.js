@@ -1,4 +1,4 @@
-/* The table's play page (spec U5, S1, T1, T2, U4-AC3): your characters on top (placed ones with Play, Edit and Level up;
+/* The table's play page (spec U5, S1, T1, T2, U4-AC3): your characters on top (placed ones with Play, Sheet and Level up;
    unplaced ones with Edit, Delete and "Use in a game", in a game you play in or one you run, U8), then the games you
    play in and the join form.
    Needs /table/common.js. Each section loads on its own, so one failing leaves the other working. */
@@ -38,7 +38,7 @@
       $('play-parties'),
       plays.length
         ? '<ul class="parties">' + plays.map(partyRow).join('') + '</ul>'
-        : '<p class="mut" data-testid="table-empty">No games yet. Type a party code below to join one, or ask your DM to add you.</p>',
+        : '<p class="mut" data-testid="table-empty">No games yet. Type a game code below to join one, or ask your DM to add you.</p>',
     );
   }
 
@@ -77,7 +77,7 @@
       href +
       '">Play</a><a class="go alt" data-testid="char-edit" href="' +
       href +
-      '&amp;tab=sheet">Edit</a>' +
+      '&amp;tab=sheet">Sheet</a>' +
       (spend ? '<a class="go" data-testid="char-levelup" href="' + href + '&amp;tab=sheet">Level up</a>' : '') +
       // Spec Z2-AC3: Delete opens the character's Sheet with the delete pop-up
       '<a class="go alt" data-testid="char-delete" href="' +
@@ -175,7 +175,7 @@
         '<select id="use-party" class="sel" data-testid="char-use-party">' +
         options +
         '</select>' +
-        '<label class="lbl" for="use-code">Or a party code</label>' +
+        '<label class="lbl" for="use-code">Or a game code</label>' +
         '<input id="use-code" class="code-in" data-testid="char-use-code" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="20" placeholder="XXXX-XXXX" />' +
         '<button type="submit" class="go" data-testid="char-use-go">Use here</button>' +
         '<p class="mut" data-testid="char-use-msg" role="status" aria-live="polite"></p></form>',
@@ -232,11 +232,11 @@
       var typed = T.clean(code.value);
       code.value = T.format(typed);
       if (!typed && !sel.value) {
-        say('Choose a game, or type a party code of 8 letters and numbers.', true);
+        say('Choose a game, or type a game code of 8 letters and numbers.', true);
         return;
       }
       if (typed && typed.length !== 8) {
-        say('A party code has 8 letters and numbers, like XXXX-XXXX.', true);
+        say('A game code has 8 letters and numbers, like XXXX-XXXX.', true);
         code.focus();
         return;
       }
@@ -253,7 +253,7 @@
           })
         : place(openParty(sel.value));
       step.catch(function () {
-        say("The party server can't be reached right now. Try again.", true);
+        say("The game server can't be reached right now. Try again.", true);
         go.disabled = false;
       });
     });
@@ -340,7 +340,7 @@
     var typed = T.clean(input.value);
     input.value = T.format(typed);
     if (typed.length !== 8) {
-      joinSay('A party code has 8 letters and numbers, like XXXX-XXXX.', true);
+      joinSay('A game code has 8 letters and numbers, like XXXX-XXXX.', true);
       input.focus();
       return;
     }
@@ -357,7 +357,7 @@
         go.disabled = false;
       })
       .catch(function () {
-        joinSay("The party server can't be reached right now. Check the connection and try again.", true);
+        joinSay("The game server can't be reached right now. Check the connection and try again.", true);
         go.disabled = false;
       });
   }

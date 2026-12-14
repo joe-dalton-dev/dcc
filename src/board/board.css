@@ -11,6 +11,20 @@ body.board-page {
 .board-page .top .in {
   max-width: 1680px;
 }
+/* Spec ZA2-AC5: the small "DM board" label above the game's name */
+.board-page .top .bd-kicker {
+  font-family: Bungee, sans-serif;
+  font-weight: 400;
+  font-size: 12px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--gold);
+  background: var(--blk);
+  padding: 2px 8px;
+  border-radius: 6px;
+  justify-self: start;
+  opacity: 1;
+}
 .hlink {
   color: #fff;
   font-weight: 700;
@@ -307,5 +321,35 @@ body.board-full {
   font-weight: 700;
 }
 .rn-msg:empty {
+  display: none;
+}
+/* Board panel level (spec ZA4-AC1) */
+.lvlb {
+  display: grid;
+  gap: 10px;
+}
+.lvlb-picks {
+  border: 2px solid var(--line);
+  border-radius: 10px;
+  margin: 0;
+  padding: 4px 12px 8px;
+}
+.lvlb-picks legend {
+  font-weight: 700;
+  font-size: 14px;
+  padding: 0 4px;
+}
+.lvlb-list {
+  display: grid;
+  gap: 0;
+}
+.lvlb > .btn {
+  justify-self: start;
+}
+.lvlb .g2 {
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+}
+.lvlb-more:empty,
+.lvlb-d2:empty {
   display: none;
 }

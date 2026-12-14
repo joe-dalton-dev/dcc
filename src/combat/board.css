@@ -497,6 +497,17 @@
   border-color: var(--cb-red);
   color: #ff9aac;
 }
+/* Spec ZA4-AC4: End combat's inline confirm */
+.cb-endask {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.cb-head .cb-btn.cb-endb.cb-endyes {
+  background: var(--cb-red);
+  border-color: var(--cb-red);
+  color: #fff;
+}
 .cb-head .cb-btn.cb-next {
   background: var(--cb-gold);
   color: var(--cb-gink);
@@ -947,4 +958,46 @@
 .cb-desc {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+/* spoils after a fight (spec ZA7-AC1) */
+.cb-spoils {
+  border-color: var(--cb-gold);
+}
+.cb-spoils h3 {
+  margin: 0;
+}
+.cb-spoillist {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+.cb-spoil {
+  border: 2px solid var(--cb-line);
+  border-radius: 10px;
+  background: var(--cb-bg);
+  padding: 8px 10px;
+  display: grid;
+  gap: 8px;
+}
+.cb-spoil p {
+  margin: 0;
+}
+.cb-spoilname {
+  display: grid;
+  gap: 2px;
+  overflow-wrap: anywhere;
+}
+.cb-spoilgo {
+  display: grid;
+  grid-template-columns: minmax(0, 20rem) auto;
+  justify-content: start;
+  gap: 8px;
+  align-items: center;
+}
+.cb-given {
+  color: var(--cb-grn);
+  font-weight: 700;
 }

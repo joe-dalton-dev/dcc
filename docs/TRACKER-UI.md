@@ -686,3 +686,15 @@ An item's or monster's optional `aiText` ("System AI says") is player-facing; a 
 | `mob-aitext` | the combat board's `mob-card` (DM board, the tracker's Combat panel) | `Read aloud:` and the mob's `aiText`; only when not empty. Shown beside the GM-only `mob-description` |
 
 The GM loot panel's "Open a loot box" part (`box-*` testids, `setBoxRng` hook) is in `docs/KIT-UI.md`.
+
+## One site, one set of names (spec Workstream ZA)
+
+Browser keys this page and the board use (localStorage):
+
+| Key | Written by | Read by | Value |
+|---|---|---|---|
+| `dcc.combat.tracker` | the party page (`/p/<id>`, `/tracker/`) and the DM board (`/b/<id>`) on load | the library's Start fight | the page's own path |
+| `dcc.combat.pending` | the library's Start fight | the party page's and the board's Combat panel, as the GM | `{ encounterId, at }`, taken once, under 10 minutes old |
+| `dccParty.last` | the party page (`as: "play"` or `"gm"`) and the board (`as: "gm"`) | the front page's Continue card | `{ id, as }`; Log out clears it |
+
+New testids: `home-link` (header, every table page but `/`), `board-label`, the board's Level up panel `lvlb-pick`, `lvlb-reason`, `lvlb-n`, `lvlb-adjust`, `lvlb-d2`, `lvlb-go`, `lvlb-msg`; `fight-end-confirm`, `fight-end-cancel`; `tracker-old`, `tracker-old-home`; `join-play-link`; `kit-add-open`; on the front page `front-continue`, on `/run/` `run-signin-note`.

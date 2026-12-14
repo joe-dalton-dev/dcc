@@ -56,7 +56,7 @@ window.DCCTable = (function () {
     });
   }
 
-  // Party codes: the Join screen's rules (spec J2-AC2)
+  // Game codes: the Join screen's rules (spec J2-AC2)
   function clean(text) {
     var out = '';
     var t = String(text).toUpperCase().replace(/[IL]/g, '1').replace(/O/g, '0');
@@ -68,9 +68,9 @@ window.DCCTable = (function () {
   }
 
   var JOIN_MESSAGES = {
-    not_found: 'No party has that code. Check it with your DM.',
+    not_found: 'No game has that code. Check it with your DM.',
     rate: 'Too many tries. Wait a bit and try again.',
-    full: 'This party has no free seats. Ask your DM.',
+    full: 'This game has no free seats. Ask your DM.',
   };
 
   // POST /api/join {code}: resolves to {partyId} or {message}

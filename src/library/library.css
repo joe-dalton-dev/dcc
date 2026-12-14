@@ -45,23 +45,6 @@
    selected, black and gold cards for the previews, Bungee display, Barlow text, Barlow Condensed numbers.
    Phone first (390 px): list, form and preview stacked; laptop (≥ 1100 px): three columns. Light and dark follow
    prefers-color-scheme through light-dark(). Every control is at least 44 px. */
-:root {
-  color-scheme: light dark;
-  --bg: light-dark(#fff, #150b0f);
-  --ink: light-dark(#1a1214, #f7eef0);
-  --mut: light-dark(#6b5a5f, #bda8af);
-  --pan: light-dark(#f7f1f2, #21141a);
-  --line: light-dark(#e4d6d9, #3c2731);
-  --red: #d4163c;
-  --deep: light-dark(#a80f2e, #8c0c26);
-  --gold: #ffc929;
-  --gink: #2a1d00;
-  --blk: #141414;
-  --grn: light-dark(#157a3d, #2fb866);
-  --hredt: light-dark(#c8102e, #ff6b86);
-  --ok: light-dark(#e3f5ea, #12301f);
-  --bad: light-dark(#fde6ea, #3a0f19);
-}
 * {
   box-sizing: border-box;
   min-width: 0;

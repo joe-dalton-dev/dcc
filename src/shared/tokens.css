@@ -1,0 +1,23 @@
+/* DCC Crawler Tools: the one colour palette (spec ZA5-AC6), served as /css/tokens.css and loaded before each page's
+   own stylesheet. Light and dark pairs use light-dark(); the page's color-scheme picks one. */
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#fff, #150b0f);
+  --ink: light-dark(#1a1214, #f7eef0);
+  --mut: light-dark(#6b5a5f, #bda8af);
+  --pan: light-dark(#f7f1f2, #21141a);
+  --line: light-dark(#e4d6d9, #3c2731);
+  --red: #d4163c;
+  --redtx: light-dark(var(--red), #eb3d60);
+  --deep: light-dark(#a80f2e, #8c0c26);
+  --gold: #ffc929;
+  --gink: #2a1d00;
+  --blk: #141414;
+  --grn: light-dark(#157a3d, #2fb866);
+  --yel: #f2b705;
+  --hred: light-dark(#c8102e, #e8294f);
+  --hredt: light-dark(#c8102e, #ff6b86);
+  --ok: light-dark(#e3f5ea, #12301f);
+  --bad: light-dark(#fde6ea, #3a0f19);
+  --blue: #2a6fdb;
+}

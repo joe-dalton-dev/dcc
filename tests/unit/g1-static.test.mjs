@@ -247,7 +247,7 @@ test('G1-AC2 one ol[data-testid="tour-steps"] holding 6 to 8 li[data-testid="tou
   assert.equal(all(tour(), testid('tour-step')).length, n, 'no tour-step outside the list');
 });
 
-test('G1-AC2 each step has an h2, a short text, at least one img and a "Try it" link to /builder/ or /tracker/', () => {
+test('G1-AC2 each step has an h2, a short text, at least one img and a "Try it" link to /builder/, /play/ or /run/ (ZA3-AC4)', () => {
   const list = steps();
   assert.ok(list.length > 0, 'no steps');
   list.forEach((li, i) => {
@@ -260,16 +260,16 @@ test('G1-AC2 each step has an h2, a short text, at least one img and a "Try it" 
     const tries = all(li, (e) => e.tag === 'a' && e.attrs['data-testid'] === 'tour-try');
     assert.ok(tries.length >= 1, `${at}: a[data-testid="tour-try"]`);
     for (const a of tries) {
-      assert.ok(['/builder/', '/tracker/'].includes(a.attrs.href), `${at}: tour-try href ${a.attrs.href}`);
+      assert.ok(['/builder/', '/play/', '/run/'].includes(a.attrs.href), `${at}: tour-try href ${a.attrs.href}`);
       assert.match(norm(text(a)), /try it/i, `${at}: the link says "Try it"`);
     }
   });
 });
 
-test('G1-AC2 every a[data-testid="tour-try"] on the page goes to /builder/ or /tracker/', () => {
+test('G1-AC2 every a[data-testid="tour-try"] on the page goes to /builder/, /play/ or /run/ (ZA3-AC4)', () => {
   const tries = all(tour(), testid('tour-try'));
   assert.ok(tries.length > 0);
-  for (const a of tries) assert.ok(['/builder/', '/tracker/'].includes(a.attrs.href), a.attrs.href);
+  for (const a of tries) assert.ok(['/builder/', '/play/', '/run/'].includes(a.attrs.href), a.attrs.href);
 });
 
 test('G1-AC2 a link back to /', () => {

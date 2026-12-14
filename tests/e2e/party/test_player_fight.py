@@ -34,6 +34,7 @@ import sys, os, re, json, atexit, base64
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import test_party as TP  # noqa: E402  (the server, contexts and helpers of the live party suite)
+from kit_fold import open_kit_add  # noqa: E402  (SPEC ZA5-AC3: the folded Add an item form)
 from test_party import T, shown, txt, wait_for, fill, tab, ID_RE  # noqa: E402
 
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), 'combat'))
@@ -201,6 +202,7 @@ def t_setup():
     # Marcus's kit through the Gear tab: items by code, a Hotlist, junk
     tab(pB, 'kit')
     for rec in (SALVE, WHISTLE, LADLE):
+        open_kit_add(pB)  # ZA5-AC3
         fill(T(pB, 'kit-add-code'), dit(rec))
         T(pB, 'kit-add-code-go').first.click()
         wait_for(lambda: pB.locator('[data-testid="kit-item"]').filter(has_text=rec['name']).count() > 0, 8, page=pB)
@@ -292,13 +294,16 @@ def t_ac1():
           not re.search(r'evade vs|\bslots\b.*soft|soft.*\bslots\b', body, re.I), body[:300])
     # order: header, hotlist row, actions, enemies, inventory
     top = lambda loc: box(loc)['y']  # noqa: E731
-    check('W2-C AC1 order top to bottom: header, Hotlist row, Attacks and spells, and the Inventory strip below them',
-          top(T(pB, 'app-title')) < top(hot) <= top(acts(pB)) and top(T(pB, 'fight-hands')) > box(acts(pB).last)['y'] + box(acts(pB).last)['height'] - 1,
-          (top(T(pB, 'app-title')), top(hot), top(acts(pB)), top(T(pB, 'fight-hands'))))
+    # Changed for SPEC ZA5-AC1 (not a weakening): under 600 px the Fight tab is one column, attacks and spells before
+    # the Hotlist and the enemies; the inventory still comes after them all
+    check('W2-C AC1 ZA5-AC1 order top to bottom at 390 px: header, Attacks and spells, Hotlist row, Enemies, and the Inventory strip below them',
+          top(T(pB, 'app-title')) < top(acts(pB)) < top(hot) < top(en) and top(T(pB, 'fight-hands')) > box(acts(pB).last)['y'] + box(acts(pB).last)['height'] - 1,
+          (top(T(pB, 'app-title')), top(acts(pB)), top(hot), top(en), top(T(pB, 'fight-hands'))))
     check('W2-C AC1 the round bar says the round (W2-R4)', re.search(r'round\s*1', body, re.I) is not None, body[:200])
     a0, e0 = box(acts(pB)), box(en)
-    check('W2-C AC1 two columns at 390 px: Attacks and spells on the left, Enemies on the right, side by side, both inside the screen',
-          a0['x'] < e0['x'] and a0['x'] + a0['width'] <= e0['x'] + 2 and e0['x'] + e0['width'] <= 391 and a0['x'] >= -1, (a0, e0))
+    # Changed for SPEC ZA5-AC1: one column at 390 px (Enemies below Attacks and spells), both inside the screen
+    check('W2-C AC1 ZA5-AC1 one column at 390 px: Enemies below Attacks and spells, both inside the screen',
+          e0['y'] >= a0['y'] + a0['height'] - 1 and e0['x'] + e0['width'] <= 391 and a0['x'] >= -1 and a0['x'] + a0['width'] <= 391, (a0, e0))
     check('W2-C AC1 every fight-action is at least 60 px tall and wide enough to tap (390 px)',
           all(b['height'] >= 59.5 and b['width'] >= 43.5 for b in tops(acts(pB))), [(round(b['width']), round(b['height'])) for b in tops(acts(pB))])
     ok, sw = no_sideways(pB)
