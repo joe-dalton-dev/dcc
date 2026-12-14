@@ -96,6 +96,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import test_z_builder as Z  # noqa: E402  (SITE, REPORTS, GOLD, TABLE, DEMO)
 import serve  # noqa: E402
+import v8cov  # noqa: E402  (page-script coverage of builder.js, review-F4 decision 7)
 from playwright.sync_api import sync_playwright  # noqa: E402
 
 ROOT = Z.ROOT
@@ -189,6 +190,7 @@ def open_page(browser, base, path, tag, vp=(1200, 900), answers=None, seed=True,
     (p.dialogs, types); p.dlg is 'accept' or 'dismiss' for the next dialog (ZDB3)."""
     ctx = browser.new_context(viewport={'width': vp[0], 'height': vp[1]}, permissions=['clipboard-read', 'clipboard-write'])
     ctx.set_default_timeout(5000)
+    v8cov.track(ctx)
     reqs = []
 
     def route(r):
@@ -1104,6 +1106,7 @@ def t_zd14(browser, base):
 
 def main():
     print(f'# test_zd_builder.py site {SITE}', flush=True)
+    v8cov.reset()
     if not check('ZD builder/table.html and builder/index.html are built', os.path.isfile(SITE + '/builder/table.html')
                  and os.path.isfile(SITE + '/builder/index.html'), SITE):
         return finish()
