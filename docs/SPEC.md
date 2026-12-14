@@ -2203,3 +2203,43 @@ The GM (13 Dec 2026): after Z, "run another critical pass over the application a
 - AC4. Builder: on the table the one-tab strip (`t-intake` alone) is not shown. Under 600 px the step dots are replaced by "Step N of M" and a progress bar (`step-progress`); the dots keep their order and the stats and combat steps show their words ("Stats", "Combat") in their titles.
 - AC5. Builder "Crawler number" accepts digits only, 500,000 to 12,900,000; anything else shows a message under the field and is not saved.
 - AC6. The library header carries the site brand "Crawler Tools" like the other table pages; the "Table" chip is gone.
+
+## Workstream ZC: Third review pass (GM, 13 Dec 2026)
+
+The GM (13 Dec 2026): after ZB, "run another pass. Auto approve recommended changes." The independent review is `reports/review-zc.md` (screenshots outside the repo). Each item below is its finding with the lead's call. Finding numbers are the review's. G1 (prefill the Hotlist with starting spells) changes what a crawler starts with: it is asked of the GM and not built here. G2 needs nothing: ZC1-AC1 restores U2-AC2 as written.
+
+### ZC1. Seen by the wrong people
+
+- AC1 (finding 1). Anything with the `hidden` attribute is not drawn on any site page (a shared `[hidden] { display: none !important; }` rule in `tokens.css`). On `/`, for a caller with `me.gm === false` who runs no game, `front-run` and its card have no client rects. Tests check what is drawn (`is_visible` or `getClientRects`), not the attribute.
+- AC2 (finding 4). `/run/` for a caller with `me.gm === false`: no `table-library` link and no `run-signin-note`; the empty text reads "Only DMs on the table's list can start a game. Ask your DM to add you to theirs."
+- AC3 (finding 4). `/library/` on the table, when the first library request answers 403: the tabs, editors and Sample pack are not shown; one notice `lib-dm-only` reads "The DM library is for DMs." with a link `lib-dm-only-home` to `/`; no text "answered with an error (403)" anywhere on the page.
+- AC4 (finding 13). On the table, the `signed-out` notice on `/p/<id>` and `/b/<id>` for a signed-in email that is not in the game is titled "You're not in this game", and its header shows no `conn-state` pill, no crawler count and no "Live game".
+
+### ZC2. Joining and the party page
+
+- AC1 (finding 2). `/play/` join form: when the accepted code's game already holds one of the caller's characters (in `/api/characters` `placed`, or the game is not in `open`), the page goes straight to `/p/<id>?crawler=mine`; no `join-bring`. When `join-bring` shows, "Games you play in" already lists the joined game.
+- AC2 (finding 8). Party page for a player who has not claimed a crawler: no crawler card is selected (no `aria-current`, no `.sel`), the header sub-line reads "Pick your crawler below", and "This is me" (`claim`) appears once per crawler, inside `join-screen` only.
+- AC3 (finding 3). For a claimed player, the Sheet tab's `edit-level-plus` and `edit-ai-plus` are disabled, with the hint `edit-dm-raises` "Your DM raises these." A `forbidden` refusal of an `edit` on the player's own crawler reads "Only your DM can raise that." The Sheet tab's heading reads "<name>'s sheet".
+- AC4 (finding 9). At 360 to 430 px the party row's meta never breaks between a word and its number ("Floor 1", "Level 1"), and `party-row-claimed` and `sample-chip` do not overlap any text in the row.
+
+### ZC3. Fights
+
+- AC1 (finding 6). Player Fight tab while In combat: for each Spell skill not on the Hotlist, the attacks list shows one muted line `fight-spell-off`: "<Spell> isn't on your Hotlist, so it can't be cast in a fight. Add it between fights on the Gear tab." Out of combat, when the Hotlist has room and a Spell skill is not on it, the Fight tab's Hotlist row shows `hot-add-spell` "Put <Spell> on the Hotlist" (one tap, the existing Hotlist op; same rules as adding it on Gear).
+- AC2 (finding 7). `spoil-who` and the Give loot panel's target pick, first, the first crawler claimed by or assigned to a player, then the first non-sample, then the first crawler. Samples are listed last with their "(sample)" suffix.
+- AC3 (finding 17). The board's damage hint ("Type the damage…") shows in the muted style until the DM types a bad value or presses Apply; the Resist/Immune select's chosen text is not clipped at 1200 or 390 px.
+
+### ZC4. Samples are marked by the server
+
+- AC1 (finding 16). A crawler is a sample only when the server seeded it as one: the seed sets `sample: true` on the record; edits keep it; imports, `assign`, `claim` and player ops never set it (an imported record carrying `sample` has it dropped). The roster, Level up, Spoils, party page chips and "Remove the sample crawlers" use this flag, never the crawler number. Records stored before ZC (no flag) count as samples only if they are among the game's first three crawlers and their number matches a DCCSamples number (one-time fallback, so old games keep their chips).
+
+### ZC5. Words and polish
+
+- AC1 (finding 10). On the table `/p/<id>`'s `<title>` is "<game name> · Character sheets" for the DM and "<crawler name> · <game name>" for a claimed player. No table page shows "Crawler Intake", "Party Tracker" or "DCC5 or DCT1". The Add crawlers label reads "Paste character codes"; the note reads "Once added, the crawler's ranks, level and gear change on its Sheet, not in the builder."
+- AC2 (finding 11). Every link to `/library/` reads "Open the DM library"; every mention on the board is "DM library".
+- AC3 (finding 12). The library's empty text reads "No <things> yet. Make one, or load the Sample pack."
+- AC4 (finding 14). The table builder's header shows `brand` "Crawler Tools" like `/play/`.
+- AC5 (finding 15). The builder's Crawler number strips commas and spaces before checking and stores digits only: "2,041,187" and "2041187" save the same value. The hint reads "500,000 to 12,900,000" as now.
+- AC6 (finding 18). `tracker-old-home` uses the site's button colours, with at least 4.5:1 contrast in light and dark.
+- AC7 (finding 5). Every `/tour/` image is retaken from the current table build (`scripts/tour-shots.py`, seeded test game, no real codes). No tour image shows the words "GM", "party code", "Party links", "Crawler Intake", "Save crawler" or "Start a live party". The "Start a game" step's image is the DM board header with the game code strip.
+
+Tests: written from this section by the test writer before the code, in `tests/e2e/*/test_zc_*.py` and `tests/workers/zc-*.test.mjs`. ZC5-AC7 is checked by the lead by eye (screenshots in the PR); no image hash test.
