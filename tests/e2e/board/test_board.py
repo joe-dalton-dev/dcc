@@ -398,12 +398,17 @@ def state_of(p):
     return p.evaluate('() => window.__h4 && window.__h4.ctx ? JSON.parse(JSON.stringify(window.__h4.ctx.getState())) : null')
 
 
-def crawler(p, name):
-    s = state_of(p) or {}
-    for c in s.get('crawlers') or []:
-        if name in ((c.get('rec') or {}).get('identity') or {}).get('name', ''):
-            return c
-    return None
+def crawler(p, name, wait=10.0):
+    """The named crawler from getState(); waits for it, since after a reload the board's state arrives over the socket."""
+    end = time.time() + wait
+    while True:
+        s = state_of(p) or {}
+        for c in s.get('crawlers') or []:
+            if name in ((c.get('rec') or {}).get('identity') or {}).get('name', ''):
+                return c
+        if time.time() >= end:
+            return None
+        p.wait_for_timeout(200)
 
 
 def send(p, op):

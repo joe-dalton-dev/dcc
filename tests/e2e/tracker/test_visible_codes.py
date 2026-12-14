@@ -17,7 +17,7 @@ VT1 The one line on the card is looked for as text inside crawler-code-card.
 VT2 On a party page a crawler is opened by tapping its name in the party list, as in the party suite.
 VT3 "Every tab": every element with a data-testid starting `tab-` and role=tab (or inside a tablist).
 VT4 With no invite link on the device, the strip's text says so ("no invite link" or "this device" or "new invite link").
-VT6 (V2-AC4) In a party the card is `<details data-testid="crawler-code-fold">` with a summary "Show crawler code"; the
+VT6 (V2-AC4) In a party the card is `<details data-testid="crawler-code-fold">` with a summary "Show character code" (ZA2 words); the
     code field and Copy are looked for only after the summary is clicked. "At the bottom" = no other visible data-testid
     element in the same tab panel starts below the fold's top. The old crawler-code-card testid is not required in a party.
 VT5 A player is one who joined by the invite link (no GM cookie). Their own crawler is the one they claimed.
@@ -251,7 +251,7 @@ def fold_checks(p, who, name, expect_copy=True, where='status'):
     check(f'V2-AC4 {who}: the fold starts closed and the code field is not visible ({name})',
           not fold_is_open(p) and not V.shown(T(p, 'crawler-code-top')), fold_is_open(p))
     sm = fold.first.locator('summary').first
-    check(f'V2-AC4 {who}: the summary reads "Show crawler code" ({name})', re.search(r'show crawler code', V.txt(sm), re.I), V.txt(sm))
+    check(f'V2-AC4 ZA2 {who}: the summary reads "Show character code" ({name})', re.search(r'show character code', V.txt(sm), re.I), V.txt(sm))
     check(f'V2-AC4 {who}: the summary is at least 44 px tall ({name})', V.height_of(sm) >= 43.5, V.height_of(sm))
     below = fold.first.evaluate("""(e) => {
         const panel = e.closest('[role=tabpanel]') || e.parentElement; const top = e.getBoundingClientRect().top;
