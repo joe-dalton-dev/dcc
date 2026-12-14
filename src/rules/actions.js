@@ -1234,6 +1234,7 @@ var DCCActions = (function () {
     rec.id = id;
     rec.owner = '';
     rec.updated = { at: x.iso, by: x.by };
+    rec.sample = false; // ZC4-AC1: an imported crawler is never a sample, whatever its code or number says
     return rec;
   }
   // Import (B1): 1 to 4 DCC5. or DCT1. codes, all or nothing, at most 12 crawlers. `replace` (this-device mode's

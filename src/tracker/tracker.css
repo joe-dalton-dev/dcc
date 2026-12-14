@@ -319,6 +319,8 @@ main {
   border-radius: 10px;
   border: 2px solid var(--ink);
   background: var(--bg);
+  color: var(--ink);
+  text-decoration: none;
   font-weight: 700;
   font-size: 15px;
   line-height: 1.15;
@@ -822,6 +824,19 @@ button.li {
 .li b {
   display: block;
   overflow-wrap: anywhere;
+}
+.li .nw {
+  white-space: nowrap;
+}
+/* Spec ZC2-AC4: the claimed and sample chips sit on their own line under the meta, so nothing overlaps */
+.li .li-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 4px;
+}
+.li .li-tags .ch.smp {
+  margin-left: 0;
 }
 .li .r {
   text-align: right;

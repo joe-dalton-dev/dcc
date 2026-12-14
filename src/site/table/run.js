@@ -120,10 +120,14 @@
         $('dm-parties'),
         runs.length
           ? '<ul class="parties">' + runs.map(row).join('') + '</ul>'
-          : '<p class="mut" data-testid="table-dm-empty">You don’t run any games yet.' +
-              (isGm ? ' Start one with New game.' : '') +
+          : '<p class="mut" data-testid="table-dm-empty">' +
+              (isGm
+                ? 'You don’t run any games yet. Start one with New game.'
+                : "Only DMs on the table's list can start a game. Ask your DM to add you to theirs.") +
               '</p>',
       );
+      $('signin-note').hidden = !isGm;
+      $('tools-card').hidden = !isGm;
       if (isGm) {
         T.html(
           $('gm'),

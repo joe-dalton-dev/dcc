@@ -1,5 +1,5 @@
 'use strict';
-/* global DCCLibrary, DCCLibraryStores, DCCLootBox, window, document, module */
+/* global DCCPanels, DCCLibrary, DCCLibraryStores, DCCLootBox, window, document, module */
 /* exported DCCKitPanel */
 /* The GM loot panel (spec K2-AC3, screen contract docs/KIT-UI.md "Loot panel"). A classic script defining the global
    DCCKitPanel, following the lead's Phase 4 panel contract:
@@ -131,17 +131,39 @@ var DCCKitPanel = (function () {
       var s = ctx.getState();
       return s && s.crawlers ? s.crawlers.map((c) => c.rec) : [];
     }
+    // Spec ZC3-AC2: the default target is, first, the first crawler a player has claimed or been given, then the
+    // first non-sample, then the first; samples are listed last (ZC4-AC1: the server's flag, DCCPanels.isSample)
+    function isSample(rec, list) {
+      return typeof DCCPanels !== 'undefined' && DCCPanels.isSample
+        ? DCCPanels.isSample(rec, list)
+        : rec.sample === true;
+    }
+    function ordered() {
+      var s = ctx.getState();
+      var entries = s && s.crawlers ? s.crawlers : [];
+      var recs = entries.map((c) => c.rec);
+      var plain = recs.filter((r) => !isSample(r, recs));
+      return plain.concat(recs.filter((r) => isSample(r, recs)));
+    }
+    function defaultTarget() {
+      var s = ctx.getState();
+      var entries = s && s.crawlers ? s.crawlers : [];
+      var recs = entries.map((c) => c.rec);
+      var owned = entries.find((c) => c.claimed || (typeof c.player === 'string' && c.player !== ''));
+      var pick = owned ? owned.rec : recs.find((r) => !isSample(r, recs)) || recs[0];
+      return pick || null;
+    }
     function target() {
       var list = crawlers();
-      return list.find((r) => r.id === st.to) || list[0] || null;
+      return list.find((r) => r.id === st.to) || defaultTarget();
     }
     function nameOf(row) {
       return row && row.value ? row.value.name : '';
     }
 
     function render() {
-      var list = crawlers();
-      if (!list.some((r) => r.id === st.to)) st.to = list[0] ? list[0].id : '';
+      var list = ordered();
+      if (!list.some((r) => r.id === st.to)) st.to = defaultTarget() ? defaultTarget().id : '';
       if (!st.tables.some((t) => t.id === st.table)) st.table = st.tables[0] ? st.tables[0].id : '';
       if (!st.items.some((t) => t.id === st.item)) st.item = st.items[0] ? st.items[0].id : '';
       var keep = document.activeElement && root.contains(document.activeElement) ? document.activeElement.id : null;
@@ -207,7 +229,7 @@ var DCCKitPanel = (function () {
         give.type = 'button';
         give.disabled = st.busy || !list.length;
         give.addEventListener('click', doGive);
-        root.appendChild(field('Library item', isel));
+        root.appendChild(field('DM library item', isel));
         root.appendChild(h('div', { cls: 'row' }, give));
       }
 

@@ -686,8 +686,27 @@ function attackText(c, sk) {
 }
 
 // ---------------------------------------------------------------- render
+// Spec ZC5-AC1: on the table the tab title is the game's name with "Character sheets" (the DM), or the crawler's name
+// and the game's (a player with a crawler); the demo keeps its own title
+function tableTitle() {
+  if (!tableMeta()) return;
+  if (!pm) {
+    if (document.title !== 'Character sheets') document.title = 'Character sheets';
+    return;
+  }
+  if (pm.final) {
+    if (notInGame() && document.title !== "You're not in this game") document.title = "You're not in this game";
+    return;
+  }
+  const ps = pm.store ? pm.store.state() : null;
+  const game = (ps && ps.party && ps.party.name) || 'Live game';
+  const mine = claimedPlayer() ? recs.find((r) => r.id === myCrawler()) : null;
+  const t = mine ? `${sname(mine)} · ${game}` : `${game} · Character sheets`;
+  if (document.title !== t) document.title = t;
+}
 function render() {
   const fk = focusKey();
+  tableTitle();
   combatPending();
   if (pm && pm.final) {
     combatSync();
@@ -778,7 +797,15 @@ function restoreFocus(k) {
   } catch (x) {}
 }
 
+// Spec ZC1-AC4: a signed-in email that is not in the game sees a notice and the bare header (no pill, count or save state)
+// Spec ZC2-AC2: on the table, a player in the game who has not claimed (or been given) a crawler yet
+const pickingCrawler = () => !!pm && !pm.final && !!pm.landed && !isGm() && !myCrawler() && !!(pm.table || tableMeta());
+const notInGame = () => !!pm && pm.final === 'signed-out' && !!(pm.table || tableMeta());
 function headerHtml(c) {
+  if (notInGame()) return `<div class="in"><div class="r1"><h1 ${tid('app-title')}>Party</h1></div></div>`;
+  // Spec ZC2-AC2: a player who has not picked a crawler on the table has no selected crawler to show
+  const picking = pickingCrawler();
+  if (picking) c = null;
   const bad = pm ? !partyLive() : saveFailed || conflict;
   const chip = pm ? (partyLive() ? 'Live ✓' : 'Offline') : saveFailed || conflict ? 'Not saved!' : 'Saved ✓';
   // Spec ZB3-AC4: in a game the heading is the game's name, except for a player who has claimed a crawler (theirs)
@@ -786,7 +813,7 @@ function headerHtml(c) {
   const gameHead = !!pm && !pm.final && !claimedPlayer();
   const title = gameHead ? (ps && ps.party && ps.party.name) || 'Live game' : c ? dname(c) : 'Party';
   return `<div class="in"><div class="r1"><h1 ${tid('app-title')}>${esc(title)}</h1><span class="hb"><span class="sv${bad ? ' bad' : ''}" ${tid('save-state')}>${chip}</span>${headerCodeHtml()}${c ? crawlerCodeHeadHtml(c) : ''}${combatButtonHtml()}</span></div>
-  ${c ? `<div class="r1" ${tid('app-sub')}><small>${gameHead ? `<b ${tid('app-sub-name')}>${esc(dname(c))}</b> · ` : ''}#${esc(c.identity.no || '—')} · ${esc(c.identity.species || '—')} · ${esc(c.identity.size || '')}</small><small><b><span ${tid('status-level')}>Level ${c.state.level}</span> · <span ${tid('status-floor')}>Floor ${c.state.floor}</span></b></small></div>` : `<small>${recs.length} crawler${recs.length === 1 ? '' : 's'} ${pm ? 'in this party' : 'on this device'}</small>`}${pm && !pm.final ? partyBarHtml() : ''}</div>`;
+  ${c ? `<div class="r1" ${tid('app-sub')}><small>${gameHead ? `<b ${tid('app-sub-name')}>${esc(dname(c))}</b> · ` : ''}#${esc(c.identity.no || '—')} · ${esc(c.identity.species || '—')} · ${esc(c.identity.size || '')}</small><small><b><span ${tid('status-level')}>Level ${c.state.level}</span> · <span ${tid('status-floor')}>Floor ${c.state.floor}</span></b></small></div>` : `<small ${picking ? tid('app-sub') : ''}>${picking && recs.length ? 'Pick your crawler below' : `${recs.length} crawler${recs.length === 1 ? '' : 's'} ${pm ? 'in this party' : 'on this device'}`}</small>`}${pm && !pm.final ? partyBarHtml() : ''}</div>`;
 }
 function bannerHtml(c) {
   if (pm) return partyBannerHtml();
@@ -838,7 +865,7 @@ function partyHtml(c) {
     canClaim = pm && pm.landed && !gm && !myCrawler();
   h += `<div class="cols"><div class="col"><div class="h4"><h2>Party</h2><span class="sm mut">${recs.length} ${pm ? 'in this party' : 'on this device'}</span></div>`;
   if (!recs.length)
-    h += `<p class="msg gm" ${tid('party-empty')}>${pm ? (gm ? 'No crawlers in this party yet. Paste a code from the Crawler Intake builder.' : canClaim ? (pm.table || tableMeta() ? 'No crawlers in this party yet. Wait for the DM to add yours.' : 'No crawlers in this party yet. Bring yours with its code below, or wait for the DM to add them.') : 'No crawlers in this party yet. The DM adds them.') : 'No crawlers on this device yet. Paste a code from the Crawler Intake builder below.'}</p>`;
+    h += `<p class="msg gm" ${tid('party-empty')}>${pm ? (gm ? `No crawlers in this party yet. ${onTableApp() ? 'Paste a character code.' : 'Paste a code from the Crawler Intake builder.'}` : canClaim ? (pm.table || tableMeta() ? 'No crawlers in this party yet. Wait for the DM to add yours.' : 'No crawlers in this party yet. Bring yours with its code below, or wait for the DM to add them.') : 'No crawlers in this party yet. The DM adds them.') : tableMeta() ? 'No crawlers on this device yet. Paste a character code below.' : 'No crawlers on this device yet. Paste a code from the Crawler Intake builder below.'}</p>`;
   if (canClaim) h += joinHtml();
   h += `<div class="ls" ${tid('party-list')}>${recs
     .map((r) => {
@@ -847,11 +874,11 @@ function partyHtml(c) {
         e = pm ? pEntry(r.id) : null,
         mine = pm && myCrawler() === r.id,
         claimed = e && e.claimed;
-      const row = `<button class="li" data-act="sel" data-id="${esc(r.id)}" aria-current="${r.id === ui.cur}" ${tid('party-row')}><div><b ${tid('party-row-name')}>${esc(dname(r))}</b><span class="sm mut" ${tid('party-row-meta')}>#${esc(r.identity.no || '—')} · ${esc(r.identity.species)} · Level ${st.level} · Floor ${st.floor}</span>${claimed ? `<span class="ch${mine ? ' ai' : ''}" ${tid('party-row-claimed')}>${mine ? 'You' : 'Claimed'}</span>` : ''}${pm ? sampleChip(r) : ''}</div>
+      const row = `<button class="li" data-act="sel" data-id="${esc(r.id)}" ${pickingCrawler() ? '' : `aria-current="${r.id === ui.cur}"`} ${tid('party-row')}><div><b ${tid('party-row-name')}>${esc(dname(r))}</b><span class="sm mut" ${tid('party-row-meta')}><span class="nw">#${esc(r.identity.no || '—')}</span> · ${esc(r.identity.species)} · <span class="nw">Level ${st.level}</span> · <span class="nw">Floor ${st.floor}</span></span>${claimed || (pm && isSample(r)) ? `<span class="li-tags">${claimed ? `<span class="ch${mine ? ' ai' : ''}" ${tid('party-row-claimed')}>${mine ? 'You' : 'Claimed'}</span>` : ''}${pm ? sampleChip(r) : ''}</span>` : ''}</div>
     <div class="r"><span class="band ${d.band}" ${tid('party-row-band')}>${d.pct}%${st.dead ? ' · Dead' : dying(r) ? ' · Dying' : ''}</span><div class="sm num" ${tid('party-row-health')}>${d.slotsNow}/10 slots · ${st.mana}/${d.maxMana} mana</div></div></button>`;
       if (!pm) return row;
       const extra =
-        canClaim && !claimed && !(isSample(r) && hasOwnToBring())
+        canClaim && !claimed && !pickingCrawler() && !(isSample(r) && hasOwnToBring())
           ? `<button class="btn gold" data-act="claim" data-id="${esc(r.id)}" ${tid('claim')}>This is me</button>`
           : gm && claimed
             ? `<button class="btn" data-act="party-release" data-id="${esc(r.id)}" aria-label="Release ${esc(sname(r))} for another player" ${tid('party-release')}>Release</button>`
@@ -861,11 +888,11 @@ function partyHtml(c) {
     .join('')}</div>${recs.some((r) => r.state.floor >= 2) ? '<div id="pop-host"></div>' : ''}</div>`;
   if (pm && !gm) return h + '</div>';
   h += `<div class="col">${pm ? linksHtml() : ''}<div id="kit-slot"></div><div class="h4"><h2>Add crawlers</h2></div>
-  <div class="fld"><label for="imp">Paste DCC5 or DCT1 codes</label><textarea class="inp${importMsg && importMsg.kind === 'error' ? ' err' : ''}" id="imp" data-live="importText" ${tid('import-code')} placeholder="DCC5.…" spellcheck="false" autocomplete="off">${esc(ui.importText)}</textarea><small class="mut sm">One or several, any order. ${pm ? 'They join this party for everyone.' : 'Codes stay on this device.'}</small></div>
+  <div class="fld"><label for="imp">${onTableApp() ? 'Paste character codes' : 'Paste DCC5 or DCT1 codes'}</label><textarea class="inp${importMsg && importMsg.kind === 'error' ? ' err' : ''}" id="imp" data-live="importText" ${tid('import-code')} placeholder="DCC5.…" spellcheck="false" autocomplete="off">${esc(ui.importText)}</textarea><small class="mut sm">One or several, any order. ${pm ? 'They join this party for everyone.' : 'Codes stay on this device.'}</small></div>
   ${importMsg ? `<div class="msg${importMsg.kind === 'ok' ? ' okm' : ''}" data-kind="${importMsg.kind}" ${tid('import-msg')} role="status">${importMsg.html}</div>` : ''}
   ${importMsg && importMsg.warn ? `<div class="msg gm" ${tid('import-warn')}><b>Unfinished in the builder</b>, added anyway: ${importMsg.warn.map(esc).join('<br>')}</div>` : ''}
   <div class="row"><button class="btn pri grow" data-act="imp-add" ${tid('import-add')} ${prompt ? 'disabled' : ''}>Add to party</button><button class="btn" data-act="imp-clear" ${tid('import-clear')}>Clear box</button></div>
-  <p class="sm mut">After import the tracker owns the crawler: ranks, level and gear change in Sheet, not the builder.</p>${pm || tableMeta() ? '' : startHtml()}</div></div>`;
+  <p class="sm mut">${onTableApp() ? "Once added, the crawler's ranks, level and gear change on its Sheet, not in the builder." : 'After import the tracker owns the crawler: ranks, level and gear change in Sheet, not the builder.'}</p>${pm || tableMeta() ? '' : startHtml()}</div></div>`;
   return h;
 }
 function promptHtml() {
@@ -1606,6 +1633,9 @@ function fightAct(a, ds) {
       fightKit(c, { type: 'equip', cid: c.id, itemId: e.id, slot }, e.item.name + ' in hand');
       return true;
     }
+    case 'fight-hot-spell':
+      fightKit(c, { type: 'hotSpell', cid: c.id, name: ds.name, on: true }, ds.name + ' on the Hotlist');
+      return true;
     case 'fight-pack-hot': {
       const e = kitOf(c).items.find((x) => x.id === ds.id);
       if (e) fightKit(c, { type: 'stow', cid: c.id, itemId: e.id, to: 'hot' }, e.item.name + ' on the Hotlist');
@@ -1710,7 +1740,18 @@ function fightHotHtml(c) {
     const pk = own(inPocket, e.id);
     return `<button class="ft-it${on ? ' on' : ''}${pk ? ' pk' : ''}" data-act="fight-hot" data-id="${esc(e.id)}" data-name="${esc(e.id)}" aria-pressed="${on}" ${tid('fight-hot-item')}${pk ? ` title="${esc('In a pocket from ' + pk)}"` : ''}><span>${esc(it.name)}</span>${sub ? `<small>${esc(sub)}</small>` : ''}</button>`;
   };
-  return `<section class="ft-sec" aria-labelledby="fth"><div class="ft-hh"><h2 class="ft-lbl" id="fth">Hotlist · tap to use</h2><span class="sm mut" ${tid('fight-hot-cap')}>Hotlist ${n}/${cap}</span></div>${hotSlotsHtml(c, 'fight', false)}${hot.length ? `<div class="ft-hot">${hot.map(card).join('')}</div>` : `<p class="sm mut" ${tid('fight-hot-empty')}>No items on the Hotlist. Put them there below (Inventory) or on the Gear tab.</p>`}</section>`;
+  // Spec ZC3-AC1: out of combat, with room on the Hotlist, a Spell skill that is not on it can be put there in one tap
+  const addSpells =
+    !c.state.inCombat && n < cap
+      ? c.skills
+          .filter((s) => s.kind === 'Spell' && kitOf(c).spells.indexOf(s.n) < 0)
+          .map(
+            (s) =>
+              `<button class="btn" data-act="fight-hot-spell" data-name="${esc(s.n)}" ${tid('hot-add-spell')}>Put ${esc(s.n)} on the Hotlist</button>`,
+          )
+          .join('')
+      : '';
+  return `<section class="ft-sec" aria-labelledby="fth"><div class="ft-hh"><h2 class="ft-lbl" id="fth">Hotlist · tap to use</h2><span class="sm mut" ${tid('fight-hot-cap')}>Hotlist ${n}/${cap}</span></div>${hotSlotsHtml(c, 'fight', false)}${addSpells ? `<div class="row ft-addsp">${addSpells}</div>` : ''}${hot.length ? `<div class="ft-hot">${hot.map(card).join('')}</div>` : `<p class="sm mut" ${tid('fight-hot-empty')}>No items on the Hotlist. Put them there below (Inventory) or on the Gear tab.</p>`}</section>`;
 }
 function fightActionsHtml(c, d) {
   const ro = cantAct(c);
@@ -1724,7 +1765,17 @@ function fightActionsHtml(c, d) {
       return `<button class="ft-act atk${on ? ' on' : ''}" data-act="fight-action" data-k="${esc(x.key)}" data-name="${esc(x.key)}" aria-pressed="${on}" ${tid('fight-action')}${ro ? ' disabled' : ''}><span>${esc(x.title)}</span><small>${esc(x.sub)}</small></button>`;
     })
     .join('');
-  return `<section class="ft-sec" aria-labelledby="fta"><h2 class="ft-lbl" id="fta">Attacks and spells</h2><div class="ft-acts">${acts}
+  // Spec ZC3-AC1: in a fight only Hotlist spells can be cast, so say which spells are missing and why
+  const off = c.state.inCombat
+    ? c.skills
+        .filter((s) => s.kind === 'Spell' && kitOf(c).spells.indexOf(s.n) < 0)
+        .map(
+          (s) =>
+            `<p class="sm mut" ${tid('fight-spell-off')}>${esc(s.n)} isn't on your Hotlist, so it can't be cast in a fight. Add it between fights on the Gear tab.</p>`,
+        )
+        .join('')
+    : '';
+  return `<section class="ft-sec" aria-labelledby="fta"><h2 class="ft-lbl" id="fta">Attacks and spells</h2>${off}<div class="ft-acts">${acts}
   ${plain('open-evade', 'evade', 'Evade', `d20 ${sg(d.evadeBonus)} · first one free`, ro)}
   ${plain('open-roll', 'roll', 'Skill or stat check', 'opens Roll', ro)}
   ${plain('open-damage', 'damage', 'I took damage', 'type it in', false, ' dmg')}</div></section>`;
@@ -2986,19 +3037,21 @@ function rested(c, kind) {
 }
 
 // ---------------------------------------------------------------- 5 edit and export (B11, B15, B20-AC1)
-function stepper(id, label, val, extra) {
-  return `<div class="fld"><label for="${id}">${label}</label><div class="stp"><button aria-label="${label} minus 1" data-act="edit-step" data-f="${id}" data-d="-1" ${tid(id + '-minus')}>−</button><input id="${id}" inputmode="numeric" data-edit="${id}" ${tid(id)} value="${esc(val)}"${extra || ''}><button aria-label="${label} plus 1" data-act="edit-step" data-f="${id}" data-d="1" ${tid(id + '-plus')}>+</button></div></div>`;
+function stepper(id, label, val, extra, locked) {
+  const lk = locked ? ' disabled' : '';
+  return `<div class="fld"><label for="${id}">${label}</label><div class="stp"><button aria-label="${label} minus 1" data-act="edit-step" data-f="${id}" data-d="-1" ${tid(id + '-minus')}>−</button><input id="${id}" inputmode="numeric" data-edit="${id}" ${tid(id)} value="${esc(val)}"${extra || ''}${locked ? ' aria-describedby="edit-dm-raises"' : ''}><button aria-label="${label} plus 1" data-act="edit-step" data-f="${id}" data-d="1" ${tid(id + '-plus')}${lk}>+</button></div></div>`;
 }
 function editHtml(c) {
   const d = P.derive(c),
     st = c.state,
     und = pm ? (mayAct(c) ? [{ label: 'last change' }] : []) : undos[c.id] || [],
     last = und[und.length - 1];
-  let h = `${claimedPlayer() ? levelCardHtml(c) + partyStripHtml(c) : ''}<div class="cols"><div class="col"><div class="panel-h"><h2>Edit ${esc(sname(c))}</h2><span class="sv">Changes save as you go</span></div>
+  let h = `${claimedPlayer() ? levelCardHtml(c) + partyStripHtml(c) : ''}<div class="cols"><div class="col"><div class="panel-h"><h2>${claimedPlayer() ? `${esc(sname(c))}'s sheet` : `Edit ${esc(sname(c))}`}</h2><span class="sv">Changes save as you go</span></div>
   <div class="g2"><div class="fld"><label for="en">Name</label><input class="inp" id="en" data-edit="name" ${tid('edit-name')} value="${esc(c.identity.name)}" maxlength="40"></div><div class="fld"><label for="eno">Crawler number</label><input class="inp" id="eno" data-edit="no" ${tid('edit-no')} value="${esc(c.identity.no)}" maxlength="40"></div>
   <div class="fld"><label for="esp">Species</label><input class="inp" id="esp" data-edit="species" ${tid('edit-species')} value="${esc(c.identity.species)}" maxlength="40"></div><div class="fld"><label for="epr">Pronouns</label><input class="inp" id="epr" data-edit="pronouns" ${tid('edit-pronouns')} value="${esc(c.identity.pronouns)}" maxlength="40"></div></div>
   <div class="h4"><h3>Track</h3></div>
-  <div class="g2">${stepper('edit-level', 'Level', st.level)}${stepper('edit-floor', 'Floor', st.floor)}${stepper('edit-dr', 'DR', st.dr)}${stepper('edit-evade-buff', 'Evade buffs', st.evadeBuff)}${stepper('edit-health', 'Health (slots)', d.slotsNow)}${stepper('edit-mana', 'Mana', st.mana)}${stepper('edit-ai', 'AI Favor', st.aiFavor)}${stepper('edit-pop', 'Popularity', st.popularity)}</div>
+  <div class="g2">${stepper('edit-level', 'Level', st.level, '', claimedPlayer())}${stepper('edit-floor', 'Floor', st.floor)}${stepper('edit-dr', 'DR', st.dr)}${stepper('edit-evade-buff', 'Evade buffs', st.evadeBuff)}${stepper('edit-health', 'Health (slots)', d.slotsNow)}${stepper('edit-mana', 'Mana', st.mana)}${stepper('edit-ai', 'AI Favor', st.aiFavor, '', claimedPlayer())}${stepper('edit-pop', 'Popularity', st.popularity)}</div>
+  ${claimedPlayer() ? `<p class="sm mut" id="edit-dm-raises" ${tid('edit-dm-raises')}>Your DM raises these.</p>` : ''}
   <p class="sm mut">Popularity shows on Status from Floor 2.</p>
   <div class="g2">${stepper('edit-standing', 'Standing modifier', st.standing.v)}<div class="fld"><label for="esn">Standing note</label><input class="inp" id="esn" data-edit="standing-note" ${tid('edit-standing-note')} value="${esc(st.standing.note)}" maxlength="120" placeholder="e.g. Minor Injury"></div></div>
   <div class="h4"><h3>Stats</h3></div>
@@ -4853,10 +4906,9 @@ const mayAct = (c) => !pm || (!!c && (isGm() || myCrawler() === c.id));
 const onTableApp = () => (!!pm && !!pm.table) || tableMeta();
 // Spec ZB4-AC1: on the table the DM board is the one place to run a fight, give loot and invite players
 const boardRuns = () => !!pm && !pm.final && isGm() && onTableApp();
-// Spec ZB4-AC3: a crawler made from the samples carries one of the three sample numbers (DCCSamples)
-const SAMPLE_NOS =
-  typeof DCCSamples !== 'undefined' && DCCSamples.DRAFTS ? DCCSamples.DRAFTS.map((d) => String(d.no)) : [];
-const isSample = (r) => !!r && !!r.identity && SAMPLE_NOS.indexOf(String(r.identity.no || '')) >= 0;
+// Spec ZB4-AC3, ZC4-AC1: a sample is a crawler the server seeded as one (`sample: true`); DCCPanels.isSample holds
+// the rule, with the fallback for records stored before the flag existed
+const isSample = (r) => DCCPanels.isSample(r, recs);
 const sampleChip = (r) => (isSample(r) ? `<span class="ch smp" ${tid('sample-chip')}>Sample</span>` : '');
 const pEntry = (id) => {
   const st = pm && pm.store && pm.store.state();
@@ -4949,7 +5001,12 @@ function partyOp(op, then, fail, quiet) {
         pm.stale = { name: r ? sname(r) : 'That crawler' };
       } else if (code === 'rate') pm.rate = true;
       else if (!quiet && code !== 'dropped' && code !== 'closed' && code !== 'busy')
-        toast(own(PARTY_REFUSED, code) || own(REFUSED, code) || "That can't be done right now.");
+        // Spec ZC2-AC3: a refused edit on a player's own crawler is something only the DM raises
+        toast(
+          code === 'forbidden' && op.type === 'edit' && !isGm() && myCrawler() === op.cid
+            ? 'Only your DM can raise that.'
+            : own(PARTY_REFUSED, code) || own(REFUSED, code) || "That can't be done right now.",
+        );
       if (fail) fail(quiet ? code || 'invalid' : e);
       render();
     },
@@ -5472,7 +5529,8 @@ async function onTable() {
   return yes;
 }
 function noticeHtml() {
-  const [id, title, notice] = NOTICES[pm.final];
+  const [id, title0, notice] = NOTICES[pm.final];
+  const title = notInGame() ? "You're not in this game" : title0;
   const text =
     pm.final === 'signed-out' && pm.table
       ? "You aren't a member of this game, or it no longer exists. Ask the DM to add you."

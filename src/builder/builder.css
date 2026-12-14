@@ -126,6 +126,19 @@ button {
   max-width: 60ch;
   font-size: 17px;
 }
+/* ZC5-AC4: the site brand, as in the library header (library.css .top .brand) */
+.top .brand {
+  font-family: Bungee, Impact, sans-serif;
+  font-size: clamp(18px, 4vw, 24px);
+  line-height: 1;
+  color: #fff;
+  padding-bottom: 4px;
+  border-bottom: 3px solid var(--gold);
+  display: block;
+  width: fit-content;
+  margin: 0 0 14px;
+  max-width: none;
+}
 .tabs {
   display: flex;
   flex-wrap: wrap;

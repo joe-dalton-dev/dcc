@@ -1,5 +1,5 @@
 'use strict';
-/* global DCCBoard */
+/* global DCCBoard, DCCPanels */
 // Built-in panel `roster` (spec H4-AC6; docs/TRACKER-UI.md "Panel roster"): a live card per crawler with quick
 // actions. Each card's readout is redrawn when that crawler's version changes; its controls (the amount box) are made
 // once, so typing is never lost to an update.
@@ -20,10 +20,9 @@ DCCBoard.register({
     const isDying = (r) => r.state.dying !== null && r.state.dying !== undefined;
     const cards = new Map(); // cid -> { el, info, msg, ver, key }
     let partyId = '';
-    // Spec ZB4-AC3: a crawler made from the samples carries one of the three sample numbers in DCCSamples
-    const SAMPLE_NOS =
-      typeof DCCSamples !== 'undefined' && DCCSamples.DRAFTS ? DCCSamples.DRAFTS.map((d) => String(d.no)) : [];
-    const isSample = (r) => SAMPLE_NOS.indexOf(String((r.identity && r.identity.no) || '')) >= 0;
+    // Spec ZB4-AC3, ZC4-AC1: a sample is a crawler the server seeded as one (DCCPanels.isSample)
+    let recList = [];
+    const isSample = (r) => DCCPanels.isSample(r, recList);
     const unclaimed = (c) => !c.claimed && !(typeof c.player === 'string' && c.player);
     let clearAsk = false;
     let clearing = false;
@@ -32,8 +31,10 @@ DCCBoard.register({
     ctx.dom.html(container, `<div class="rc-bar"></div><div class="rgrid" ${tid('roster')}></div>`);
     const bar = container.firstElementChild;
     const grid = container.lastElementChild;
-    const samplesLeft = (state) =>
-      state && state.crawlers ? state.crawlers.filter((c) => unclaimed(c) && isSample(c.rec)) : [];
+    const samplesLeft = (state) => {
+      recList = state && state.crawlers ? state.crawlers.map((c) => c.rec) : [];
+      return state && state.crawlers ? state.crawlers.filter((c) => unclaimed(c) && isSample(c.rec)) : [];
+    };
     let barKey = null;
     function drawBar(state) {
       const n = samplesLeft(state).length;

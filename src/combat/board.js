@@ -1,5 +1,5 @@
 'use strict';
-/* global DCCCombat, DCCEffects, DCCKit, DCCLibrary, DCCPlay, document, module */
+/* global DCCCombat, DCCEffects, DCCKit, DCCLibrary, DCCPlay, DCCPanels, document, module */
 /* The GM's combat board (spec M3, mockup "DM board in combat"): DCCCombatBoard.mount(container, ctx) -> unmount().
    ctx = { role, getState(), subscribe(cb) -> unsubscribe, send(op) -> Promise<result>, dom: DCCDom,
            library: store | null, openEvade?(cid, { hit, amount, type, letter, name }) }
@@ -75,11 +75,21 @@ var DCCCombatBoard = (function () {
   }
   /** The crawlers of the state: [{ id, name, ver, floor }] in party order. */
   function crawlersOf(st) {
-    return (st && Array.isArray(st.crawlers) ? st.crawlers : []).map(function (c) {
+    var all = st && Array.isArray(st.crawlers) ? st.crawlers : [];
+    var recList = all.map(function (c) {
+      return c.rec;
+    });
+    return all.map(function (c) {
       return {
         id: c.rec.id,
         name: nameOf(c.rec),
         ver: c.ver,
+        // spec ZC3-AC2: who has a player, and who is a sample (ZC4-AC1: the server's flag, via DCCPanels.isSample)
+        owned: !!c.claimed || (typeof c.player === 'string' && c.player !== ''),
+        sample:
+          typeof DCCPanels !== 'undefined' && DCCPanels.isSample
+            ? DCCPanels.isSample(c.rec, recList)
+            : c.rec.sample === true,
         floor: c.rec.state && Number.isInteger(c.rec.state.floor) ? c.rec.state.floor : 1,
       };
     });
@@ -272,9 +282,9 @@ var DCCCombatBoard = (function () {
       return (
         '<div class="cb-card cb-empty" ' +
         tid('combat-empty') +
-        '><p><b>Create your first monster in the Library</b></p><p class="cb-mut">The bestiary starts empty: the board fights only the monsters and encounters you make there.</p><a class="cb-btn cb-gold" href="' +
+        '><p><b>Create your first monster in the DM library</b></p><p class="cb-mut">The bestiary starts empty: the board fights only the monsters and encounters you make there.</p><a class="cb-btn cb-gold" href="' +
         esc(LIBRARY_URL) +
-        '">Open the Library</a></div>'
+        '">Open the DM library</a></div>'
       );
     }
     function startHtml(st) {
@@ -1099,7 +1109,7 @@ var DCCCombatBoard = (function () {
         tid('hit-type') +
         ' value="' +
         esc(ui.hit.type) +
-        '" placeholder="e.g. Fire"></div><div class="cb-fld"><label for="cb-mode">Resist / Immune…</label><select id="cb-mode" class="cb-inp" data-cb-in="hit.mode" ' +
+        '" placeholder="e.g. Fire"></div><div class="cb-fld cb-wide"><label for="cb-mode">Resist / Immune…</label><select id="cb-mode" class="cb-inp" data-cb-in="hit.mode" ' +
         tid('hit-mode') +
         '>' +
         MODES.map(function (o) {
@@ -1107,7 +1117,9 @@ var DCCCombatBoard = (function () {
         }).join('') +
         '</select></div></div>';
       h +=
-        '<p class="cb-working cb-n" aria-live="polite" ' +
+        '<p class="cb-working cb-n' +
+        (p.why && !ui.hit.touched ? ' cb-hint cb-mut' : '') +
+        '" aria-live="polite" ' +
         tid('hit-working') +
         '>' +
         esc(m.down ? healthText(m) : p.why || p.working) +
@@ -1519,6 +1531,30 @@ var DCCCombatBoard = (function () {
 
     // ------------------------------------------------------------ spoils after a fight (spec ZA7-AC1)
     var ITEM_NAME_MAX = (DCCLibrary.LIMITS && DCCLibrary.LIMITS.name) || 60;
+    // Spec ZC3-AC2: first the first crawler a player has claimed or been given, then the first non-sample, then the first
+    function defaultWho(crawlers) {
+      var pick =
+        crawlers.filter(function (c) {
+          return c.owned;
+        })[0] ||
+        crawlers.filter(function (c) {
+          return !c.sample;
+        })[0] ||
+        crawlers[0];
+      return pick ? pick.id : '';
+    }
+    // Samples are listed last, with their "(sample)" suffix
+    function spoilOptions(crawlers) {
+      return crawlers
+        .filter(function (c) {
+          return !c.sample;
+        })
+        .concat(
+          crawlers.filter(function (c) {
+            return c.sample;
+          }),
+        );
+    }
     function spoilsOf(fightId, defeated, crawlers) {
       return {
         fightId: fightId,
@@ -1527,7 +1563,7 @@ var DCCCombatBoard = (function () {
             letter: String(x.letter || ''),
             name: String(x.name || ''),
             loot: typeof x.loot === 'string' ? x.loot.trim() : '',
-            who: crawlers.length ? crawlers[0].id : '',
+            who: defaultWho(crawlers),
             given: null,
             msg: '',
           };
@@ -1555,7 +1591,7 @@ var DCCCombatBoard = (function () {
           '" ' +
           tid('spoil-who') +
           '>' +
-          crawlers
+          spoilOptions(crawlers)
             .map(function (c) {
               return (
                 '<option value="' +
@@ -1563,7 +1599,7 @@ var DCCCombatBoard = (function () {
                 '"' +
                 (c.id === row.who ? ' selected' : '') +
                 '>' +
-                esc(c.name) +
+                esc(c.name + (c.sample ? ' (sample)' : '')) +
                 '</option>'
               );
             })
@@ -1786,13 +1822,18 @@ var DCCCombatBoard = (function () {
       if (!k) return;
       if (k === 'hit.amount' || k === 'hit.type') {
         ui.hit[k.slice(4)] = el.value;
+        if (k === 'hit.amount') ui.hit.touched = true; // spec ZC3-AC3: the hint turns to an error once the DM typed
         var st = state();
         var m = st.fight && Array.isArray(st.fight.mobs) ? mobBy(st.fight, ui.sel) : null;
         if (!m) return;
         var p = hitPreview(st, m);
         var w = root.querySelector('[data-testid="hit-working"]');
         var b = root.querySelector('[data-testid="hit-apply"]');
-        if (w) w.textContent = m.down ? healthText(m) : p.why || p.working;
+        if (w) {
+          w.textContent = m.down ? healthText(m) : p.why || p.working;
+          w.classList.toggle('cb-hint', !!p.why && !ui.hit.touched);
+          w.classList.toggle('cb-mut', !!p.why && !ui.hit.touched);
+        }
         if (b) {
           b.disabled = !!(m.down || p.why || ui.busy);
           b.textContent = 'Apply' + (p.why || m.down ? '' : ' ' + plural(p.slots, 'slot'));

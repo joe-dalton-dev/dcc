@@ -222,6 +222,8 @@
               ? cbOk()
               : false;
   // ZB5-AC5: a crawler number is blank, or digits only from 500,000 to 12,900,000
+  // ZC5-AC5: commas and spaces are stripped before the check, and the digits alone are stored
+  const crawlerNoClean = (v) => String(v).replace(/[\s,]/g, '');
   const crawlerNoOk = (v) => v === '' || (/^[0-9]{6,8}$/.test(v) && Number(v) >= 500000 && Number(v) <= 12900000);
   // A step's name: "Stats", "Combat", "Finish" or "Question N" (the pip's label and title)
   const stepName = (x, i) =>
@@ -434,7 +436,7 @@
     ${pr.length ? `<div class="warn">To finish: ${pr.map(esc).join(' ')}</div>` : ''}
     <div class="two"><div class="fld"><label for="f-n">First name</label><small>You'll be Crawler (your name).</small><input id="f-n" value="${esc(dr.n)}" autocomplete="off"></div>
     <div class="fld"><label for="f-pr">Gender / pronouns</label><small>&nbsp;</small><input id="f-pr" value="${esc(dr.pr)}" autocomplete="off"></div></div>
-    <div class="fld"><label for="f-no">Crawler number</label><small>Pick or roll a number from 500,000 to 12,900,000, or take one from your DM.</small><div class="u-numrow"><input id="f-no" value="${esc(dr.no)}" inputmode="numeric" pattern="[0-9]*" maxlength="8" autocomplete="off" aria-describedby="f-no-msg"><button class="btn" id="rollNo">Roll</button></div><p class="nomsg" id="f-no-msg" data-testid="crawler-number-msg" role="status" aria-live="polite"></p></div>
+    <div class="fld"><label for="f-no">Crawler number</label><small>Pick or roll a number from 500,000 to 12,900,000, or take one from your DM.</small><div class="u-numrow"><input id="f-no" value="${esc(dr.no)}" inputmode="numeric" pattern="[0-9, ]*" maxlength="12" autocomplete="off" aria-describedby="f-no-msg"><button class="btn" id="rollNo">Roll</button></div><p class="nomsg" id="f-no-msg" data-testid="crawler-number-msg" role="status" aria-live="polite"></p></div>
     <h3 class="sub3">Baggage</h3><p class="u-mt0 note">Playing yourself? Lighter, made-up traumas are fine. This is supposed to be fun.</p>
     <div class="fld"><label for="f-t">Past trauma</label><small>The worst thing that ever happened to you, or a serious phobia.</small><textarea id="f-t">${esc(dr.t)}</textarea></div>
     <div class="fld"><label for="f-l">Loose ends</label><small>Unfinished business up top.</small><textarea id="f-l">${esc(dr.l)}</textarea></div>
@@ -457,6 +459,17 @@
   // is a <template> in the page, cloned into the last step; the demo page has neither the meta nor the template.
   const charsMeta = document.querySelector('meta[name="dcc-characters"]');
   const tableMode = !!charsMeta && charsMeta.getAttribute('content') === 'api';
+  // ZC5-AC4: the table's builder header carries the site brand above its h1, as /play/ does (the demo is unchanged)
+  if (tableMode) {
+    const top = document.querySelector('.top h1');
+    if (top && top.parentNode) {
+      const brand = document.createElement('p');
+      brand.className = 'brand';
+      brand.dataset.testid = 'brand';
+      brand.textContent = 'Crawler Tools';
+      top.parentNode.insertBefore(brand, top);
+    }
+  }
   let charId = (() => {
     const id = new URLSearchParams(location.search).get('character');
     return tableMode && id && /^[A-Za-z0-9_-]{1,64}$/.test(id) ? id : '';
@@ -1128,11 +1141,12 @@
       if (!m) return;
       if (m === 'no') {
         // ZB5-AC5: digits only, 500,000 to 12,900,000; anything else is not kept, and says so under the field
-        const ok = crawlerNoOk(t.value);
+        const digits = crawlerNoClean(t.value);
+        const ok = crawlerNoOk(digits);
         const msg = $('f-no-msg');
-        if (msg) msg.textContent = ok ? '' : 'Use digits only, from 500000 to 12900000 (no commas or spaces).';
+        if (msg) msg.textContent = ok ? '' : 'Use a number from 500,000 to 12,900,000.';
         t.setAttribute('aria-invalid', ok ? 'false' : 'true');
-        if (ok) dr.no = t.value; // a bad value keeps the last good number
+        if (ok) dr.no = digits; // a bad value keeps the last good number
       } else dr[m] = t.value;
     }
     save('dccgen-draft5', dr);

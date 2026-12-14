@@ -21,3 +21,8 @@
   --bad: light-dark(#fde6ea, #3a0f19);
   --blue: #2a6fdb;
 }
+
+/* Spec ZC1-AC1: anything with the hidden attribute is not drawn, whatever display a class gives it */
+[hidden] {
+  display: none !important;
+}

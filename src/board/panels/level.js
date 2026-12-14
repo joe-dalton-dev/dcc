@@ -1,5 +1,5 @@
 'use strict';
-/* global DCCBoard, DCCKit */
+/* global DCCBoard, DCCKit, DCCPanels */
 // Board panel `level` (spec ZA4-AC1; docs/TRACKER-UI.md "DM board"): level up some or all of the game's crawlers from
 // the board, with the party page's reasons and labels, through the existing GM-only party op
 // `levelUp { cids (1 to 12), reason, n?, adjust?, d2? }`. The form is made once, so a value being typed is never lost
@@ -38,11 +38,9 @@ DCCBoard.register({
       stale: 'Changed on another device first: check it and try again',
     };
     const sname = (r) => String(r.identity.name).replace(/ \(sample\)$/, '');
-    // Spec ZB4-AC3: a crawler made from the samples (one of DCCSamples' numbers) starts unticked, the rest ticked;
-    // a tick the DM changed stays as left
-    const SAMPLE_NOS =
-      typeof DCCSamples !== 'undefined' && DCCSamples.DRAFTS ? DCCSamples.DRAFTS.map((d) => String(d.no)) : [];
-    const isSample = (r) => SAMPLE_NOS.indexOf(String((r.identity && r.identity.no) || '')) >= 0;
+    // Spec ZB4-AC3, ZC4-AC1: a crawler the server seeded as a sample (DCCPanels.isSample) starts unticked, the rest
+    // ticked; a tick the DM changed stays as left
+    const isSample = (r) => DCCPanels.isSample(r, crawlers());
     const ticks = new Map(); // crawler id -> ticked, for the ones the DM changed
     const ticked = (r) => (ticks.has(r.id) ? ticks.get(r.id) : !isSample(r));
     let sending = false;

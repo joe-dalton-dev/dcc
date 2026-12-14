@@ -245,7 +245,7 @@ def t_tour_card(browser, base):
 
 # ------------------------------------------------------------------ ZA3-AC3 Continue
 CONT = """() => { const c = document.querySelector('[data-testid=front-continue]');
-    const shown = !!c && c.getClientRects().length > 0 && !c.closest('[hidden]');
+    const shown = !!c && c.getClientRects().length > 0;
     if (!shown) return { shown: false };
     const top = c.getBoundingClientRect().top;
     const others = ['front-tour', 'front-play', 'front-run'].map((t) => document.querySelector(`[data-testid=${t}]`)).filter((e) => e && e.getClientRects().length)

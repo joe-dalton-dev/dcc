@@ -266,6 +266,15 @@
   border-left: 4px solid var(--cb-red);
   padding: 2px 10px;
 }
+.cb-working.cb-hint {
+  font-size: 15px;
+  font-weight: 400;
+  border-left-color: var(--cb-line);
+}
+.cb-wide {
+  grid-column: 1 / -1;
+}
+
 .cb-targets {
   border: 0;
   margin: 0;
