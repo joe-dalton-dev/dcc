@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Static and browser checks for SPEC Workstream Z on the site's own pages: the busy page's wording (Z1-AC4), the
-tour (Z3-AC4) and the shared colour tokens (Z5-AC6). Written from docs/SPEC.md "Workstream Z" and the pages as they
+"""Static and browser checks for SPEC Workstream ZA on the site's own pages: the busy page's wording (ZA1-AC4), the
+tour (ZA3-AC4) and the shared colour tokens (ZA5-AC6). Written from docs/SPEC.md "Workstream ZA" and the pages as they
 were before it (commit 0317882); nothing here reads the Z build.
 
 Usage: node build.mjs && python3 tests/e2e/site/test_z_site.py [dist/site]
@@ -10,18 +10,18 @@ dist/site is served from 127.0.0.1 by tests/support/serve.py with the demo's E1 
 origin is aborted and recorded as a failure.
 
 Readings (where the spec leaves a detail open):
-ZS1 Z1-AC4 busy.html: its text (tags stripped, spaces folded) holds "has used up today's share" (straight or curly
+ZS1 ZA1-AC4 busy.html: its text (tags stripped, spaces folded) holds "has used up today's share" (straight or curly
     apostrophe) and "midnight UTC", and never "free demo" or "No sign-in".
-ZS2 Z3-AC4 the steps are found by their ids today: builder steps step-path, step-lifepath, step-finish (/builder/);
+ZS2 ZA3-AC4 the steps are found by their ids today: builder steps step-path, step-lifepath, step-finish (/builder/);
     play step step-roll (/play/); the GM's steps step-tracker, step-live, step-join, step-round
     (/run/). Each step's tour-try links are the `a[data-testid=tour-try]` inside its tour-step.
-ZS3 Z3-AC4 "the time line": the element with class `time` (today `p.sub.time`); its text is exactly
+ZS3 ZA3-AC4 "the time line": the element with class `time` (today `p.sub.time`); its text is exactly
     "Takes about 5 minutes.". "No sign-in" is in no text of the page.
-ZS4 Z3-AC4 "the final link": the last `a.back` or `a.go` link after the steps (inside the element holding #next)
+ZS4 ZA3-AC4 "the final link": the last `a.back` or `a.go` link after the steps (inside the element holding #next)
     reads "Back to the front page" and links to "/". No link on the page reads "Open the tracker", and no link goes
     to /tracker/. "Start a party from the tracker" text: the page text no longer has "Start a live party" (the
     tracker's button) and does say "Run a game".
-ZS5 Z5-AC6 "the :root palette" is the custom properties declared in :root of src/site/site.css, src/tracker/tracker.css,
+ZS5 ZA5-AC6 "the :root palette" is the custom properties declared in :root of src/site/site.css, src/tracker/tracker.css,
     src/builder/builder.css and src/library/library.css at commit 0317882 (listed in PALETTE with their light and dark
     colours). dist/site/css/tokens.css exists and declares each of them; none of the four page stylesheets declares
     `--ink:` any more. Every built HTML page that links one of those four stylesheets links /css/tokens.css before it.
@@ -135,19 +135,19 @@ def rgb(hexv):
     return f'rgb({int(h[0:2], 16)}, {int(h[2:4], 16)}, {int(h[4:6], 16)})'
 
 
-# ------------------------------------------------------------------ Z1-AC4 busy.html
+# ------------------------------------------------------------------ ZA1-AC4 busy.html
 def t_busy():
     html = read('busy.html')
-    if not check('Z1-AC4 busy.html is built', html is not None, SITE):
+    if not check('ZA1-AC4 busy.html is built', html is not None, SITE):
         return
     t = text_of(html).replace('’', "'")
-    check('Z1-AC4 ZS1 busy.html says the site "has used up today\'s share"', "has used up today's share" in t, t[:300])
-    check('Z1-AC4 ZS1 busy.html says to come back after midnight UTC', re.search(r'after midnight UTC', t) is not None, t[:300])
-    check('Z1-AC4 busy.html no longer says "free demo"', 'free demo' not in t.lower(), t[:300])
-    check('Z1-AC4 busy.html does not say "No sign-in"', 'no sign-in' not in t.lower(), t[:300])
+    check('ZA1-AC4 ZS1 busy.html says the site "has used up today\'s share"', "has used up today's share" in t, t[:300])
+    check('ZA1-AC4 ZS1 busy.html says to come back after midnight UTC', re.search(r'after midnight UTC', t) is not None, t[:300])
+    check('ZA1-AC4 busy.html no longer says "free demo"', 'free demo' not in t.lower(), t[:300])
+    check('ZA1-AC4 busy.html does not say "No sign-in"', 'no sign-in' not in t.lower(), t[:300])
 
 
-# ------------------------------------------------------------------ Z3-AC4 the tour
+# ------------------------------------------------------------------ ZA3-AC4 the tour
 BUILDER_STEPS = ['step-path', 'step-lifepath', 'step-finish']
 PLAY_STEPS = ['step-roll']
 RUN_STEPS = ['step-tracker', 'step-live', 'step-join', 'step-round']  # step 4 is the GM's: Run a game
@@ -176,47 +176,47 @@ def t_tour(browser, base):
                  fin: fin.map((a) => ({ href: a.getAttribute('href'), text: a.textContent.trim() })) };
     }""")
     text = st['text']
-    check('Z3-AC4 the tour says nowhere "No sign-in"', 'no sign-in' not in text.lower(), text[:200])
-    check('Z3-AC4 ZS3 the time line reads "Takes about 5 minutes."', st['time'] == 'Takes about 5 minutes.', st['time'])
+    check('ZA3-AC4 the tour says nowhere "No sign-in"', 'no sign-in' not in text.lower(), text[:200])
+    check('ZA3-AC4 ZS3 the time line reads "Takes about 5 minutes."', st['time'] == 'Takes about 5 minutes.', st['time'])
     tries = [h for s in st['steps'] for h in s['tries']]
-    check('Z3-AC4 no tour-try link goes to /tracker/', tries and not [h for h in tries if '/tracker' in (h or '')], tries)
+    check('ZA3-AC4 no tour-try link goes to /tracker/', tries and not [h for h in tries if '/tracker' in (h or '')], tries)
     by_id = {s['id']: s['tries'] for s in st['steps']}
     for ids, want, what in ((BUILDER_STEPS, '/builder/', 'builder'), (PLAY_STEPS, '/play/', 'play'), (RUN_STEPS, '/run/', 'party, invite and round')):
         got = {i: by_id.get(i) for i in ids}
-        check(f'Z3-AC4 ZS2 the {what} steps\' tour-try links go to {want}',
+        check(f'ZA3-AC4 ZS2 the {what} steps\' tour-try links go to {want}',
               all(g and all(h == want for h in g) for g in got.values()), got)
-    check('Z3-AC4 no link on the tour goes to /tracker/', not [x for x in st['links'] if (x['href'] or '').startswith('/tracker')],
+    check('ZA3-AC4 no link on the tour goes to /tracker/', not [x for x in st['links'] if (x['href'] or '').startswith('/tracker')],
           [x for x in st['links'] if (x['href'] or '').startswith('/tracker')])
-    check('Z3-AC4 the "Open the tracker" link is gone', not [x for x in st['links'] if x['text'].lower() == 'open the tracker'], st['fin'])
-    check('Z3-AC4 ZS4 the final link reads "Back to the front page" and goes to /',
+    check('ZA3-AC4 the "Open the tracker" link is gone', not [x for x in st['links'] if x['text'].lower() == 'open the tracker'], st['fin'])
+    check('ZA3-AC4 ZS4 the final link reads "Back to the front page" and goes to /',
           st['last'] == {'href': '/', 'text': 'Back to the front page'}, st['fin'])
-    check('Z3-AC4 ZS4 step text no longer tells people to start a party from the tracker ("Start a live party")',
+    check('ZA3-AC4 ZS4 step text no longer tells people to start a party from the tracker ("Start a live party")',
           'start a live party' not in text.lower(), re.findall(r'[^.]*live party[^.]*', text, re.I)[:3])
-    check('Z3-AC4 ZS4 ... it says to start a game from Run a game', 'Run a game' in text, text[:200])
-    check('Z3-AC4 the tour asked nothing from another origin', not outside, outside)
+    check('ZA3-AC4 ZS4 ... it says to start a game from Run a game', 'Run a game' in text, text[:200])
+    check('ZA3-AC4 the tour asked nothing from another origin', not outside, outside)
     ctx.close()
 
 
-# ------------------------------------------------------------------ Z5-AC6 tokens
+# ------------------------------------------------------------------ ZA5-AC6 tokens
 def declared(css):
     return set(re.findall(r'(--[a-z0-9-]+)\s*:', css or ''))
 
 
 def t_tokens_files():
     tok = read('css/tokens.css')
-    if not check('Z5-AC6 dist/site/css/tokens.css exists', tok is not None, SITE + '/css/tokens.css'):
+    if not check('ZA5-AC6 dist/site/css/tokens.css exists', tok is not None, SITE + '/css/tokens.css'):
         tok = ''
-    check('Z5-AC6 tokens.css defines --ink', re.search(r'--ink\s*:', tok) is not None, tok[:200])
+    check('ZA5-AC6 tokens.css defines --ink', re.search(r'--ink\s*:', tok) is not None, tok[:200])
     missing = sorted(set(PALETTE) - declared(tok))
-    check('Z5-AC6 ZS5 tokens.css declares the whole :root palette (--ink, --red, --gold and the rest)', not missing, missing)
+    check('ZA5-AC6 ZS5 tokens.css declares the whole :root palette (--ink, --red, --gold and the rest)', not missing, missing)
     src = os.path.join(ROOT, 'src', 'shared', 'tokens.css')
-    check('Z5-AC6 the source is src/shared/tokens.css', os.path.isfile(src), src)
+    check('ZA5-AC6 the source is src/shared/tokens.css', os.path.isfile(src), src)
     for name in ('tracker/tracker.css', 'site.css', 'builder/builder.css', 'library/library.css'):
         css = read(name)
-        check(f'Z5-AC6 {name} no longer defines --ink:', css is not None and re.search(r'--ink\s*:', css) is None,
+        check(f'ZA5-AC6 {name} no longer defines --ink:', css is not None and re.search(r'--ink\s*:', css) is None,
               re.findall(r'--ink\s*:[^;]*', css or '')[:2] if css is not None else 'missing')
         again = sorted(declared(css) & set(PALETTE)) if css is not None else []
-        check(f'Z5-AC6 ZS5 {name} repeats none of the palette variables', css is not None and not again, again)
+        check(f'ZA5-AC6 ZS5 {name} repeats none of the palette variables', css is not None and not again, again)
 
 
 def link_order(html):
@@ -237,8 +237,8 @@ def t_tokens_order():
             continue
         seen += 1
         t = hrefs.index('/css/tokens.css') if '/css/tokens.css' in hrefs else -1
-        check(f'Z5-AC6 ZS5 {rel} loads /css/tokens.css before its own stylesheet', t >= 0 and t < min(own), hrefs)
-    check('Z5-AC6 ZS5 some built pages use the page stylesheets (the check above ran)', seen >= 8, seen)
+        check(f'ZA5-AC6 ZS5 {rel} loads /css/tokens.css before its own stylesheet', t >= 0 and t < min(own), hrefs)
+    check('ZA5-AC6 ZS5 some built pages use the page stylesheets (the check above ran)', seen >= 8, seen)
 
 
 PROBE = """(names) => { const out = {}; const el = document.createElement('i'); document.body.appendChild(el);
@@ -266,21 +266,21 @@ def t_tokens_screen(browser, base):
             p.wait_for_load_state('load')
             got = p.evaluate(PROBE, want)
             bad = {n: [got.get(n), rgb(PALETTE[n][i])] for n in want if got.get(n) != rgb(PALETTE[n][i])}
-            check(f'Z5-AC6 ZS5 nothing changes on screen: {path} ({scheme}) computes the same palette colours', not bad, bad)
+            check(f'ZA5-AC6 ZS5 nothing changes on screen: {path} ({scheme}) computes the same palette colours', not bad, bad)
             ctx.close()
 
 
 def main():
     print(f'# test_z_site.py site {SITE}', flush=True)
-    section('Z1-AC4 busy page', t_busy)
-    section('Z5-AC6 token files', t_tokens_files)
-    section('Z5-AC6 token order', t_tokens_order)
+    section('ZA1-AC4 busy page', t_busy)
+    section('ZA5-AC6 token files', t_tokens_files)
+    section('ZA5-AC6 token order', t_tokens_order)
     srv, base = serve.start(SITE, 0)
     try:
         with sync_playwright() as pw:
             browser = pw.chromium.launch()
-            section('Z3-AC4 tour', t_tour, browser, base)
-            section('Z5-AC6 palette on screen', t_tokens_screen, browser, base)
+            section('ZA3-AC4 tour', t_tour, browser, base)
+            section('ZA5-AC6 palette on screen', t_tokens_screen, browser, base)
             browser.close()
     finally:
         srv.shutdown()

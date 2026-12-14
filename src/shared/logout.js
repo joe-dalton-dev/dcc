@@ -4,7 +4,7 @@
    The demo has no sign-in and never shows it: a page calls DCCLogout.known(true) only once it has found it is on the
    table (GET /api/me answered, or <meta name="dcc-library" content="api">), then DCCLogout.place(host) after each time
    it draws the header. place() adds one <a data-testid="logout"> at the end of the host's first .in (or the host), with
-   one Home link (data-testid "home-link", to the front page) before it on every page but the front page "/" (spec Z1-AC1).
+   one Home link (data-testid "home-link", to the front page) before it on every page but the front page "/" (spec ZA1-AC1).
    Before the page navigates, the click removes this app's own keys for the signed-in person (O1-AC3): localStorage keys
    starting "dccParty." and sessionStorage keys starting "dcc". The link then navigates as usual (same tab).
    Nodes are built with createElement and textContent only; the style is in /css/notice.css (class dcc-logout). */
@@ -50,7 +50,7 @@ var DCCLogout = (function () {
     on = isTable === true;
   }
 
-  // The front page ("/", body data-testid table-home) is home itself, so it gets no Home link (Z1-AC1)
+  // The front page ("/", body data-testid table-home) is home itself, so it gets no Home link (ZA1-AC1)
   function atHome() {
     try {
       var b = typeof document !== 'undefined' && document.body;
@@ -70,7 +70,7 @@ var DCCLogout = (function () {
     return a;
   }
 
-  // Adds the Home link (Z1-AC1, not on "/") and the Log out link in one row at the end of the host's first .in (or the
+  // Adds the Home link (ZA1-AC1, not on "/") and the Log out link in one row at the end of the host's first .in (or the
   // host). A second call finds them and adds nothing.
   function place(host) {
     if (!on || !host || typeof document === 'undefined') return null;

@@ -758,7 +758,7 @@
   }
   // "Start fight" (spec M4-AC5): the Library can't know which party is open, so it leaves the encounter for the
   // tracker the GM last opened (the path that page noted, checked here so it can only be this site's tracker, a
-  // party page or a DM board, spec Z4-AC2: no open redirect), else /run/ on the table (API store) and /tracker/ on the
+  // party page or a DM board, spec ZA4-AC2: no open redirect), else /run/ on the table (API store) and /tracker/ on the
   // demo. The page selects it on its board; nothing starts by itself.
   const TRACKER_PATH = /^\/(tracker\/|[pb]\/[0-9a-f]{64})$/;
   function trackerPath() {

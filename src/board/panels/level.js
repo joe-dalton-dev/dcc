@@ -1,6 +1,6 @@
 'use strict';
 /* global DCCBoard, DCCKit */
-// Board panel `level` (spec Z4-AC1; docs/TRACKER-UI.md "DM board"): level up some or all of the game's crawlers from
+// Board panel `level` (spec ZA4-AC1; docs/TRACKER-UI.md "DM board"): level up some or all of the game's crawlers from
 // the board, with the party page's reasons and labels, through the existing GM-only party op
 // `levelUp { cids (1 to 12), reason, n?, adjust?, d2? }`. The form is made once, so a value being typed is never lost
 // to an update; only the crawler list is redrawn, and a tick stays as the GM left it. New crawlers come ticked.

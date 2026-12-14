@@ -1312,8 +1312,8 @@
     $('smsg').textContent = savedMsg(stored);
   });
 
-  // Z3-AC5: on the table the intake is the whole page (no Party or GM rules tab); the demo keeps both.
-  // Z1-AC2: the table's builder has Home and Log out in its header, like every table page.
+  // ZA3-AC5: on the table the intake is the whole page (no Party or GM rules tab); the demo keeps both.
+  // ZA1-AC2: the table's builder has Home and Log out in its header, like every table page.
   if (tableMode) {
     ['t-party', 't-rules', 'v-party', 'v-rules'].forEach((id) => {
       $(id).hidden = true;

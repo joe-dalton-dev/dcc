@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Browser checks for SPEC Workstream Z on the tracker page without a party: the header's character code button
-(Z2-AC4), the folded Add an item form on the Gear tab (Z5-AC3), the old device tracker on the table (Z3-AC6) and its
-way home (Z1-AC1). Written from docs/SPEC.md "Workstream Z" and the tracker as it was before it (commit 0317882);
+"""Browser checks for SPEC Workstream ZA on the tracker page without a party: the header's character code button
+(ZA2-AC4), the folded Add an item form on the Gear tab (ZA5-AC3), the old device tracker on the table (ZA3-AC6) and its
+way home (ZA1-AC1). Written from docs/SPEC.md "Workstream ZA" and the tracker as it was before it (commit 0317882);
 nothing here reads the Z build.
 
 Usage: node build.mjs && python3 tests/e2e/tracker/test_z_tracker.py [dist/site]
@@ -10,17 +10,17 @@ Usage: node build.mjs && python3 tests/e2e/tracker/test_z_tracker.py [dist/site]
 Writes reports/test_z_tracker.json. Every check id starts with the AC id it covers. Exit 1 on any failure.
 
 Readings (where the spec leaves a detail open):
-ZT1 Z2-AC4 "reads Copy character code": the button's text (crawler-code-head) holds "Copy character code" until it is
+ZT1 ZA2-AC4 "reads Copy character code": the button's text (crawler-code-head) holds "Copy character code" until it is
     pressed (then "Copied", V2-AC5), and nothing in it says "crawler code".
-ZT2 Z5-AC3 "folded": before kit-add-open is pressed, kit-add-name, kit-add-go, kit-add-code and kit-add-code-go are not
+ZT2 ZA5-AC3 "folded": before kit-add-open is pressed, kit-add-name, kit-add-go, kit-add-code and kit-add-code-go are not
     visible; kit-add-open is a button reading "Add an item" (44 px). Once open they are visible. An add (a typed
     item) and an error (kit-add-go with an empty name, which puts a message in kit-msg) both leave kit-add-name visible.
-ZT3 Z3-AC6 the table's /tracker/ is dist/site/tracker/table.html (<meta name="dcc-library" content="api">), served here at
+ZT3 ZA3-AC6 the table's /tracker/ is dist/site/tracker/table.html (<meta name="dcc-library" content="api">), served here at
     /tracker/table.html; GET /api/me is answered 200 with a test caller, as on the table. tracker-old is the first
     notice in the page body under the header, reads "This is the old device tracker. Your games and characters are
     on the front page." and holds a link to "/". party-start is absent or not visible. The demo /tracker/ shows
     party-start and no tracker-old.
-ZT4 Z1-AC1 on the table's /tracker/: one home-link (<a href="/">Home</a>) before the one logout, in the same parent.
+ZT4 ZA1-AC1 on the table's /tracker/: one home-link (<a href="/">Home</a>) before the one logout, in the same parent.
 """
 import sys, os, re, json, subprocess, traceback
 
@@ -124,18 +124,18 @@ def import_one(p, code):
     tab(p, 'status')
 
 
-# ------------------------------------------------------------------ Z2-AC4 the header's character code button
+# ------------------------------------------------------------------ ZA2-AC4 the header's character code button
 def t_code_head(browser, base):
     ctx, p = open_page(browser, base, '/tracker/', 'z2-head')
     import_one(p, code5())
     hd = T(p, 'crawler-code-head')
     t = hd.first.inner_text() if hd.count() else ''
-    check('Z2-AC4 ZT1 crawler-code-head reads "Copy character code"', 'Copy character code' in t, t)
-    check('Z2-AC4 ZT1 ... and says "crawler code" nowhere', 'crawler code' not in t.lower(), t)
+    check('ZA2-AC4 ZT1 crawler-code-head reads "Copy character code"', 'Copy character code' in t, t)
+    check('ZA2-AC4 ZT1 ... and says "crawler code" nowhere', 'crawler code' not in t.lower(), t)
     ctx.close()
 
 
-# ------------------------------------------------------------------ Z5-AC3 the folded Add an item form
+# ------------------------------------------------------------------ ZA5-AC3 the folded Add an item form
 FORM = ['kit-add-name', 'kit-add-go', 'kit-add-code', 'kit-add-code-go']
 
 
@@ -147,21 +147,21 @@ def t_fold(browser, base):
         tab(p, 'kit')
         T(p, 'kit-gold').first.wait_for(timeout=5000) if T(p, 'kit-gold').count() else p.wait_for_timeout(300)
         btn = T(p, 'kit-add-open')
-        check(f'Z5-AC3 ZT2 {tag}: the Gear tab has kit-add-open, a button reading "Add an item"',
+        check(f'ZA5-AC3 ZT2 {tag}: the Gear tab has kit-add-open, a button reading "Add an item"',
               vis(btn) and btn.first.evaluate('(e) => e.tagName') == 'BUTTON' and btn.first.inner_text().strip() == 'Add an item',
               btn.count() and btn.first.inner_text())
         if btn.count():
             h = btn.first.bounding_box()['height'] if vis(btn) else 0
-            check(f'Z5-AC3 {tag}: kit-add-open is at least 44 px tall', h >= 43.5, h)
+            check(f'ZA5-AC3 {tag}: kit-add-open is at least 44 px tall', h >= 43.5, h)
         shown = [t for t in FORM if vis(T(p, t))]
-        check(f'Z5-AC3 ZT2 {tag}: folded, the add form and the share-code box are not shown', not shown, shown)
+        check(f'ZA5-AC3 ZT2 {tag}: folded, the add form and the share-code box are not shown', not shown, shown)
         if not vis(btn):
             ctx.close()
             continue
         btn.first.click()
         p.wait_for_timeout(200)
         missing = [t for t in FORM if not vis(T(p, t))]
-        check(f'Z5-AC3 {tag}: opening shows the form with its K testids (kit-add-name, -go, -code, -code-go)', not missing, missing)
+        check(f'ZA5-AC3 {tag}: opening shows the form with its K testids (kit-add-name, -go, -code, -code-go)', not missing, missing)
         T(p, 'kit-add-name').first.fill('Brass Spoon')
         T(p, 'kit-add-name').first.evaluate('e => e.blur()')
         T(p, 'kit-add-go').first.click()
@@ -171,18 +171,18 @@ def t_fold(browser, base):
                 ok = True
                 break
             p.wait_for_timeout(100)
-        check(f'Z5-AC3 {tag}: the opened form adds an item', ok, T(p, 'kit-msg').first.inner_text() if T(p, 'kit-msg').count() else '')
-        check(f'Z5-AC3 {tag}: after an add the form stays open', vis(T(p, 'kit-add-name')))
+        check(f'ZA5-AC3 {tag}: the opened form adds an item', ok, T(p, 'kit-msg').first.inner_text() if T(p, 'kit-msg').count() else '')
+        check(f'ZA5-AC3 {tag}: after an add the form stays open', vis(T(p, 'kit-add-name')))
         T(p, 'kit-add-name').first.fill('')
         T(p, 'kit-add-go').first.click()
         p.wait_for_timeout(300)
         msg = T(p, 'kit-msg').first.inner_text().strip() if T(p, 'kit-msg').count() else ''
-        check(f'Z5-AC3 ZT2 {tag}: an add with no name gives an error in kit-msg', bool(msg), msg)
-        check(f'Z5-AC3 {tag}: after an error the form stays open', vis(T(p, 'kit-add-name')))
+        check(f'ZA5-AC3 ZT2 {tag}: an add with no name gives an error in kit-msg', bool(msg), msg)
+        check(f'ZA5-AC3 {tag}: after an error the form stays open', vis(T(p, 'kit-add-name')))
         ctx.close()
 
 
-# ------------------------------------------------------------------ Z3-AC6 and Z1-AC1 the table's /tracker/
+# ------------------------------------------------------------------ ZA3-AC6 and ZA1-AC1 the table's /tracker/
 HOME = """() => { const h = [...document.querySelectorAll('[data-testid="home-link"]')], l = [...document.querySelectorAll('[data-testid="logout"]')];
     const a = h[0], b = l[0];
     return { home: h.length, logout: l.length, href: a ? a.getAttribute('href') : null, text: a ? a.textContent.trim() : null,
@@ -199,31 +199,31 @@ def t_old(browser, base):
         pass
     old = T(p, 'tracker-old')
     t = re.sub(r'\s+', ' ', old.first.inner_text()).strip() if old.count() else ''
-    check('Z3-AC6 ZT3 the table\'s /tracker/ shows tracker-old', vis(old), old.count())
-    check('Z3-AC6 ZT3 tracker-old reads the spec text', OLD in t.replace('’', "'"), t)
+    check('ZA3-AC6 ZT3 the table\'s /tracker/ shows tracker-old', vis(old), old.count())
+    check('ZA3-AC6 ZT3 tracker-old reads the spec text', OLD in t.replace('’', "'"), t)
     links = old.first.evaluate("(e) => [e, ...e.querySelectorAll('a')].filter((a) => a.tagName === 'A').map((a) => a.getAttribute('href'))") if old.count() else []
-    check('Z3-AC6 ZT3 tracker-old links to the front page (/)', '/' in links, links)
+    check('ZA3-AC6 ZT3 tracker-old links to the front page (/)', '/' in links, links)
     top = p.evaluate("""() => { const o = document.querySelector('[data-testid="tracker-old"]'); if (!o) return null;
         const r = o.getBoundingClientRect().top;
         const others = [...document.querySelectorAll('main [data-testid], #view [data-testid]')].filter((x) => !o.contains(x) && !x.contains(o)
             && x.getClientRects().length && !x.closest('header') && x.getBoundingClientRect().top < r - 1).map((x) => x.getAttribute('data-testid'));
         return others; }""")
-    check('Z3-AC6 ZT3 tracker-old is at the top (no content testid above it, the header aside)', top == [], top)
-    check('Z3-AC6 the "Start a live party" card (party-start) is not shown on the table', not vis(T(p, 'party-start')), T(p, 'party-start').count())
+    check('ZA3-AC6 ZT3 tracker-old is at the top (no content testid above it, the header aside)', top == [], top)
+    check('ZA3-AC6 the "Start a live party" card (party-start) is not shown on the table', not vis(T(p, 'party-start')), T(p, 'party-start').count())
     try:
         T(p, 'logout').first.wait_for(timeout=5000)
     except Exception:  # noqa: BLE001
         pass
     h = p.evaluate(HOME)
-    check('Z1-AC1 ZT4 the table\'s /tracker/ has one home-link, <a href="/">Home</a>', h['home'] == 1 and h['tag'] == 'A' and h['href'] == '/'
+    check('ZA1-AC1 ZT4 the table\'s /tracker/ has one home-link, <a href="/">Home</a>', h['home'] == 1 and h['tag'] == 'A' and h['href'] == '/'
           and h['text'] == 'Home', h)
-    check('Z1-AC1 ZT4 ... before the one logout, in the same row, 44 px tall', h['logout'] == 1 and h['same'] and h['before'] and h['hh'] >= 43.5, h)
+    check('ZA1-AC1 ZT4 ... before the one logout, in the same row, 44 px tall', h['logout'] == 1 and h['same'] and h['before'] and h['hh'] >= 43.5, h)
     ctx.close()
     ctx, p = open_page(browser, base, '/tracker/', 'z3-demo')
     p.wait_for_timeout(400)
-    check('Z3-AC6 the demo /tracker/ keeps party-start and shows no tracker-old', vis(T(p, 'party-start')) and T(p, 'tracker-old').count() == 0,
+    check('ZA3-AC6 the demo /tracker/ keeps party-start and shows no tracker-old', vis(T(p, 'party-start')) and T(p, 'tracker-old').count() == 0,
           [T(p, 'party-start').count(), T(p, 'tracker-old').count()])
-    check('Z1-AC1 the demo /tracker/ has no home-link and no logout', T(p, 'home-link').count() == 0 and T(p, 'logout').count() == 0)
+    check('ZA1-AC1 the demo /tracker/ has no home-link and no logout', T(p, 'home-link').count() == 0 and T(p, 'logout').count() == 0)
     ctx.close()
 
 
@@ -235,9 +235,9 @@ def main():
     try:
         with sync_playwright() as pw:
             browser = pw.chromium.launch()
-            section('Z2-AC4 header code', t_code_head, browser, base)
-            section('Z5-AC3 fold', t_fold, browser, base)
-            section('Z3-AC6 old tracker', t_old, browser, base)
+            section('ZA2-AC4 header code', t_code_head, browser, base)
+            section('ZA5-AC3 fold', t_fold, browser, base)
+            section('ZA3-AC6 old tracker', t_old, browser, base)
             browser.close()
     finally:
         srv.shutdown()

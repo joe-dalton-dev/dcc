@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Browser tests for SPEC Workstream Z on the live table app (wrangler dev, board-table test config with Access tokens)
-and the demo half of the same rules: the way home (Z1-AC1 to AC4), the game code words on the DM board and the party
-page (Z2-AC4), the board header and GM tabs on the table (Z2-AC5, Z2-AC6), the table join screen (Z2-AC7),
-dccParty.last and the front page's Continue (Z3-AC3), the table tracker notice (Z3-AC6), the level panel and the
-library's Start fight on the table (Z4-AC1, Z4-AC2). Static fixtures for the front pages are in test_z_front.py.
-Written from docs/SPEC.md "Workstream Z" and the code as it was before it (commit 0317882); nothing here reads the
+"""Browser tests for SPEC Workstream ZA on the live table app (wrangler dev, board-table test config with Access tokens)
+and the demo half of the same rules: the way home (ZA1-AC1 to AC4), the game code words on the DM board and the party
+page (ZA2-AC4), the board header and GM tabs on the table (ZA2-AC5, ZA2-AC6), the table join screen (ZA2-AC7),
+dccParty.last and the front page's Continue (ZA3-AC3), the table tracker notice (ZA3-AC6), the level panel and the
+library's Start fight on the table (ZA4-AC1, ZA4-AC2). Static fixtures for the front pages are in test_z_front.py.
+Written from docs/SPEC.md "Workstream ZA" and the code as it was before it (commit 0317882); nothing here reads the
 Z build.
 
 Usage: node build.mjs && python3 tests/e2e/table/test_z_table.py
@@ -14,24 +14,24 @@ scripts/test.sh globs tests/e2e/table/test_*.py with a dist/<page>.html argument
 its own servers).
 
 Readings (where the spec leaves a detail open):
-ZT1 Z1-AC1 home-link: one <a data-testid="home-link" href="/"> reading "Home", in the page's header, before the
+ZT1 ZA1-AC1 home-link: one <a data-testid="home-link" href="/"> reading "Home", in the page's header, before the
     logout link with the same parent, at least 44 px tall. "Calling place twice": the suite calls
     DCCLogout.place(<the header holding logout>) once more and still counts one of each.
-ZT2 Z1-AC3 the notices are made by asking for a party this device is not in (signed-out on the table) and by
+ZT2 ZA1-AC3 the notices are made by asking for a party this device is not in (signed-out on the table) and by
     answering GET /api/parties/<id>/me through page.route: 404 on the demo (party-missing; a demo device with no
     seat gets 401, signed-out), 503 (party-busy), 500 (party-error). party-home is an <a> reading "Back to the front
     page" with href "/".
-ZT3 Z1-AC4 "No page on the table says free demo or No sign-in": the visible text (body innerText) of every table
+ZT3 ZA1-AC4 "No page on the table says free demo or No sign-in": the visible text (body innerText) of every table
     page the suite opens, any case. The busy notices read "has used up today's share" and "after midnight UTC".
-ZT4 Z2-AC4 board strip: the strip's text holds the label "Game code" and the line "Read it out: players type it on
+ZT4 ZA2-AC4 board strip: the strip's text holds the label "Game code" and the line "Read it out: players type it on
     Play a character or at <host>/join/." (host = the server's host:port); the copy message (board-party-code-msg)
     reads "Game code copied."; after New code and its confirm it reads "New game code made. The old code no longer
     works.". The party page header (W3 header-code) reads "Copy game code"; its label "Game code" is in the header.
-ZT5 Z2-AC7 the join screen's heading is its h2; the line "To bring a character you made, use Play a character." is
+ZT5 ZA2-AC7 the join screen's heading is its h2; the line "To bring a character you made, use Play a character." is
     in the join screen; join-play-link's href is /play/. "This is me" picks stay: join-claim buttons are there.
-ZT6 Z3-AC3 dccParty.last is read with localStorage.getItem and parsed as JSON; {id, as} must match exactly.
+ZT6 ZA3-AC3 dccParty.last is read with localStorage.getItem and parsed as JSON; {id, as} must match exactly.
     The Continue card (front-continue) is the first card of the page's main content; its link is the <a> inside.
-ZT7 Z4-AC2 table: with dcc.combat.tracker removed, the library's Start fight (enc-start on a saved encounter) goes
+ZT7 ZA4-AC2 table: with dcc.combat.tracker removed, the library's Start fight (enc-start on a saved encounter) goes
     to /run/; with /b/<id> recorded it goes there.
 """
 import sys, os, re, json, atexit
@@ -140,7 +140,7 @@ def t_setup(b):
     h.close()
 
 
-# ------------------------------------------------------------------ Z1-AC1 / AC2 home-link
+# ------------------------------------------------------------------ ZA1-AC1 / AC2 home-link
 def t_home(b):
     base, pid = S['tbase'], S['pid']
     pages = [('/run/', '/run/'), ('/play/', '/play/'), ('/join/', '/join/'), ('/library/', '/library/'),
@@ -152,7 +152,7 @@ def t_home(b):
             settle(p, base + path)
             V.wait_for(lambda: V.shown(T(p, 'logout')), 8, page=p)
             h = p.evaluate(HOME)
-            ac = 'Z1-AC2' if path == '/builder/' else 'Z1-AC1'
+            ac = 'ZA1-AC2' if path == '/builder/' else 'ZA1-AC1'
             tag = f'{name} {vp[0]}px'
             check(f'{ac} ZT1 {tag}: one home-link in the header, <a href="/">Home</a>',
                   h['home'] == 1 and h['shown'] and h['header'] and h['tag'] == 'A' and h['href'] == '/' and h['text'] == 'Home', h)
@@ -168,26 +168,26 @@ def t_home(b):
         settle(p, base + '/')
         V.wait_for(lambda: V.shown(T(p, 'logout')), 8, page=p)
         h = p.evaluate(HOME)
-        check(f'Z1-AC1 the front page / has no home-link ({vp[0]}px; logout stays)', h['home'] == 0 and h['logout'] == 1, h)
+        check(f'ZA1-AC1 the front page / has no home-link ({vp[0]}px; logout stays)', h['home'] == 0 and h['logout'] == 1, h)
         p.close()
         G.close()
 
 
-# ------------------------------------------------------------------ Z1-AC3 / AC4 notices and words
+# ------------------------------------------------------------------ ZA1-AC3 / AC4 notices and words
 def notice_checks(p, tid, label, busy=False):
     ok = V.wait_for(lambda: V.shown(T(p, tid)), 15, page=p)
-    check(f'Z1-AC3 {label}: the {tid} notice shows (testid kept)', ok, T(p, tid).count())
+    check(f'ZA1-AC3 {label}: the {tid} notice shows (testid kept)', ok, T(p, tid).count())
     home = p.locator(f'[data-testid="{tid}"] [data-testid="party-home"]')
     if home.count() == 0:
         home = T(p, 'party-home')
     st = home.first.evaluate("(e) => ({ tag: e.tagName, text: e.textContent.trim(), href: e.getAttribute('href') })") if home.count() else None
-    check(f'Z1-AC3 ZT2 {label}: party-home reads "Back to the front page" and links to /',
+    check(f'ZA1-AC3 ZT2 {label}: party-home reads "Back to the front page" and links to /',
           st and st['tag'] == 'A' and st['text'] == 'Back to the front page' and st['href'] == '/', st)
     if busy:
         t = V.txt(T(p, tid))
-        check(f'Z1-AC4 ZT3 {label}: the busy notice says the site "{SHARE}" and to come back {MIDNIGHT}',
+        check(f'ZA1-AC4 ZT3 {label}: the busy notice says the site "{SHARE}" and to come back {MIDNIGHT}',
               SHARE in t and MIDNIGHT in t, t)
-        check(f'Z1-AC4 ZT3 {label}: the busy notice does not say "free demo"', not re.search('free demo', t, re.I), t)
+        check(f'ZA1-AC4 ZT3 {label}: the busy notice does not say "free demo"', not re.search('free demo', t, re.I), t)
 
 
 def answer_me(p, status):
@@ -222,26 +222,26 @@ def t_words(b):
         settle(p, base + path)
         body = p.inner_text('body')
         name = path.replace(pid, '<id>')
-        check(f'Z1-AC4 ZT3 table {name}: no "free demo" and no "No sign-in" on the page', not DEMO_WORDS.search(body),
+        check(f'ZA1-AC4 ZT3 table {name}: no "free demo" and no "No sign-in" on the page', not DEMO_WORDS.search(body),
               (DEMO_WORDS.search(body).group(0) if DEMO_WORDS.search(body) else None))
         p.close()
 
 
-# ------------------------------------------------------------------ Z2-AC4 board strip and party header
+# ------------------------------------------------------------------ ZA2-AC4 board strip and party header
 def board_strip(p, host, label):
     """ZT4 on one DM board, already open as the GM."""
     V.wait_for(lambda: V.shown(T(p, 'board-invite')) and re.search(r'[A-Z0-9]{4}-[A-Z0-9]{4}', V.txt(T(p, 'board-party-code'))), 15, page=p)
     t = V.txt(T(p, 'board-invite'))
-    check(f'Z2-AC4 ZT4 {label}: the board strip\'s label reads "Game code" (not "Party code")',
+    check(f'ZA2-AC4 ZT4 {label}: the board strip\'s label reads "Game code" (not "Party code")',
           'Game code' in t and 'Party code' not in t, t[:300])
     line = f'Read it out: players type it on Play a character or at {host}/join/.'
-    check(f'Z2-AC4 ZT4 {label}: the strip says "{line}"', line in re.sub(r'\s+', ' ', t), t[:300])
+    check(f'ZA2-AC4 ZT4 {label}: the strip says "{line}"', line in re.sub(r'\s+', ' ', t), t[:300])
     if V.shown(T(p, 'board-party-code-copy')):
         T(p, 'board-party-code-copy').first.click()
         msg = V.wait_for(lambda: V.txt(T(p, 'board-party-code-msg')), 5, page=p) or ''
-        check(f'Z2-AC4 ZT4 {label}: the copy message reads "Game code copied."', msg == 'Game code copied.', msg)
+        check(f'ZA2-AC4 ZT4 {label}: the copy message reads "Game code copied."', msg == 'Game code copied.', msg)
     else:
-        check(f'Z2-AC4 ZT4 {label}: board-party-code-copy is there to press', False, None)
+        check(f'ZA2-AC4 ZT4 {label}: board-party-code-copy is there to press', False, None)
     if V.shown(T(p, 'board-party-code-reset')):
         T(p, 'board-party-code-reset').first.click()
         cf = T(p, 'board-party-code-reset-confirm')
@@ -249,21 +249,21 @@ def board_strip(p, host, label):
             cf.first.click()
         want = 'New game code made. The old code no longer works.'
         msg = V.wait_for(lambda: (lambda m: m if m and 'made' in m.lower() or 'couldn' in (m or '').lower() else None)(V.txt(T(p, 'board-party-code-msg'))), 10, page=p) or ''
-        check(f'Z2-AC4 ZT4 {label}: after a new code the message reads "{want}"', msg == want, msg)
+        check(f'ZA2-AC4 ZT4 {label}: after a new code the message reads "{want}"', msg == want, msg)
     else:
-        check(f'Z2-AC4 ZT4 {label}: board-party-code-reset is there to press', False, None)
+        check(f'ZA2-AC4 ZT4 {label}: board-party-code-reset is there to press', False, None)
 
 
 def party_header(p, label):
     V.wait_for(lambda: V.shown(T(p, 'header-code')), 15, page=p)
     hc = V.txt(T(p, 'header-code'))
-    check(f'Z2-AC4 ZT4 {label}: the header code button reads "Copy game code"', re.search(r'copy game code', hc, re.I) is not None, hc)
+    check(f'ZA2-AC4 ZT4 {label}: the header code button reads "Copy game code"', re.search(r'copy game code', hc, re.I) is not None, hc)
     hdr = p.evaluate("() => { const h = document.getElementById('hdr') || document.querySelector('header'); return h ? h.innerText : ''; }")
-    check(f'Z2-AC4 ZT4 {label}: the header\'s code label reads "Game code" (no "Party code")',
+    check(f'ZA2-AC4 ZT4 {label}: the header\'s code label reads "Game code" (no "Party code")',
           re.search(r'game code', hdr, re.I) is not None and re.search(r'party code', hdr, re.I) is None, hdr[:300])
     if V.shown(T(p, 'header-code')):
         T(p, 'header-code').first.click()
-        check(f'Z2-AC4 {label}: the tap shows "Game code copied."', V.wait_for(lambda: 'Game code copied.' in p.inner_text('body'), 4, page=p), None)
+        check(f'ZA2-AC4 {label}: the tap shows "Game code copied."', V.wait_for(lambda: 'Game code copied.' in p.inner_text('body'), 4, page=p), None)
 
 
 def t_codes(b):
@@ -280,7 +280,7 @@ def t_codes(b):
     p.close()
 
 
-# ------------------------------------------------------------------ Z2-AC5 / AC6 board header and GM tabs, Z4 on the table
+# ------------------------------------------------------------------ ZA2-AC5 / AC6 board header and GM tabs, ZA4 on the table
 def t_board(b):
     base, pid, G = S['tbase'], S['pid'], S['G']
     p = G.new_page()
@@ -291,21 +291,21 @@ def t_board(b):
         const bt = document.querySelector('[data-testid="board-tracker"]');
         return { h1: h1.map((e) => e.textContent.trim()), label: [...h.querySelectorAll('*')].filter((e) => !e.closest('h1') && vis(e)
                  && e.textContent.trim() === 'DM board').length, bt: bt ? { text: bt.textContent.trim(), href: bt.getAttribute('href') } : null }; }""")
-    check('Z2-AC5 table board: the <h1> is the game\'s name', st and st['h1'] == [S['name']], (st, S['name']))
-    check('Z2-AC5 table board: a small label reads "DM board"', st and st['label'] >= 1, st)
-    check('Z2-AC5 table board: board-tracker reads "Character sheets" to /p/<id>',
+    check('ZA2-AC5 table board: the <h1> is the game\'s name', st and st['h1'] == [S['name']], (st, S['name']))
+    check('ZA2-AC5 table board: a small label reads "DM board"', st and st['label'] >= 1, st)
+    check('ZA2-AC5 table board: board-tracker reads "Character sheets" to /p/<id>',
           st and st['bt'] == {'text': 'Character sheets', 'href': f'/p/{pid}'}, st and st['bt'])
-    check('Z4-AC1 table board: the GM board has the level panel (both apps)',
+    check('ZA4-AC1 table board: the GM board has the level panel (both apps)',
           p.locator('[data-testid="board-panel"][data-panel="level"]').count() == 1, None)
     key = p.evaluate("() => localStorage.getItem('dcc.combat.tracker')")
-    check('Z4-AC2 table board: the board records /b/<id> under dcc.combat.tracker', key == f'/b/{pid}', key)
-    check('Z3-AC3 ZT6 table board: loading the board as the GM writes dccParty.last {id, as:"gm"}',
+    check('ZA4-AC2 table board: the board records /b/<id> under dcc.combat.tracker', key == f'/b/{pid}', key)
+    check('ZA3-AC3 ZT6 table board: loading the board as the GM writes dccParty.last {id, as:"gm"}',
           last_of(p) == {'id': pid, 'as': 'gm'}, last_of(p))
     made = p.evaluate("""async ([mon, e]) => { const L = DCCBoard.library(); if (!L) return null;
         const a = await L.monsters.create(mon); if (!a.ok) return { err: a }; e.entries[0].monsterId = a.value.id;
         const x = await L.encounters.create(e); return { mon: a.value.id, enc: x.ok && x.value.id }; }""", [MON, ENC])
     S['enc'] = made and made.get('enc')
-    check('Z4-AC2 setup: an encounter saved in the GM\'s table library', S['enc'], made)
+    check('ZA4-AC2 setup: an encounter saved in the GM\'s table library', S['enc'], made)
     p.close()
     p = G.new_page()
     p.evaluate("() => 0")
@@ -316,9 +316,9 @@ def t_board(b):
     seen = {}
     for k, v in labels:
         seen.setdefault(k, re.sub(r'^[^A-Za-z]+', '', v))  # the tab's icon glyph is not part of its label
-    check('Z2-AC6 table party page: the GM\'s tabs read Party, Status, Roll, Gear, Log, Sheet',
+    check('ZA2-AC6 table party page: the GM\'s tabs read Party, Status, Roll, Gear, Log, Sheet',
           [seen.get(k) for k in ('party', 'status', 'roll', 'kit', 'log', 'edit')] == ['Party', 'Status', 'Roll', 'Gear', 'Log', 'Sheet'], seen)
-    check('Z3-AC3 ZT6 table party page: loading it as the GM writes dccParty.last {id, as:"gm"}',
+    check('ZA3-AC3 ZT6 table party page: loading it as the GM writes dccParty.last {id, as:"gm"}',
           last_of(p) == {'id': pid, 'as': 'gm'}, last_of(p))
     p.close()
 
@@ -341,19 +341,19 @@ def t_library(b):
         return urlpath(lib.url).split('?')[0]
 
     path = start(None)
-    check('Z4-AC2 ZT7 table library: with nothing recorded, Start fight goes to /run/', path == '/run/', path)
+    check('ZA4-AC2 ZT7 table library: with nothing recorded, Start fight goes to /run/', path == '/run/', path)
     path = start(f'/b/{pid}')
-    check('Z4-AC2 ZT7 table library: a recorded /b/<id> is where Start fight goes', path == f'/b/{pid}', path)
+    check('ZA4-AC2 ZT7 table library: a recorded /b/<id> is where Start fight goes', path == f'/b/{pid}', path)
     if path == f'/b/{pid}':
         board_ready(lib)
         sel = lib.locator('[data-testid="board-panel"][data-panel="combat"] [data-testid="combat-encounter"]')
-        check('Z4-AC3 table: the board opened by Start fight has the encounter preselected',
+        check('ZA4-AC3 table: the board opened by Start fight has the encounter preselected',
               V.wait_for(lambda: sel.count() and sel.first.input_value() == S['enc'], 10, page=lib),
               sel.first.input_value() if sel.count() else None)
     lib.close()
 
 
-# ------------------------------------------------------------------ Z2-AC7 the table join screen, Z3-AC3 as a player
+# ------------------------------------------------------------------ ZA2-AC7 the table join screen, ZA3-AC3 as a player
 def t_join(b):
     base, pid = S['tbase'], S['pid']
     A = ctx_for(b, ANN, 'ann', vp=(390, 800))
@@ -361,26 +361,26 @@ def t_join(b):
     p = A.new_page()
     settle(p, f'{base}/p/{pid}')
     js = T(p, 'join-screen')
-    if not check('Z2-AC7 setup: Ann (added by email, no crawler) sees the join screen', V.wait_for(lambda: V.shown(js), 15, page=p)):
+    if not check('ZA2-AC7 setup: Ann (added by email, no crawler) sees the join screen', V.wait_for(lambda: V.shown(js), 15, page=p)):
         p.close()
         return
     h2 = js.first.locator('h2')
-    check('Z2-AC7 ZT5 the table join screen\'s heading reads "Join this game"', V.txt(h2) == 'Join this game', V.txt(h2))
-    check('Z2-AC7 the table join screen has no paste box (join-import) and no join-import-go',
+    check('ZA2-AC7 ZT5 the table join screen\'s heading reads "Join this game"', V.txt(h2) == 'Join this game', V.txt(h2))
+    check('ZA2-AC7 the table join screen has no paste box (join-import) and no join-import-go',
           js.first.locator('[data-testid="join-import"], [data-testid="join-import-go"]').count() == 0)
     t = re.sub(r'\s+', ' ', V.txt(js))
-    check(f'Z2-AC7 ZT5 the join screen says "{JOIN_LINE}"', JOIN_LINE in t, t[:400])
+    check(f'ZA2-AC7 ZT5 the join screen says "{JOIN_LINE}"', JOIN_LINE in t, t[:400])
     jl = js.first.locator('[data-testid="join-play-link"]')
-    check('Z2-AC7 ZT5 join-play-link is there and goes to /play/', jl.count() == 1 and jl.first.is_visible()
+    check('ZA2-AC7 ZT5 join-play-link is there and goes to /play/', jl.count() == 1 and jl.first.is_visible()
           and urlpath(jl.first.get_attribute('href') or '') in ('/play/', base + '/play/'), jl.count())
     claims = js.first.locator('[data-testid="join-claim"]')
-    check('Z2-AC7 "This is me" picks stay (join-claim)', claims.count() >= 1, claims.count())
+    check('ZA2-AC7 "This is me" picks stay (join-claim)', claims.count() >= 1, claims.count())
     if claims.count():
         claims.first.click()
         V.wait_for(lambda: not V.shown(T(p, 'join-screen')), 10, page=p)
         p.wait_for_timeout(500)
         settle(p, f'{base}/p/{pid}')
-        check('Z3-AC3 ZT6 loading the party page as a player writes dccParty.last {id, as:"play"}',
+        check('ZA3-AC3 ZT6 loading the party page as a player writes dccParty.last {id, as:"play"}',
               V.wait_for(lambda: last_of(p) == {'id': pid, 'as': 'play'}, 8, page=p), last_of(p))
         S['ann_claimed'] = True
     p.close()
@@ -402,15 +402,15 @@ def t_continue(b):
     board_ready(p)
     settle(p, base + '/')
     c = V.wait_for(lambda: front_continue(p), 8, page=p)
-    check('Z3-AC3 end to end: after the board, the GM\'s front page shows Continue at the top', c and 'Continue' in c['text'] and c['top'], c)
-    check('Z3-AC3 ... its link goes to /b/<id> and is named after the game', c and urlpath(c['href'] or '') == f'/b/{pid}'
+    check('ZA3-AC3 end to end: after the board, the GM\'s front page shows Continue at the top', c and 'Continue' in c['text'] and c['top'], c)
+    check('ZA3-AC3 ... its link goes to /b/<id> and is named after the game', c and urlpath(c['href'] or '') == f'/b/{pid}'
           and S['name'] and S['name'] in (c['name'] or ''), c)
     p.close()
     if S.get('ann_claimed'):
         q = S['A'].new_page()
         settle(q, base + '/')
         c = V.wait_for(lambda: front_continue(q), 8, page=q)
-        check('Z3-AC3 end to end: Ann\'s front page shows Continue to /p/<id>?crawler=mine named after the game',
+        check('ZA3-AC3 end to end: Ann\'s front page shows Continue to /p/<id>?crawler=mine named after the game',
               c and (c['href'] or '').endswith(f'/p/{pid}?crawler=mine') and S['name'] in (c['name'] or ''), c)
         q.close()
     # Log out clears it (it starts dccParty.)
@@ -421,25 +421,25 @@ def t_continue(b):
     if V.wait_for(lambda: V.shown(T(p, 'logout')), 8, page=p):
         with p.expect_navigation(timeout=10000):
             T(p, 'logout').first.click()
-        check('Z3-AC3 log out clears dccParty.last', p.evaluate("() => localStorage.getItem('dccParty.last')") is None,
+        check('ZA3-AC3 log out clears dccParty.last', p.evaluate("() => localStorage.getItem('dccParty.last')") is None,
               p.evaluate("() => localStorage.getItem('dccParty.last')"))
     else:
-        check('Z3-AC3 logout is there to click on /run/', False, None)
+        check('ZA3-AC3 logout is there to click on /run/', False, None)
     p.close()
 
 
-# ------------------------------------------------------------------ Z3-AC6 the table tracker
+# ------------------------------------------------------------------ ZA3-AC6 the table tracker
 def t_tracker(b):
     base, G = S['tbase'], S['G']
     p = G.new_page()
     settle(p, base + '/tracker/')
     n = T(p, 'tracker-old')
-    check('Z3-AC6 table /tracker/: the tracker-old notice is shown', V.wait_for(lambda: V.shown(n), 8, page=p))
+    check('ZA3-AC6 table /tracker/: the tracker-old notice is shown', V.wait_for(lambda: V.shown(n), 8, page=p))
     t = re.sub(r'\s+', ' ', V.txt(n))
-    check('Z3-AC6 ... it reads "This is the old device tracker. Your games and characters are on the front page."',
+    check('ZA3-AC6 ... it reads "This is the old device tracker. Your games and characters are on the front page."',
           'This is the old device tracker. Your games and characters are on the front page.' in t, t)
-    check('Z3-AC6 ... with a link to /', n.count() and n.first.locator('a[href="/"]').count() >= 1, None)
-    check('Z3-AC6 table /tracker/: no "Start a live party" card (party-start)', not V.shown(T(p, 'party-start')), T(p, 'party-start').count())
+    check('ZA3-AC6 ... with a link to /', n.count() and n.first.locator('a[href="/"]').count() >= 1, None)
+    check('ZA3-AC6 table /tracker/: no "Start a live party" card (party-start)', not V.shown(T(p, 'party-start')), T(p, 'party-start').count())
     p.close()
 
 
@@ -458,7 +458,7 @@ def t_demo(b):
     if not check('Z demo setup: a demo party with an invite link', inv, inv):
         return
     pid = inv['id']
-    check('Z3-AC3 ZT6 demo party page: the GM\'s load writes dccParty.last {id, as:"gm"}',
+    check('ZA3-AC3 ZT6 demo party page: the GM\'s load writes dccParty.last {id, as:"gm"}',
           V.wait_for(lambda: last_of(g) == {'id': pid, 'as': 'gm'}, 5, page=g), last_of(g))
     party_header(g, 'demo party page (GM)')
     g.close()
@@ -483,8 +483,8 @@ def t_demo(b):
     q = P.new_page()
     q.goto(inv['url'])
     js = T(q, 'join-screen')
-    if check('Z2-AC7 demo setup: a new player by the invite link sees the join screen', V.wait_for(lambda: V.shown(js), 15, page=q)):
-        check('Z2-AC7 the demo keeps the paste box (join-import and join-import-go)',
+    if check('ZA2-AC7 demo setup: a new player by the invite link sees the join screen', V.wait_for(lambda: V.shown(js), 15, page=q)):
+        check('ZA2-AC7 the demo keeps the paste box (join-import and join-import-go)',
               js.first.locator('[data-testid="join-import"]').count() == 1 and js.first.locator('[data-testid="join-import-go"]').count() == 1)
     q.close()
     P.close()
@@ -505,16 +505,16 @@ def run_table(pw):
     try:
         section('Z table setup', t_setup, b)
         if 'pid' in S:
-            section('Z1-AC1 Z1-AC2 home-link', t_home, b)
-            section('Z1-AC3 Z1-AC4 notices', t_notices, b)
-            section('Z1-AC4 words', t_words, b)
-            section('Z2-AC4 game code words', t_codes, b)
-            section('Z2-AC5 Z2-AC6 Z4 board and tabs', t_board, b)
+            section('ZA1-AC1 ZA1-AC2 home-link', t_home, b)
+            section('ZA1-AC3 ZA1-AC4 notices', t_notices, b)
+            section('ZA1-AC4 words', t_words, b)
+            section('ZA2-AC4 game code words', t_codes, b)
+            section('ZA2-AC5 ZA2-AC6 ZA4 board and tabs', t_board, b)
             if S.get('enc'):
-                section('Z4-AC2 table library', t_library, b)
-            section('Z2-AC7 Z3-AC3 join screen', t_join, b)
-            section('Z3-AC3 continue', t_continue, b)
-            section('Z3-AC6 table tracker', t_tracker, b)
+                section('ZA4-AC2 table library', t_library, b)
+            section('ZA2-AC7 ZA3-AC3 join screen', t_join, b)
+            section('ZA3-AC3 continue', t_continue, b)
+            section('ZA3-AC6 table tracker', t_tracker, b)
     finally:
         b.close()
         srv.cleanup()
@@ -539,7 +539,7 @@ def run_demo(pw):
 
 
 def main():
-    print('# test_z_table.py (SPEC Workstream Z, table app) against wrangler dev', flush=True)
+    print('# test_z_table.py (SPEC Workstream ZA, table app) against wrangler dev', flush=True)
     v8cov.reset()
     if not check('Z dist/site is built (node build.mjs)', os.path.isfile(ROOT + '/dist/site/board/index.html'), ROOT):
         return R.finish()

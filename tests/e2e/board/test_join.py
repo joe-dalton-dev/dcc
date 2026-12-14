@@ -48,7 +48,7 @@ ANN = 'ann@example.test'
 BOB = 'bob@example.test'
 EMAILS = [GM, ANN, BOB]
 CODE = r'[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}'
-NOT_FOUND = 'No game has that code. Check it with your DM.'  # Z2-AC2 words
+NOT_FOUND = 'No game has that code. Check it with your DM.'  # ZA2-AC2 words
 RATE = 'Too many tries. Wait a bit and try again.'
 
 
@@ -96,7 +96,7 @@ def strip_checks(p, pid, label, ids, req_log):
     if not ok:
         return None
     code = code_of(p, code_id)
-    check(f'J2-AC1 Z2-AC4 {label}: the strip leads with "Game code"', re.search(r'game code', T(p, strip).first.inner_text(), re.I) is not None, T(p, strip).first.inner_text()[:200])
+    check(f'J2-AC1 ZA2-AC4 {label}: the strip leads with "Game code"', re.search(r'game code', T(p, strip).first.inner_text(), re.I) is not None, T(p, strip).first.inner_text()[:200])
     st = T(p, code_id).first.evaluate("""(e) => { const c = getComputedStyle(e); return { ff: c.fontFamily, fs: parseFloat(c.fontSize), top: e.getBoundingClientRect().top, bottom: e.getBoundingClientRect().bottom }; }""")
     check(f'J2-AC1 {label} JB2: the code is in Bungee at 24 px or more', 'bungee' in st['ff'].lower() and st['fs'] >= 24, st)
     lk = T(p, link_id)
@@ -356,7 +356,7 @@ def t_table(b):
     jl.first.wait_for(timeout=15000)
     check('J2-AC3 JB8 the table home links to /join/', jl.count() >= 1 and V.shown(jl), jl.count())
     h.goto(base + '/run/')
-    btn = h.get_by_role('button', name=re.compile('new game', re.I))  # Z2-AC1 (was New party)
+    btn = h.get_by_role('button', name=re.compile('new game', re.I))  # ZA2-AC1 (was New party)
     btn.first.wait_for(timeout=15000)
     with h.expect_navigation(timeout=15000):
         btn.first.click()

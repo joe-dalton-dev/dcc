@@ -1,4 +1,4 @@
-/* The table's front page (spec U2, Z3-AC2, Z3-AC3): Continue (the game this browser opened last), the tour, Play a
+/* The table's front page (spec U2, ZA3-AC2, ZA3-AC3): Continue (the game this browser opened last), the tour, Play a
    character, and Run a game for a GM or anyone who runs a game.
    Needs /table/common.js. The tour and Play links are always there; Run and Continue appear once GET /api/me has
    answered. Continue reads localStorage "dccParty.last" ({"id":"<64 hex>","as":"gm"|"play"}, written by the DM board

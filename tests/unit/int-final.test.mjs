@@ -81,8 +81,8 @@ function fakeStores() {
   };
 }
 
-// Z4-AC1: the new board panel `level` is listed after kit
-test('INT-4 Z4-AC1 panels.json lists roster, members, feed, pop, floor, combat, kit and level, in that order', () => {
+// ZA4-AC1: the new board panel `level` is listed after kit
+test('INT-4 ZA4-AC1 panels.json lists roster, members, feed, pop, floor, combat, kit and level, in that order', () => {
   assert.deepEqual(JSON.parse(read('src/board/panels.json')), [
     'roster',
     'members',

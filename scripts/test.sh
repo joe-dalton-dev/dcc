@@ -127,7 +127,7 @@ if python3 "$t"; then record "$t" PASS; else record "$t" FAIL; fi
 # Spec X5-AC5: the Hotlist cap and pocket slots on the player's Fight tab (its own wrangler dev)
 t=tests/e2e/party/test_x5_fight_pockets.py; echo "-- $t"
 if python3 "$t"; then record "$t" PASS; else record "$t" FAIL; fi
-# Spec Z2-AC6, Z5: the GM's tab names and the phone Fight and Gear tabs (its own wrangler dev)
+# Spec ZA2-AC6, ZA5: the GM's tab names and the phone Fight and Gear tabs (its own wrangler dev)
 t=tests/e2e/party/test_z_party.py; echo "-- $t"
 if python3 "$t"; then record "$t" PASS; else record "$t" FAIL; fi
 # Spec M3: the combat suite in party mode (it starts its own wrangler dev, like the party suite)
@@ -146,10 +146,10 @@ if python3 "$t"; then record "$t" PASS; else record "$t" FAIL; fi
 # Spec J2: the party code on the strips and the /join/ page, demo and table (its own wrangler dev servers)
 t=tests/e2e/board/test_join.py; echo "-- $t"
 if python3 "$t"; then record "$t" PASS; else record "$t" FAIL; fi
-# Spec Z2-AC5, Z4: the board's header, the Level up panel, Start fight and the End confirm (its own wrangler dev)
+# Spec ZA2-AC5, ZA4: the board's header, the Level up panel, Start fight and the End confirm (its own wrangler dev)
 t=tests/e2e/board/test_z_board.py; echo "-- $t"
 if python3 "$t"; then record "$t" PASS; else record "$t" FAIL; fi
-# Spec Z7-AC1: the spoils card after End combat (its own wrangler dev)
+# Spec ZA7-AC1: the spoils card after End combat (its own wrangler dev)
 t=tests/e2e/combat/test_z7_spoils.py; echo "-- $t"
 if python3 "$t"; then record "$t" PASS; else record "$t" FAIL; fi
 

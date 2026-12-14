@@ -13,8 +13,8 @@
     );
   const html = DCCDom.html;
   const FINAL = ['signed-out', 'missing', 'busy', 'error'];
-  const LAST_KEY = 'dccParty.last'; // spec Z3-AC3: { id, as: 'gm' } for the front page's Continue card
-  const COMBAT_TRACKER = 'dcc.combat.tracker'; // spec Z4-AC2: where the library's Start fight goes
+  const LAST_KEY = 'dccParty.last'; // spec ZA3-AC3: { id, as: 'gm' } for the front page's Continue card
+  const COMBAT_TRACKER = 'dcc.combat.tracker'; // spec ZA4-AC2: where the library's Start fight goes
   const lsSet = (k, v) => {
     try {
       localStorage.setItem(k, v);
@@ -256,7 +256,7 @@
       return;
     }
     const name = nameNow();
-    // Spec Z2-AC5: the board is titled with the game's name; a small "DM board" label sits above it
+    // Spec ZA2-AC5: the board is titled with the game's name; a small "DM board" label sits above it
     const title = `${name} · DM board`;
     if (document.title !== title) document.title = title;
     // While the rename form is open the page keeps its one heading, read by screen readers only (U9-AC6)
@@ -315,7 +315,7 @@
   async function boot() {
     header();
     if (!partyId) return showFinal('missing');
-    // Spec Z4-AC2: the library's Start fight comes back to this board (the party page notes /p/<id> the same way)
+    // Spec ZA4-AC2: the library's Start fight comes back to this board (the party page notes /p/<id> the same way)
     lsSet(COMBAT_TRACKER, location.pathname);
     const [a, me] = await Promise.all([detectApp(), PartyApi.me(partyId)]);
     app = a;
@@ -333,7 +333,7 @@
       );
     }
     role = me.json.role === 'gm' ? 'gm' : 'player';
-    // Spec Z3-AC3: the front page's Continue card reads this; the GM's board is where the GM continues
+    // Spec ZA3-AC3: the front page's Continue card reads this; the GM's board is where the GM continues
     if (role === 'gm') lsSet(LAST_KEY, JSON.stringify({ id: partyId, as: 'gm' }));
     invite = readKept();
     if (role === 'gm') loadCode();

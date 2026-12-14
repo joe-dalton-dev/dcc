@@ -247,7 +247,7 @@ test('G1-AC2 one ol[data-testid="tour-steps"] holding 6 to 8 li[data-testid="tou
   assert.equal(all(tour(), testid('tour-step')).length, n, 'no tour-step outside the list');
 });
 
-test('G1-AC2 each step has an h2, a short text, at least one img and a "Try it" link to /builder/, /play/ or /run/ (Z3-AC4)', () => {
+test('G1-AC2 each step has an h2, a short text, at least one img and a "Try it" link to /builder/, /play/ or /run/ (ZA3-AC4)', () => {
   const list = steps();
   assert.ok(list.length > 0, 'no steps');
   list.forEach((li, i) => {
@@ -266,7 +266,7 @@ test('G1-AC2 each step has an h2, a short text, at least one img and a "Try it" 
   });
 });
 
-test('G1-AC2 every a[data-testid="tour-try"] on the page goes to /builder/, /play/ or /run/ (Z3-AC4)', () => {
+test('G1-AC2 every a[data-testid="tour-try"] on the page goes to /builder/, /play/ or /run/ (ZA3-AC4)', () => {
   const tries = all(tour(), testid('tour-try'));
   assert.ok(tries.length > 0);
   for (const a of tries) assert.ok(['/builder/', '/play/', '/run/'].includes(a.attrs.href), a.attrs.href);

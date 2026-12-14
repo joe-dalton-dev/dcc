@@ -687,7 +687,7 @@ An item's or monster's optional `aiText` ("System AI says") is player-facing; a 
 
 The GM loot panel's "Open a loot box" part (`box-*` testids, `setBoxRng` hook) is in `docs/KIT-UI.md`.
 
-## One site, one set of names (spec Workstream Z)
+## One site, one set of names (spec Workstream ZA)
 
 Browser keys this page and the board use (localStorage):
 

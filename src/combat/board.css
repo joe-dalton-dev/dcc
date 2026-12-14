@@ -497,7 +497,7 @@
   border-color: var(--cb-red);
   color: #ff9aac;
 }
-/* Spec Z4-AC4: End combat's inline confirm */
+/* Spec ZA4-AC4: End combat's inline confirm */
 .cb-endask {
   display: inline-flex;
   flex-wrap: wrap;
@@ -960,7 +960,7 @@
   overflow-wrap: anywhere;
 }
 
-/* spoils after a fight (spec Z7-AC1) */
+/* spoils after a fight (spec ZA7-AC1) */
 .cb-spoils {
   border-color: var(--cb-gold);
 }

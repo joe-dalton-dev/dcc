@@ -36,7 +36,7 @@ VIEWPORTS = [(1200, 900), (390, 800)]
 TOUR = '/tour/'
 READY = 'ol[data-testid="tour-steps"]'
 BUTTONS = 'a.go, a[data-testid="tour-try"]'  # R6
-TABLE_FILES = {'/run/': '/table/run/', '/play/': '/table/play/'}  # Z3-AC4: table routes and their files
+TABLE_FILES = {'/run/': '/table/run/', '/play/': '/table/play/'}  # ZA3-AC4: table routes and their files
 
 passed, failed, ERRORS = [], [], []
 
@@ -162,7 +162,7 @@ def t_links(browser, base):
     same = sorted({urldefrag(h)[0] for h in hrefs if h.startswith(origin + '/') or h == origin})
     check('G1-AC5 tour: the page has same-origin links', same, hrefs)
     for url in same:
-        # Z3-AC4: the tour's play and run steps link to /play/ and /run/, which the table's Worker serves from
+        # ZA3-AC4: the tour's play and run steps link to /play/ and /run/, which the table's Worker serves from
         # /table/play/ and /table/run/ (src/worker/table.js); this static server has only the files, so those two
         # are asked for at their file paths.
         path = urlsplit(url).path

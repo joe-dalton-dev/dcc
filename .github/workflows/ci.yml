@@ -197,11 +197,11 @@ jobs:
           if [ "$PAGE" = builder ]; then python tests/e2e/builder/test_y_animal_questions.py "$target" || status=1; fi
           # Spec Z4: the library's delete pop-up
           if [ "$PAGE" = library ]; then python tests/e2e/library/test_z_library_delete.py dist/library.html || status=1; fi
-          # Spec Z: one site, one set of names (site: busy page, tour, colour tokens; builder; device tracker)
+          # Spec ZA: one site, one set of names (site: busy page, tour, colour tokens; builder; device tracker)
           if [ "$PAGE" = site ]; then python tests/e2e/site/test_z_site.py dist/site || status=1; fi
           if [ "$PAGE" = builder ]; then python tests/e2e/builder/test_z_builder.py "$target" || status=1; fi
           if [ "$PAGE" = tracker ]; then python tests/e2e/tracker/test_z_tracker.py dist/tracker.html || status=1; fi
-          # Spec Z7-AC3: the Gear tab remembers two or four legs per character
+          # Spec ZA7-AC3: the Gear tab remembers two or four legs per character
           if [ "$PAGE" = tracker ]; then python tests/e2e/tracker/test_z7_kit_layout.py dist/tracker.html || status=1; fi
           exit $status
       # Spec F1-AC7: the same suites against dist/site served with the demo headers (strict CSP).
@@ -281,7 +281,7 @@ jobs:
       # Spec X5-AC5: the Hotlist cap and pocket slots on the player's Fight tab (its own wrangler dev)
       - name: Player Hotlist pockets checks (X5)
         run: python tests/e2e/party/test_x5_fight_pockets.py
-      # Spec Z2-AC6, Z5: the GM's tab names, the phone Fight and Gear tabs (its own wrangler dev)
+      # Spec ZA2-AC6, ZA5: the GM's tab names, the phone Fight and Gear tabs (its own wrangler dev)
       - name: Player screen layout checks (Z)
         run: python tests/e2e/party/test_z_party.py
       # Spec M3: the combat board and the mob strip with a GM and a player device (its own wrangler dev)
@@ -355,11 +355,11 @@ jobs:
       # Spec J2: the party code on the strips and the /join/ page, demo and table (its own wrangler dev servers)
       - name: Party code and join checks
         run: python tests/e2e/board/test_join.py
-      # Spec Z2-AC5, Z4: the board's header, Level up panel, Start fight and End confirm (its own wrangler dev)
+      # Spec ZA2-AC5, ZA4: the board's header, Level up panel, Start fight and End confirm (its own wrangler dev)
       - name: Board Z checks
         run: python tests/e2e/board/test_z_board.py
-      # Spec Z7-AC1: the spoils card after End combat, party page and DM board (its own wrangler dev)
-      - name: Spoils checks (Z7)
+      # Spec ZA7-AC1: the spoils card after End combat, party page and DM board (its own wrangler dev)
+      - name: Spoils checks (ZA7)
         run: python tests/e2e/combat/test_z7_spoils.py
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -470,7 +470,7 @@ jobs:
       # Spec O: the log out link on the table pages, and none on the demo (its own wrangler dev servers)
       - name: Log out checks
         run: python tests/e2e/table/test_logout.py
-      # Spec Z: the front, run and play pages (fixtures), and every table page live: Home link, words, Continue
+      # Spec ZA: the front, run and play pages (fixtures), and every table page live: Home link, words, Continue
       - name: One site checks (Z)
         if: always()
         run: |

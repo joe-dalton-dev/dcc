@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Browser tests for SPEC Workstream Z on the party page /p/<id>: the GM's tab labels (Z2-AC6) and phones and layout
-(Z5-AC1 to AC5), against `wrangler dev` with the demo config (tests/support/vcommon.py starts it, as the V suites do).
+"""Browser tests for SPEC Workstream ZA on the party page /p/<id>: the GM's tab labels (ZA2-AC6) and phones and layout
+(ZA5-AC1 to AC5), against `wrangler dev` with the demo config (tests/support/vcommon.py starts it, as the V suites do).
 The party page is the same code on the demo and the table (tests/e2e/table/test_z_table.py covers the table's own
-words). Written from docs/SPEC.md "Workstream Z" and the page as it was before it (commit 0317882); nothing here
+words). Written from docs/SPEC.md "Workstream ZA" and the page as it was before it (commit 0317882); nothing here
 reads the Z build.
 
 Usage: node build.mjs && python3 tests/e2e/party/test_z_party.py
@@ -14,8 +14,8 @@ Setup: the GM starts a live party from /tracker/ (party-start), a player opens t
 Marcus; the player then adds five consumable items on the Gear tab and moves them to the Hotlist (fight-pack-hot).
 
 Readings (where the spec leaves a detail open):
-ZP1 Z2-AC6 tab labels are read as test_player_tabs.py reads them (textContent, case ignored).
-ZP2 Z5-AC1 the Fight tab's regions, each the union box of its elements, in the order of the spec:
+ZP1 ZA2-AC6 tab labels are read as test_player_tabs.py reads them (textContent, case ignored).
+ZP2 ZA5-AC1 the Fight tab's regions, each the union box of its elements, in the order of the spec:
       health card    fight-top
       attacks        every fight-action
       Hotlist        fight-hot-item, fight-hot-empty, fight-hot-cap
@@ -27,14 +27,14 @@ ZP2 Z5-AC1 the Fight tab's regions, each the union box of its elements, in the o
     that are not on the page are skipped (the health card, attacks, Hotlist, party and inventory must be there).
     "Not clipped at 360 px": no horizontal scroll of the page (documentElement.scrollWidth <= clientWidth + 1), and no
     visible element inside fight-view reaches past the viewport's right edge.
-ZP3 Z5-AC2 "a single row": every fight-hot-item has the same top (2 px slack); their common parent computes overflow-x
+ZP3 ZA5-AC2 "a single row": every fight-hot-item has the same top (2 px slack); their common parent computes overflow-x
     auto or scroll; when its scrollWidth is over its clientWidth, setting scrollLeft moves it (it scrolls sideways).
     Each item is at least 44 x 44 px. The check is made at 360 and 390 px.
-ZP4 Z5-AC4 the tab bar is #tabs (or the <nav> holding it) when it computes position fixed. Then, on every tab of
+ZP4 ZA5-AC4 the tab bar is #tabs (or the <nav> holding it) when it computes position fixed. Then, on every tab of
     the claimed player (and of the GM) at 390 px, after scrolling to the end of the page, the visible control
     (button, a[href], input, select, textarea) lowest on the page, outside the bar and not itself pinned (fixed, such
     as the confirm bar or a toast), ends at or above the bar's top.
-ZP5 Z5-AC5 "one live indicator": in the page header (#hdr or the header element), once Live, exactly one visible
+ZP5 ZA5-AC5 "one live indicator": in the page header (#hdr or the header element), once Live, exactly one visible
     element's own text starts with "Live", and it is save-state. conn-state, if rendered, is not visible while Live.
 """
 import sys, os, re, atexit
@@ -120,18 +120,18 @@ def t_setup(b):
             hot.first.click()
             V.wait_for(lambda: p.locator('[data-testid="fight-hot-item"]').filter(has_text=name).count() > 0, 8, page=p)
     n = p.locator('[data-testid="fight-hot-item"]').count()
-    check('Z5-AC2 setup: the player\'s Hotlist holds the five items (fight-hot-item)', n >= 5, n)
+    check('ZA5-AC2 setup: the player\'s Hotlist holds the five items (fight-hot-item)', n >= 5, n)
 
 
-# ------------------------------------------------------------------ Z2-AC6
+# ------------------------------------------------------------------ ZA2-AC6
 def t_tabs(b):
     g = S['g']
     t = tabs_of(g)
-    check('Z2-AC6 the GM\'s tabs on /p/<id> read Party, Status, Roll, Gear, Log, Sheet (ids unchanged)',
+    check('ZA2-AC6 the GM\'s tabs on /p/<id> read Party, Status, Roll, Gear, Log, Sheet (ids unchanged)',
           t == [[i, lbl] for i, lbl in zip(SIX, GM_LABELS)], t)
 
 
-# ------------------------------------------------------------------ Z5-AC1 order and no clipping
+# ------------------------------------------------------------------ ZA5-AC1 order and no clipping
 REGIONS = """() => {
   const vis = (e) => e.getClientRects().length > 0 && getComputedStyle(e).visibility !== 'hidden';
   const grp = (sel) => { const els = [...document.querySelectorAll(sel)].filter(vis); if (!els.length) return null;
@@ -161,19 +161,19 @@ def t_order(b):
         st = p.evaluate(REGIONS)
         regs = [(n, r) for n, r in st['regions'] if r]
         names = [n for n, _ in regs]
-        check(f'Z5-AC1 ZP2 {w}px: the Fight tab shows the health card, attacks, Hotlist, party and inventory', all(m in names for m in MUST), names)
+        check(f'ZA5-AC1 ZP2 {w}px: the Fight tab shows the health card, attacks, Hotlist, party and inventory', all(m in names for m in MUST), names)
         bad = [(regs[i - 1][0], n, round(regs[i - 1][1]['bottom']), round(r['top'])) for i, (n, r) in enumerate(regs)
                if i and r['top'] < regs[i - 1][1]['bottom'] - 1]
-        check(f'Z5-AC1 ZP2 {w}px: one column, in order health, attacks and spells, Hotlist, enemies, party, the other rows, inventory',
+        check(f'ZA5-AC1 ZP2 {w}px: one column, in order health, attacks and spells, Hotlist, enemies, party, the other rows, inventory',
               not bad and names == [n for n in ['health', 'attacks', 'hotlist', 'enemies', 'party', 'other', 'inventory'] if n in names], (names, bad))
         if w == 360:
-            check('Z5-AC1 ZP2 360px: no horizontal overflow of the page', st['sw'][0] <= st['sw'][1] + 1, st['sw'])
-            check('Z5-AC1 ZP2 360px: no card\'s content reaches past the right edge (nothing clipped)', not st['wide'], st['wide'])
+            check('ZA5-AC1 ZP2 360px: no horizontal overflow of the page', st['sw'][0] <= st['sw'][1] + 1, st['sw'])
+            check('ZA5-AC1 ZP2 360px: no card\'s content reaches past the right edge (nothing clipped)', not st['wide'], st['wide'])
             p.screenshot(path=f'{V.REPORTS}/z-fight-360.png', full_page=True)
     p.set_viewport_size({'width': 390, 'height': 800})
 
 
-# ------------------------------------------------------------------ Z5-AC2 the Hotlist row
+# ------------------------------------------------------------------ ZA5-AC2 the Hotlist row
 HOT = """() => { const it = [...document.querySelectorAll('[data-testid="fight-hot-item"]')].filter((e) => e.getClientRects().length);
   if (!it.length) return null;
   const tops = it.map((e) => Math.round(e.getBoundingClientRect().top));
@@ -192,18 +192,18 @@ def t_hotlist(b):
         tab(p, 'status')
         p.wait_for_timeout(300)
         h = p.evaluate(HOT)
-        if not check(f'Z5-AC2 {w}px: the Hotlist items are on the Fight tab', h and h['n'] >= 2, h):
+        if not check(f'ZA5-AC2 {w}px: the Hotlist items are on the Fight tab', h and h['n'] >= 2, h):
             continue
-        check(f'Z5-AC2 ZP3 {w}px: the Hotlist is a single row', max(h['tops']) - min(h['tops']) <= 2 and h['same'], h)
-        check(f'Z5-AC2 ZP3 {w}px: it scrolls sideways (overflow-x auto or scroll)', h['ox'] in ('auto', 'scroll'), h)
+        check(f'ZA5-AC2 ZP3 {w}px: the Hotlist is a single row', max(h['tops']) - min(h['tops']) <= 2 and h['same'], h)
+        check(f'ZA5-AC2 ZP3 {w}px: it scrolls sideways (overflow-x auto or scroll)', h['ox'] in ('auto', 'scroll'), h)
         if h['sw'] > h['cw'] + 1:
-            check(f'Z5-AC2 ZP3 {w}px: when the row does not fit it scrolls sideways', h['moved'], h)
-        check(f'Z5-AC2 ZP3 {w}px: each item keeps a 44 px tap target', all(x >= 44 and y >= 44 for x, y in h['sizes']), h['sizes'])
-        check(f'Z5-AC2 {w}px: the page itself does not scroll sideways', h['page'][0] <= h['page'][1] + 1, h['page'])
+            check(f'ZA5-AC2 ZP3 {w}px: when the row does not fit it scrolls sideways', h['moved'], h)
+        check(f'ZA5-AC2 ZP3 {w}px: each item keeps a 44 px tap target', all(x >= 44 and y >= 44 for x, y in h['sizes']), h['sizes'])
+        check(f'ZA5-AC2 {w}px: the page itself does not scroll sideways', h['page'][0] <= h['page'][1] + 1, h['page'])
     p.set_viewport_size({'width': 390, 'height': 800})
 
 
-# ------------------------------------------------------------------ Z5-AC3 on the party page
+# ------------------------------------------------------------------ ZA5-AC3 on the party page
 def t_fold(b):
     p = S['p']
     p.reload()
@@ -213,15 +213,15 @@ def t_fold(b):
     p.wait_for_timeout(300)
     shown = [t for t in ('kit-add-name', 'kit-add-go', 'kit-add-code', 'kit-add-code-go') if V.shown(T(p, t))]
     btn = T(p, 'kit-add-open')
-    check('Z5-AC3 party page Gear tab: kit-add-open reads "Add an item"', V.shown(btn) and V.txt(btn) == 'Add an item', V.txt(btn))
-    check('Z5-AC3 party page Gear tab: the form and the share-code box start folded', not shown, shown)
+    check('ZA5-AC3 party page Gear tab: kit-add-open reads "Add an item"', V.shown(btn) and V.txt(btn) == 'Add an item', V.txt(btn))
+    check('ZA5-AC3 party page Gear tab: the form and the share-code box start folded', not shown, shown)
     if V.shown(btn):
         btn.first.click()
-        check('Z5-AC3 party page: opening shows kit-add-name and kit-add-code', V.wait_for(lambda: V.shown(T(p, 'kit-add-name'))
+        check('ZA5-AC3 party page: opening shows kit-add-name and kit-add-code', V.wait_for(lambda: V.shown(T(p, 'kit-add-name'))
               and V.shown(T(p, 'kit-add-code')), 3, page=p))
 
 
-# ------------------------------------------------------------------ Z5-AC4 room for the tab bar
+# ------------------------------------------------------------------ ZA5-AC4 room for the tab bar
 BAR = """() => { const t = document.getElementById('tabs'); if (!t) return null;
   const bar = getComputedStyle(t).position === 'fixed' ? t : (t.closest('nav') || t);
   const fixed = getComputedStyle(bar).position === 'fixed';
@@ -240,12 +240,12 @@ def room(p, who, tabs):
         tab(p, t)
         p.wait_for_timeout(300)
         st = p.evaluate(BAR)
-        if not check(f'Z5-AC4 ZP4 {who} {t} tab: the tab bar is found', st, st):
+        if not check(f'ZA5-AC4 ZP4 {who} {t} tab: the tab bar is found', st, st):
             continue
         if not st['fixed']:
-            check(f'Z5-AC4 ZP4 {who} {t} tab: the bar is not fixed here, so it covers nothing', True)
+            check(f'ZA5-AC4 ZP4 {who} {t} tab: the bar is not fixed here, so it covers nothing', True)
             continue
-        check(f'Z5-AC4 ZP4 {who} {t} tab: the last control scrolls fully above the fixed tab bar',
+        check(f'ZA5-AC4 ZP4 {who} {t} tab: the last control scrolls fully above the fixed tab bar',
               st['last'] and st['last']['bottom'] <= st['top'] + 1, st)
 
 
@@ -257,7 +257,7 @@ def t_room(b):
     g.set_viewport_size({'width': 1200, 'height': 900})
 
 
-# ------------------------------------------------------------------ Z5-AC5 one live indicator
+# ------------------------------------------------------------------ ZA5-AC5 one live indicator
 LIVE = """() => { const h = document.getElementById('hdr') || document.querySelector('header'); if (!h) return null;
   const vis = (e) => e.getClientRects().length > 0 && getComputedStyle(e).visibility !== 'hidden';
   const own = (e) => [...e.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join('').trim();
@@ -274,13 +274,13 @@ def t_live(b):
         tab(p, 'status')
         st = p.evaluate(LIVE)
         name = 'GM' if who == 'g' else 'player'
-        check(f'Z5-AC5 ZP5 {name}: save-state stays (Live)', st and st['save'] and st['save'].strip().startswith('Live'), st)
-        check(f'Z5-AC5 ZP5 {name}: the header shows one live indicator, save-state', st and st['live'] == ['save-state'], st)
-        check(f'Z5-AC5 ZP5 {name}: the party bar\'s second "Live" pill is gone', st and (not st['conn'] or not st['conn']['shown']), st)
+        check(f'ZA5-AC5 ZP5 {name}: save-state stays (Live)', st and st['save'] and st['save'].strip().startswith('Live'), st)
+        check(f'ZA5-AC5 ZP5 {name}: the header shows one live indicator, save-state', st and st['live'] == ['save-state'], st)
+        check(f'ZA5-AC5 ZP5 {name}: the party bar\'s second "Live" pill is gone', st and (not st['conn'] or not st['conn']['shown']), st)
 
 
 def main():
-    print('# test_z_party.py (SPEC Workstream Z, party page) against wrangler dev, demo config', flush=True)
+    print('# test_z_party.py (SPEC Workstream ZA, party page) against wrangler dev, demo config', flush=True)
     v8cov.reset()
     if not check('Z dist/site is built (node build.mjs)', os.path.isfile(ROOT + '/dist/site/tracker/index.html'), ROOT):
         return R.finish()
@@ -298,12 +298,12 @@ def main():
             b = pw.chromium.launch()
             section('Z setup', t_setup, b)
             if 'p' in S:
-                section('Z2-AC6 tabs', t_tabs, b)
-                section('Z5-AC5 live', t_live, b)
-                section('Z5-AC1 order', t_order, b)
-                section('Z5-AC2 hotlist', t_hotlist, b)
-                section('Z5-AC4 room', t_room, b)
-                section('Z5-AC3 fold', t_fold, b)
+                section('ZA2-AC6 tabs', t_tabs, b)
+                section('ZA5-AC5 live', t_live, b)
+                section('ZA5-AC1 order', t_order, b)
+                section('ZA5-AC2 hotlist', t_hotlist, b)
+                section('ZA5-AC4 room', t_room, b)
+                section('ZA5-AC3 fold', t_fold, b)
             b.close()
     finally:
         srv.cleanup()

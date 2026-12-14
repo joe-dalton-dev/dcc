@@ -1,4 +1,4 @@
-// SPEC Z7-AC2: an undo step's `log` (the log entries a step changed or dropped: a reroll, an Evade roll used) is kept
+// SPEC ZA7-AC2: an undo step's `log` (the log entries a step changed or dropped: a reroll, an Evade roll used) is kept
 // in the party server's stored undo row (stepRow / stepOf), so undoing such a step after the Party object restarts
 // puts those entries back, as it does without a restart. Rows stored before this change load as today.
 import { evictDurableObject, runInDurableObject } from 'cloudflare:test';
@@ -33,8 +33,8 @@ async function rollAndReroll(g, dana) {
   return { rolled, snap, favor };
 }
 
-describe('Z7-AC2 undo after a restart brings back log entries', () => {
-  test('Z7-AC2 undoing a reroll after the Party object is evicted puts the check back as rolled', async () => {
+describe('ZA7-AC2 undo after a restart brings back log entries', () => {
+  test('ZA7-AC2 undoing a reroll after the Party object is evicted puts the check back as rolled', async () => {
     const p = await createParty();
     let g = await connect(p.partyId, p.gm);
     const dana = crawlerByName(g.snap, 'Dana').rec.id;
@@ -57,7 +57,7 @@ describe('Z7-AC2 undo after a restart brings back log entries', () => {
     closeAll(g.c);
   });
 
-  test('Z7-AC2 the stored undo row for a reroll carries the entry as it was before the step', async () => {
+  test('ZA7-AC2 the stored undo row for a reroll carries the entry as it was before the step', async () => {
     const p = await createParty();
     const g = await connect(p.partyId, p.gm);
     const dana = crawlerByName(g.snap, 'Dana').rec.id;
@@ -80,7 +80,7 @@ describe('Z7-AC2 undo after a restart brings back log entries', () => {
     expect(found.some((e) => e.kept === 10 && !e.reroll)).toBe(true);
   });
 
-  test('Z7-AC2 a row stored before this change (a tagged step with no log) still loads and undoes', async () => {
+  test('ZA7-AC2 a row stored before this change (a tagged step with no log) still loads and undoes', async () => {
     const p = await createParty();
     let g = await connect(p.partyId, p.gm);
     const dana = crawlerByName(g.snap, 'Dana').rec.id;

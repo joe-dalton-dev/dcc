@@ -148,7 +148,7 @@ button.go:disabled {
 #front-err {
   margin-top: 14px;
 }
-/* Z3-AC3: Continue takes the whole first row, in gold */
+/* ZA3-AC3: Continue takes the whole first row, in gold */
 .front > .cont {
   grid-column: 1 / -1;
   border-color: var(--gold);
@@ -156,7 +156,7 @@ button.go:disabled {
 .front > .cont .go {
   overflow-wrap: anywhere;
 }
-/* Z1-AC5: "Back to the front page" at the bottom of /run/ and /play/, under the cards */
+/* ZA1-AC5: "Back to the front page" at the bottom of /run/ and /play/, under the cards */
 main > .back {
   margin: 18px 0 0;
 }

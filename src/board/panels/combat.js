@@ -5,7 +5,7 @@
 // the panel files). The board's ctx already has the panel contract's role, getState (the party snapshot, `fight`
 // included), subscribe, send and dom; the adapter adds `library`, the GM library the board starts fights from: the
 // API store (/api/library, the D1 library) on the table, this device's store on the demo. openEvade is left out (the
-// board then sends the Evade itself). preselect: a Library "Start fight" left for this board (spec Z4-AC3, as the
+// board then sends the Evade itself). preselect: a Library "Start fight" left for this board (spec ZA4-AC3, as the
 // party page's M4-AC5): a dcc.combat.pending entry under 10 minutes old, read once as the GM and removed whatever its
 // age; the encounter is selected in the start form and nothing starts by itself. A player's board leaves it.
 // The tracker's own Combat button is unchanged. It starts wide (a whole row of the grid, spec R1-AC3).

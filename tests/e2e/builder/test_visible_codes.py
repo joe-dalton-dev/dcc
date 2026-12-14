@@ -31,7 +31,7 @@ AXE = V.AXE
 R = V.Suite('test_visible_codes_builder')
 check, section, T = R.check, R.section, V.T
 GOLD = {c['id']: c for c in json.load(open(ROOT + '/tests/golden/builder_golden.json'))['crawlers']}
-COPY_MSG = 'Character code copied. Send it to your GM.'  # Z2-AC3 (was Party code copied.)
+COPY_MSG = 'Character code copied. Send it to your GM.'  # ZA2-AC3 (was Party code copied.)
 
 
 def make_codes():
@@ -89,11 +89,11 @@ def t_sheet(b):
     f = V.field(code) if ok else None
     check('V1-AC1 sheet-code holds a DCC5. code as text', f and f['value'].startswith('DCC5.') and len(f['value']) > 20, f)
     check('V1-AC1 sheet-code is a read-only, selectable field (V-R1)', f and f['readonly'] and f['selectable'], f)
-    check('V1-AC1 Z2-AC3 the field is labelled "Character code"', ok and (re.search(r'character code', p.locator('#card').inner_text(), re.I)
+    check('V1-AC1 ZA2-AC3 the field is labelled "Character code"', ok and (re.search(r'character code', p.locator('#card').inner_text(), re.I)
           and (T(p, 'sheet-code').first.evaluate("e => !!(e.labels && e.labels.length) || !!e.getAttribute('aria-label') || !!e.getAttribute('aria-labelledby')")
                or re.search(r'character code', (T(p, 'sheet-code').first.evaluate("e => (e.parentElement ? e.parentElement.innerText : '')") or ''), re.I))), None)
     cp = p.locator('#cpCode')
-    check('V1-AC1 Z2-AC3 the "Copy character code" button (#cpCode) stays', cp.count() == 1 and 'Copy character code' in cp.inner_text(), cp.count())
+    check('V1-AC1 ZA2-AC3 the "Copy character code" button (#cpCode) stays', cp.count() == 1 and 'Copy character code' in cp.inner_text(), cp.count())
     if ok and cp.count():
         by = V.height_of(code) and p.evaluate('([a, b]) => document.querySelector(a).getBoundingClientRect().bottom <= document.querySelector(b).getBoundingClientRect().top + 1',
                                               ['[data-testid="sheet-code"]', '#cpCode'])

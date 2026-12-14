@@ -31,7 +31,7 @@ sys.path.insert(0, ROOT + '/tests/support')
 from common import setup, inject_axe, served_checks, positional, mode_label, SERVED, BASE_URL  # noqa: E402
 import v8cov  # noqa: E402
 import rules_gate  # noqa: E402
-from kit_fold import open_kit_add  # noqa: E402  (SPEC Z5-AC3: the folded Add an item form)
+from kit_fold import open_kit_add  # noqa: E402  (SPEC ZA5-AC3: the folded Add an item form)
 rules_gate.install()
 from playwright.sync_api import sync_playwright  # noqa: E402
 
@@ -182,7 +182,7 @@ def pick(loc, band):
 
 
 def add_typed(page, name, band='none', kind='gear'):
-    open_kit_add(page)  # Z5-AC3
+    open_kit_add(page)  # ZA5-AC3
     fill(T(page, 'kit-add-name'), name)
     T(page, 'kit-add-kind').first.select_option(kind)
     pick(T(page, 'kit-add-weight'), band)
@@ -236,7 +236,7 @@ def t_form(page):
     gear(page, 'Rex')
     s = strength(page)
     check('K3c fixture: Rex has a low Strength (1 to 5) so Heavy is too heavy', 1 <= s < 6, s)
-    open_kit_add(page)  # Z5-AC3
+    open_kit_add(page)  # ZA5-AC3
     sel = T(page, 'kit-add-weight')
     check('K3c-AC3 kit-add-weight exists once, visible', sel.count() == 1 and shown(sel), sel.count())
     if not sel.count():
@@ -291,7 +291,7 @@ def t_form(page):
     check('K3c-AC3 a row warns exactly when its band needs more Strength than the crawler has, with the right number', not bad, bad)
     # a crawler with enough Strength: a code carrying weight
     code = page.evaluate("() => window.DCCLibrary.encode('item', {v: 1, name: 'Coded Beam', kind: 'gear', tier: 'bronze', slot: 'none', weight: 'light'})")
-    open_kit_add(page)  # Z5-AC3
+    open_kit_add(page)  # ZA5-AC3
     fill(T(page, 'kit-add-code'), code)
     T(page, 'kit-add-code-go').first.click()
     ce = entry(kit(page), 'Coded Beam')

@@ -917,7 +917,7 @@ def t_final():
     n = len(g.frames_out)
     T(g, 'combat-end').first.click()
     g.wait_for_timeout(200)
-    # Z4-AC4: the first press of End asks first; only fight-end-confirm sends fightEnd
+    # ZA4-AC4: the first press of End asks first; only fight-end-confirm sends fightEnd
     if g.locator('[data-testid="fight-end-confirm"]').count():
         g.locator('[data-testid="fight-end-confirm"]').first.click()
     ok = wait_for(lambda: (state_of(p) or {}).get('fight') is None, 5, page=p)

@@ -11,7 +11,7 @@ body.board-page {
 .board-page .top .in {
   max-width: 1680px;
 }
-/* Spec Z2-AC5: the small "DM board" label above the game's name */
+/* Spec ZA2-AC5: the small "DM board" label above the game's name */
 .board-page .top .bd-kicker {
   font-family: Bungee, sans-serif;
   font-weight: 400;
@@ -323,7 +323,7 @@ body.board-full {
 .rn-msg:empty {
   display: none;
 }
-/* Board panel level (spec Z4-AC1) */
+/* Board panel level (spec ZA4-AC1) */
 .lvlb {
   display: grid;
   gap: 10px;

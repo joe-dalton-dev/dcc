@@ -8,7 +8,7 @@ const R = DCCRules,
 window.DCCRules = R;
 window.DCCPlay = P;
 const $ = (id) => document.getElementById(id);
-// The table's front page (spec Z1-AC3, Z3-AC6): a plain "/" link, kept in a constant so the single-file test page
+// The table's front page (spec ZA1-AC3, ZA3-AC6): a plain "/" link, kept in a constant so the single-file test page
 // build (which refuses root-relative URLs written into the page) leaves it alone
 const FRONT = '/';
 const esc = (v) =>
@@ -771,7 +771,7 @@ function headerHtml(c) {
 function bannerHtml(c) {
   if (pm) return partyBannerHtml();
   let h = '';
-  // Spec Z3-AC6: /tracker/ on the table is reachable only by its address; it points home
+  // Spec ZA3-AC6: /tracker/ on the table is reachable only by its address; it points home
   if (tableMeta())
     h += `<div class="ban" role="status" ${tid('tracker-old')}><p>This is the old device tracker. Your games and characters are on the front page.</p><div class="row"><a class="btn" href="${FRONT}" ${tid('tracker-old-home')}>Back to the front page</a></div></div>`;
   if (saveFailed) {
@@ -1871,7 +1871,7 @@ function fightHtml(c) {
     h += `<div class="dying" role="status" ${tid('dead-banner')}><h2>Countdown over</h2><p>The Dying countdown reached 0: ${esc(sname(c))} is dead. The GM has the final word.</p></div>`;
   else if (dying(c))
     h += `<div class="dying" role="status" ${tid('dying-banner')}><h2>Dying</h2><div class="cd" ${tid('dying-count')}>${st.dying}</div><p>rounds left · countdown started at CON mod (${sg(d.mods.CON)})</p><div class="u-jc row"><button class="btn gold" data-act="dying-tick" ${tid('dying-tick')}>Clean Up tick<small>&nbsp;countdown −1</small></button></div></div>`;
-  // Spec Z5-AC1: under 600 px the parts run in one column in this order (tracker.css, .ft-o-*): health card, attacks
+  // Spec ZA5-AC1: under 600 px the parts run in one column in this order (tracker.css, .ft-o-*): health card, attacks
   // and spells, Hotlist, enemies, party, the other rows, inventory. Wider, the Hotlist sits above two columns.
   const o = (k, x) => (x ? `<div class="ft-o ft-o-${k}">${x}</div>` : '');
   h += o('hp', fightTop(c, d) + fightRound(c, v)) + o('hot', fightHotHtml(c));
@@ -3401,7 +3401,7 @@ const kui = {
   advAsk: null, // typed dice asked for: { when, names, vals }
   lvl: { reason: 'hours', n: '1', boss: '1', adjust: '0', d2: false, all: false },
   lvlMsg: null,
-  addOpen: false, // spec Z5-AC3: the Add an item fold; an add or an error leaves it open
+  addOpen: false, // spec ZA5-AC3: the Add an item fold; an add or an error leaves it open
 };
 // Messages, the open preview and the last check's rows belong to one crawler
 function kitFor(c) {
@@ -3426,7 +3426,7 @@ function kitFor(c) {
 }
 const kitOf = (c) => c.kit || DCCKit.empty();
 const isWorn = (at) => !!own(SLOT_LABEL, at);
-// The doll's layout: a view setting by crawler (spec K3 decision (4)), kept on this device (spec Z7-AC3) in
+// The doll's layout: a view setting by crawler (spec K3 decision (4)), kept on this device (spec ZA7-AC3) in
 // localStorage KIT_LAYOUT + id and read each time the Gear tab draws; quadruped for an animal when none is kept.
 // kitLayouts holds a choice only while this device can't store it.
 const KIT_LAYOUT = 'dcc.kit.layout.';
@@ -4972,7 +4972,7 @@ async function partyBoot() {
     return;
   }
   pm.role = r.json.role;
-  // Spec Z3-AC3: the front page's Continue card reads this ({ id, as }); Log out clears it (it starts dccParty.)
+  // Spec ZA3-AC3: the front page's Continue card reads this ({ id, as }); Log out clears it (it starts dccParty.)
   lsSet(LAST_KEY, JSON.stringify({ id: pm.id, as: pm.role === 'gm' ? 'gm' : 'play' }));
   // A player on the table lands on the crawler the GM assigned (H5-AC4); GET /api/me answers only on the table
   pm.table = await onTable();
@@ -5237,7 +5237,7 @@ function joinHtml() {
   });
   const jm = pm.joinMsg;
   const busy = !!prompt;
-  // Spec Z2-AC7: on the table a character joins a game from Play a character (one character, one game), so the
+  // Spec ZA2-AC7: on the table a character joins a game from Play a character (one character, one game), so the
   // paste box is not here; the demo keeps it
   const table = pm.table || tableMeta();
   const picks = free.length
@@ -5335,7 +5335,7 @@ function partyBarHtml() {
   const state = PARTY_FINAL.indexOf(st) >= 0 ? 'closed' : st;
   const s = pm.store && pm.store.state();
   const mine = recs.find((r) => r.id === myCrawler());
-  // Spec Z5-AC5: one live indicator in the header: save-state says Live; this pill shows only while not connected
+  // Spec ZA5-AC5: one live indicator in the header: save-state says Live; this pill shows only while not connected
   return `<div class="r1 pbar" ${tid('party-bar')}><small><b ${tid('party-name')}>${esc(s ? s.party.name : 'Live game')}</b> · <span ${tid('party-role')}>${isGm() ? 'GM' : 'Player' + (mine ? ' · ' + esc(sname(mine)) : '')}</span></small>${state === 'open' ? '' : `<span class="sv conn ${state}" data-state="${state}" role="status" ${tid('conn-state')}>${CONN[state]}</span>`}${state === 'closed' && !pm.final ? `<button class="btn" data-act="conn-retry" ${tid('conn-retry')}>Reconnect</button>` : ''}</div>`;
 }
 const NOTICES = {
@@ -5358,7 +5358,7 @@ const tableMeta = () => {
   const m = document.querySelector('meta[name="dcc-library"]');
   return !!m && m.getAttribute('content') === 'api';
 };
-// Spec Z1-AC1: the table's own pages show Home and Log out, the device tracker (/tracker/) included
+// Spec ZA1-AC1: the table's own pages show Home and Log out, the device tracker (/tracker/) included
 if (tableMeta()) {
   DCCLogout.known(true);
   if ($('hdr')) DCCLogout.place($('hdr'));

@@ -218,7 +218,7 @@ function stepRow(step) {
   if (step.dice) row.dice = true;
   // W2-E: an act's step keeps the fight log entry it added and the other crawlers' records before it
   if (step.act) row.act = step.act;
-  // Z7-AC2: the log entries the step changed or dropped (a reroll, an Evade roll used), put back by undo
+  // ZA7-AC2: the log entries the step changed or dropped (a reroll, an Evade roll used), put back by undo
   if (log) row.log = log;
   return row;
 }

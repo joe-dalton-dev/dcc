@@ -2077,7 +2077,7 @@ The GM: "we need a set of character creation questions to support making an anim
 - AC3. Choosing Animal after answering resets every answer (the question steps show nothing selected) and the party code then carries `"aq":1`; choosing Human again leaves `aq` out.
 - AC4. The Rules view lists "Animal personality questions" and "Animal real life measures" tables beside the human ones.
 
-## Workstream Z: One site, one set of names (GM, 13 Dec 2026)
+## Workstream ZA: One site, one set of names (GM, 13 Dec 2026)
 
 The GM (13 Dec 2026), after the design review "Crawler Tools: design review and what is left" (Claude Doc) and the site map (Claude Doc "DCC site map", 17 numbered issues): "fix the inconsistencies" "and the other issues you discovered"; "Auto approve recommended changes". The GM chose to keep the hand-kept sign-in list (Cloudflare Access): new players still need their email added first. What a spent level buys is still the GM's open question; Z changes nothing about it. Delete buttons and confirm pop-ups for characters and parties belong to another thread; Z adds none. Naming and renaming a party belongs to another thread; Z does not touch party names or the server's default name.
 
@@ -2094,7 +2094,7 @@ The GM (13 Dec 2026), after the design review "Crawler Tools: design review and 
 - **The DM board is the GM's home for a game**: it is titled with the game's name, it can level up crawlers, and the library's Start fight goes to it.
 - Demo-era words go: "free demo", "No sign-in", the "Private table" chip, the builder's Party and GM rules tabs on the table.
 
-### Z1. A way home (site map issues 1, 2, 9)
+### ZA1. A way home (site map issues 1, 2, 9)
 
 - AC1. `DCCLogout.place(host)` on the table also adds one `<a data-testid="home-link" href="/">Home</a>` before the Log out link (same row, same style family, 44 px tap target), except on the front page `/` itself. Every page that calls `place` gets it: `/run/`, `/play/`, `/join/`, `/library/`, `/p/<id>`, `/b/<id>`, `/tracker/`. Calling `place` twice still leaves one of each.
 - AC2. The table's builder (`/builder/`, `meta dcc-characters=api`) calls `DCCLogout.known(true)` and `place` on its header, so it shows `home-link` and `logout` too. The demo builder (no meta) shows neither.
@@ -2102,7 +2102,7 @@ The GM (13 Dec 2026), after the design review "Crawler Tools: design review and 
 - AC4. The busy wording no longer says "free demo": the party page, DM board and `busy.html` say the site "has used up today's share" and to come back after midnight UTC. No page on the table says "free demo" or "No sign-in".
 - AC5. `/run/` and `/play/` drop the "Elsewhere" card heading; `front-back` ("Back to the front page") stays at the bottom of the page.
 
-### Z2. One name per thing (site map issues 7, 8, 9, 10, 11)
+### ZA2. One name per thing (site map issues 7, 8, 9, 10, 11)
 
 - AC1. `/run/`: the New party button (`table-new-party`) reads "New game"; each row's GM link to `/p/<id>` reads "Character sheets" (its testid is unchanged). Empty-state text says "Start one with New game."
 - AC2. `/play/` and `/join/`: the join label reads "Game code"; `/join/` title and heading read "Join a game"; the join-screen heading `join-h` reads "Game code". Any placeholder stays `XXXX-XXXX`.
@@ -2112,7 +2112,7 @@ The GM (13 Dec 2026), after the design review "Crawler Tools: design review and 
 - AC6. The GM's tabs on `/p/<id>` read Party, Status, Roll, Gear, Log, Sheet (tab ids unchanged). `/play/`'s in-game sheet link (testid `char-edit`, the `&tab=sheet` one) reads "Sheet". The device tracker's and an unclaimed player's `edit` tab read "Sheet" too.
 - AC7. Party page join screen (`join-screen`) on the table: heading "Join this game"; the paste box and `join-import-go` are gone; in their place a line "To bring a character you made, use Play a character." with a link (`join-play-link`) to `/play/`. "This is me" picks stay. The demo keeps the paste box. (Site map issue 13: one character, one game.)
 
-### Z3. Demo leftovers (site map issues 3, 6, 12; review problems 6, 8)
+### ZA3. Demo leftovers (site map issues 3, 6, 12; review problems 6, 8)
 
 - AC1. The "Private table" chip is gone from `/`, `/run/` and `/play/`.
 - AC2. Front page tour card: heading "New here?", one line "A five-minute walk through making a character and playing a round.", button `front-tour` "Take the tour".
@@ -2122,14 +2122,14 @@ The GM (13 Dec 2026), after the design review "Crawler Tools: design review and 
 - AC6. Device tracker on the table (`/tracker/` served with `meta dcc-library=api`, no party): a notice `tracker-old` at the top reads "This is the old device tracker. Your games and characters are on the front page." with a link to `/`; the "Start a live party" card (`party-start`) is not shown.
 - AC7. `/run/` shows a short note (`run-signin-note`): "New players need their email added to the table's sign-in list before they can sign in. Then read them the game code."
 
-### Z4. The DM board as the GM's home (site map issues 4, 14; review problems 4, 10)
+### ZA4. The DM board as the GM's home (site map issues 4, 14; review problems 4, 10)
 
 - AC1. New board panel `level` ("Level up", GM only, both apps, order after `kit`), registered like the others and listed in `src/board/panels.json`. It lists the game's crawlers with a tick box each (`lvlb-pick`, all ticked by default), the reason select (`lvlb-reason`, the same reasons and labels as the party page), the count field when the reason needs one (`lvlb-n`: quest/other 1–15, boss tier 1–6), the adjustment for kill (`lvlb-adjust`), the 1d2 box for grind (`lvlb-d2`), and a button `lvlb-go` ("Level up N crawlers"). It sends the existing `levelUp` op (cids ≤ 12). The result line `lvlb-msg` lists "Name Level N" per crawler; a refusal shows the server's reason. No crawler ticked: the button is disabled.
 - AC2. The DM board records its own path `/b/<id>` under localStorage `dcc.combat.tracker` on load (as the party page does for `/p/<id>`). The library's Start fight accepts `/b/<64 hex>` as well as the two old paths; with nothing recorded it goes to `/run/` on the table (API store) and `/tracker/` on the demo.
 - AC3. The board's Combat panel, opened as the GM, picks up a pending `dcc.combat.pending` entry under 10 minutes old exactly as the party page does (M4-AC5): the encounter is preselected, nothing starts by itself, and the entry is removed.
 - AC4. End combat asks first: the first press of `combat-end` (the existing End combat button) swaps it for an inline confirm (`fight-end-confirm` "End the fight", `fight-end-cancel` "Keep fighting"); only the confirm sends `fightEnd`. No browser dialog.
 
-### Z5. Phones and layout (review problems 5, 7, 9)
+### ZA5. Phones and layout (review problems 5, 7, 9)
 
 - AC1. Player Fight tab under 600 px wide: one column, in this order: health card, attacks and spells, Hotlist, enemies, party, then the other rows (debuffs, reminders, AI Favor, standing, round, heal or rest), then inventory. No card's text is clipped at 360 px (no horizontal overflow of the page; buttons may wrap their text).
 - AC2. The Hotlist on the Fight tab under 600 px is a single row that scrolls sideways when it does not fit; each item keeps a 44 px tap target.
@@ -2142,11 +2142,11 @@ The GM (13 Dec 2026), after the design review "Crawler Tools: design review and 
 
 - The table builder no longer shows "Save crawler" (it saved to the hidden Party tab); "Save to my characters" stays. The board shows a small `board-label` "DM board" above the game's name. Under 600 px the Fight tab's parts sit in `.ft-o-*` wrappers. The party bar's `conn-state` pill shows only while not connected.
 
-### Z6. Docs
+### ZA6. Docs
 
 - AC1. `docs/LIBRARY-UI.md` and `docs/TRACKER-UI.md` list the browser keys `dcc.combat.tracker`, `dcc.combat.pending` and `dccParty.last`.
 
-### Z7. Loose ends from the review (GM, 13 Dec 2026, "and the other issues you discovered")
+### ZA7. Loose ends from the review (GM, 13 Dec 2026, "and the other issues you discovered")
 
 - AC1. Spoils after a fight. When the GM's End combat confirm succeeds, the Combat panel (party page and DM board) shows a card `fight-spoils` ("Spoils") listing each defeated mob from the `fightEnd` result (`spoil-row`, "A Cog Hound"), with its loot text when it has any, else "No loot". Each row with loot has a crawler select `spoil-who` (the game's crawlers, first one chosen) and a button `spoil-give` ("Give"); Give sends the existing `itemAdd` op with `{ cid, item: { name: <loot text, trimmed, at most the item name limit> } }` (a plain gear item, no effects) and the row then reads "Given to <name>" with no button. A refusal shows its reason in `spoil-msg`. `spoils-done` ("Done") closes the card. The card is GM-only, kept only in the page (a reload drops it), and a new fight replaces it.
 - AC2. Undo after a reload brings back log entries too. An undo step's `log` (the log entries a step changed or dropped: a reroll, an Evade roll used) is kept in the party server's stored undo row (`stepRow` / `stepOf`), so undoing such a step after the Party object restarts puts those entries back, as it does without a restart. Rows stored before this change load as today.

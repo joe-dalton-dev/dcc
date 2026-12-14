@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Browser tests for SPEC Z7-AC3: the Gear tab remembers Two legs / Four legs per character on this device, in
+"""Browser tests for SPEC ZA7-AC3: the Gear tab remembers Two legs / Four legs per character on this device, in
 localStorage `dcc.kit.layout.<character id>` = "biped" or "quadruped", read when the Gear tab draws; with no value the
 default stays as today (four legs for an animal, two otherwise).
 
@@ -11,9 +11,9 @@ Crawlers: golden Rex (human, biped by default) and golden Whiskers (animal, quad
 test_kit_slots.py.
 
 Readings:
-Z1  "Read when the Gear tab draws": a value written straight to localStorage takes effect the next time the Gear tab is
+ZA1  "Read when the Gear tab draws": a value written straight to localStorage takes effect the next time the Gear tab is
     drawn (the suite writes it, reloads the page and opens the Gear tab).
-Z2  A value that is neither "biped" nor "quadruped" is ignored (the default applies).
+ZA2  A value that is neither "biped" nor "quadruped" is ignored (the default applies).
 """
 import sys, os, re, json, subprocess, traceback
 
@@ -150,18 +150,18 @@ def reload(page):
     page.wait_for_selector('[data-testid="app-title"]')
 
 
-# ------------------------------------------------------------------ Z7-AC3
+# ------------------------------------------------------------------ ZA7-AC3
 def t_defaults(page):
     fresh(page)
     who = ids(page)
-    if not check('Z7-AC3 setup: Rex and Whiskers imported', set(who) == {'Rex', 'Whiskers'}, who):
+    if not check('ZA7-AC3 setup: Rex and Whiskers imported', set(who) == {'Rex', 'Whiskers'}, who):
         return
-    check('Z7-AC3 no layout keys before any choice', not [k for k in page.evaluate('() => Object.keys(localStorage)')
+    check('ZA7-AC3 no layout keys before any choice', not [k for k in page.evaluate('() => Object.keys(localStorage)')
                                                          if k.startswith(PREFIX)])
     gear(page, 'Rex')
-    check('Z7-AC3 no value: a human crawler still defaults to Two legs', doll(page) == ('biped', 'biped'), doll(page))
+    check('ZA7-AC3 no value: a human crawler still defaults to Two legs', doll(page) == ('biped', 'biped'), doll(page))
     gear(page, 'Whiskers')
-    check('Z7-AC3 no value: an animal crawler still defaults to Four legs', doll(page) == ('quadruped', 'quadruped'), doll(page))
+    check('ZA7-AC3 no value: an animal crawler still defaults to Four legs', doll(page) == ('quadruped', 'quadruped'), doll(page))
 
 
 def t_writes(page):
@@ -169,19 +169,19 @@ def t_writes(page):
     who = ids(page)
     gear(page, 'Rex')
     set_layout(page, 'quadruped')
-    check('Z7-AC3 choosing Four legs for Rex stores dcc.kit.layout.<Rex id> = "quadruped"',
+    check('ZA7-AC3 choosing Four legs for Rex stores dcc.kit.layout.<Rex id> = "quadruped"',
           ls(page, PREFIX + who['Rex']) == 'quadruped', ls(page, PREFIX + who['Rex']))
-    check('Z7-AC3 Rex\'s choice writes no value for Whiskers', ls(page, PREFIX + who['Whiskers']) is None,
+    check('ZA7-AC3 Rex\'s choice writes no value for Whiskers', ls(page, PREFIX + who['Whiskers']) is None,
           ls(page, PREFIX + who['Whiskers']))
     gear(page, 'Whiskers')
-    check('Z7-AC3 Whiskers keeps its own default (Four legs) after Rex\'s choice', doll(page)[0] == 'quadruped', doll(page))
+    check('ZA7-AC3 Whiskers keeps its own default (Four legs) after Rex\'s choice', doll(page)[0] == 'quadruped', doll(page))
     set_layout(page, 'biped')
-    check('Z7-AC3 choosing Two legs for Whiskers stores dcc.kit.layout.<Whiskers id> = "biped"',
+    check('ZA7-AC3 choosing Two legs for Whiskers stores dcc.kit.layout.<Whiskers id> = "biped"',
           ls(page, PREFIX + who['Whiskers']) == 'biped', ls(page, PREFIX + who['Whiskers']))
     gear(page, 'Rex')
-    check('Z7-AC3 Rex is still Four legs on coming back to it', doll(page) == ('quadruped', 'quadruped'), doll(page))
+    check('ZA7-AC3 Rex is still Four legs on coming back to it', doll(page) == ('quadruped', 'quadruped'), doll(page))
     set_layout(page, 'biped')
-    check('Z7-AC3 choosing Two legs again for Rex stores "biped" (the value is updated, not only first set)',
+    check('ZA7-AC3 choosing Two legs again for Rex stores "biped" (the value is updated, not only first set)',
           ls(page, PREFIX + who['Rex']) == 'biped', ls(page, PREFIX + who['Rex']))
     set_layout(page, 'quadruped')
 
@@ -192,44 +192,44 @@ def t_reload(page):
     before = page.evaluate('() => JSON.stringify(window.__dccTracker.records())')
     reload(page)
     after_ids = ids(page)
-    if not check('Z7-AC3 setup: the crawlers are still on this device after a reload', after_ids == who, (who, after_ids)):
+    if not check('ZA7-AC3 setup: the crawlers are still on this device after a reload', after_ids == who, (who, after_ids)):
         return
     gear(page, 'Rex')
-    check('Z7-AC3 after a reload Rex (human) opens in the remembered Four legs', doll(page) == ('quadruped', 'quadruped'),
+    check('ZA7-AC3 after a reload Rex (human) opens in the remembered Four legs', doll(page) == ('quadruped', 'quadruped'),
           doll(page))
-    check('Z7-AC3 after a reload the Four legs button is the pressed one', pressed(page) == ['quadruped'], pressed(page))
+    check('ZA7-AC3 after a reload the Four legs button is the pressed one', pressed(page) == ['quadruped'], pressed(page))
     gear(page, 'Whiskers')
-    check('Z7-AC3 after a reload Whiskers (animal) opens in the remembered Two legs', doll(page) == ('biped', 'biped'),
+    check('ZA7-AC3 after a reload Whiskers (animal) opens in the remembered Two legs', doll(page) == ('biped', 'biped'),
           doll(page))
     after = page.evaluate('() => JSON.stringify(window.__dccTracker.records())')
-    check('Z7-AC3 the layout is a view setting: the crawler records are unchanged by it', before == after)
+    check('ZA7-AC3 the layout is a view setting: the crawler records are unchanged by it', before == after)
 
 
 def t_read_on_draw(page):
     fresh(page)
     who = ids(page)
     gear(page, 'Rex')
-    check('Z7-AC3 setup: Rex starts on Two legs', doll(page)[0] == 'biped', doll(page))
-    # Z1: a stored value is read when the Gear tab draws
+    check('ZA7-AC3 setup: Rex starts on Two legs', doll(page)[0] == 'biped', doll(page))
+    # ZA1: a stored value is read when the Gear tab draws
     ls_set(page, PREFIX + who['Rex'], 'quadruped')
     reload(page)
     gear(page, 'Rex')
-    check('Z7-AC3 a stored "quadruped" for a human crawler is used when the Gear tab draws', doll(page)[0] == 'quadruped',
+    check('ZA7-AC3 a stored "quadruped" for a human crawler is used when the Gear tab draws', doll(page)[0] == 'quadruped',
           doll(page))
     ls_set(page, PREFIX + who['Whiskers'], 'biped')
     reload(page)
     gear(page, 'Whiskers')
-    check('Z7-AC3 a stored "biped" for an animal crawler is used when the Gear tab draws', doll(page)[0] == 'biped', doll(page))
-    # Z2: an unknown value falls back to the default
+    check('ZA7-AC3 a stored "biped" for an animal crawler is used when the Gear tab draws', doll(page)[0] == 'biped', doll(page))
+    # ZA2: an unknown value falls back to the default
     ls_set(page, PREFIX + who['Whiskers'], 'tripod')
     reload(page)
     gear(page, 'Whiskers')
-    check('Z7-AC3 (reading Z2) an unknown stored value is ignored: the animal default applies', doll(page)[0] == 'quadruped',
+    check('ZA7-AC3 (reading ZA2) an unknown stored value is ignored: the animal default applies', doll(page)[0] == 'quadruped',
           doll(page))
     ls_set(page, PREFIX + who['Rex'], None)
     reload(page)
     gear(page, 'Rex')
-    check('Z7-AC3 with the value removed the human default (Two legs) is back', doll(page)[0] == 'biped', doll(page))
+    check('ZA7-AC3 with the value removed the human default (Two legs) is back', doll(page)[0] == 'biped', doll(page))
 
 
 def main():
@@ -250,16 +250,16 @@ def main():
             watch(page, 'main')
             page.goto(URL)
             page.wait_for_selector('[data-testid="app-title"]')
-            section('Z7-AC3 defaults', t_defaults, page)
-            section('Z7-AC3 writes', t_writes, page)
-            section('Z7-AC3 reload', t_reload, page)
-            section('Z7-AC3 read on draw', t_read_on_draw, page)
+            section('ZA7-AC3 defaults', t_defaults, page)
+            section('ZA7-AC3 writes', t_writes, page)
+            section('ZA7-AC3 reload', t_reload, page)
+            section('ZA7-AC3 read on draw', t_read_on_draw, page)
             hosts = sorted({re.sub(r'^\w+://([^/]+).*$', r'\1', u) for u in outside})
             if SERVED:
-                check('Z7-AC3 the served page requests nothing from another origin', not hosts, hosts)
+                check('ZA7-AC3 the served page requests nothing from another origin', not hosts, hosts)
             ctx.close()
             browser.close()
-        check('Z7-AC3 zero uncaught console errors', not ERRORS, '\n'.join(ERRORS[:20]))
+        check('ZA7-AC3 zero uncaught console errors', not ERRORS, '\n'.join(ERRORS[:20]))
         served_checks(check, 'z7 kit layout suite')
     os.makedirs(REPORTS, exist_ok=True)
     with open(f'{REPORTS}/test_z7_kit_layout.json', 'w') as f:

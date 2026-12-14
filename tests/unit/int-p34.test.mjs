@@ -150,7 +150,7 @@ function boardWith(files, extra) {
 // Changed for SPEC H8-AC2 (not a weakening): the board gains the built-in panel `floor`, whose place in the list the
 // spec leaves open, so it is taken out before comparing; the four Phase 3 + 4 panels keep their order.
 // Final wave (integrator): combat and kit are added too; their place is pinned in int-final.test.mjs (INT-4).
-// Z4-AC1 adds `level` after kit, pinned there as well; taken out here like the others.
+// ZA4-AC1 adds `level` after kit, pinned there as well; taken out here like the others.
 test('INT-2 panels.json lists roster, members, feed and pop, in that order (plus H8 floor, combat, kit and level)', () => {
   const list = JSON.parse(read('src/board/panels.json')).filter(
     (x) => !['floor', 'combat', 'kit', 'level'].includes(x),

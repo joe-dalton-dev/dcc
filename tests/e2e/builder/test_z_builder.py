@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Browser checks for SPEC Workstream Z in the builder: the way home on the table's builder (Z1-AC2), one name per
-thing (Z2-AC3) and the demo leftovers (Z3-AC5). Written from docs/SPEC.md "Workstream Z" and the builder as it was
+"""Browser checks for SPEC Workstream ZA in the builder: the way home on the table's builder (ZA1-AC2), one name per
+thing (ZA2-AC3) and the demo leftovers (ZA3-AC5). Written from docs/SPEC.md "Workstream ZA" and the builder as it was
 before it (commit 0317882); nothing here reads the Z build.
 
 Usage: node build.mjs && python3 tests/e2e/builder/test_z_builder.py [dist/site]
@@ -13,15 +13,15 @@ The table's builder is dist/site/builder/table.html (<meta name="dcc-characters"
 /api/ request is answered 404 by Playwright; nothing leaves the server.
 
 Readings (where the spec leaves a detail open):
-ZB1 Z1-AC2 home-link and logout: each is shown once in the page header (`header`), home-link is an <a href="/"> reading
+ZB1 ZA1-AC2 home-link and logout: each is shown once in the page header (`header`), home-link is an <a href="/"> reading
     "Home", it comes before logout in the same parent element (the same row), and both are at least 44 px tall.
-ZB2 Z2-AC3 the last step ("Your sheet") is reached as the other builder suites do: seed localStorage dccgen-draft5 with a
+ZB2 ZA2-AC3 the last step ("Your sheet") is reached as the other builder suites do: seed localStorage dccgen-draft5 with a
     golden crawler, reload, press the last step pip. "Labelled": the sheet-code field's <label> (or aria-label) text.
-ZB3 Z2-AC3 the copy message is read in #imsg (or anywhere in the page) after #cpCode is pressed.
-ZB4 Z2-AC3 "the save hint": the builder's message when the browser keeps nothing (today "... Copy your party code to
+ZB3 ZA2-AC3 the copy message is read in #imsg (or anywhere in the page) after #cpCode is pressed.
+ZB4 ZA2-AC3 "the save hint": the builder's message when the browser keeps nothing (today "... Copy your party code to
     keep your crawler."). It is brought out by making localStorage.setItem throw for the party key (dccgen-party5)
     and pressing Save crawler (#toParty) on the demo builder.
-ZB5 Z3-AC5 "not shown": #t-party and #t-rules are absent or not visible, and #v-party and #v-rules are not visible,
+ZB5 ZA3-AC5 "not shown": #t-party and #t-rules are absent or not visible, and #v-party and #v-rules are not visible,
     also when the page is opened at #party or #rules (the intake shows instead). The demo builder shows both tabs.
 """
 import sys, os, re, json, traceback
@@ -119,32 +119,32 @@ def t_home(browser, base):
         except Exception:  # noqa: BLE001
             pass
         h = p.evaluate(HEADER)
-        check(f'Z1-AC2 {tag}: the header shows logout once', h['logout'] == 1 and h['logoutShown'], h)
-        check(f'Z1-AC2 Z1-AC1 {tag}: the header shows one home-link, an <a href="/"> reading "Home" (ZB1)',
+        check(f'ZA1-AC2 {tag}: the header shows logout once', h['logout'] == 1 and h['logoutShown'], h)
+        check(f'ZA1-AC2 ZA1-AC1 {tag}: the header shows one home-link, an <a href="/"> reading "Home" (ZB1)',
               h['home'] == 1 and h['homeShown'] and h['inHeader'] and h['tag'] == 'A' and h['href'] == '/' and h['text'] == 'Home', h)
-        check(f'Z1-AC1 {tag}: home-link comes before logout, in the same row', h['sameRow'] and h['before'], h)
-        check(f'Z1-AC1 {tag}: home-link and logout are at least 44 px tall', h['hh'] >= 43.5 and h['lh'] >= 43.5, (h['hh'], h['lh']))
+        check(f'ZA1-AC1 {tag}: home-link comes before logout, in the same row', h['sameRow'] and h['before'], h)
+        check(f'ZA1-AC1 {tag}: home-link and logout are at least 44 px tall', h['hh'] >= 43.5 and h['lh'] >= 43.5, (h['hh'], h['lh']))
         sw = p.evaluate('() => [document.documentElement.scrollWidth, document.documentElement.clientWidth]')
-        check(f'Z1-AC2 {tag}: no sideways scroll with the header links', sw[0] <= sw[1] + 1, sw)
+        check(f'ZA1-AC2 {tag}: no sideways scroll with the header links', sw[0] <= sw[1] + 1, sw)
         ctx.close()
     ctx, p = open_page(browser, base, DEMO, 'z1-demo')
     p.wait_for_timeout(500)
     h = p.evaluate(HEADER)
-    check('Z1-AC2 the demo builder shows neither home-link nor logout', h['home'] == 0 and h['logout'] == 0, h)
+    check('ZA1-AC2 the demo builder shows neither home-link nor logout', h['home'] == 0 and h['logout'] == 0, h)
     ctx.close()
 
 
 def t_names(browser, base, path, label):
     ctx, p = open_page(browser, base, path, f'z2-{label}')
     h1 = p.evaluate("() => [...document.querySelectorAll('h1')].map((h) => h.textContent.replace(/\\s+/g, ' ').trim())")
-    check(f'Z2-AC3 {label}: the <h1> reads "Make a character"', h1[:1] == ['Make a character'], h1)
+    check(f'ZA2-AC3 {label}: the <h1> reads "Make a character"', h1[:1] == ['Make a character'], h1)
     to_finish(p)
     lab = p.evaluate("""() => { const e = document.querySelector('[data-testid="sheet-code"]'); if (!e) return null;
         const l = e.labels && e.labels[0] ? e.labels[0].textContent : ''; return (l + ' ' + (e.getAttribute('aria-label') || '')).trim(); }""")
-    check(f'Z2-AC3 ZB2 {label}: the sheet-code field is labelled "Character code"', bool(lab) and re.match(r'^Character code\b', lab) is not None, lab)
+    check(f'ZA2-AC3 ZB2 {label}: the sheet-code field is labelled "Character code"', bool(lab) and re.match(r'^Character code\b', lab) is not None, lab)
     cp = p.locator('#cpCode')
     t = cp.first.inner_text().strip() if cp.count() else ''
-    check(f'Z2-AC3 {label}: #cpCode reads "Copy character code"', t == 'Copy character code', t)
+    check(f'ZA2-AC3 {label}: #cpCode reads "Copy character code"', t == 'Copy character code', t)
     if cp.count():
         cp.first.click()
         ok = False
@@ -153,9 +153,9 @@ def t_names(browser, base, path, label):
                 ok = True
                 break
             p.wait_for_timeout(100)
-        check(f'Z2-AC3 ZB3 {label}: the copy message reads "{COPY_MSG}"', ok, p.inner_text('#imsg') if p.locator('#imsg').count() else '')
-        check(f'Z2-AC3 {label}: the page no longer says "Party code copied"', 'Party code copied' not in p.inner_text('body'))
-    check(f'Z2-AC3 {label}: the last step says "party code" nowhere', 'party code' not in p.locator('#card').inner_text().lower(),
+        check(f'ZA2-AC3 ZB3 {label}: the copy message reads "{COPY_MSG}"', ok, p.inner_text('#imsg') if p.locator('#imsg').count() else '')
+        check(f'ZA2-AC3 {label}: the page no longer says "Party code copied"', 'Party code copied' not in p.inner_text('body'))
+    check(f'ZA2-AC3 {label}: the last step says "party code" nowhere', 'party code' not in p.locator('#card').inner_text().lower(),
           re.findall(r'[^.]*party code[^.]*', p.locator('#card').inner_text(), re.I)[:3])
     ctx.close()
 
@@ -165,14 +165,14 @@ def t_save_hint(browser, base):
     to_finish(p)
     p.evaluate("""() => { const set = Storage.prototype.setItem;
         Storage.prototype.setItem = function (k, v) { if (k === 'dccgen-party5') throw new Error('quota'); return set.call(this, k, v); }; }""")
-    if not check('Z2-AC3 ZB4 setup: the demo builder has Save crawler (#toParty)', p.locator('#toParty').count() == 1):
+    if not check('ZA2-AC3 ZB4 setup: the demo builder has Save crawler (#toParty)', p.locator('#toParty').count() == 1):
         ctx.close()
         return
     p.click('#toParty')
     p.wait_for_timeout(400)
     msg = p.inner_text('#imsg') if p.locator('#imsg').count() else p.inner_text('body')
-    check('Z2-AC3 ZB4 the save hint says "Copy your character code"', 'Copy your character code' in msg, msg)
-    check('Z2-AC3 ZB4 ... and not "Copy your party code"', 'Copy your party code' not in msg, msg)
+    check('ZA2-AC3 ZB4 the save hint says "Copy your character code"', 'Copy your character code' in msg, msg)
+    check('ZA2-AC3 ZB4 ... and not "Copy your party code"', 'Copy your party code' not in msg, msg)
     ctx.close()
 
 
@@ -186,17 +186,17 @@ def t_tabs(browser, base):
         ctx, p = open_page(browser, base, TABLE + hash_, f'z3-table{hash_}')
         p.wait_for_timeout(300)
         st = p.evaluate(TABS)
-        check(f'Z3-AC5 ZB5 table builder{hash_ or ""}: no Party or GM rules tab (t-party, t-rules not shown)',
+        check(f'ZA3-AC5 ZB5 table builder{hash_ or ""}: no Party or GM rules tab (t-party, t-rules not shown)',
               not st['tParty'] and not st['tRules'], st)
-        check(f'Z3-AC5 ZB5 table builder{hash_ or ""}: their views are not shown and the intake is', not st['vParty'] and not st['vRules']
+        check(f'ZA3-AC5 ZB5 table builder{hash_ or ""}: their views are not shown and the intake is', not st['vParty'] and not st['vRules']
               and st['vIntake'], st)
         ctx.close()
     ctx, p = open_page(browser, base, DEMO, 'z3-demo')
     st = p.evaluate(TABS)
-    check('Z3-AC5 the demo builder keeps the Party and GM rules tabs', st['tParty'] and st['tRules'], st)
+    check('ZA3-AC5 the demo builder keeps the Party and GM rules tabs', st['tParty'] and st['tRules'], st)
     p.click('#t-party')
     p.wait_for_timeout(200)
-    check('Z3-AC5 ... and the Party view opens there', p.evaluate(TABS)['vParty'])
+    check('ZA3-AC5 ... and the Party view opens there', p.evaluate(TABS)['vParty'])
     ctx.close()
 
 
@@ -209,11 +209,11 @@ def main():
     try:
         with sync_playwright() as pw:
             browser = pw.chromium.launch()
-            section('Z1-AC2 home and logout', t_home, browser, base)
-            section('Z2-AC3 table builder words', t_names, browser, base, TABLE, 'table builder')
-            section('Z2-AC3 demo builder words', t_names, browser, base, DEMO, 'demo builder')
-            section('Z2-AC3 save hint', t_save_hint, browser, base)
-            section('Z3-AC5 tabs', t_tabs, browser, base)
+            section('ZA1-AC2 home and logout', t_home, browser, base)
+            section('ZA2-AC3 table builder words', t_names, browser, base, TABLE, 'table builder')
+            section('ZA2-AC3 demo builder words', t_names, browser, base, DEMO, 'demo builder')
+            section('ZA2-AC3 save hint', t_save_hint, browser, base)
+            section('ZA3-AC5 tabs', t_tabs, browser, base)
             browser.close()
     finally:
         srv.shutdown()

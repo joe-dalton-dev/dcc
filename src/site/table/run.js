@@ -1,5 +1,5 @@
 /* The table's run page (spec U3, H1-AC6, S1): the games the signed-in email runs, the DM board link of each, and "New
-   game" for a DM only (Z2-AC1). Needs /table/common.js. */
+   game" for a DM only (ZA2-AC1). Needs /table/common.js. */
 /* global DCCTable, DCCConfirm, location, document */
 (function () {
   'use strict';

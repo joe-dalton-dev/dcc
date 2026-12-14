@@ -2518,7 +2518,7 @@ details.invite-fold {
     display: none;
   }
 }
-/* Spec Z5-AC1, AC2: phones (under 600 px). One column in the order health card, attacks and spells, Hotlist,
+/* Spec ZA5-AC1, AC2: phones (under 600 px). One column in the order health card, attacks and spells, Hotlist,
    enemies, party, the other rows, inventory; the Hotlist is one row that scrolls sideways when it does not fit. */
 .ft-o {
   display: grid;

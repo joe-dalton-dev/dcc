@@ -28,7 +28,7 @@ sys.path.insert(0, ROOT + '/tests/support')
 import test_library as TL  # noqa: E402  (page helpers)
 import test_combat as TC  # noqa: E402  (this-device tracker helpers)
 from common import setup  # noqa: E402
-from kit_fold import open_kit_add  # noqa: E402  (SPEC Z5-AC3: the folded Add an item form)
+from kit_fold import open_kit_add  # noqa: E402  (SPEC ZA5-AC3: the folded Add an item form)
 from playwright.sync_api import sync_playwright  # noqa: E402
 
 T, shown, txt, fill, choose, tab = TL.T, TL.shown, TL.txt, TL.fill, TL.choose, TL.tab
@@ -161,7 +161,7 @@ def t_gear(page):
     TC.fresh_local(page)
     TC.select_crawler(page, 'Marcus')
     tab(page, 'kit')
-    open_kit_add(page)  # Z5-AC3
+    open_kit_add(page)  # ZA5-AC3
     fill(T(page, 'kit-add-name'), 'Salve Pot')
     choose(T(page, 'kit-add-kind'), 'consumable')
     run_section(page, 'kit-add', 'Gear tab Add an item')
@@ -171,7 +171,7 @@ def t_gear(page):
     r = page.locator('[data-testid="kit-item"]').filter(has_text='Salve Pot')
     TL.wait_until(page, lambda: r.count() > 0)
     check('W2-A AC2 Gear tab: the added item row shows its effect ("heal 2d4")', r.count() == 1 and re.search(r'heal\s*2d4', txt(r), re.I) is not None, txt(r))
-    open_kit_add(page)  # Z5-AC3
+    open_kit_add(page)  # ZA5-AC3
     fill(T(page, 'kit-add-name'), 'Ember Jar')
     choose(T(page, 'kit-add-kind'), 'consumable')
     pick_effect(page, 'kit-add', 'Damage')

@@ -55,7 +55,7 @@ VIEWPORTS = [(1200, 900), (390, 800)]
 FRONT = '/table/'
 RUN = '/table/run/'
 PLAY = '/table/play/'
-NEW_PARTY = re.compile(r'new game', re.I)  # Z2-AC1: the button reads New game (was New party)
+NEW_PARTY = re.compile(r'new game', re.I)  # ZA2-AC1: the button reads New game (was New party)
 
 ID1 = '1' * 64
 ID2 = '2' * 64
@@ -301,7 +301,7 @@ def row_checks(p, me, role, tag, vp):
             check(f'T1-AC2 {tag}: {role} primary link is at least 44 px tall', h >= 44, h)
         play = row.locator('a[data-testid=table-party-play]')
         if role == 'gm':
-            check(f'T1-AC3 Z2-AC1 {tag}: gm row has a "Character sheets" link to /p/<id>',
+            check(f'T1-AC3 ZA2-AC1 {tag}: gm row has a "Character sheets" link to /p/<id>',
                   play.count() == 1 and play.get_attribute('href') == f'/p/{pid}' and play.inner_text().strip() == 'Character sheets',
                   play.count())
         else:
@@ -360,7 +360,7 @@ def t_front(browser, base, vp, scheme, me, who):
     lo = st['logout']
     check(f'U2-AC1 {tag}: logout is an <a> to /cdn-cgi/access/logout', bool(lo) and lo['tag'] == 'a' and lo['href'] == '/cdn-cgi/access/logout', lo)
     t = st['tour']
-    check(f'U2-AC1 Z3-AC2 {tag}: front-tour is a link to /tour/ saying "Take the tour"',
+    check(f'U2-AC1 ZA3-AC2 {tag}: front-tour is a link to /tour/ saying "Take the tour"',
           bool(t) and t['tag'] == 'a' and t['href'] == '/tour/' and t['text'] == 'Take the tour', t)
     pl = st['play']
     check(f'U2-AC1 {tag}: front-play is a link to /play/ saying "Play a character"',
@@ -464,7 +464,7 @@ def t_run(browser, base, vp, scheme, me, who):
         de = lay['dmEmpty'] or ''
         check(f'U3-AC2 {tag}: with no games the DM section shows table-dm-empty "You don\'t run any games yet." (straight or curly quote)',
               lay['dmEmptyShown'] and de.replace('’', "'").startswith("You don't run any games yet."), de)
-        check(f'S1-AC3 Z2-AC1 {tag}: for a GM, table-dm-empty adds "Start one with New game."',
+        check(f'S1-AC3 ZA2-AC1 {tag}: for a GM, table-dm-empty adds "Start one with New game."',
               ('Start one with New game.' in de) == bool(me['gm']), [me['gm'], de])
     if me['gm']:
         check(f'S1-AC4 {tag}: "New game" (table-new-party) is inside the DM section, once, after the list',
@@ -544,7 +544,7 @@ def t_new_party(browser, base):
     cases = [
         ('501 not_ready', (501, '{"error":"not_ready"}'), 'next release'),
         ('403 forbidden', (403, '{"error":"forbidden"}'), 'Only a GM'),
-        ('409 limit', (409, '{"error":"limit"}'), '20 games'),  # Z2-AC1 words
+        ('409 limit', (409, '{"error":"limit"}'), '20 games'),  # ZA2-AC1 words
         ('a body that is not JSON', (500, 'oops'), 'could not be started'),
         ('a failed request', 'abort', 'could not be started'),
     ]
@@ -694,7 +694,7 @@ def t_play_games(browser, base, vp, scheme, me, who):
         lab2 = p.evaluate("""() => { const i = document.querySelector('[data-testid=table-join-code]');
             const id = i.getAttribute('aria-labelledby'); const e = id && document.getElementById(id);
             return e ? e.textContent : ''; }""")
-        check(f'T1-AC5 Z2-AC2 {tag}: the code input has an accessible label containing "Game code"', 'game code' in (label + lab2).lower(), label)
+        check(f'T1-AC5 ZA2-AC2 {tag}: the code input has an accessible label containing "Game code"', 'game code' in (label + lab2).lower(), label)
         check(f'T1-AC5 {tag}: the Join button says "Join"', go.inner_text().strip() == 'Join', go.inner_text())
         h = go.bounding_box()['height'] if go.is_visible() else 0
         check(f'S1-AC7 {tag}: the Join button is at least 44 px tall', h >= 44, h)
@@ -919,7 +919,7 @@ def t_chars(browser, base, vp, scheme):
     for cid_name, pid, unspent in (('Placed Pat', ID1, 2), ('Placed Quinn', ID2, 0)):
         r = p.locator(CHAR_ROW).filter(has_text=cid_name)
         play = r.locator('a[data-testid=char-play]')
-        edit = r.locator('a[data-testid=char-edit], a[data-testid=char-sheet]')  # Z2-AC6 names the placed row's link char-sheet
+        edit = r.locator('a[data-testid=char-edit], a[data-testid=char-sheet]')  # ZA2-AC6 names the placed row's link char-sheet
         lvl = r.locator('a[data-testid=char-levelup]')
         check(f'U5-AC2 {tag}: {cid_name}: char-play goes to /p/<partyId>?crawler=mine',
               play.count() == 1 and play.get_attribute('href') == f'/p/{pid}?crawler=mine', play.count())
@@ -1247,7 +1247,7 @@ def t_u8_placed_and_choice(browser, base):
     check('U8-AC6 the GM placed row shows the name, "Level 4" and the game it runs', 'Dee Em' in t and 'Thursday Crawl' in t
           and re.search(r'Level\s*4', t) is not None, t)
     play = placed.first.locator('a[data-testid=char-play]')
-    edit = placed.first.locator('a[data-testid=char-edit], a[data-testid=char-sheet]')  # Z2-AC6 names the placed row's link char-sheet
+    edit = placed.first.locator('a[data-testid=char-edit], a[data-testid=char-sheet]')  # ZA2-AC6 names the placed row's link char-sheet
     check('U8-AC6 the GM placed row has char-play to /p/<partyId>?crawler=mine',
           play.count() == 1 and play.get_attribute('href') == f'/p/{ID1}?crawler=mine', play.count())
     check('U8-AC6 the GM placed row has char-edit to /p/<partyId>?crawler=mine&tab=sheet',

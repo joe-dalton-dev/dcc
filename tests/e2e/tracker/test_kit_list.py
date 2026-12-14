@@ -28,7 +28,7 @@ sys.path.insert(0, ROOT + '/tests/support')
 from common import setup, inject_axe, served_checks, positional, mode_label, SERVED, BASE_URL  # noqa: E402
 import v8cov  # noqa: E402
 import rules_gate  # noqa: E402
-from kit_fold import open_kit_add  # noqa: E402  (SPEC Z5-AC3: the folded Add an item form)
+from kit_fold import open_kit_add  # noqa: E402  (SPEC ZA5-AC3: the folded Add an item form)
 rules_gate.install()
 from playwright.sync_api import sync_playwright  # noqa: E402
 
@@ -176,7 +176,7 @@ def add_item(page, rec):
     code = page.evaluate("(r) => window.DCCLibrary.encode('item', r)", rec)
     if not code:
         raise RuntimeError(f'DCCLibrary.encode refused {rec["name"]}')
-    open_kit_add(page)  # Z5-AC3
+    open_kit_add(page)  # ZA5-AC3
     fill(T(page, 'kit-add-code'), code)
     T(page, 'kit-add-code-go').click()
     e = entry(kit(page), rec['name'])

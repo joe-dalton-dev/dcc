@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Browser checks for SPEC Workstream Z on the table's front page, /run/, /play/ and /join/, with GET /api/me and
+"""Browser checks for SPEC Workstream ZA on the table's front page, /run/, /play/ and /join/, with GET /api/me and
 GET /api/characters answered from fixtures (the static harness of tests/e2e/table/test_table_home.py, whose open_page,
-fixtures and error log this suite imports). Covers Z1-AC1 (home-link on /run/ and /play/, none on the front page),
-Z1-AC4 (no demo words), Z1-AC5 (no "Elsewhere"), Z2-AC1, Z2-AC2, Z2-AC6 (/play/'s Sheet link), Z3-AC1, Z3-AC2, Z3-AC3
-(the Continue card), Z3-AC7 (run-signin-note). Written from docs/SPEC.md "Workstream Z" and the pages as they were
+fixtures and error log this suite imports). Covers ZA1-AC1 (home-link on /run/ and /play/, none on the front page),
+ZA1-AC4 (no demo words), ZA1-AC5 (no "Elsewhere"), ZA2-AC1, ZA2-AC2, ZA2-AC6 (/play/'s Sheet link), ZA3-AC1, ZA3-AC2, ZA3-AC3
+(the Continue card), ZA3-AC7 (run-signin-note). Written from docs/SPEC.md "Workstream ZA" and the pages as they were
 before it (commit 0317882); nothing here reads the Z build. The live-server half is tests/e2e/table/test_z_table.py.
 
 Usage: node build.mjs && python3 tests/e2e/table/test_z_front.py [dist/site]
@@ -13,21 +13,21 @@ As in test_table_home.py, the front page is /table/, /run/ is /table/run/ and /p
 server (the Worker maps them on the table); /join/ is /join/.
 
 Readings (where the spec leaves a detail open):
-ZF1 Z1-AC1 home-link: one <a data-testid="home-link" href="/">Home</a> in the header, before the one logout, in the
+ZF1 ZA1-AC1 home-link: one <a data-testid="home-link" href="/">Home</a> in the header, before the one logout, in the
     same parent element, at least 44 px tall. The front page has no home-link.
-ZF2 Z1-AC5 "drops the Elsewhere card heading": no heading (h1-h6) reads "Elsewhere". "front-back stays at the bottom":
+ZF2 ZA1-AC5 "drops the Elsewhere card heading": no heading (h1-h6) reads "Elsewhere". "front-back stays at the bottom":
     every visible section or .card in main that does not hold front-back ends above front-back's top (+1 px).
-ZF3 Z3-AC2 the tour card is the section or .card holding front-tour: its heading reads "New here?", it has exactly one
+ZF3 ZA3-AC2 the tour card is the section or .card holding front-tour: its heading reads "New here?", it has exactly one
     paragraph, reading "A five-minute walk through making a character and playing a round.", and front-tour reads
     "Take the tour".
-ZF4 Z3-AC3 the key is written before the page loads (an init script on this origin). front-continue is "at the top":
+ZF4 ZA3-AC3 the key is written before the page loads (an init script on this origin). front-continue is "at the top":
     its top is above the tour, Play and Run cards. "A link named after that party's name": an <a> inside front-continue
     whose text holds the party's name (shown as text, never as markup). The card holds the word "Continue".
     "Absent" means no visible front-continue.
-ZF5 Z2-AC6 /play/'s in-game Sheet link is the placed row's <a> whose href ends "&tab=sheet" (testid char-sheet, or the
+ZF5 ZA2-AC6 /play/'s in-game Sheet link is the placed row's <a> whose href ends "&tab=sheet" (testid char-sheet, or the
     older char-edit); it reads "Sheet". The unplaced row's builder link (/builder/?character=<id>) keeps "Edit".
-ZF6 Z3-AC7 run-signin-note's text is exactly the spec sentence pair (spaces folded), shown on /run/.
-ZF7 Z1-AC4 / Z3-AC1 the visible text of /, /run/, /play/ and /join/ holds no "free demo", "No sign-in" or "Private table".
+ZF6 ZA3-AC7 run-signin-note's text is exactly the spec sentence pair (spaces folded), shown on /run/.
+ZF7 ZA1-AC4 / ZA3-AC1 the visible text of /, /run/, /play/ and /join/ holds no "free demo", "No sign-in" or "Private table".
 """
 import sys, os, re, json
 
@@ -97,7 +97,7 @@ HOME = """() => { const shown = (e) => !!e && e.getClientRects().length > 0;
              hh: a ? a.getBoundingClientRect().height : 0 }; }"""
 
 
-# ------------------------------------------------------------------ Z1-AC1 home-link
+# ------------------------------------------------------------------ ZA1-AC1 home-link
 def t_home(browser, base):
     for path, name in ((RUN, '/run/'), (PLAY, '/play/')):
         for vp in ((1200, 900), (390, 800)):
@@ -108,16 +108,16 @@ def t_home(browser, base):
                 pass
             h = p.evaluate(HOME)
             tag = f'{name} {vp[0]}px'
-            check(f'Z1-AC1 ZF1 {tag}: one home-link in the header, <a href="/">Home</a>',
+            check(f'ZA1-AC1 ZF1 {tag}: one home-link in the header, <a href="/">Home</a>',
                   h['home'] == 1 and h['shown'] and h['header'] and h['tag'] == 'A' and h['href'] == '/' and h['text'] == 'Home', h)
-            check(f'Z1-AC1 ZF1 {tag}: home-link is before logout in the same row, 44 px tall',
+            check(f'ZA1-AC1 ZF1 {tag}: home-link is before logout in the same row, 44 px tall',
                   h['logout'] == 1 and h['same'] and h['before'] and h['hh'] >= 43.5, h)
             sw = TH.sideways(p)
-            check(f'Z1-AC1 {tag}: no sideways scroll with home-link and logout', sw[0] <= sw[1] + 1, sw)
+            check(f'ZA1-AC1 {tag}: no sideways scroll with home-link and logout', sw[0] <= sw[1] + 1, sw)
             if vp[0] == 1200:
                 p.evaluate("() => { DCCLogout.place(document.querySelector('header.top') || document.querySelector('header')); }")
                 h2 = p.evaluate(HOME)
-                check(f'Z1-AC1 {tag}: calling DCCLogout.place again still leaves one home-link and one logout',
+                check(f'ZA1-AC1 {tag}: calling DCCLogout.place again still leaves one home-link and one logout',
                       h2['home'] == 1 and h2['logout'] == 1, h2)
             ctx.close()
     ctx, p, outside = open_at(browser, base, TH.GM_ME, FRONT, 'z1-front')
@@ -126,22 +126,22 @@ def t_home(browser, base):
     except Exception:  # noqa: BLE001
         pass
     h = p.evaluate(HOME)
-    check('Z1-AC1 the front page / itself has no home-link (logout stays)', h['home'] == 0 and h['logout'] == 1, h)
+    check('ZA1-AC1 the front page / itself has no home-link (logout stays)', h['home'] == 0 and h['logout'] == 1, h)
     ctx.close()
 
 
-# ------------------------------------------------------------------ Z1-AC4, Z3-AC1 words
+# ------------------------------------------------------------------ ZA1-AC4, ZA3-AC1 words
 def t_words(browser, base):
     for path, name in ((FRONT, '/'), (RUN, '/run/'), (PLAY, '/play/'), (JOIN, '/join/')):
         ctx, p, outside = open_at(browser, base, TH.GM_ME, path, f'z-words-{name}')
         t = p.evaluate('() => document.body.innerText').lower()
-        check(f'Z1-AC4 ZF7 {name}: no "free demo" and no "No sign-in"', 'free demo' not in t and 'no sign-in' not in t, t[:200])
+        check(f'ZA1-AC4 ZF7 {name}: no "free demo" and no "No sign-in"', 'free demo' not in t and 'no sign-in' not in t, t[:200])
         if name != '/join/':
-            check(f'Z3-AC1 ZF7 {name}: the "Private table" chip is gone', 'private table' not in t, t[:200])
+            check(f'ZA3-AC1 ZF7 {name}: the "Private table" chip is gone', 'private table' not in t, t[:200])
         ctx.close()
 
 
-# ------------------------------------------------------------------ Z1-AC5 no Elsewhere, front-back at the bottom
+# ------------------------------------------------------------------ ZA1-AC5 no Elsewhere, front-back at the bottom
 BOTTOM = """() => { const b = document.querySelector('[data-testid=front-back]'); if (!b) return { back: false };
     const top = b.getBoundingClientRect().top;
     const heads = [...document.querySelectorAll('h1, h2, h3, h4, h5, h6')].map((h) => h.textContent.trim());
@@ -156,34 +156,34 @@ def t_elsewhere(browser, base):
             ctx, p, outside = open_at(browser, base, me, path, f'z1-5-{name}-{vp[0]}', vp=vp, chars=TH.CHARS)
             st = p.evaluate(BOTTOM)
             tag = f'{name} {vp[0]}px'
-            check(f'Z1-AC5 ZF2 {tag}: no "Elsewhere" heading', st.get('back') and 'Elsewhere' not in st['heads'], st)
-            check(f'Z1-AC5 ZF2 {tag}: front-back ("Back to the front page") stays at the bottom of the page',
+            check(f'ZA1-AC5 ZF2 {tag}: no "Elsewhere" heading', st.get('back') and 'Elsewhere' not in st['heads'], st)
+            check(f'ZA1-AC5 ZF2 {tag}: front-back ("Back to the front page") stays at the bottom of the page',
                   st.get('back') and not st['below'], st)
             ctx.close()
 
 
-# ------------------------------------------------------------------ Z2-AC1 /run/
+# ------------------------------------------------------------------ ZA2-AC1 /run/
 def t_run(browser, base):
     ctx, p, outside = open_at(browser, base, TH.GM_ME, RUN, 'z2-run')
     TH.wait_ready(p, 1, 'table-dm-empty')
     b = p.locator('[data-testid=table-new-party]')
-    check('Z2-AC1 table-new-party reads "New game"', b.count() == 1 and b.first.inner_text().strip() == 'New game', b.count() and b.first.inner_text())
+    check('ZA2-AC1 table-new-party reads "New game"', b.count() == 1 and b.first.inner_text().strip() == 'New game', b.count() and b.first.inner_text())
     pl = p.locator(f'li[data-party="{ID1}"] a[data-testid=table-party-play]')
-    check('Z2-AC1 the GM row\'s link to /p/<id> reads "Character sheets" (testid table-party-play)',
+    check('ZA2-AC1 the GM row\'s link to /p/<id> reads "Character sheets" (testid table-party-play)',
           pl.count() == 1 and pl.first.inner_text().strip() == 'Character sheets' and pl.first.get_attribute('href') == f'/p/{ID1}',
           pl.count() and pl.first.inner_text())
     t = p.evaluate('() => document.body.innerText')
-    check('Z2-AC1 /run/ says "New party" and "Player screen" nowhere', 'New party' not in t and 'Player screen' not in t, t[:300])
+    check('ZA2-AC1 /run/ says "New party" and "Player screen" nowhere', 'New party' not in t and 'Player screen' not in t, t[:300])
     ctx.close()
     ctx, p, outside = open_at(browser, base, TH.GM_EMPTY_ME, RUN, 'z2-run-empty')
     TH.wait_ready(p, 0, 'table-dm-empty')
     e = p.locator('[data-testid=table-dm-empty]')
     et = e.first.inner_text() if e.count() else ''
-    check('Z2-AC1 the empty state says "Start one with New game."', 'Start one with New game.' in et, et)
+    check('ZA2-AC1 the empty state says "Start one with New game."', 'Start one with New game.' in et, et)
     ctx.close()
 
 
-# ------------------------------------------------------------------ Z2-AC2 /play/ and /join/
+# ------------------------------------------------------------------ ZA2-AC2 /play/ and /join/
 def label_of(p, sel):
     return p.evaluate("""(s) => { const i = document.querySelector(s); if (!i) return null;
         return [...(i.labels || [])].map((l) => l.textContent.trim()).join(' | '); }""", sel)
@@ -192,24 +192,24 @@ def label_of(p, sel):
 def t_join_words(browser, base):
     ctx, p, outside = open_at(browser, base, TH.PLAYER_ME, PLAY, 'z2-play')
     lab = label_of(p, '[data-testid=table-join-code]')
-    check('Z2-AC2 /play/: the join label reads "Game code"', lab == 'Game code', lab)
+    check('ZA2-AC2 /play/: the join label reads "Game code"', lab == 'Game code', lab)
     ph = p.locator('[data-testid=table-join-code]').first.get_attribute('placeholder')
-    check('Z2-AC2 /play/: the placeholder stays XXXX-XXXX', ph in (None, 'XXXX-XXXX'), ph)
+    check('ZA2-AC2 /play/: the placeholder stays XXXX-XXXX', ph in (None, 'XXXX-XXXX'), ph)
     ctx.close()
     ctx, p, outside = open_at(browser, base, TH.PLAYER_ME, JOIN, 'z2-join')
     p.wait_for_selector('[data-testid=join-code-input]', timeout=5000)
     st = p.evaluate("""() => ({ title: document.title, h1: [...document.querySelectorAll('h1')].map((h) => h.textContent.trim()),
         jh: (document.getElementById('join-h') || {}).textContent, ph: document.querySelector('[data-testid=join-code-input]').getAttribute('placeholder') })""")
-    check('Z2-AC2 /join/: the title reads "Join a game"', st['title'] == 'Join a game', st)
-    check('Z2-AC2 /join/: the heading reads "Join a game"', st['h1'][:1] == ['Join a game'], st)
-    check('Z2-AC2 /join/: join-h reads "Game code"', (st['jh'] or '').strip() == 'Game code', st)
+    check('ZA2-AC2 /join/: the title reads "Join a game"', st['title'] == 'Join a game', st)
+    check('ZA2-AC2 /join/: the heading reads "Join a game"', st['h1'][:1] == ['Join a game'], st)
+    check('ZA2-AC2 /join/: join-h reads "Game code"', (st['jh'] or '').strip() == 'Game code', st)
     lab = label_of(p, '[data-testid=join-code-input]')
-    check('Z2-AC2 /join/: the join label reads "Game code"', lab == 'Game code', lab)
-    check('Z2-AC2 /join/: the placeholder stays XXXX-XXXX', st['ph'] in (None, 'XXXX-XXXX'), st)
+    check('ZA2-AC2 /join/: the join label reads "Game code"', lab == 'Game code', lab)
+    check('ZA2-AC2 /join/: the placeholder stays XXXX-XXXX', st['ph'] in (None, 'XXXX-XXXX'), st)
     ctx.close()
 
 
-# ------------------------------------------------------------------ Z2-AC6 /play/'s Sheet link
+# ------------------------------------------------------------------ ZA2-AC6 /play/'s Sheet link
 def t_sheet_link(browser, base):
     ctx, p, outside = open_at(browser, base, TH.CHAR_ME, PLAY, 'z2-6', chars=TH.CHARS)
     try:
@@ -221,15 +221,15 @@ def t_sheet_link(browser, base):
         text: a.textContent.trim() }})) }}))""")
     sheets = [a for r in links if r['kind'] == 'placed' for a in r['links'] if a['href'].endswith('&tab=sheet')
               and a['tid'] in ('char-sheet', 'char-edit')]
-    check('Z2-AC6 ZF5 each placed row has its &tab=sheet link (char-sheet)', len(sheets) == 2, links)
-    check('Z2-AC6 ZF5 ... and it reads "Sheet"', sheets and all(a['text'] == 'Sheet' for a in sheets), sheets)
+    check('ZA2-AC6 ZF5 each placed row has its &tab=sheet link (char-sheet)', len(sheets) == 2, links)
+    check('ZA2-AC6 ZF5 ... and it reads "Sheet"', sheets and all(a['text'] == 'Sheet' for a in sheets), sheets)
     builder = [a for r in links if r['kind'] == 'unplaced' for a in r['links'] if a['href'].startswith('/builder/?character=')]
-    check('Z2-AC6 ZF5 the builder link of a character not yet in a game keeps "Edit"', builder and all(a['text'] == 'Edit' for a in builder),
+    check('ZA2-AC6 ZF5 the builder link of a character not yet in a game keeps "Edit"', builder and all(a['text'] == 'Edit' for a in builder),
           builder)
     ctx.close()
 
 
-# ------------------------------------------------------------------ Z3-AC2 the tour card
+# ------------------------------------------------------------------ ZA3-AC2 the tour card
 def t_tour_card(browser, base):
     ctx, p, outside = open_at(browser, base, TH.GM_ME, FRONT, 'z3-2')
     st = p.evaluate("""() => { const a = document.querySelector('[data-testid=front-tour]'); if (!a) return null;
@@ -237,13 +237,13 @@ def t_tour_card(browser, base):
         return { text: a.textContent.trim(), href: a.getAttribute('href'),
                  head: c ? [...c.querySelectorAll('h1, h2, h3, h4')].map((h) => h.textContent.trim()) : [],
                  paras: c ? [...c.querySelectorAll('p')].map((x) => x.textContent.replace(/\\s+/g, ' ').trim()) : [] }; }""")
-    check('Z3-AC2 ZF3 the tour card\'s heading reads "New here?"', bool(st) and st['head'] == ['New here?'], st)
-    check('Z3-AC2 ZF3 it has one line: "' + TOUR_LINE + '"', bool(st) and st['paras'] == [TOUR_LINE], st)
-    check('Z3-AC2 ZF3 front-tour reads "Take the tour" and goes to /tour/', bool(st) and st['text'] == 'Take the tour' and st['href'] == '/tour/', st)
+    check('ZA3-AC2 ZF3 the tour card\'s heading reads "New here?"', bool(st) and st['head'] == ['New here?'], st)
+    check('ZA3-AC2 ZF3 it has one line: "' + TOUR_LINE + '"', bool(st) and st['paras'] == [TOUR_LINE], st)
+    check('ZA3-AC2 ZF3 front-tour reads "Take the tour" and goes to /tour/', bool(st) and st['text'] == 'Take the tour' and st['href'] == '/tour/', st)
     ctx.close()
 
 
-# ------------------------------------------------------------------ Z3-AC3 Continue
+# ------------------------------------------------------------------ ZA3-AC3 Continue
 CONT = """() => { const c = document.querySelector('[data-testid=front-continue]');
     const shown = !!c && c.getClientRects().length > 0 && !c.closest('[hidden]');
     if (!shown) return { shown: false };
@@ -279,21 +279,21 @@ def t_continue(browser, base):
         if want:
             href, name = want
             link = [a for a in st.get('links', []) if a['href'] == href]
-            check(f'Z3-AC3 {label}: the Continue card is shown, saying "Continue"', st['shown'] and 'Continue' in st['text'], st)
-            check(f'Z3-AC3 ZF4 {label}: it links to {href}, named after the party ("{name}")', link and name in link[0]['text'], st)
-            check(f'Z3-AC3 ZF4 {label}: the card is at the top of the page', st.get('atTop'), st)
+            check(f'ZA3-AC3 {label}: the Continue card is shown, saying "Continue"', st['shown'] and 'Continue' in st['text'], st)
+            check(f'ZA3-AC3 ZF4 {label}: it links to {href}, named after the party ("{name}")', link and name in link[0]['text'], st)
+            check(f'ZA3-AC3 ZF4 {label}: the card is at the top of the page', st.get('atTop'), st)
         else:
-            check(f'Z3-AC3 {label}: no Continue card', not st['shown'], st)
+            check(f'ZA3-AC3 {label}: no Continue card', not st['shown'], st)
         errs = TH.errs_of(n0)
-        check(f'Z3-AC3 {label}: no page error', not errs, errs)
+        check(f'ZA3-AC3 {label}: no page error', not errs, errs)
         ctx.close()
     # a party name holding markup shows as text
     ctx, p, outside = open_at(browser, base, TH.HOSTILE_ME, FRONT, 'z3-3 hostile', last=json.dumps({'id': ID3, 'as': 'play'}))
     st = p.evaluate(CONT)
-    check('Z3-AC3 hostile: the Continue link shows a name with markup as text', st['shown'] and any(TH.HOSTILE in a['text'] for a in st['links']), st)
-    check('Z3-AC3 hostile: no element is made from the name and nothing in it runs', st['shown'] and st['made'] == 0 and not st['pwned'], st)
+    check('ZA3-AC3 hostile: the Continue link shows a name with markup as text', st['shown'] and any(TH.HOSTILE in a['text'] for a in st['links']), st)
+    check('ZA3-AC3 hostile: no element is made from the name and nothing in it runs', st['shown'] and st['made'] == 0 and not st['pwned'], st)
     csp = p.evaluate('window.__csp')
-    check('Z3-AC3 hostile: zero securitypolicyviolation events', not csp, csp)
+    check('ZA3-AC3 hostile: zero securitypolicyviolation events', not csp, csp)
     ctx.close()
     ctx2, p2, resp, outside, api = TH.open_page(browser, base, TH.GM_ME, tag='z3-3 axe', path=FRONT, bypass_csp=True, idle=False)
     p2.evaluate('(v) => localStorage.setItem("dccParty.last", v)', json.dumps({'id': ID1, 'as': 'gm'}))
@@ -301,17 +301,17 @@ def t_continue(browser, base):
     p2.wait_for_load_state('networkidle')
     ready(p2, FRONT)
     v = TH.axe_run(p2)
-    check('Z3-AC3 axe-core reports no violations with the Continue card', not v, '; '.join(v)[:700])
+    check('ZA3-AC3 axe-core reports no violations with the Continue card', not v, '; '.join(v)[:700])
     ctx2.close()
 
 
-# ------------------------------------------------------------------ Z3-AC7 the sign-in note
+# ------------------------------------------------------------------ ZA3-AC7 the sign-in note
 def t_signin(browser, base):
     for me, who in ((TH.GM_ME, 'GM'), (TH.GM_EMPTY_ME, 'GM with no games')):
         ctx, p, outside = open_at(browser, base, me, RUN, f'z3-7 {who}')
         n = p.locator('[data-testid=run-signin-note]')
         t = re.sub(r'\s+', ' ', n.first.inner_text()).strip().replace('’', "'") if n.count() else ''
-        check(f'Z3-AC7 ZF6 /run/ ({who}) shows run-signin-note with the spec text', n.count() == 1 and n.first.is_visible() and t == SIGNIN, t)
+        check(f'ZA3-AC7 ZF6 /run/ ({who}) shows run-signin-note with the spec text', n.count() == 1 and n.first.is_visible() and t == SIGNIN, t)
         ctx.close()
 
 
@@ -321,15 +321,15 @@ def main():
     try:
         with sync_playwright() as pw:
             browser = pw.chromium.launch()
-            section('Z1-AC1 home-link', t_home, browser, base)
-            section('Z1-AC4 Z3-AC1 words', t_words, browser, base)
-            section('Z1-AC5 Elsewhere', t_elsewhere, browser, base)
-            section('Z2-AC1 run', t_run, browser, base)
-            section('Z2-AC2 join words', t_join_words, browser, base)
-            section('Z2-AC6 sheet link', t_sheet_link, browser, base)
-            section('Z3-AC2 tour card', t_tour_card, browser, base)
-            section('Z3-AC3 continue', t_continue, browser, base)
-            section('Z3-AC7 sign-in note', t_signin, browser, base)
+            section('ZA1-AC1 home-link', t_home, browser, base)
+            section('ZA1-AC4 ZA3-AC1 words', t_words, browser, base)
+            section('ZA1-AC5 Elsewhere', t_elsewhere, browser, base)
+            section('ZA2-AC1 run', t_run, browser, base)
+            section('ZA2-AC2 join words', t_join_words, browser, base)
+            section('ZA2-AC6 sheet link', t_sheet_link, browser, base)
+            section('ZA3-AC2 tour card', t_tour_card, browser, base)
+            section('ZA3-AC3 continue', t_continue, browser, base)
+            section('ZA3-AC7 sign-in note', t_signin, browser, base)
             browser.close()
     finally:
         srv.shutdown()

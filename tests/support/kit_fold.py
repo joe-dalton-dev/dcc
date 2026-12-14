@@ -1,4 +1,4 @@
-"""SPEC Z5-AC3: on the Gear tab the Add an item form and the item share-code box are folded behind a button
+"""SPEC ZA5-AC3: on the Gear tab the Add an item form and the item share-code box are folded behind a button
 `kit-add-open` ("Add an item"). Opening shows the form as before, with every K testid unchanged, and an add or an
 error keeps it open.
 

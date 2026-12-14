@@ -143,8 +143,8 @@ var DCCCombatBoard = (function () {
       error: '',
       note: '',
       busy: false,
-      endAsk: false, // spec Z4-AC4: End combat asks first, inline
-      spoils: null, // spec Z7-AC1: { rows: [{ letter, name, loot, who, given, msg }] } after End combat; page only
+      endAsk: false, // spec ZA4-AC4: End combat asks first, inline
+      spoils: null, // spec ZA7-AC1: { rows: [{ letter, name, loot, who, given, msg }] } after End combat; page only
     };
     var live = true;
     // An encounter handed over from the Library's "Start fight" (spec M4-AC5): selected once the library is loaded
@@ -215,7 +215,7 @@ var DCCCombatBoard = (function () {
     }
 
     // ------------------------------------------------------------ sending ops
-    // opts.keep leaves the note up; opts.fail(e) takes a refusal instead of combat-error (the spoils card, Z7-AC1)
+    // opts.keep leaves the note up; opts.fail(e) takes a refusal instead of combat-error (the spoils card, ZA7-AC1)
     function run(op, after, opts) {
       opts = opts || {};
       ui.error = '';
@@ -1514,7 +1514,7 @@ var DCCCombatBoard = (function () {
       return h + crawlersHtml(st) + '</div>';
     }
 
-    // ------------------------------------------------------------ spoils after a fight (spec Z7-AC1)
+    // ------------------------------------------------------------ spoils after a fight (spec ZA7-AC1)
     var ITEM_NAME_MAX = (DCCLibrary.LIMITS && DCCLibrary.LIMITS.name) || 60;
     function spoilsOf(fightId, defeated, crawlers) {
       return {
@@ -1678,7 +1678,7 @@ var DCCCombatBoard = (function () {
         ui.endAsk = false;
         h = spoilsHtml(st) + startHtml(st);
       } else {
-        // A new fight replaces the last one's spoils (Z7-AC1); the ended fight, still in a stale state, does not
+        // A new fight replaces the last one's spoils (ZA7-AC1); the ended fight, still in a stale state, does not
         if (ui.spoils && st.fight.id !== ui.spoils.fightId) ui.spoils = null;
         h = fightHtml(st);
       }

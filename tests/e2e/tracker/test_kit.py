@@ -53,7 +53,7 @@ sys.path.insert(0, ROOT + '/tests/support')
 from common import setup, inject_axe, served_checks, positional, mode_label, is_local, SERVED, BASE_URL  # noqa: E402
 import v8cov  # noqa: E402
 import rules_gate  # noqa: E402
-from kit_fold import open_kit_add  # noqa: E402  (SPEC Z5-AC3: the folded Add an item form)
+from kit_fold import open_kit_add  # noqa: E402  (SPEC ZA5-AC3: the folded Add an item form)
 rules_gate.install()  # N3-AC4: every context pre-sets dccRules.v1.owned before page scripts run
 from playwright.sync_api import sync_playwright  # noqa: E402
 
@@ -267,7 +267,7 @@ def encode(page, rec):
 
 
 def add_typed(page, name, kind='gear', qty=1):
-    open_kit_add(page)  # Z5-AC3
+    open_kit_add(page)  # ZA5-AC3
     fill(T(page, 'kit-add-name'), name)
     T(page, 'kit-add-kind').select_option(kind)
     fill(T(page, 'kit-add-qty'), qty)
@@ -275,7 +275,7 @@ def add_typed(page, name, kind='gear', qty=1):
 
 
 def add_code(page, code):
-    open_kit_add(page)  # Z5-AC3
+    open_kit_add(page)  # ZA5-AC3
     fill(T(page, 'kit-add-code'), code)
     T(page, 'kit-add-code-go').click()
 
@@ -404,7 +404,7 @@ def t_gear_basics(page):
     check('K2-AC1 gold stays at its cap 999999999', kit(page)['gold'] == 999999999, kit(page)['gold'])
     fill(T(page, 'kit-gold'), 249)
     # add by name and kind
-    open_kit_add(page)  # Z5-AC3
+    open_kit_add(page)  # ZA5-AC3
     kinds = option_values(T(page, 'kit-add-kind'))
     want = page.evaluate('window.DCCLibrary.ITEM_KINDS')
     check('K2-AC1 kit-add-kind offers DCCLibrary.ITEM_KINDS', all(k in kinds for k in want), (kinds, want))

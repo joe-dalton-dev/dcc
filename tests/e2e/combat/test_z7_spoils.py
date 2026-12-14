@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Browser tests for SPEC Z7-AC1 (spoils after a fight): when the GM's End combat confirm succeeds, the Combat panel
+"""Browser tests for SPEC ZA7-AC1 (spoils after a fight): when the GM's End combat confirm succeeds, the Combat panel
 (party page /p/<id> and DM board /b/<id>) shows a card `fight-spoils` ("Spoils") listing each defeated mob from the
 `fightEnd` result (`spoil-row`, "A Cog Hound"), with its loot text when it has any, else "No loot". A row with loot has
 `spoil-who` (the game's crawlers, first one chosen) and `spoil-give` ("Give"); Give sends `itemAdd` with
@@ -17,7 +17,7 @@ scripts/test.sh and .github/workflows/ci.yml need a line for this file next to t
 
 Readings (where the spec leaves a detail open):
 S1  A mob is defeated through its hit panel (hit-source '' = no crawler, amount 99, mode normal), as test_combat.py does.
-S2  The End button is `combat-end`, then `fight-end-confirm` (Z4-AC4). The ops sent are read from the page's
+S2  The End button is `combat-end`, then `fight-end-confirm` (ZA4-AC4). The ops sent are read from the page's
     WebSocket frames; a refusal is made by answering the page's itemAdd op with a `rejected` frame (code not_found)
     through Playwright's WebSocket routing, as test_z_board.py does for levelUp (ZB3). spoil-msg then has text.
 S3  A row's text holds the mob's letter and name ("A Cog Hound", whitespace collapsed) and its loot text or "No loot".
@@ -233,29 +233,29 @@ def row(p, letter, name):
 def check_card(p, where, fight_rows):
     """The card's heading and rows for a fight that defeated fight_rows [(letter, name, loot text or None)]."""
     ok = V.wait_for(lambda: V.shown(card(p)), 10, page=p)
-    if not check(f'Z7-AC1 {where}: after End combat is confirmed the Combat panel shows fight-spoils', ok):
+    if not check(f'ZA7-AC1 {where}: after End combat is confirmed the Combat panel shows fight-spoils', ok):
         return False
-    check(f'Z7-AC1 {where}: the card reads "Spoils"', 'Spoils' in ntxt(card(p)), ntxt(card(p))[:200])
+    check(f'ZA7-AC1 {where}: the card reads "Spoils"', 'Spoils' in ntxt(card(p)), ntxt(card(p))[:200])
     if T(p, 'combat-board').count():
         inside = p.evaluate("() => { const c = document.querySelector('[data-testid=fight-spoils]');"
                             " const b = c && c.closest('[data-testid=combat-board], [data-panel=combat]'); return !!b; }")
-        check(f'Z7-AC1 {where}: the card is inside the Combat panel', inside)
+        check(f'ZA7-AC1 {where}: the card is inside the Combat panel', inside)
     texts = [ntxt(rows(p).nth(i)) for i in range(rows(p).count())]
-    check(f'Z7-AC1 {where}: one spoil-row per defeated mob ({len(fight_rows)})', len(texts) == len(fight_rows), texts)
+    check(f'ZA7-AC1 {where}: one spoil-row per defeated mob ({len(fight_rows)})', len(texts) == len(fight_rows), texts)
     for letter, name, loot in fight_rows:
         r = row(p, letter, name)
         t = ntxt(r)
-        check(f'Z7-AC1 {where} S3: a row reads "{letter} {name}"', r.count() == 1, texts)
+        check(f'ZA7-AC1 {where} S3: a row reads "{letter} {name}"', r.count() == 1, texts)
         if loot is None:
-            check(f'Z7-AC1 {where}: {letter} {name} has no loot: the row reads "No loot"', 'No loot' in t, t)
-            check(f'Z7-AC1 {where}: a row without loot has no spoil-who and no spoil-give',
+            check(f'ZA7-AC1 {where}: {letter} {name} has no loot: the row reads "No loot"', 'No loot' in t, t)
+            check(f'ZA7-AC1 {where}: a row without loot has no spoil-who and no spoil-give',
                   r.locator('[data-testid="spoil-who"], [data-testid="spoil-give"]').count() == 0, t)
         else:
-            check(f'Z7-AC1 {where}: {letter} {name} shows its loot text', norm(loot)[:40] in t, (t, loot))
+            check(f'ZA7-AC1 {where}: {letter} {name} shows its loot text', norm(loot)[:40] in t, (t, loot))
             g = r.locator('[data-testid="spoil-give"]')
-            check(f'Z7-AC1 {where}: a row with loot has a spoil-give button reading "Give"',
+            check(f'ZA7-AC1 {where}: a row with loot has a spoil-give button reading "Give"',
                   g.count() == 1 and ntxt(g) == 'Give' and g.first.evaluate('(e) => e.tagName') == 'BUTTON', ntxt(g))
-            check(f'Z7-AC1 {where}: a row with loot has a spoil-who select', r.locator('select[data-testid="spoil-who"]').count() == 1)
+            check(f'ZA7-AC1 {where}: a row with loot has a spoil-who select', r.locator('select[data-testid="spoil-who"]').count() == 1)
     return True
 
 
@@ -293,7 +293,7 @@ def t_setup(b):
     g.wait_for_url(re.compile(r'/p/' + V.ID_RE), timeout=15000)
     T(g, 'party-links').first.wait_for(timeout=15000)
     inv = V.wait_for(lambda: V.link_in(g, 'link-invite'), 10, page=g)
-    if not check('Z7-AC1 setup: a demo party with an invite link', inv, inv):
+    if not check('ZA7-AC1 setup: a demo party with an invite link', inv, inv):
         raise RuntimeError('no party')
     S['pid'], S['inv'] = inv['id'], inv
     g.evaluate("""(seed) => { for (const [k, v] of Object.entries(seed)) localStorage.setItem(k, v); }""", seed())
@@ -307,98 +307,98 @@ def t_setup(b):
     S['q'] = q
 
 
-# ------------------------------------------------------------------ Z7-AC1 on the party page
+# ------------------------------------------------------------------ ZA7-AC1 on the party page
 def t_party(b):
     g, q = S['g'], S['q']
     who = V.wait_for(lambda: crawler_ids(g), 10, page=g)
-    if not check('Z7-AC1 setup: the party has crawlers', len(who) >= 2, who):
+    if not check('ZA7-AC1 setup: the party has crawlers', len(who) >= 2, who):
         return
-    if not check('Z7-AC1 setup: the GM starts a fight (Cog Hound A, Brass Drone B, Tin Beetle C, Test Mob D)', start_fight(g),
+    if not check('ZA7-AC1 setup: the GM starts a fight (Cog Hound A, Brass Drone B, Tin Beetle C, Test Mob D)', start_fight(g),
                  ntxt(T(g, 'combat-error'))):
         return
-    check('Z7-AC1 no fight-spoils while the fight runs', not V.shown(card(g)))
+    check('ZA7-AC1 no fight-spoils while the fight runs', not V.shown(card(g)))
     for letter in ('A', 'B', 'C'):
-        check(f'Z7-AC1 setup: mob {letter} is defeated', defeat(g, letter))
+        check(f'ZA7-AC1 setup: mob {letter} is defeated', defeat(g, letter))
     sent = end_fight(g)
-    check('Z7-AC1 setup: End combat sends one fightEnd', len(sent) == 1, sent)
+    check('ZA7-AC1 setup: End combat sends one fightEnd', len(sent) == 1, sent)
     got = defeated_of(g, sent[0] if sent else None)
-    check('Z7-AC1 setup: the server\'s fightEnd result lists A, B and C as defeated', got == ['A', 'B', 'C'], got)
+    check('ZA7-AC1 setup: the server\'s fightEnd result lists A, B and C as defeated', got == ['A', 'B', 'C'], got)
     if not check_card(g, 'party page', [('A', 'Cog Hound', 'A brass collar'), ('B', 'Brass Drone', None),
                                         ('C', 'Tin Beetle', LONG_LOOT)]):
         return
     t = ntxt(card(g))
-    check('Z7-AC1 a mob still standing at the end (D Test Mob) is not listed', 'Test Mob' not in t and 'Brass bits' not in t, t)
+    check('ZA7-AC1 a mob still standing at the end (D Test Mob) is not listed', 'Test Mob' not in t and 'Brass bits' not in t, t)
     # spoil-who: the game's crawlers, the first chosen
     ra = row(g, 'A', 'Cog Hound')
     info = who_info(ra)
-    check('Z7-AC1 S4 spoil-who offers the game\'s crawlers in order', info and [v for v, _ in info['opts']] == [c for c, _ in who],
+    check('ZA7-AC1 S4 spoil-who offers the game\'s crawlers in order', info and [v for v, _ in info['opts']] == [c for c, _ in who],
           (info, who))
-    check('Z7-AC1 S4 spoil-who names each crawler', info and all(n.split(' (')[0] in o for (_, n), (_, o) in zip(who, info['opts'])),
+    check('ZA7-AC1 S4 spoil-who names each crawler', info and all(n.split(' (')[0] in o for (_, n), (_, o) in zip(who, info['opts'])),
           info)
-    check('Z7-AC1 spoil-who has the first crawler chosen', info and info['value'] == who[0][0], (info, who[0]))
+    check('ZA7-AC1 spoil-who has the first crawler chosen', info and info['value'] == who[0][0], (info, who[0]))
     # a refusal (S2)
     rc = row(g, 'C', 'Tin Beetle')
     g.reject = 'itemAdd'
     sent = give(g, rc)
     msg = V.wait_for(lambda: ntxt(T(g, 'spoil-msg')), 10, page=g)
     g.reject = None
-    check('Z7-AC1 a refused Give shows the reason in spoil-msg', bool(msg) and 'Given to' not in msg, msg)
-    check('Z7-AC1 after a refusal the row still has its Give button (nothing was given)',
+    check('ZA7-AC1 a refused Give shows the reason in spoil-msg', bool(msg) and 'Given to' not in msg, msg)
+    check('ZA7-AC1 after a refusal the row still has its Give button (nothing was given)',
           rc.locator('[data-testid="spoil-give"]').count() == 1 and 'Given to' not in ntxt(rc), ntxt(rc))
     # Give A to the second crawler
     second, second_name = who[1]
     sent = give(g, ra, second)
-    check('Z7-AC1 Give sends one itemAdd op', len(sent) == 1, sent)
+    check('ZA7-AC1 Give sends one itemAdd op', len(sent) == 1, sent)
     op = sent[0] if sent else {}
     item = op.get('item') or {}
-    check('Z7-AC1 the itemAdd names the chosen crawler (cid)', op.get('cid') == second, (op, second))
-    check('Z7-AC1 the itemAdd item is { name: <loot, trimmed> } ("A brass collar")', item.get('name') == 'A brass collar', op)
-    check('Z7-AC1 a plain gear item: no effects, no code', not item.get('effects') and 'code' not in op, op)
+    check('ZA7-AC1 the itemAdd names the chosen crawler (cid)', op.get('cid') == second, (op, second))
+    check('ZA7-AC1 the itemAdd item is { name: <loot, trimmed> } ("A brass collar")', item.get('name') == 'A brass collar', op)
+    check('ZA7-AC1 a plain gear item: no effects, no code', not item.get('effects') and 'code' not in op, op)
     short = second_name.split(' (')[0]
     ok = V.wait_for(lambda: f'Given to {short}' in ntxt(ra), 10, page=g)
-    check(f'Z7-AC1 the row then reads "Given to {short}"', ok, ntxt(ra))
-    check('Z7-AC1 ... with no button', ra.locator('[data-testid="spoil-give"]').count() == 0, ntxt(ra))
-    check('Z7-AC1 the item reaches the crawler\'s kit on the server',
+    check(f'ZA7-AC1 the row then reads "Given to {short}"', ok, ntxt(ra))
+    check('ZA7-AC1 ... with no button', ra.locator('[data-testid="spoil-give"]').count() == 0, ntxt(ra))
+    check('ZA7-AC1 the item reaches the crawler\'s kit on the server',
           V.wait_for(lambda: 'A brass collar' in kit_names(g, second), 10, page=g), kit_names(g, second))
     # Give C (long loot) to the first crawler, the default
     sent = give(g, rc)
     op = sent[0] if sent else {}
     name = (op.get('item') or {}).get('name')
-    check('Z7-AC1 the default (first) crawler gets the item when spoil-who is left alone', op.get('cid') == who[0][0], op)
-    check(f'Z7-AC1 S5 a long loot text is cut to the item name limit ({NAME_MAX})', name_ok(name, LONG_LOOT), (name, len(name or '')))
-    check('Z7-AC1 the second Give also leaves the row reading "Given to ..."',
+    check('ZA7-AC1 the default (first) crawler gets the item when spoil-who is left alone', op.get('cid') == who[0][0], op)
+    check(f'ZA7-AC1 S5 a long loot text is cut to the item name limit ({NAME_MAX})', name_ok(name, LONG_LOOT), (name, len(name or '')))
+    check('ZA7-AC1 the second Give also leaves the row reading "Given to ..."',
           V.wait_for(lambda: 'Given to' in ntxt(rc) and rc.locator('[data-testid="spoil-give"]').count() == 0, 10, page=g), ntxt(rc))
     # GM-only
-    check('Z7-AC1 the card is GM-only: the player\'s page has no fight-spoils', T(q, 'fight-spoils').count() == 0)
+    check('ZA7-AC1 the card is GM-only: the player\'s page has no fight-spoils', T(q, 'fight-spoils').count() == 0)
     # Done closes
     done = T(g, 'spoils-done')
-    check('Z7-AC1 spoils-done reads "Done"', ntxt(done) == 'Done', ntxt(done))
+    check('ZA7-AC1 spoils-done reads "Done"', ntxt(done) == 'Done', ntxt(done))
     if done.count():
         done.first.click()
-    check('Z7-AC1 Done closes the card', V.wait_for(lambda: not V.shown(card(g)), 5, page=g))
+    check('ZA7-AC1 Done closes the card', V.wait_for(lambda: not V.shown(card(g)), 5, page=g))
     # S6: a new fight replaces it
-    if not check('Z7-AC1 setup: a second fight starts', start_fight(g)):
+    if not check('ZA7-AC1 setup: a second fight starts', start_fight(g)):
         return
     defeat(g, 'B')
     end_fight(g)
     check_card(g, 'party page, second fight', [('B', 'Brass Drone', None)])
-    if not check('Z7-AC1 setup: a third fight starts with the second card unclosed', start_fight(g)):
+    if not check('ZA7-AC1 setup: a third fight starts with the second card unclosed', start_fight(g)):
         return
     defeat(g, 'A')
     end_fight(g)
     if check_card(g, 'party page, third fight (S6 replaces the card)', [('A', 'Cog Hound', 'A brass collar')]):
-        check('Z7-AC1 S6 the new card has none of the earlier fight\'s rows', row(g, 'B', 'Brass Drone').count() == 0,
+        check('ZA7-AC1 S6 the new card has none of the earlier fight\'s rows', row(g, 'B', 'Brass Drone').count() == 0,
               ntxt(card(g)))
     # a reload drops it
     g.reload()
     g.locator('[data-testid="party-row"]').first.wait_for(timeout=15000)
     open_combat(g)
     g.wait_for_timeout(500)
-    check('Z7-AC1 the card is kept only in the page: a reload drops it', T(g, 'fight-spoils').count() == 0)
-    check('Z7-AC1 ... and the player never saw a card', T(q, 'fight-spoils').count() == 0)
+    check('ZA7-AC1 the card is kept only in the page: a reload drops it', T(g, 'fight-spoils').count() == 0)
+    check('ZA7-AC1 ... and the player never saw a card', T(q, 'fight-spoils').count() == 0)
 
 
-# ------------------------------------------------------------------ Z7-AC1 on the DM board
+# ------------------------------------------------------------------ ZA7-AC1 on the DM board
 def t_board(b):
     pid, G = S['pid'], S['G']
     p = watch(G.new_page())
@@ -407,7 +407,7 @@ def t_board(b):
     V.wait_for(lambda: p.locator('[data-testid="roster-card"]').count() >= 2, 15, page=p)
     p.wait_for_timeout(300)
     who = V.wait_for(lambda: crawler_ids(p), 10, page=p)
-    if not check('Z7-AC1 board setup: the GM starts a fight on the DM board', start_fight(p), ntxt(T(p, 'combat-error'))):
+    if not check('ZA7-AC1 board setup: the GM starts a fight on the DM board', start_fight(p), ntxt(T(p, 'combat-error'))):
         return
     defeat(p, 'A')
     defeat(p, 'B')
@@ -416,51 +416,51 @@ def t_board(b):
         return
     inside = p.evaluate("() => { const c = document.querySelector('[data-testid=fight-spoils]');"
                         " return !!(c && c.closest('[data-testid=board-panel][data-panel=combat]')); }")
-    check('Z7-AC1 DM board: the card is in the board\'s Combat panel', inside)
+    check('ZA7-AC1 DM board: the card is in the board\'s Combat panel', inside)
     ra = row(p, 'A', 'Cog Hound')
     info = who_info(ra)
-    check('Z7-AC1 DM board: spoil-who offers the game\'s crawlers, the first chosen',
+    check('ZA7-AC1 DM board: spoil-who offers the game\'s crawlers, the first chosen',
           info and [v for v, _ in info['opts']] == [c for c, _ in who] and info['value'] == (who[0][0] if who else None), (info, who))
     last, last_name = who[-1]
     sent = give(p, ra, last)
     op = sent[0] if sent else {}
-    check('Z7-AC1 DM board: Give sends itemAdd { cid, item: { name } }',
+    check('ZA7-AC1 DM board: Give sends itemAdd { cid, item: { name } }',
           op.get('cid') == last and (op.get('item') or {}).get('name') == 'A brass collar', op)
     short = last_name.split(' (')[0]
-    check(f'Z7-AC1 DM board: the row then reads "Given to {short}" with no button',
+    check(f'ZA7-AC1 DM board: the row then reads "Given to {short}" with no button',
           V.wait_for(lambda: f'Given to {short}' in ntxt(ra) and ra.locator('[data-testid="spoil-give"]').count() == 0, 10, page=p),
           ntxt(ra))
     if T(p, 'spoils-done').count():
         T(p, 'spoils-done').first.click()
-    check('Z7-AC1 DM board: Done closes the card', V.wait_for(lambda: not V.shown(card(p)), 5, page=p))
+    check('ZA7-AC1 DM board: Done closes the card', V.wait_for(lambda: not V.shown(card(p)), 5, page=p))
     p.close()
 
 
 def main():
-    print('# test_z7_spoils.py (SPEC Z7-AC1) against wrangler dev, demo config', flush=True)
+    print('# test_z7_spoils.py (SPEC ZA7-AC1) against wrangler dev, demo config', flush=True)
     v8cov.reset()
-    if not check('Z7 dist/site is built (node build.mjs)', os.path.isfile(ROOT + '/dist/site/board/index.html'), ROOT):
+    if not check('ZA7 dist/site is built (node build.mjs)', os.path.isfile(ROOT + '/dist/site/board/index.html'), ROOT):
         return R.finish()
     srv = V.Server('demo', tag='z7-spoils')
     atexit.register(srv.cleanup)
     try:
         srv.start()
     except Exception as e:  # noqa: BLE001
-        check('Z7 wrangler dev starts (demo config)', False, e)
+        check('ZA7 wrangler dev starts (demo config)', False, e)
         srv.cleanup()
         return R.finish()
     S['base'] = srv.base
     try:
         with sync_playwright() as pw:
             b = pw.chromium.launch()
-            section('Z7-AC1 setup', t_setup, b)
+            section('ZA7-AC1 setup', t_setup, b)
             if 'g' in S:
-                section('Z7-AC1 party page', t_party, b)
-                section('Z7-AC1 DM board', t_board, b)
+                section('ZA7-AC1 party page', t_party, b)
+                section('ZA7-AC1 DM board', t_board, b)
             b.close()
     finally:
         srv.cleanup()
-    R.final_checks('Z7')
+    R.final_checks('ZA7')
     R.finish()
 
 
