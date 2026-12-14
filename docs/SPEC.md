@@ -2243,3 +2243,24 @@ The GM (13 Dec 2026): after ZB, "run another pass. Auto approve recommended chan
 - AC7 (finding 5). Every `/tour/` image is retaken from the current table build (`scripts/tour-shots.py`, seeded test game, no real codes). No tour image shows the words "GM", "party code", "Party links", "Crawler Intake", "Save crawler" or "Start a live party". The "Start a game" step's image is the DM board header with the game code strip.
 
 Tests: written from this section by the test writer before the code, in `tests/e2e/*/test_zc_*.py` and `tests/workers/zc-*.test.mjs`. ZC5-AC7 is checked by the lead by eye (screenshots in the PR); no image hash test.
+
+## Workstream ZD: Building a character, usability pass (GM, 14 Dec 2026)
+
+The GM (14 Dec 2026): "do another review of the site with the intent of building a character usability". Standing rule (13 Dec): auto-approve recommended changes, ask only on goals and rules. The independent review is `reports/review-zd.md` (screenshots outside the repo). Each ZD item below is that review's finding with the same number; its "Fix (AC)" bullets are the acceptance criteria, as written, except where a lead's call below picks between options or changes them.
+
+- ZD1 (finding 1): as written. Device key for a `?new=1` draft: `dccgen-new.v1`; for unsaved edits of a saved character: `dccgen-edit.v1.<id>`. Both cleared on a successful save and on Start over.
+- ZD2 (finding 2): as written. The jump control is a `<select>` with testid `step-jump`, shown under 600 px; unfinished steps end in " (not done)".
+- ZD3 (finding 3): as written.
+- ZD4 (finding 4): the Sheet tab "Background" section `sheet-baggage`, as written. Whether starting weapon, clothing and pocket items become Gear items is asked of the GM (review G1) and is not built here.
+- ZD5 (finding 5): as written.
+- ZD6 (finding 6): as written.
+- ZD7 (finding 7, review G2): lead's call: on the table a first name is required to save; the crawler number stays optional (the header keeps "#—"). Overridable.
+- ZD8 (finding 8): lead's call: while the field holds an invalid number, `save-character` and Copy are refused with the field's own error line, and the field is `aria-invalid`.
+- ZD9 to ZD12 (findings 9 to 12): as written. ZD10's life path labels use the builder's own stage names (Childhood, Adolescence, Career, Hobby).
+- ZD13 (finding 13): lead's call: until the Stats step has been reached once, stat values in the side panel and the mini strip read "?" and the panel shows "Your answers set these."
+- ZD14 (finding 14): lead's call: the button reads "Skip this one for now"; the finish list says "Answer measure N" on the measures path.
+- ZD15 (finding 15): lead's call: the text reads "Move any stat up or down." (controls unchanged).
+- ZD16 (finding 16): lead's call: for a claimed player, the party chips on the Sheet tab are not buttons (plain text, no tab change). The header always names the player's own crawler.
+- Review G3 (the full rules view for players at the table): lead's call: stays hidden per ZA3-AC5; ZD3 adds the minimum. Overridable.
+
+Tests: written from this section and the review's ACs by the test writer before the code, in `tests/e2e/builder/test_zd_*.py`, `tests/e2e/table/test_zd_*.py` and, if needed, `tests/unit/zd-*.test.mjs`.
