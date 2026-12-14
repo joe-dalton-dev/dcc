@@ -205,7 +205,8 @@ def t_bring(browser, base):
     if TH_wait(p, lambda: pick.count() and pick.first.is_visible()):
         pick.first.click()
         msg = p.locator('[data-testid=join-bring-msg]')
-        got = TH_wait(p, lambda: msg.count() and msg.first.inner_text().strip())
+        # the working text ("Bringing …") shows first; wait for the answer that replaces it
+        got = TH_wait(p, lambda: msg.count() and msg.first.inner_text().strip() and not msg.first.inner_text().startswith('Bringing'))
         check('ZB2-AC1 a refusal shows its reason in join-bring-msg', got and 'You already have a character in that game.' in msg.first.inner_text(),
               msg.count() and msg.first.inner_text())
         check('ZB2-AC1 ... and the page stays on /play/', PLAY in p.url and '/p/' not in p.url.replace(PLAY, ''), p.url)

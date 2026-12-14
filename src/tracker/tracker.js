@@ -3107,11 +3107,6 @@ async function askRemove(c) {
   doOp({ type: 'remove', cid: id }, done, failed);
   render();
 }
-// The table's tracker page (tracker/table.html) carries <meta name="dcc-library" content="api">
-function onTableApp() {
-  const meta = document.querySelector('meta[name="dcc-library"]');
-  return !!meta && meta.getAttribute('content') === 'api';
-}
 // Manual edits (B15) are `edit` ops on a closed list of fields; nothing is sent when the value doesn't change
 function editField(f, raw, delta) {
   const c = cur();
@@ -5442,9 +5437,8 @@ function partyBarHtml() {
   const st = pm.store ? pm.store.status() : 'connecting';
   const state = PARTY_FINAL.indexOf(st) >= 0 ? 'closed' : st;
   const s = pm.store && pm.store.state();
-  const mine = recs.find((r) => r.id === myCrawler());
   // Spec ZA5-AC5: one live indicator in the header: save-state says Live; this pill shows only while not connected
-  return `<div class="r1 pbar" ${tid('party-bar')}><small><b ${tid('party-name')}>${esc(s ? s.party.name : 'Live game')}</b> · <span ${tid('party-role')}>${isGm() ? 'DM' : 'Player' + (mine ? ' · ' + esc(sname(mine)) : '')}</span></small>${state === 'open' ? '' : `<span class="sv conn ${state}" data-state="${state}" role="status" ${tid('conn-state')}>${CONN[state]}</span>`}${state === 'closed' && !pm.final ? `<button class="btn" data-act="conn-retry" ${tid('conn-retry')}>Reconnect</button>` : ''}</div>`;
+  return `<div class="r1 pbar" ${tid('party-bar')}><small><b ${tid('party-name')}>${esc(s ? s.party.name : 'Live game')}</b> · <span ${tid('party-role')}>${isGm() ? 'DM' : 'Player'}</span></small>${state === 'open' ? '' : `<span class="sv conn ${state}" data-state="${state}" role="status" ${tid('conn-state')}>${CONN[state]}</span>`}${state === 'closed' && !pm.final ? `<button class="btn" data-act="conn-retry" ${tid('conn-retry')}>Reconnect</button>` : ''}</div>`;
 }
 const NOTICES = {
   'signed-out': [

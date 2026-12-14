@@ -1132,7 +1132,7 @@
         const msg = $('f-no-msg');
         if (msg) msg.textContent = ok ? '' : 'Use digits only, from 500000 to 12900000 (no commas or spaces).';
         t.setAttribute('aria-invalid', ok ? 'false' : 'true');
-        dr.no = ok ? t.value : '';
+        if (ok) dr.no = t.value; // a bad value keeps the last good number
       } else dr[m] = t.value;
     }
     save('dccgen-draft5', dr);

@@ -543,7 +543,7 @@ def t_w3_header(b):
     check('W3-AC2 invite-strip is a <details> that starts closed', st.count() == 1 and st.first.evaluate('(e) => e.tagName === "DETAILS" && !e.open'), st.count())
     sm = st.first.locator('summary').first
     # ZB3-AC3 adds a disclosure marker (▸/▾) to the summary; the words stay "Invite players"
-    check('W3-AC2 its summary reads "Invite players"', V.txt(sm).strip('▸▾ \u00a0') == 'Invite players', V.txt(sm))
+    check('W3-AC2 its summary reads "Invite players"', ' '.join(V.txt(sm).replace('▸', ' ').replace('▾', ' ').split()) == 'Invite players', V.txt(sm))
     check('W3-AC2 its summary is 44 px tall', abs(V.height_of(sm) - 44) <= 1 or V.height_of(sm) >= 43.5, V.height_of(sm))
     check('W3-AC2 closed, the code and the link are not shown', not V.shown(T(p, 'party-code')) and not V.shown(T(p, 'invite-strip-link')), None)
     sm.click()

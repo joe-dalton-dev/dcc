@@ -804,7 +804,9 @@ def run_hostile(b, vp, full):
     p = ctx.new_page()
     p.set_default_timeout(8000)
     watch(p, f'hostile{tag}')
-    finish = {f: P(f) for f in ['n', 'pr', 'no', 't', 'l', 'r', 'cl', 'pk', 'od']}
+    # ZB5-AC5: the Crawler number takes digits only, so it is no longer a free text field here
+    finish = {f: P(f) for f in ['n', 'pr', 't', 'l', 'r', 'cl', 'pk', 'od']}
+    finish['no'] = '600000'
 
     # H1 (R-A1 shape): own backgrounds whose skill repeats in another stage, so Finish lists clash messages with the names
     def h1():
@@ -839,7 +841,7 @@ def run_hostile(b, vp, full):
         check(f'{cid}: the build is clean (no warning)', p.locator('#card .warn').count() == 0, p.locator('#card .warn').all_inner_texts())
         hostile_ok(p, cid, 'Finish step, preview, side sheet')
         txt = read_clipboard_after(p, '#cpSheet')
-        miss = [k for k in ['n', 'pr', 'no', 't', 'l', 'r', 'cl', 'pk', 'od', 'cn0', 'c00', 'c01', 'wp'] if P(k) not in txt]
+        miss = [k for k in ['n', 'pr', 't', 'l', 'r', 'cl', 'pk', 'od', 'cn0', 'c00', 'c01', 'wp'] if P(k) not in txt]
         check(f'{cid}: text sheet shows every typed string literally', not miss, {'missing': miss})
         hostile_ok(p, cid, 'text sheet copied')
         if full:

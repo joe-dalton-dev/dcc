@@ -200,6 +200,7 @@ jobs:
           # Spec ZA: one site, one set of names (site: busy page, tour, colour tokens; builder; device tracker)
           if [ "$PAGE" = site ]; then python tests/e2e/site/test_z_site.py dist/site || status=1; fi
           if [ "$PAGE" = builder ]; then python tests/e2e/builder/test_z_builder.py "$target" || status=1; fi
+          if [ "$PAGE" = builder ]; then python tests/e2e/builder/test_zb_builder.py "$target" || status=1; fi
           if [ "$PAGE" = tracker ]; then python tests/e2e/tracker/test_z_tracker.py dist/tracker.html || status=1; fi
           # Spec ZA7-AC3: the Gear tab remembers two or four legs per character
           if [ "$PAGE" = tracker ]; then python tests/e2e/tracker/test_z7_kit_layout.py dist/tracker.html || status=1; fi
@@ -284,6 +285,9 @@ jobs:
       # Spec ZA2-AC6, ZA5: the GM's tab names, the phone Fight and Gear tabs (its own wrangler dev)
       - name: Player screen layout checks (Z)
         run: python tests/e2e/party/test_z_party.py
+      # Spec ZB: the second review pass on the player screen (its own wrangler dev)
+      - name: Player screen pass 2 checks (ZB)
+        run: python tests/e2e/party/test_zb_party.py
       # Spec M3: the combat board and the mob strip with a GM and a player device (its own wrangler dev)
       - name: Combat checks, party mode
         run: python tests/e2e/combat/test_combat.py --party
@@ -358,6 +362,9 @@ jobs:
       # Spec ZA2-AC5, ZA4: the board's header, Level up panel, Start fight and End confirm (its own wrangler dev)
       - name: Board Z checks
         run: python tests/e2e/board/test_z_board.py
+      # Spec ZB: the second review pass on the DM board (its own wrangler dev)
+      - name: Board pass 2 checks (ZB)
+        run: python tests/e2e/board/test_zb_board.py
       # Spec ZA7-AC1: the spoils card after End combat, party page and DM board (its own wrangler dev)
       - name: Spoils checks (ZA7)
         run: python tests/e2e/combat/test_z7_spoils.py
@@ -477,6 +484,8 @@ jobs:
           status=0
           python tests/e2e/table/test_z_front.py dist/site || status=1
           python tests/e2e/table/test_z_table.py || status=1
+          python tests/e2e/table/test_zb_front.py dist/site || status=1
+          python tests/e2e/table/test_zb_table.py || status=1
           exit $status
       # Spec H3-AC1, AC2, AC4 and L2-AC8: the library page through the real L-Routes, the table app run locally
       # (tests/support/table-dev.mjs) with a test Access key set and a temporary local D1.

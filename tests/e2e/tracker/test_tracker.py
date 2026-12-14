@@ -1591,7 +1591,7 @@ def t_r2_heal_dead(page):
                 T(page, 'revive-no').click()
             check(f'B4-AC1 R-B19 {what}: No keeps the crawler dead', cur(page)['state'].get('dead') is True and cur(page)['state']['slotsLost'] == 10)
             close_sheet(page)
-        # C1-AC3: healing by amount, or any of the four rests, asks "Bring <name> back? (GM's call)" first
+        # C1-AC3, ZB3-AC1 (DM words): healing by amount, or any of the four rests, asks "Bring <name> back? (DM's call)" first
         for what in ('heal-apply', 'rest-hour', 'rest-short', 'rest-long', 'rest-day'):
             open_heal(page)
             if what == 'heal-apply':
@@ -1599,12 +1599,12 @@ def t_r2_heal_dead(page):
             T(page, what).click()
             st = cur(page)['state']
             p = txt(T(page, 'revive-prompt'))
-            asked = (st.get('dead') is True and st['slotsLost'] == 10 and "Bring Rex back? (GM's call)" in p
+            asked = (st.get('dead') is True and st['slotsLost'] == 10 and "Bring Rex back? (DM's call)" in p
                      and shown(T(page, 'revive-yes')) and shown(T(page, 'revive-no')))
             if shown(T(page, 'revive-no')):
                 T(page, 'revive-no').click()
             st = cur(page)['state']
-            check(f"C1-AC3 {what} on a dead crawler asks \"Bring Rex back? (GM's call)\"; No keeps the crawler dead",
+            check(f"C1-AC3 {what} on a dead crawler asks \"Bring Rex back? (DM's call)\"; No keeps the crawler dead",
                   asked and st.get('dead') is True and st['slotsLost'] == 10 and not shown(T(page, 'revive-prompt')),
                   f'prompt {p!r}, dead {st.get("dead")}, slotsLost {st["slotsLost"]}, dialogs {dialogs}')
             close_sheet(page)
