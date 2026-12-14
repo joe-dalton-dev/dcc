@@ -23,6 +23,8 @@ const item = (extra = {}) => ({ v: 1, name: 'Weighty Thing', kind: 'gear', tier:
 const withStr = (n) => {
   const r = P.sanitize(P.fromCode(S.codes()[0], { now: NOW, id: DANA }));
   r.stats.STR.enh = n;
+  // ZD17: Dana starts holding her weapon; these checks start from an empty kit
+  r.kit.items = [];
   return r;
 };
 const clone = (o) => JSON.parse(JSON.stringify(o));

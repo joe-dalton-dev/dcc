@@ -94,9 +94,13 @@ def watch(page, tag):
 
 def make_codes():
     drafts = {str(c['id']): c['draft'] for c in GOLDEN if c['id'] in (1, 4)}
-    js = ("const R=require(process.argv[1]);const d=JSON.parse(require('fs').readFileSync(0,'utf8'));"
-          "const o={};for(const k in d)o[k]=R.encode(d[k]);process.stdout.write(JSON.stringify(o));")
-    out = subprocess.run(['node', '-e', js, ROOT + '/src/rules/rules.js'], input=json.dumps(drafts),
+    js = ("const R=require(process.argv[1]);const P=require(process.argv[2]);"
+          "const d=JSON.parse(require('fs').readFileSync(0,'utf8'));const o={};"
+          # ZD17: a crawler made from a DCC5 code starts with what it walked in with; these suites start from an empty
+          # kit, so each code is the DCT1 export of that crawler with its kit emptied
+          "for(const k in d){const r=P.sanitize(P.fromCode(R.encode(d[k]),{id:'c'+k}));r.kit.items=[];o[k]=P.exportCode(r);}"
+          "process.stdout.write(JSON.stringify(o));")
+    out = subprocess.run(['node', '-e', js, ROOT + '/src/rules/rules.js', ROOT + '/src/rules/play.js'], input=json.dumps(drafts),
                          capture_output=True, text=True, check=True).stdout
     return json.loads(out)
 

@@ -199,6 +199,34 @@ var DCCPlay = (function () {
   }
   function nowIso(now) { var d = now instanceof Date ? now : new Date(typeof now === 'number' ? now : Date.now()); return d.toISOString(); }
 
+  // Spec ZD17: what the crawler walked in with, as Gear. Item records as DCCLibrary.validateItem gives them back (no
+  // effects), so DCCKit.sanitizeKit keeps them unchanged; ids 'ks-1', 'ks-2'... match DCCKit's item id pattern.
+  var NOTE_MAX = 120; // DCCKit's note limit
+  function startItem(name, kind, slot) {
+    return { v: 1, name: name, kind: kind, tier: 'bronze', slot: slot, dr: 0, benefits: [], uses: 0, description: '' };
+  }
+  // ZD17-AC2: at most 60 characters, cut at the last space before 60 when there is one, with "…"
+  function gearName(t) {
+    return t.length > 60 ? t.slice(0, 60).replace(/\s+\S*$/, '').slice(0, 59) + '…' : t;
+  }
+  function startKit(p) {
+    var items = [], cb = p.cb, w = cb.n.trim(); // decode always gives cb, its name at most 40 characters
+    // Each entry's keys in sanitizeKit's order: id, item, qty, at, note (then applied)
+    function add(item, at, note) {
+      var e = { id: 'ks-' + (items.length + 1), item: item, qty: 1, at: at, note: note };
+      items.push(e);
+      return e;
+    }
+    // ZD17-AC1: a weapon pick is held in Hand 1, with what equipping an item without effects changes (nothing)
+    if (cb.k === 'weapon' && w) add(startItem(w, 'weapon', 'held1'), 'held1', '').applied = { stats: {}, dr: 0, attack: null, mana: 0 };
+    // ZD17-AC2: clothing, pocket items and the odd item, in that order, in the pack; a cut name keeps the text as the note
+    [p.cl, p.pk, p.od].forEach(function (v) {
+      var t = s(v).trim(), n = gearName(t);
+      if (t) add(startItem(n, 'gear', 'none'), 'pack', t.length > n.length ? t.slice(0, NOTE_MAX) : '');
+    });
+    return items;
+  }
+
   // A new record from a DCC5 code [SPEC B1; data model]. Values come from DCCRules exactly as the builder preview shows them.
   function fromCode(code, opts) {
     opts = opts || {};
@@ -222,7 +250,7 @@ var DCCPlay = (function () {
         standing: { v: 0, note: '' }, dying: null, dead: false, actions: 2, extraBought: false, evaded: false, inCombat: false,
         untried: [], reminders: [], unspent: 0 },
       updated: { at: nowIso(opts.now), by: 'this device' },
-      kit: { items: [], spells: [], gold: 0, junk: 0 } // gear (spec K): what sanitize makes of no kit, so a record loads unchanged
+      kit: { items: startKit(p), spells: [], gold: 0, junk: 0 } // gear (spec K; ZD17), as sanitize keeps it, so a record loads unchanged
     };
   }
 

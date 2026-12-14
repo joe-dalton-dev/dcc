@@ -2251,7 +2251,7 @@ The GM (14 Dec 2026): "do another review of the site with the intent of building
 - ZD1 (finding 1): as written. Device key for a `?new=1` draft: `dccgen-new.v1`; for unsaved edits of a saved character: `dccgen-edit.v1.<id>`. Both cleared on a successful save and on Start over.
 - ZD2 (finding 2): as written. The jump control is a `<select>` with testid `step-jump`, shown under 600 px; unfinished steps end in " (not done)".
 - ZD3 (finding 3): as written.
-- ZD4 (finding 4): the Sheet tab "Background" section `sheet-baggage`, as written. Whether starting weapon, clothing and pocket items become Gear items is asked of the GM (review G1) and is not built here.
+- ZD4 (finding 4): the Sheet tab "Background" section `sheet-baggage`, as written. Starting weapon, clothing and pocket items become Gear items: ZD17.
 - ZD5 (finding 5): as written.
 - ZD6 (finding 6): as written.
 - ZD7 (finding 7, review G2): lead's call: on the table a first name is required to save; the crawler number stays optional (the header keeps "#—"). Overridable.
@@ -2262,5 +2262,13 @@ The GM (14 Dec 2026): "do another review of the site with the intent of building
 - ZD15 (finding 15): lead's call: the text reads "Move any stat up or down." (controls unchanged).
 - ZD16 (finding 16): lead's call: for a claimed player, the party chips on the Sheet tab are not buttons (plain text, no tab change). The header always names the player's own crawler.
 - Review G3 (the full rules view for players at the table): lead's call: stays hidden per ZA3-AC5; ZD3 adds the minimum. Overridable.
+
+### ZD17. What you walked in with becomes Gear (GM, 14 Dec 2026, review G1: "Yes, weapon and items")
+
+- AC1. `DCCPlay.fromCode` (every new record made from a builder code: Bring on `/play/`, the board's Paste character codes, the tracker's import) fills `kit.items` from the code: when the Combat pick is a weapon (`cb.k === 'weapon'`) with a non-blank name, one item `{ name: <weapon name, trimmed, at most 60>, kind: 'weapon', tier: 'bronze' }`, no effects, held in `held1` (Hand 1). A Magic, fighting style or natural weapon pick adds no item.
+- AC2. Each non-blank Clothing, Pocket items and Odd item text adds one plain item `{ kind: 'gear', tier: 'bronze' }` in the pack (`at: 'pack'`), in that order after the weapon. Its name is the text trimmed to 60 characters (cut at the last space before 60 when there is one, with "…"); when the text is longer than the name, the whole text is the entry's `note` (cut to the note limit).
+- AC3. Every added item passes `sanitizeKit` unchanged (valid `id`, qty 1). A code with none of these adds nothing (`kit.items` stays `[]`). The Background text on the Sheet tab (ZD4) is kept as well.
+- AC4. Records made before ZD17, and any later `edit`, `import` of an existing record or reload, never add these items again: only `fromCode` adds them.
+- AC5. After Bring, the player's Gear tab shows the weapon in Hand 1 and the plain items in the carried list, and the Fight tab's attack line for that weapon skill is unchanged.
 
 Tests: written from this section and the review's ACs by the test writer before the code, in `tests/e2e/builder/test_zd_*.py`, `tests/e2e/table/test_zd_*.py` and, if needed, `tests/unit/zd-*.test.mjs`.
