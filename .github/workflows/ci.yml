@@ -202,6 +202,7 @@ jobs:
           if [ "$PAGE" = builder ]; then python tests/e2e/builder/test_z_builder.py "$target" || status=1; fi
           if [ "$PAGE" = builder ]; then python tests/e2e/builder/test_zb_builder.py "$target" || status=1; fi
           if [ "$PAGE" = builder ]; then python tests/e2e/builder/test_zc_builder.py "$target" || status=1; fi
+          if [ "$PAGE" = builder ]; then python tests/e2e/builder/test_zd_builder.py "$target" || status=1; fi
           if [ "$PAGE" = library ]; then python tests/e2e/library/test_zc_library.py dist/library.html || status=1; fi
           if [ "$PAGE" = tracker ]; then python tests/e2e/tracker/test_zc_tracker.py dist/tracker.html || status=1; fi
           if [ "$PAGE" = tracker ]; then python tests/e2e/tracker/test_z_tracker.py dist/tracker.html || status=1; fi
@@ -497,6 +498,7 @@ jobs:
           python tests/e2e/table/test_zb_table.py || status=1
           python tests/e2e/table/test_zc_front.py dist/site || status=1
           python tests/e2e/table/test_zc_table.py || status=1
+          python tests/e2e/table/test_zd_table.py || status=1
           exit $status
       # Spec H3-AC1, AC2, AC4 and L2-AC8: the library page through the real L-Routes, the table app run locally
       # (tests/support/table-dev.mjs) with a test Access key set and a temporary local D1.

@@ -357,6 +357,17 @@ def t_mode_buttons(b):
 
 
 # ------------------------------------------------------------------ Y2-AC3 switching clears the answers; aq in the code
+def approve_switch(p):
+    """ZD5: with answers in the draft, switching Human/Animal asks first; approve it."""
+    btn = p.locator('[data-testid="confirm-approve"]')
+    try:
+        btn.wait_for(state="visible", timeout=3000)
+    except Exception:  # noqa: BLE001
+        return
+    btn.click()
+    p.wait_for_timeout(150)
+
+
 def t_switch(b):
     ctx, p = new_page(b, "switch")
     reset(p)
@@ -371,6 +382,7 @@ def t_switch(b):
     )
     go(p, 0)
     p.click('#card [data-an="1"]')
+    approve_switch(p)
     d = draft(p) or {}
     check(
         "Y2-AC3 choosing Animal resets every answer (a all -1)",
@@ -424,6 +436,7 @@ def t_switch(b):
     # back to Human: aq left out
     go(p, 0)
     p.click('#card [data-an="0"]')
+    approve_switch(p)
     d = draft(p) or {}
     check(
         "Y2-AC3 choosing Human again leaves aq out of the draft",

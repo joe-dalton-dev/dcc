@@ -226,12 +226,13 @@ for (const [page, files] of Object.entries(PAGES)) {
 }
 
 // builder/table.html: the table's builder page (spec U5-AC5): the demo page plus <meta name="dcc-characters" content="api">
-// and the template builder.js clones into the last step ("Save to my characters"). The demo's builder/index.html is unchanged.
+// and the template builder.js clones into the top of the last step ("Save to my characters", the gold button, spec ZD6). The demo's builder/index.html is unchanged.
 {
   const VIEWPORT = '<meta name="viewport" content="width=device-width, initial-scale=1">\n';
   const TEMPLATE =
-    '<template id="save-tpl"><div class="row"><button class="btn" id="saveChar" data-testid="save-character">Save to my characters</button></div>' +
-    '<div class="msg" data-testid="save-character-msg" role="status"></div></template>\n';
+    '<template id="save-tpl"><div class="savetop"><div class="row"><button class="btn pri gold" id="saveChar" data-testid="save-character">Save to my characters</button></div>' +
+    '<p class="note" id="notSaved" data-testid="save-character-unsaved">Not saved yet. Save it, then join a game from Play a character.</p>' +
+    '<div class="msg" data-testid="save-character-msg" role="status"></div></div></template>\n';
   const parts = readFileSync(join(SITE, 'builder/index.html'), 'utf8').split(VIEWPORT);
   if (parts.length !== 2) fail('src/builder/index.html must hold the viewport meta line exactly once');
   const html = parts.join(VIEWPORT + '<meta name="dcc-characters" content="api">\n');

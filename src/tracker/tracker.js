@@ -806,6 +806,8 @@ function headerHtml(c) {
   // Spec ZC2-AC2: a player who has not picked a crawler on the table has no selected crawler to show
   const picking = pickingCrawler();
   if (picking) c = null;
+  // Spec ZD16: a claimed player's header always names their own crawler, whichever crawler the view shows
+  else if (claimedPlayer()) c = recs.find((r) => r.id === myCrawler()) || c;
   const bad = pm ? !partyLive() : saveFailed || conflict;
   const chip = pm ? (partyLive() ? 'Live ✓' : 'Offline') : saveFailed || conflict ? 'Not saved!' : 'Saved ✓';
   // Spec ZB3-AC4: in a game the heading is the game's name, except for a player who has claimed a crawler (theirs)
@@ -1173,12 +1175,16 @@ function copyHead(c) {
   });
 }
 // Spec W1-AC3: one button per crawler at the top of Fight; the player's own is marked You
-function partyStripHtml(c) {
+// Spec ZD16: on the Sheet tab (plain) the chips are text, not buttons, so a tap never leaves the player's own sheet
+function partyStripHtml(c, plain) {
   const mine = myCrawler();
-  return `<div class="party-strip" role="group" aria-label="Crawlers in the party" ${tid('party-strip')}>${recs
+  return `<div class="party-strip${plain ? ' plain' : ''}" role="group" aria-label="Crawlers in the party" ${tid('party-strip')}>${recs
     .map((r) => {
       const d = P.derive(r);
-      return `<button class="ps-item${r.id === mine ? ' mine' : ''}" data-act="sel" data-id="${esc(r.id)}" data-name="${esc(r.id)}" aria-current="${r.id === c.id}" ${tid('party-strip-item')}><span class="ps-n">${esc(sname(r))}</span> ${r.id === mine ? '<span class="ps-you">You</span> ' : ''}<span class="band ${d.band}">${d.pct}%${r.state.dead ? ' · Dead' : dying(r) ? ' · Dying' : ''}</span></button>`;
+      const inner = `<span class="ps-n">${esc(sname(r))}</span> ${r.id === mine ? '<span class="ps-you">You</span> ' : ''}<span class="band ${d.band}">${d.pct}%${r.state.dead ? ' · Dead' : dying(r) ? ' · Dying' : ''}</span>`;
+      return plain
+        ? `<span class="ps-item${r.id === mine ? ' mine' : ''}" data-id="${esc(r.id)}" data-name="${esc(r.id)}" aria-current="${r.id === c.id}" ${tid('party-strip-item')}>${inner}</span>`
+        : `<button class="ps-item${r.id === mine ? ' mine' : ''}" data-act="sel" data-id="${esc(r.id)}" data-name="${esc(r.id)}" aria-current="${r.id === c.id}" ${tid('party-strip-item')}>${inner}</button>`;
     })
     .join('')}</div>`;
 }
@@ -3041,12 +3047,28 @@ function stepper(id, label, val, extra, locked) {
   const lk = locked ? ' disabled' : '';
   return `<div class="fld"><label for="${id}">${label}</label><div class="stp"><button aria-label="${label} minus 1" data-act="edit-step" data-f="${id}" data-d="-1" ${tid(id + '-minus')}>−</button><input id="${id}" inputmode="numeric" data-edit="${id}" ${tid(id)} value="${esc(val)}"${extra || ''}${locked ? ' aria-describedby="edit-dm-raises"' : ''}><button aria-label="${label} plus 1" data-act="edit-step" data-f="${id}" data-d="1" ${tid(id + '-plus')}${lk}>+</button></div></div>`;
 }
+// Spec ZD4: the Background section of the Sheet tab: the baggage and what the crawler walked in with, as written in
+// the builder (identity.baggage, identity.gear), each plain text up to 400 characters, saved with the edit op
+const BAGGAGE = [
+  ['trauma', 'baggage', 'trauma', 'Past trauma'],
+  ['loose-ends', 'baggage', 'looseEnds', 'Loose ends'],
+  ['regrets', 'baggage', 'regrets', 'Regrets'],
+  ['clothing', 'gear', 'clothing', 'Clothing'],
+  ['pocket', 'gear', 'pocket', 'Pocket items'],
+  ['odd', 'gear', 'odd', 'Odd item'],
+];
+const baggageOf = (c, g, k) => String(((c.identity && c.identity[g]) || {})[k] || '');
+function baggageHtml(c) {
+  const ro = mayAct(c) ? '' : ' readonly';
+  return `<section class="bgsec" ${tid('sheet-baggage')} aria-labelledby="bgh"><div class="h4"><h3 id="bgh">Background</h3></div>
+  ${BAGGAGE.map(([id, g, k, l]) => `<div class="fld"><label for="ebg-${id}">${l}</label><textarea class="inp" id="ebg-${id}" data-edit="bg-${id}" ${tid('sheet-baggage-' + id)} maxlength="400" rows="2"${ro}>${esc(baggageOf(c, g, k))}</textarea></div>`).join('')}</section>`;
+}
 function editHtml(c) {
   const d = P.derive(c),
     st = c.state,
     und = pm ? (mayAct(c) ? [{ label: 'last change' }] : []) : undos[c.id] || [],
     last = und[und.length - 1];
-  let h = `${claimedPlayer() ? levelCardHtml(c) + partyStripHtml(c) : ''}<div class="cols"><div class="col"><div class="panel-h"><h2>${claimedPlayer() ? `${esc(sname(c))}'s sheet` : `Edit ${esc(sname(c))}`}</h2><span class="sv">Changes save as you go</span></div>
+  let h = `${claimedPlayer() ? levelCardHtml(c) + partyStripHtml(c, true) : ''}<div class="cols"><div class="col"><div class="panel-h"><h2>${claimedPlayer() ? `${esc(sname(c))}'s sheet` : `Edit ${esc(sname(c))}`}</h2><span class="sv">Changes save as you go</span></div>
   <div class="g2"><div class="fld"><label for="en">Name</label><input class="inp" id="en" data-edit="name" ${tid('edit-name')} value="${esc(c.identity.name)}" maxlength="40"></div><div class="fld"><label for="eno">Crawler number</label><input class="inp" id="eno" data-edit="no" ${tid('edit-no')} value="${esc(c.identity.no)}" maxlength="40"></div>
   <div class="fld"><label for="esp">Species</label><input class="inp" id="esp" data-edit="species" ${tid('edit-species')} value="${esc(c.identity.species)}" maxlength="40"></div><div class="fld"><label for="epr">Pronouns</label><input class="inp" id="epr" data-edit="pronouns" ${tid('edit-pronouns')} value="${esc(c.identity.pronouns)}" maxlength="40"></div></div>
   <div class="h4"><h3>Track</h3></div>
@@ -3059,6 +3081,7 @@ function editHtml(c) {
   ${R.STATS.map((t) => `<b>${t}</b><input class="inp" aria-label="${t} unenhanced" inputmode="numeric" data-stat="${t}" data-which="base" ${tid(`edit-stat-${t}-base`)} value="${c.stats[t].base}"><input class="inp" aria-label="${t} enhanced" inputmode="numeric" data-stat="${t}" data-which="enh" ${tid(`edit-stat-${t}-enh`)} value="${c.stats[t].enh}"><b ${tid(`edit-stat-${t}-mod`)}>${sg(d.mods[t])}</b>`).join('')}</div>
   <p class="sm mut">The enhanced score (unenhanced + gear, spells, buffs) drives the mod and everything below. Changing the unenhanced score moves the enhanced one by the same amount.</p>
   <div class="chips"><span class="ch" ${tid('edit-slot-value')}>Slot value ${d.slotValue}</span><span class="ch" ${tid('edit-health-max')}>Health ${d.health}</span><span class="ch" ${tid('edit-max-mana')}>Max mana ${d.maxMana}</span><span class="ch" ${tid('edit-evade')}>Evade d20 ${sg(d.evadeBonus)}</span></div>
+  ${baggageHtml(c)}
   </div><div class="col">
   <div class="h4"><h3>Skills (${c.skills.length})</h3></div>
   <div class="ls">${c.skills
@@ -3184,6 +3207,9 @@ function editField(f, raw, delta) {
     species: () => Object.assign({ field: 'species' }, text(c.identity.species)),
     pronouns: () => Object.assign({ field: 'pronouns' }, text(c.identity.pronouns)),
   };
+  BAGGAGE.forEach(([id, g, k]) => {
+    F['bg-' + id] = () => ({ field: g + ':' + k, value: String(raw).trim().slice(0, 400), was: baggageOf(c, g, k) });
+  });
   const fn = own(F, f);
   if (!fn) return;
   const e = fn();

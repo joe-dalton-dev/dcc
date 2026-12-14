@@ -125,7 +125,7 @@ const OP = z.discriminatedUnion('type', [
   crawlerOp('adjust', { field: z.enum(['aiFavor', 'popularity']), delta: z.union([z.literal(1), z.literal(-1)]) }),
   crawlerOp('edit', {
     field: z.string().max(80),
-    value: z.union([z.string().max(200), z.number().int().min(-999999).max(999999), bool]),
+    value: z.union([z.string().max(400), z.number().int().min(-999999).max(999999), bool]),
   }),
   crawlerOp('skillAdd', { name, stat: z.string().max(8), rank: int(0, 15) }),
   crawlerOp('skillRemove', { name }),

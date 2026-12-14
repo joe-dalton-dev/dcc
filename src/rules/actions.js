@@ -828,6 +828,14 @@ var DCCActions = (function () {
       return name;
     };
   }
+  function bgEdit(group, labels) {
+    return function (x, v, k) {
+      var label = P.own(labels, k);
+      check(label && typeof v === 'string' && v.trim().length <= 400);
+      x.r.identity[group][k] = v.trim();
+      return label;
+    };
+  }
   function statEdit(which) {
     return function (x, v, t) {
       check(R.STATS.indexOf(t) >= 0 && isInt(v, 0, 999));
@@ -887,6 +895,9 @@ var DCCActions = (function () {
     no: textEdit('no', 40, 'Crawler number'),
     species: textEdit('species', 40, 'Species'),
     pronouns: textEdit('pronouns', 40, 'Pronouns'),
+    // ZD4: the Background section of the Sheet (identity.baggage and identity.gear), plain text up to 400 characters
+    'baggage:': bgEdit('baggage', { trauma: 'Past trauma', looseEnds: 'Loose ends', regrets: 'Regrets' }),
+    'gear:': bgEdit('gear', { clothing: 'Clothing', pocket: 'Pocket items', odd: 'Odd item' }),
     'statBase:': statEdit('base'),
     'statEnh:': statEdit('enh'),
     'skillRank:': function (x, v, n) {

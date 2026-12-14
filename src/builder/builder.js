@@ -42,6 +42,7 @@
     stMod,
     attackLine,
     problems,
+    problemItems,
     hotlist,
     upNote,
     clash,
@@ -68,6 +69,14 @@
     return 'd20 ' + fmtMod(st.DEX) + (r ? ' +' + r + ' Dodge' : '');
   };
   const DEF = { eff: false };
+  // ZD3: what each stat does, one line each in our own words (doc 02 section 2)
+  const STAT_WHAT = {
+    STR: 'added to melee attacks and damage',
+    DEX: 'sets Evade and ranged attacks',
+    CON: 'sets health (10 x the modifier)',
+    INT: 'sets max mana; 4 or more lets you start with a spell',
+    CHA: 'social skills and viewers',
+  };
   const esc = (v) =>
     String(v ?? '').replace(
       /[&<>"']/g,
@@ -87,8 +96,38 @@
   let editingChar = false;
   // Spec Z3-AC5: a saved character whose code is a DCT1. export (back from a deleted game) can't be changed here
   let playedChar = null; // { name } once GET /api/characters/<id> answered with a DCT1. code
+  let missingChar = false; // ZD9: GET /api/characters/<id> answered 404
+  // ZD1: on the table, a ?new=1 draft and the unsaved edits of a saved character are kept on the device under keys
+  // of their own (never dccgen-draft5, U7-AC2), cleared on a successful save and on Start over.
+  const NEW_KEY = 'dccgen-new.v1',
+    editKey = (id) => 'dccgen-edit.v1.' + id;
+  // What a draft holds, apart from the step it is on: unsaved changes are a difference from the saved (or blank) one
+  const contentOf = (d) => JSON.stringify(Object.assign({}, d, { step: 0, ss: 0 }));
+  let baseline = null; // contentOf the saved (or blank) draft, once known
+  let baseDraft = null; // that draft itself, for "Start a fresh one instead" on a saved character
+  let leaving = false; // a navigation this page started itself (after a delete): no leave-page prompt
+  const keptKey = () => (charId ? editKey(charId) : newChar ? NEW_KEY : '');
+  const dirty = () => editingChar && baseline !== null && !playedChar && contentOf(dr) !== baseline;
+  function keepEdits() {
+    const k = keptKey();
+    if (!k || baseline === null) return;
+    try {
+      if (dirty()) localStorage.setItem(k, JSON.stringify(dr));
+      else localStorage.removeItem(k);
+    } catch (e) {}
+  }
+  function dropKept() {
+    try {
+      localStorage.removeItem(NEW_KEY);
+      if (charId) localStorage.removeItem(editKey(charId));
+    } catch (e) {}
+  }
+  let keptNote = false; // "We kept your unfinished character." shows until the step changes
   const save = (k, v) => {
-    if (editingChar && k === 'dccgen-draft5') return true;
+    if (editingChar && k === 'dccgen-draft5') {
+      keepEdits();
+      return true;
+    }
     try {
       localStorage.setItem(k, JSON.stringify(v));
       stored = JSON.parse(localStorage.getItem(k)) !== null;
@@ -162,37 +201,42 @@
   <p class="note"><b>Suggested Hotlist:</b> ${hotlist(sk).map(esc).join(', ')}. <b>Popularity</b> 0.</p><p class="note"><b>Untrained skills.</b> <span id="untr">${esc(UNTR)}</span></p></div>`;
   }
   // Stat bar widths are set through CSSOM: the CSP refuses style attributes (spec F1-AC2)
+  // ZD13: until the Stats step has been reached once, the stats read "?" (the answers have not set them yet)
+  const statsSeen = () => !!dr.ss || (!!dr.m && dr.step >= steps(dr.m).indexOf('stats'));
   function renderSheet() {
-    html($('sheet'), sheetHTML(dr));
+    html($('sheet'), sheetHTML(dr, !statsSeen()));
     $('sheet')
       .querySelectorAll('.bar i[data-w]')
       .forEach((i) => i.style.setProperty('width', i.dataset.w + '%'));
   }
-  function sheetHTML(p) {
+  function sheetHTML(p, hide) {
     const st = stats(p),
       sk = skills(p),
-      o = order(p),
+      o = hide ? ST : order(p),
       D = R.derived(p),
       cm = D.slotValue;
     const rows = o
-      .map(
-        (t) =>
-          `<div class="sr"><b>${t}</b><div class="bar"><i data-w="${(st[t] / 6) * 100}"></i></div><span class="v">${st[t]}<small>${fmtMod(st[t])}</small></span></div>`,
+      .map((t) =>
+        hide
+          ? `<div class="sr unk"><b>${t}</b><div class="bar"><i data-w="0"></i></div><span class="v">?</span></div>`
+          : `<div class="sr"><b>${t}</b><div class="bar"><i data-w="${(st[t] / 6) * 100}"></i></div><span class="v">${st[t]}<small>${fmtMod(st[t])}</small></span></div>`,
       )
       .join('');
-    const der = `<div class="der"><span>Evade<b class="ev">${evadeTxt(st, sk)}</b></span><span>Health<b>10 × ${cm} = ${D.health}</b></span><span>Max mana<b>${D.maxMana}</b></span></div>`;
+    const der = hide
+      ? `<p class="note unkn" data-testid="stats-unset">Your answers set these.</p><div class="der"><span>Evade<b class="ev">?</b></span><span>Health<b>?</b></span><span>Max mana<b>?</b></span></div>`
+      : `<div class="der"><span>Evade<b class="ev">${evadeTxt(st, sk)}</b></span><span>Health<b>10 × ${cm} = ${D.health}</b></span><span>Max mana<b>${D.maxMana}</b></span></div>`;
     const atk = sk
       .filter((s) => s.kind === 'Attack' || s.sp)
       .map((s) => {
         const a = attackLine(s, st);
-        return `<li class="atk"><span><b>${esc(s.n)}</b><em>${esc(a.rng)}${a.extra ? ' · ' + esc(a.extra) : ''}</em></span><span class="ad">Hit ${esc(a.hit)}<br>Dmg ${esc(a.dmg)}</span></li>`;
+        return `<li class="atk"><span><b>${esc(s.n)}</b><em>${esc(a.rng)}${a.extra ? ' · ' + esc(a.extra) : ''}</em></span><span class="ad">${hide ? 'Hit ?<br>Dmg ?' : `Hit ${esc(a.hit)}<br>Dmg ${esc(a.dmg)}`}</span></li>`;
       })
       .join('');
     const list = sk
       .filter((s) => !(s.kind === 'Attack' || s.sp))
       .map(
         (s) =>
-          `<li><span>${esc(s.n)} <em>${s.st === '—' ? 'None' : esc(s.st) + (stMod(s, st) != null ? ' +' + stMod(s, st) : '')} · ${esc(s.ck)}</em></span><span class="dots" aria-label="rank ${s.rk}">${'●'.repeat(s.rk)}</span></li>`,
+          `<li><span>${esc(s.n)} <em>${s.st === '—' ? 'None' : esc(s.st) + (!hide && stMod(s, st) != null ? ' +' + stMod(s, st) : '')} · ${esc(s.ck)}</em></span><span class="dots" aria-label="rank ${s.rk}">${'●'.repeat(s.rk)}</span></li>`,
       )
       .join('');
     const build =
@@ -225,9 +269,39 @@
   // ZC5-AC5: commas and spaces are stripped before the check, and the digits alone are stored
   const crawlerNoClean = (v) => String(v).replace(/[\s,]/g, '');
   const crawlerNoOk = (v) => v === '' || (/^[0-9]{6,8}$/.test(v) && Number(v) >= 500000 && Number(v) <= 12900000);
-  // A step's name: "Stats", "Combat", "Finish" or "Question N" (the pip's label and title)
-  const stepName = (x, i) =>
-    x === 'fin' ? 'Finish' : x === 'stats' ? 'Stats' : x === 'combat' ? 'Combat' : 'Question ' + i;
+  // A step's name (the pip's label and title, ZD10, and the jump list, ZD2): "Path", "Question N" (personality),
+  // "Measure N" (measures), the life path stage's own name, "Stats", "Combat" or "Finish"
+  const stepName = (x) =>
+    x === 'mode'
+      ? 'Path'
+      : x === 'fin'
+        ? 'Finish'
+        : x === 'stats'
+          ? 'Stats'
+          : x === 'combat'
+            ? 'Combat'
+            : x[0] === 'e'
+              ? eras(dr)[+x.slice(1)].g
+              : (x[0] === 'r' ? 'Measure ' : 'Question ') + (+x.slice(1) + 1);
+  // ZD7: on the table a character needs a first name to be saved (the crawler number stays optional)
+  const NAME_LINE = 'Give your character a first name.';
+  const NO_LINE = 'Use a number from 500,000 to 12,900,000.';
+  // What still stops the draft being finished, each with the step that fixes it (ZD2 finish-goto)
+  const finishItems = (d) => {
+    const out = problemItems(d);
+    if (tableMode && !String(d.n || '').trim()) out.push({ msg: NAME_LINE, step: steps(d.m).length - 1, name: 1 });
+    return out;
+  };
+  const finishMsgs = (d) => finishItems(d).map((x) => x.msg);
+  const openStep = (d) => {
+    const it = finishItems(d);
+    return d.m ? (it.length ? it[0].step : steps(d.m).length - 1) : 0;
+  };
+  // A step counts as done for the jump list: the path once chosen (and the species named), Finish once nothing is left
+  const stepDone = (x) =>
+    x === 'mode' ? !!dr.m && !(dr.an && !String(dr.sp).trim()) : x === 'fin' ? !finishItems(dr).length : isDone(x);
+  let noBad = false; // ZD8: the crawler number field holds a number that is not kept
+  let nameTried = false; // ZD7: a save was refused for a missing first name
   function renderPips() {
     const ks = steps(dr.m);
     // ZB5-AC4: under 600 px the dots give way to "Step N of M" and a progress bar (builder.css); the dots keep their
@@ -236,24 +310,26 @@
       m = ks.length,
       k = ks[n - 1];
     const progress = dr.m
-      ? `<div class="stepprog" data-testid="step-progress"><p>Step ${n} of ${m}${k === 'stats' || k === 'combat' ? ' · ' + stepName(k, n - 1) : ''}</p><progress max="${m}" value="${n}" aria-label="Step ${n} of ${m}"></progress></div>`
+      ? `<div class="stepprog" data-testid="step-progress"><p>Step ${n} of ${m}${k === 'stats' || k === 'combat' ? ' · ' + stepName(k) : ''}</p><progress max="${m}" value="${n}" aria-label="Step ${n} of ${m}"></progress>
+      <div class="stepjump"><label for="stepJump">Jump to step</label><select id="stepJump" data-testid="step-jump">${ks.map((x, i) => `<option value="${i}"${i === n - 1 ? ' selected' : ''}>${esc(stepName(x))}${stepDone(x) ? '' : ' (not done)'}</option>`).join('')}</select></div></div>`
       : '';
     html(
       $('pips'),
       dr.m
         ? progress +
             ks
-              .map((x, i) =>
-                x === 'mode'
-                  ? ''
-                  : `<button class="pip ${isDone(x) ? 'done' : ''} ${dr.step === i ? 'cur' : ''} ${isBad(x) ? 'bad' : ''}" data-go="${i}" title="${stepName(x, i)}" aria-label="${stepName(x, i)}${isBad(x) ? ', needs attention' : ''}">${x === 'fin' ? '✓' : x === 'stats' ? 'S' : x === 'combat' ? 'C' : i}</button>`,
+              .map(
+                (x, i) =>
+                  x === 'mode'
+                    ? ''
+                    : `<button class="pip ${isDone(x) ? 'done' : ''} ${dr.step === i ? 'cur' : ''} ${isBad(x) ? 'bad' : ''}" data-go="${i}" title="${esc(stepName(x))}" aria-label="${esc(stepName(x))}${isBad(x) ? ', needs attention' : ''}">${x === 'fin' ? '✓' : x === 'stats' ? 'S' : x === 'combat' ? 'C' : x[0] === 'e' ? esc(stepName(x).charAt(0)) : i}</button>`, // a life path dot shows its stage's initial: axe skips one letter, not a number that isn't in the label
               )
               .join('')
         : '',
     );
   }
   const nav = (ok, hint) =>
-    `${!ok && hint ? `<p class="note" id="navhint">${hint}</p>` : ''}<div class="nav"><button class="btn" data-go="${dr.step - 1}">Back</button><button class="btn" data-go="${dr.step + 1}">${ok ? 'Next' : 'Skip for now'}</button></div>`;
+    `${!ok && hint ? `<p class="note" id="navhint">${hint}</p>` : ''}<div class="nav"><button class="btn" data-go="${dr.step - 1}">Back</button><button class="btn" data-go="${dr.step + 1}">${ok ? 'Next' : 'Skip this one for now'}</button></div>`;
   // Life path stage: warning and nav (kept live while typing, R-A2)
   function stageWarnHTML(i) {
     if (!stageWarning(dr, i)) return '';
@@ -295,13 +371,18 @@
     }
   }
   function renderIntake() {
+    if (missingChar) return renderMissing();
     if (playedChar) return renderPlayed();
     const ks = steps(dr.m);
     if (!dr.m) dr.step = 0;
     if (dr.step >= ks.length) dr.step = ks.length - 1;
     const k = ks[dr.step],
       st = stats(dr);
-    html($('mini'), ST.map((t) => `<span>${t} ${st[t]}</span>`).join(''));
+    if (k === 'stats') dr.ss = 1;
+    noBad = false;
+    renderHead();
+    const seen = statsSeen();
+    html($('mini'), ST.map((t) => `<span>${t} ${seen ? st[t] : '?'}</span>`).join(''));
     renderPips();
     renderSheet();
     const stOpts = (v) =>
@@ -309,7 +390,7 @@
       ST.map((t) => `<option${t === v ? ' selected' : ''}>${t}</option>`).join('');
     let h = '';
     if (k === 'mode') {
-      h = `<div class="qc"><div class="qh"><span class="stg">Choose your path</span></div><h2>How should the System measure you?</h2>
+      h = `<div class="qc"><div class="qh"><span class="stg">Choose your path</span></div><h2 tabindex="-1">How should the System measure you?</h2>
     <div class="ans"><button data-mode="who" class="${dr.m === 'who' ? 'sel' : ''}"><b>Personality questions</b><span class="fx">${dr.an && dr.aq ? 'Eight quick questions about how you act as an animal.' : 'Eight quick questions about how you act.'} Your answers decide which stat gets the 6 and which gets the 2.</span></button>
     <button data-mode="real" class="${dr.m === 'real' ? 'sel' : ''}"><b>Real-world measures</b><span class="fx">${dr.an && dr.aq ? 'Ten honest measures of a real animal, like jumping, tug-of-war and vet visits.' : 'Ten honest measures, like bench press, a balance test and sick days.'} Any of them can be passed.</span></button></div>
     <p class="note">Either way you then pick your life path backgrounds from the book. Everyone uses the standard array (6, 5, 4, 3, 2) and the same skill ranks.</p>
@@ -321,7 +402,7 @@
       const i = +k.slice(1),
         MS = R.measures(dr),
         q = MS[i];
-      h = `<div class="qc"><div class="qh"><span class="stg">Real life · stats</span><span>Measure ${i + 1} of ${MS.length}</span></div><h2>${q.q}</h2>
+      h = `<div class="qc"><div class="qh"><span class="stg">Real life · stats</span><span>Measure ${i + 1} of ${MS.length}</span></div><h2 tabindex="-1">${q.q}</h2>
     <div class="ans">${q.a.map((x, j) => `<button data-ra="${j}" class="${dr.ra[i] === j ? 'sel' : ''}">${x}${set.eff ? `<span class="fx">${j} toward ${q.st}</span>` : ''}</button>`).join('')}
     <button data-ra="${PASS}" class="u-bgnone ${dr.ra[i] === PASS ? 'sel' : ''}">Pass. Count me as average</button></div>${nav(dr.ra[i] >= 0)}</div>`;
     } else if (k[0] === 'e') {
@@ -332,7 +413,7 @@
       const before = R.heldOutside(dr, i),
         allowed = T.map((_, j) => j).filter((j) => !deadEnd(dr, i, j));
       const bg = L.b >= 0 ? T[L.b] : null;
-      h = `<div class="qc"><div class="qh"><span class="stg">${E.g}</span><span>${E.t} · two skills at rank ${E.rk}</span></div><h2>${E.q}</h2>
+      h = `<div class="qc"><div class="qh"><span class="stg">${E.g}</span><span>${E.t} · two skills at rank ${E.rk}</span></div><h2 tabindex="-1">${E.q}</h2>
     <div class="rollrow"><p class="u-m0 note">Pick the background that fits you best, then take two of its three skills.</p><button class="btn" data-roll="${T.length}">Roll a d${T.length}</button></div>${L.rolled === 'none' ? (allowed.length ? '' : `<p class="note">Every background here clashes with skills you already have. Choose "My own", or change another stage.</p>`) : L.rolled ? `<p class="note">You rolled a ${L.rolled}${allowed.length < T.length ? ', rolling only among the backgrounds you can take' : ''}.</p>` : ''}
     <div class="bgs">${T.map(([nm, sk], j) => {
       const cl = clash(dr, i, j),
@@ -374,7 +455,7 @@
       const i = +k.slice(1),
         QS = R.questions(dr),
         q = QS[i];
-      h = `<div class="qc"><div class="qh"><span class="stg">${q.g}</span><span>Question ${i + 1} of ${QS.length}</span></div><h2>${q.q}</h2>
+      h = `<div class="qc"><div class="qh"><span class="stg">${q.g}</span><span>Question ${i + 1} of ${QS.length}</span></div><h2 tabindex="-1">${q.q}</h2>
     <div class="ans">${q.a.map((x, j) => `<button data-a="${j}" class="${dr.a[i] === j ? 'sel' : ''}">${x[0]}${set.eff ? `<span class="fx">Leans ${x[1]}</span>` : ''}</button>`).join('')}</div>${nav(dr.a[i] >= 0)}</div>`;
     } else if (k === 'stats') {
       const o = order(dr),
@@ -388,9 +469,10 @@
           ties.add(o[i - 1]);
         }
       });
-      h = `<div class="qc"><div class="qh"><span class="stg">Stats</span><span>Standard array</span></div><h2>Here's how your answers rank you</h2>
-    <p class="u-mtn8 note">Your strongest stat gets the 6 (+3) and your weakest gets the 2 (+1). The 5, 4 and 3 all give +2. Swap any two that feel wrong. Constitution sets your health, so a 2 there means only 10.</p>
-    <div class="kl">${o.map((t, i) => `<div class="orow"><span class="big">${ARR[i]}</span><span><b>${SN[t]}</b> <span class="rk">${fmtMod(ARR[i])}</span><span class="tag">${dr.m === 'real' ? `${b[t]} of 4 from your measures` : `picked ${b[t]} time${b[t] === 1 ? '' : 's'}`}${ties.has(t) ? ' · tied, your call' : ''}</span></span><button class="mv" data-up="${i}" aria-label="Move ${SN[t]} up" ${i ? '' : 'disabled'}>▲</button><button class="mv" data-dn="${i}" aria-label="Move ${SN[t]} down" ${i < 4 ? '' : 'disabled'}>▼</button></div>`).join('')}</div>
+      h = `<div class="qc"><div class="qh"><span class="stg">Stats</span><span>Standard array</span></div><h2 tabindex="-1">Here's how your answers rank you</h2>
+    <p class="u-mtn8 note">Your strongest stat gets the 6 (+3) and your weakest gets the 2 (+1). The 5, 4 and 3 all give +2. Move any stat up or down. Constitution sets your health, so a 2 there means only 10.</p>
+    ${st.INT < 4 ? '<p class="note spellhint" data-testid="stats-spell-hint">Want to start with a spell? Intelligence needs 4 or more.</p>' : ''}
+    <div class="kl">${o.map((t, i) => `<div class="orow"><span class="big">${ARR[i]}</span><span><b>${SN[t]}</b> <span class="rk">${fmtMod(ARR[i])}</span><span class="tag">${dr.m === 'real' ? `${b[t]} of 4 from your measures` : `picked ${b[t]} time${b[t] === 1 ? '' : 's'}`}${ties.has(t) ? ' · tied, your call' : ''}</span><span class="what" data-testid="stat-what">${t}: ${STAT_WHAT[t]}</span></span><button class="mv" data-up="${i}" aria-label="Move ${SN[t]} up" ${i ? '' : 'disabled'}>▲</button><button class="mv" data-dn="${i}" aria-label="Move ${SN[t]} down" ${i < 4 ? '' : 'disabled'}>▼</button></div>`).join('')}</div>
     ${moved ? '<p class="note">You\'ve changed the suggested order. <button class="x" id="resetOrd">Go back to the suggestion</button></p>' : ''}${nav(true)}</div>`;
     } else if (k === 'combat') {
       const cb = dr.cb,
@@ -412,12 +494,13 @@
       };
       const isCustom =
         (cb.k === 'weapon' && cb.n !== '' && !WEAPONS.includes(cb.n)) || (cb.k === 'weapon' && cb.custom);
-      h = `<div class="qc"><div class="qh"><span class="stg">Combat</span><span>One extra skill at rank 3</span></div><h2>What did you walk into the dungeon with?</h2>
+      h = `<div class="qc"><div class="qh"><span class="stg">Combat</span><span>One extra skill at rank 3</span></div><h2 tabindex="-1">${AN ? 'How do you fight?' : 'What did you walk into the dungeon with?'}</h2>
     <p class="u-mtn8 note">You already have ${AN ? 'Slice Attack' : 'Unarmed Combat'} at rank 3 and the Heal spell at rank 1. Pick one more.</p>
     <div class="ans">
      ${AN ? `<button data-cb="nat" class="${cb.k === 'nat' ? 'sel' : ''}"><b>Tooth and claw</b><span class="fx">A natural attack.</span></button>` : `<button data-cb="weapon" class="${cb.k === 'weapon' ? 'sel' : ''}"><b>A weapon</b><span class="fx">Whatever was in your hands when the stairwell opened.</span></button>`}
      <button data-cb="spell" class="${cb.k === 'spell' ? 'sel' : ''}" ${canSpell ? '' : 'disabled'}><b>Magic</b><span class="fx">${canSpell ? 'One starting attack spell, since your Intelligence is 4 or more.' : `Needs Intelligence 4 or more. Yours is ${st.INT}.`}</span></button>
      ${AN ? '' : `<button data-cb="fist" class="${cb.k === 'fist' ? 'sel' : ''}"><b>Nothing but my fists</b><span class="fx">A specialised unarmed style.</span></button>`}</div>
+    ${canSpell ? '' : `<div class="row"><button class="btn" data-go="${ks.indexOf('stats')}" data-testid="change-stats">Change my stats</button></div>`}
     ${cb.k === 'weapon' ? pickList(WEAPONS, 'wp', winfo) + `<div class="u-mt10 ans"><button data-wp="__custom" class="${isCustom ? 'sel' : ''}"><b>Something else</b><span class="fx">A tennis racket, a frying pan… Name it. Your DM sets the damage (Improvised Weapons is a good model).</span></button></div>` + (isCustom ? `<div class="u-mt10 skr"><input aria-label="Weapon skill name" id="cbn" value="${esc(cb.n)}" placeholder="Tennis Racket Whack" maxlength="40" autocomplete="off"><select aria-label="Stat it uses" id="cbs">${stOpts(cb.st || 'STR')}</select><span class="rk">Rank 3</span></div>` : '') : ''}
     ${
       cb.k === 'spell'
@@ -431,26 +514,38 @@
     ${cb.k === 'nat' ? pickList(NATURAL, 'fs', winfo) + '<p class="note">DM ruling for this table: an animal\'s second combat skill is Bite or Back Claw at rank 3, or a starting spell under Magic if Intelligence is 4 or more.</p>' : ''}
     <div id="lwarn">${combatWarnHTML()}</div><div id="lnav">${nav(cbOk())}</div></div>`;
     } else {
-      const pr = problems(dr);
-      h = `<div class="qc"><div class="qh"><span class="stg">On camera</span><span>Last step</span></div><h2>Who walks into the dungeon?</h2>
-    ${pr.length ? `<div class="warn">To finish: ${pr.map(esc).join(' ')}</div>` : ''}
-    <div class="two"><div class="fld"><label for="f-n">First name</label><small>You'll be Crawler (your name).</small><input id="f-n" value="${esc(dr.n)}" autocomplete="off"></div>
+      const pr = finishItems(dr),
+        AN = dr.an,
+        noName = !String(dr.n || '').trim(),
+        nameBad = nameTried && noName && tableMode;
+      // ZD2: each line of "To finish" opens the step that fixes it
+      const toFinish = pr.length
+        ? `<div class="warn">To finish: <ul class="fin-list">${pr.map((x) => `<li><button type="button" class="fgo" data-testid="finish-goto" data-go="${x.step}"${x.name ? ' data-focus="f-n"' : ''}>${esc(x.msg)}</button></li>`).join('')}</ul></div>`
+        : '';
+      h = `<div class="qc"><div class="qh"><span class="stg">On camera</span><span>Last step</span></div><h2 tabindex="-1">Who walks into the dungeon?</h2>
+    ${toFinish}
+    <div class="two"><div class="fld"><label for="f-n" id="f-n-label">${AN ? `Name (you'll be Crawler ${esc(String(dr.n || '').trim() || '…')})` : 'First name'}</label><small>${AN ? '&nbsp;' : "You'll be Crawler (your name)."}</small><input id="f-n" value="${esc(dr.n)}" autocomplete="off"${nameBad ? ' aria-invalid="true"' : ''}${tableMode ? ' aria-describedby="f-n-msg"' : ''}>${tableMode ? `<p class="nomsg" id="f-n-msg" data-testid="first-name-msg" role="status" aria-live="polite">${nameBad ? NAME_LINE : ''}</p>` : ''}</div>
     <div class="fld"><label for="f-pr">Gender / pronouns</label><small>&nbsp;</small><input id="f-pr" value="${esc(dr.pr)}" autocomplete="off"></div></div>
     <div class="fld"><label for="f-no">Crawler number</label><small>Pick or roll a number from 500,000 to 12,900,000, or take one from your DM.</small><div class="u-numrow"><input id="f-no" value="${esc(dr.no)}" inputmode="numeric" pattern="[0-9, ]*" maxlength="12" autocomplete="off" aria-describedby="f-no-msg"><button class="btn" id="rollNo">Roll</button></div><p class="nomsg" id="f-no-msg" data-testid="crawler-number-msg" role="status" aria-live="polite"></p></div>
-    <h3 class="sub3">Baggage</h3><p class="u-mt0 note">Playing yourself? Lighter, made-up traumas are fine. This is supposed to be fun.</p>
+    <h3 class="sub3">Baggage</h3><p class="u-mt0 note">${AN ? '' : 'Playing yourself? '}Lighter, made-up traumas are fine. This is supposed to be fun.</p>
     <div class="fld"><label for="f-t">Past trauma</label><small>The worst thing that ever happened to you, or a serious phobia.</small><textarea id="f-t">${esc(dr.t)}</textarea></div>
     <div class="fld"><label for="f-l">Loose ends</label><small>Unfinished business up top.</small><textarea id="f-l">${esc(dr.l)}</textarea></div>
     <div class="fld"><label for="f-r">Regrets</label><small>Something you did or didn't do that left a scar.</small><textarea id="f-r">${esc(dr.r)}</textarea></div>
     <h3 class="sub3">What you walked in with</h3><p class="u-mt0 note">The dungeon opened on Tuesday, January 3rd, around 2:30 a.m. Pacific. Where were you, and what were you wearing?</p>
     <div class="fld"><label for="f-cl">Clothing</label><input id="f-cl" value="${esc(dr.cl)}" autocomplete="off"></div>
-    <div class="fld"><label for="f-pk">Pocket items</label><small>A bit of food, a notebook, a lighter…</small><input id="f-pk" value="${esc(dr.pk)}" autocomplete="off"></div>
+    <div class="fld"><label for="f-pk">${AN ? 'Collar, tags or anything you carry' : 'Pocket items'}</label>${AN ? '' : '<small>A bit of food, a notebook, a lighter…</small>'}<input id="f-pk" value="${esc(dr.pk)}" autocomplete="off"></div>
     <div class="fld"><label for="f-od">One odd thing you always carry</label><small>Guitar picks, dice, a tape measure…</small><input id="f-od" value="${esc(dr.od)}" autocomplete="off"></div>
+    <div id="saveTop"></div>
     <h3 class="sub3">Your sheet</h3><p class="u-mt0 note">Laid out like the paper sheet, so you can copy it across.</p>${previewHTML(dr)}
-    <div class="fld codefld"><label for="sheet-code">Character code</label><small>${tableMode ? 'Send this to your DM.' : 'Send this to your DM, or paste it into the party tab or the tracker.'}</small><textarea id="sheet-code" data-testid="sheet-code" class="codebox" readonly rows="3">${esc(safeCode(dr))}</textarea></div>
-    <div class="row">${tableMode ? '' : '<button class="btn pri" id="toParty">Save crawler</button>'}<button class="btn" id="dlSheet">Download sheet (PDF)</button><button class="btn" id="cpSheet">Copy character sheet</button><button class="btn" id="cpCode">Copy character code</button><button class="btn" id="restart">Start over</button></div>
+    <div class="fld codefld"><label for="sheet-code">Character code</label><small>${tableMode ? 'Only needed if your DM asks for it. To play, save the character and join the game from Play a character.' : 'Send this to your DM, or paste it into the party tab or the tracker.'}</small><textarea id="sheet-code" data-testid="sheet-code" class="codebox" readonly rows="3">${esc(safeCode(dr))}</textarea></div>
+    <div class="row" id="finRow">${tableMode ? '<button class="btn pri gold" id="saveChar2" data-testid="save-character-row">Save to my characters</button>' : '<button class="btn pri" id="toParty">Save crawler</button>'}<button class="btn" id="dlSheet">Download sheet (PDF)</button><button class="btn" id="cpSheet">Copy character sheet</button><button class="btn" id="cpCode">Copy character code</button><button class="btn mutd" id="restart">Start over</button></div>
     <div class="msg" id="imsg" role="status"></div><textarea id="fallback"></textarea>
     <div class="nav"><button class="btn" data-go="${dr.step - 1}">Back</button></div></div>`;
     }
+    if (keptNote)
+      h =
+        `<div class="kept" data-testid="draft-kept" role="status"><p>We kept your unfinished character.</p><button type="button" class="btn" id="keptFresh" data-testid="draft-fresh">Start a fresh one instead</button></div>` +
+        h;
     html($('card'), h);
     addSaveControl();
   }
@@ -481,6 +576,20 @@
     editingChar = true;
     dr = blank();
   }
+  // ZD1: a ?new=1 draft kept on this device reopens at the step it was on
+  if (newChar) {
+    baseline = contentOf(blank());
+    const kept = load(NEW_KEY, null);
+    if (kept && typeof kept === 'object' && !Array.isArray(kept)) {
+      dr = Object.assign(blank(), kept);
+      keptNote = dirty();
+    }
+  }
+  addEventListener('beforeunload', (e) => {
+    if (leaving || !dirty()) return;
+    e.preventDefault();
+    e.returnValue = '';
+  });
   // U7-AC4: after a save, links back to the list and to a fresh character, under the save message.
   function showAfterSave(out) {
     const old = document.querySelector('.after-save');
@@ -506,17 +615,63 @@
   }
   // ZB1-AC2: the template sits after this script in the page, so a first render straight onto the last step (a
   // reload, or an edited character that is finished) runs before it is parsed: it is added once the page is in.
+  // ZD6: the control sits at the top of the last step, above "Your sheet", with "Not saved yet" until the first save
   function addSaveControl() {
     const tpl = $('save-tpl'),
-      at = $('imsg');
+      at = $('saveTop');
     if (!tableMode || !at || !$('cpCode') || $('saveChar')) return;
     if (!tpl) {
       if (document.readyState === 'loading')
         document.addEventListener('DOMContentLoaded', addSaveControl, { once: true });
       return;
     }
-    at.parentNode.insertBefore(tpl.content.cloneNode(true), at);
+    at.appendChild(tpl.content.cloneNode(true));
+    const ns = $('notSaved');
+    if (ns && charId) ns.hidden = true;
     addDeleteControl();
+  }
+  // ZD2: while a saved character is being edited, the heading and the page title say so
+  const PAGE_TITLE = document.title,
+    PAGE_H1 = (document.querySelector('.top h1') || {}).textContent;
+  function renderHead() {
+    const h1 = document.querySelector('.top h1');
+    if (!tableMode || !charId) return;
+    if (playedChar || missingChar) {
+      if (h1) h1.textContent = PAGE_H1;
+      document.title = PAGE_TITLE;
+      return;
+    }
+    const name = String(dr.n || '').trim() || 'character';
+    if (h1) h1.textContent = 'Edit ' + name;
+    document.title = 'Edit ' + name + ' · ' + PAGE_TITLE;
+  }
+  // ZD9: GET /api/characters/<id> answered 404: no builder steps, the reason and the two ways on
+  function renderMissing() {
+    renderHead();
+    html($('mini'), '');
+    html($('pips'), '');
+    html($('sheet'), '');
+    const card = $('card');
+    html(card, '');
+    const box = document.createElement('div');
+    box.className = 'qc';
+    box.setAttribute('data-testid', 'character-missing');
+    const h = document.createElement('h2');
+    h.textContent = "That character isn't in your list any more.";
+    const row = document.createElement('div');
+    row.className = 'row';
+    [
+      ['/play/', 'Back to my characters'],
+      ['/builder/?new=1', 'Make a new character'],
+    ].forEach(([href, text]) => {
+      const a = document.createElement('a');
+      a.className = 'btn';
+      a.href = href;
+      a.textContent = text;
+      row.appendChild(a);
+    });
+    box.append(h, row);
+    card.appendChild(box);
   }
   // Spec Z2-AC1: "Delete character" beside save-character, only for a character saved on the table (?character=<id>,
   // or ?new=1 after its first save)
@@ -536,6 +691,7 @@
   }
   // Spec Z3-AC5: the view for a character that has played in a game: the reason, Delete, and the way back
   function renderPlayed() {
+    renderHead();
     html($('mini'), '');
     const card = $('card');
     html(card, '');
@@ -583,6 +739,8 @@
     try {
       const r = await fetch('/api/characters/' + encodeURIComponent(charId), { method: 'DELETE' });
       if (r.status === 204 || r.status === 404 || r.ok) {
+        leaving = true;
+        dropKept();
         location.assign('/play/');
         return;
       }
@@ -593,12 +751,32 @@
     live.disabled = false;
     live.textContent = 'Delete character';
   }
+  function markName() {
+    const f = $('f-n'),
+      m = $('f-n-msg'),
+      bad = nameTried && !String(dr.n || '').trim();
+    if (f) {
+      if (bad) f.setAttribute('aria-invalid', 'true');
+      else f.removeAttribute('aria-invalid');
+    }
+    if (m) m.textContent = bad ? NAME_LINE : '';
+  }
   async function saveCharacter(btn) {
     const out = document.querySelector('[data-testid="save-character-msg"]');
     const say = (t) => {
       out.textContent = t;
     };
-    if (problems(dr).length) return say('Not yet. ' + problems(dr).join(' '));
+    // ZD8: a crawler number that is not kept is refused with the field's own line
+    if (noBad) return say(NO_LINE);
+    const pr = finishMsgs(dr);
+    if (pr.length) {
+      // ZD7: a missing first name marks the field
+      if (pr.includes(NAME_LINE)) {
+        nameTried = true;
+        markName();
+      }
+      return say('Not yet. ' + pr.join(' '));
+    }
     btn.disabled = true;
     hideAfterSave();
     say('Saving...');
@@ -618,8 +796,15 @@
             editingChar = true;
             history.replaceState(null, '', location.pathname + '?character=' + encodeURIComponent(id) + location.hash);
             addDeleteControl();
+            renderHead();
           }
         }
+        // ZD1: what was saved is the new baseline, and the device copy goes
+        dropKept();
+        baseline = contentOf(dr);
+        baseDraft = JSON.parse(JSON.stringify(dr));
+        const ns = $('notSaved');
+        if (ns) ns.hidden = true;
         say('Saved to your characters.');
         showAfterSave(out);
       } else if (r.status === 409)
@@ -633,15 +818,33 @@
   }
   if (charId) {
     fetch('/api/characters/' + charId)
-      .then((r) => (r.ok ? r.json() : null))
+      .then((r) => (r.status === 404 ? { missing: true } : r.ok ? r.json() : null))
       .then((o) => {
+        if (o && o.missing) {
+          // ZD9: a deleted or unknown character: say so, with the ways on, and no builder steps
+          missingChar = true;
+          renderIntake();
+          return;
+        }
         if (!o || typeof o.code !== 'string') return;
         if (o.code.trim().startsWith('DCT1.')) {
           playedChar = { name: typeof o.name === 'string' ? o.name : '' };
           renderIntake();
           return;
         }
-        dr = Object.assign(blank(), dec(o.code), { step: 0 });
+        // ZD2: a saved character opens on Finish when it is done, else on its first unfinished step
+        const savedDr = Object.assign(blank(), dec(o.code), { ss: 1 });
+        savedDr.step = openStep(savedDr);
+        baseDraft = JSON.parse(JSON.stringify(savedDr));
+        baseline = contentOf(savedDr);
+        dr = savedDr;
+        // ZD1: unsaved changes kept on this device reopen where they were
+        const kept = load(editKey(charId), null);
+        if (kept && typeof kept === 'object' && !Array.isArray(kept)) {
+          dr = Object.assign(blank(), kept);
+          keptNote = dirty();
+          if (!keptNote) dr = savedDr;
+        }
         save('dccgen-draft5', dr);
         renderIntake();
       })
@@ -965,11 +1168,53 @@
   let party = (load('dccgen-party5', null) || []).filter((p) => !p.smp);
   if (!party.length) party = SAMPLE();
 
+  // ZD5: switching between Human and Animal clears the answers, backgrounds and combat pick (spec Y)
+  function setKind(an) {
+    dr.an = an;
+    // spec Y: animals answer their own question sets, so the answers start again
+    if (an) dr.aq = 1;
+    else delete dr.aq;
+    dr.a = Array(Q.length).fill(-1);
+    dr.ra = Array(RQ.length).fill(-1);
+    dr.ord = null;
+    dr.lp = blankLp();
+    dr.cb = { k: '', n: '', st: '' };
+  }
+  const hasPicks = () =>
+    dr.a.some((v) => v >= 0) ||
+    dr.ra.some((v) => v >= 0) ||
+    dr.lp.some(
+      (L) => !!L && (L.b != null || (L.pk || []).length > 0 || !!L.cn || (L.cs || []).some((c) => c && c.n)),
+    ) ||
+    !!dr.cb.k;
+  async function askKind(an) {
+    const kind = an ? 'Animal' : 'Human';
+    const ok = await DCCConfirm.ask({
+      title: `Switch to ${kind}?`,
+      lines: [
+        'Animals answer their own questions and use their own backgrounds, so your answers, backgrounds and combat pick are cleared.',
+      ],
+    });
+    if (!ok || an === dr.an) return;
+    setKind(an);
+    save('dccgen-draft5', dr);
+    renderIntake();
+  }
+  // ZD11: after a step change, focus goes to the new step's heading, so it is announced
+  function focusStep() {
+    const h = $('card').querySelector('h2');
+    if (!h) return;
+    try {
+      h.focus({ preventScroll: true });
+    } catch (_) {}
+    if (h.getBoundingClientRect().top < 0) h.scrollIntoView({ block: 'start' });
+  }
   $('v-intake').addEventListener('click', (e) => {
     const T = e.target.closest('button');
     if (!T || T.disabled) return;
     const k = steps(dr.m)[dr.step],
-      d = T.dataset;
+      d = T.dataset,
+      was = dr.step;
     if (d.mode) {
       if (dr.m !== d.mode) {
         dr.m = d.mode;
@@ -978,15 +1223,11 @@
     } else if (d.an !== undefined) {
       const an = d.an === '1';
       if (an !== dr.an) {
-        dr.an = an;
-        // spec Y: animals answer their own question sets, so the answers start again
-        if (an) dr.aq = 1;
-        else delete dr.aq;
-        dr.a = Array(Q.length).fill(-1);
-        dr.ra = Array(RQ.length).fill(-1);
-        dr.ord = null;
-        dr.lp = blankLp();
-        dr.cb = { k: '', n: '', st: '' };
+        if (hasPicks()) {
+          askKind(an);
+          return;
+        }
+        setKind(an);
       }
     } else if (d.sz) {
       dr.sz = d.sz;
@@ -1047,20 +1288,32 @@
       dr.cb.n = d.sp;
     } else if (d.fs) {
       dr.cb.n = d.fs;
+    } else if (T.id === 'keptFresh') {
+      // ZD1: "Start a fresh one instead": a blank draft (?new=1), or the saved version (?character=<id>)
+      keptNote = false;
+      dropKept();
+      dr = charId && baseDraft ? JSON.parse(JSON.stringify(baseDraft)) : blank();
+      renderIntake();
+      focusStep();
+      return;
     } else if (d.go !== undefined) {
       const n = +d.go;
       if (n < 0) return;
       dr.step = n;
     } else if (T.id === 'rollNo') {
       dr.no = String(500000 + Math.floor(Math.random() * 12400001));
+    } else if (['cpSheet', 'cpCode', 'dlSheet'].includes(T.id) && noBad) {
+      // ZD8: the number shown is not the one that would be used, so nothing is copied
+      $('imsg').textContent = NO_LINE;
+      return;
     } else if (['cpSheet', 'cpCode', 'toParty', 'dlSheet'].includes(T.id) && problems(dr).length) {
       $('imsg').textContent = 'Not yet. ' + problems(dr).join(' ');
       return;
     } else if (T.id === 'delChar') {
       deleteCharacter(T);
       return;
-    } else if (T.id === 'saveChar') {
-      saveCharacter(T);
+    } else if (T.id === 'saveChar' || T.id === 'saveChar2') {
+      saveCharacter($('saveChar') || T);
       return;
     } else if (T.id === 'dlSheet') {
       saveSheets([dec(myCode())], $('imsg'));
@@ -1083,14 +1336,27 @@
     } else if (T.id === 'restart') {
       if (d.sure) {
         dr = blank();
+        // ZD1: Start over also forgets the copy kept on this device
+        if (editingChar) {
+          keptNote = false;
+          dropKept();
+          renderIntake();
+          focusStep();
+          return;
+        }
       } else {
         d.sure = 1;
         T.textContent = 'Tap again to wipe answers';
         return;
       }
     } else return;
+    if (dr.step !== was) keptNote = false;
     save('dccgen-draft5', dr);
     renderIntake();
+    if (dr.step !== was) {
+      focusStep();
+      if (d.focus && $(d.focus)) $(d.focus).focus();
+    } else if (d.focus && $(d.focus)) $(d.focus).focus();
     if ((d.ra !== undefined || d.a !== undefined) && innerWidth < 820) $('card').scrollIntoView({ block: 'start' });
     if (d.bg !== undefined || d.roll) {
       const el = $('pickh') || $('cn' + k.slice(1));
@@ -1144,10 +1410,17 @@
         const digits = crawlerNoClean(t.value);
         const ok = crawlerNoOk(digits);
         const msg = $('f-no-msg');
-        if (msg) msg.textContent = ok ? '' : 'Use a number from 500,000 to 12,900,000.';
+        if (msg) msg.textContent = ok ? '' : NO_LINE;
         t.setAttribute('aria-invalid', ok ? 'false' : 'true');
+        noBad = !ok; // ZD8: Save and Copy are refused while the field shows a number that is not kept
         if (ok) dr.no = digits; // a bad value keeps the last good number
       } else dr[m] = t.value;
+      if (m === 'n') {
+        markName();
+        renderHead();
+        const lab = $('f-n-label');
+        if (lab && dr.an) lab.textContent = `Name (you'll be Crawler ${String(dr.n || '').trim() || '…'})`;
+      }
     }
     save('dccgen-draft5', dr);
     renderSheet();
@@ -1158,6 +1431,18 @@
       pv.replaceWith(t.content);
     }
     refreshLive();
+  });
+
+  // ZD2: the phone's "Jump to step" list
+  $('v-intake').addEventListener('change', (e) => {
+    if (e.target.id !== 'stepJump') return;
+    const n = +e.target.value;
+    if (!(n >= 0) || n === dr.step) return;
+    dr.step = n;
+    keptNote = false;
+    save('dccgen-draft5', dr);
+    renderIntake();
+    focusStep();
   });
 
   const USEFUL = [

@@ -264,14 +264,14 @@ test('O1 problems(): an empty draft lists every unfinished part (v1 wording)', (
   ]);
 });
 
-test('O1 problems(): measures-path answers still missing are named by step number', () => {
+test('O1 ZD14 problems(): measures-path answers still missing are named as measures', () => {
   const p = g(2);
   p.ra[0] = -1;
   p.ra[9] = -1;
-  assert.equal(R.problems(p)[0], 'Answer question 1, 10.');
+  assert.equal(R.problems(p)[0], 'Answer measure 1, 10.');
   const q = g(2);
   delete q.ra;
-  assert.match(R.problems(q)[0], /^Answer question 1, 2, 3, 4, 5, 6, 7, 8, 9, 10\.$/);
+  assert.match(R.problems(q)[0], /^Answer measure 1, 2, 3, 4, 5, 6, 7, 8, 9, 10\.$/);
 });
 
 test('O1 problems(): a stage with one pick, or an own skill with no stat, is unfinished', () => {
