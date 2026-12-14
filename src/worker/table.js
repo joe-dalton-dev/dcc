@@ -107,16 +107,12 @@ const error = (status, code) => json(status, { error: code });
 // A body schema's refusal: 413 `too_big` or 400 with its code (H7-AC3).
 const refused = (parsed) => error(parsed.code === 'too_big' ? 413 : 400, parsed.code);
 // ZB1-AC4: an unknown page answers 404 with the site's styled page (src/site/notfound.html, fan notice included),
-// read with a bare GET; plain text only if that file can't be read. API paths keep their JSON errors.
+// read with a bare GET. API paths keep their JSON errors.
 async function notFoundPage(request, env) {
-  try {
-    const res = await env.ASSETS.fetch(new Request(new URL('/notfound', request.url), { method: 'GET' }));
-    if (res.status === 200) {
-      const body = request.method === 'HEAD' ? null : res.body;
-      return new Response(body, { status: 404, headers: { 'Content-Type': 'text/html; charset=utf-8' } });
-    }
-  } catch {}
-  return new Response('Not found', { status: 404, headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
+  // dist/site always holds notfound.html (build.mjs); the status is 404 whatever the asset read answers
+  const res = await env.ASSETS.fetch(new Request(new URL('/notfound', request.url), { method: 'GET' }));
+  // (a HEAD answer drops the body on the way out)
+  return new Response(res.body, { status: 404, headers: { 'Content-Type': 'text/html; charset=utf-8' } });
 }
 
 /**

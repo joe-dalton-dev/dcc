@@ -24,10 +24,23 @@ afterAll(() => vi.restoreAllMocks());
 
 const UNKNOWN = ['/nothing-here', '/p/abc', '/b/xyz', '/foo/bar/', '/run', '/play/extra', '/tour/nothing-here.html'];
 
+// Drops <script> and <style> blocks without a tag regex (CodeQL js/bad-tag-filter): from each opening tag to the
+// '>' that ends its closing tag, found case-blind.
+const dropBlocks = (html, tag) => {
+  const low = html.toLowerCase();
+  let out = '';
+  let at = 0;
+  for (;;) {
+    const open = low.indexOf('<' + tag, at);
+    if (open < 0) return out + html.slice(at);
+    const close = low.indexOf('</' + tag, open);
+    const end = close < 0 ? html.length : low.indexOf('>', close) + 1 || html.length;
+    out += html.slice(at, open) + ' ';
+    at = end;
+  }
+};
 const strip = (html) =>
-  html
-    .replace(/<script[\s\S]*?<\/script>/gi, ' ')
-    .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+  dropBlocks(dropBlocks(html, 'script'), 'style')
     .replace(/<[^>]+>/g, ' ')
     .replace(/&amp;/g, '&')
     .replace(/\s+/g, ' ')

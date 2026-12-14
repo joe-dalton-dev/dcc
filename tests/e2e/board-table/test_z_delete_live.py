@@ -264,7 +264,7 @@ def t_gm_sees_remove():
     G, pid = S['G'], S['p1']
     p = page(G, f'/p/{pid}')
     wait_for(lambda: p.locator('[data-testid="party-row"]').count() >= 1, 20, page=p)
-    row = p.locator('[data-testid="party-row"]').filter(has_text='Sam')
+    row = p.locator('[data-testid="party-row"]').filter(has_text=re.compile(r'\bSam\b'))  # ZB4-AC3: not the "Sample" chip
     if row.count():
         row.first.click()
     for t in ('edit',):

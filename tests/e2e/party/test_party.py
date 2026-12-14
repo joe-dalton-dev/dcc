@@ -735,12 +735,12 @@ def t_m4_gm_opens_invite():
     p.goto(inv['url'])
     p.locator('[data-testid="party-row"]').first.wait_for(timeout=15000)
     wait_for(lambda: p.evaluate('location.hash') == '', 5, page=p)
-    note = wait_for(lambda: re.search(r'GM of this party', p.locator('body').inner_text(), re.I), 5, page=p)
+    note = wait_for(lambda: re.search(r'DM of this party', p.locator('body').inner_text(), re.I), 5, page=p)
     p.wait_for_timeout(500)
     check('F4-AC3 (review-F4) M4 the GM opening the invite link in the same browser trades nothing (no POST .../session)',
           len(A.sessions) == n0, A.sessions[n0:])
     check('F4-AC3 (review-F4) M4 ... the fragment is removed', p.evaluate('location.hash') == '' and inv['secret'] not in p.url, p.url)
-    check('F4-AC3 (review-F4) M4 ... the page says "You\'re the GM of this party; share the invite link instead"', note,
+    check('F4-AC3 (review-F4) M4 ... the page says "You\'re the DM of this party; share the invite link instead" (ZB3-AC1)', note,
           p.locator('body').inner_text()[:300])
     me = p.evaluate('async (id) => { const r = await fetch(`/api/parties/${id}/me`); return [r.status, await r.text()]; }', pid)
     role = None
