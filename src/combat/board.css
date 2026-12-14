@@ -90,6 +90,9 @@
 .cb-g3 {
   grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
 }
+.cb-g2[hidden] {
+  display: none;
+}
 .cb-fld {
   display: grid;
   gap: 4px;

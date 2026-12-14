@@ -39,7 +39,7 @@ REPORTS = ROOT + '/reports'
 GOLD = {c['id']: c for c in json.load(open(ROOT + '/tests/golden/builder_golden.json'))['crawlers']}
 TABLE = '/builder/table.html'
 DEMO = '/builder/'
-COPY_MSG = 'Character code copied. Send it to your GM.'
+COPY_MSG = 'Character code copied. Send it to your DM.'  # ZB3-AC1
 passed, failed, ERRORS = [], [], []
 INIT = """window.__csp = [];
 document.addEventListener('securitypolicyviolation', (e) => window.__csp.push(e.violatedDirective + ' ' + e.blockedURI));"""
@@ -95,7 +95,7 @@ def to_finish(p, gid=5):
     p.wait_for_selector('#card', state='attached')
     if p.locator('#t-intake').count() and p.locator('#t-intake').first.is_visible():
         p.click('#t-intake')
-    p.locator('#pips [data-go]').last.click()
+    p.locator('#pips [data-go]').last.dispatch_event('click')
     p.wait_for_selector('#cpCode', timeout=10000)
 
 

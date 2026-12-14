@@ -95,6 +95,9 @@
     const msg = inviteMsg
       ? `<div class="msg${inviteMsg.kind === 'ok' ? ' okm' : ''}" data-kind="${inviteMsg.kind}" role="status">${esc(inviteMsg.t)}</div>`
       : '';
+    // Spec ZB4-AC2: on the table the strip shows the game code only; invite links stay in the Members and links panel
+    if (app === 'table')
+      return `<div class="card gold bd-invite" ${tid('board-invite')}><div class="h4"><b class="lbl">Invite players</b></div>${codeBlock()}</div>`;
     return `<div class="card gold bd-invite" ${tid('board-invite')}><div class="h4"><b class="lbl">Invite players</b></div>${codeBlock()}<div class="pinv">${
       invite
         ? `<span class="lbl">Or share the invite link</span><code class="lnk" ${tid('board-invite-link')}>${esc(invite)}</code><p class="sm">Players open this link to join.</p><div class="row"><button type="button" class="btn" data-inv="copy" ${tid('board-invite-copy')}>Copy invite link</button></div>`
@@ -175,7 +178,7 @@
     const msg = renameMsg
       ? `<span class="rn-msg" role="alert" ${tid('board-rename-msg')}>${esc(renameMsg)}</span>`
       : `<span class="rn-msg" role="status" ${tid('board-rename-msg')}></span>`;
-    return `<div class="rn" ${tid('board-rename-form')}><label class="vh" for="board-rename-input">Party name</label><input id="board-rename-input" class="rn-in" type="text" maxlength="40" autocomplete="off" value="${esc(name)}" ${tid('board-rename-input')}><button type="button" class="btn gold" data-rn="save" ${tid('board-rename-save')} ${renameSending ? 'disabled' : ''}>Save</button><button type="button" class="btn" data-rn="cancel" ${tid('board-rename-cancel')}>Cancel</button>${msg}</div>`;
+    return `<div class="rn" ${tid('board-rename-form')}><label class="vh" for="board-rename-input">Game name</label><input id="board-rename-input" class="rn-in" type="text" maxlength="40" autocomplete="off" value="${esc(name)}" ${tid('board-rename-input')}><button type="button" class="btn gold" data-rn="save" ${tid('board-rename-save')} ${renameSending ? 'disabled' : ''}>Save</button><button type="button" class="btn" data-rn="cancel" ${tid('board-rename-cancel')}>Cancel</button>${msg}</div>`;
   }
   function renameOpen() {
     if (!canRename()) return;
@@ -241,6 +244,13 @@
   });
 
   function header() {
+    // Spec ZB1-AC5: a player sees only the notice: no game name, connection pill or Character sheets link
+    if (role === 'player' && !final) {
+      document.title = 'DM board';
+      html($('hdr'), `<div class="in"><h1 ${tid('board-label')}>DM board</h1></div>`);
+      DCCLogout.place($('hdr'));
+      return;
+    }
     const st = store ? store.status() : 'connecting';
     const conn = FINAL.indexOf(st) >= 0 || final ? 'closed' : st;
     if (renaming && !canRename()) renaming = false;
@@ -276,12 +286,12 @@
     'signed-out': [
       'signed-out',
       'This link no longer works',
-      'This device has no seat in this game. Ask the GM for the current link and open it here.',
+      'This device has no seat in this game. Ask the DM for the current link and open it here.',
     ],
     missing: [
       'party-missing',
       'This game is gone',
-      'The GM deleted it, or the link is wrong. Nothing about it is kept.',
+      'The DM deleted it, or the link is wrong. Nothing about it is kept.',
     ],
     busy: [
       'party-busy',
@@ -298,7 +308,7 @@
     const [id, title, body] = NOTICES[kind];
     const t =
       kind === 'signed-out' && app === 'table'
-        ? "You aren't a member of this game, or it no longer exists. Ask the GM to add you."
+        ? "You aren't a member of this game, or it no longer exists. Ask the DM to add you."
         : body || why || 'Try again later.';
     html(
       $('board'),
@@ -341,9 +351,8 @@
     const root = $('board');
     let h = '';
     if (role !== 'gm')
-      h += `<div class="card gold" ${tid('board-gm-only')}><h2>The DM board is for the GM</h2><p>Your character is on its sheet.</p><a class="btn pri" href="/p/${partyId}" ${tid('board-player-link')}>Open your character</a></div>`;
-    const forMe = DCCBoard.panels().some((p) => p.roles.indexOf(role) >= 0 && p.apps.indexOf(app) >= 0);
-    if (role !== 'gm' && !forMe) {
+      h += `<div class="card gold" ${tid('board-gm-only')}><h2>The DM board is for the DM</h2><p>Your character is on its sheet.</p><a class="btn pri" href="/p/${partyId}" ${tid('board-player-link')}>Open your character</a></div>`;
+    if (role !== 'gm') {
       html(root, h);
       return;
     }

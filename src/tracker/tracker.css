@@ -555,6 +555,17 @@ select.inp {
 .ch.ty {
   border-style: dashed;
 }
+/* Spec ZB4-AC1: the table DM's link to the board, in the Combat button's place */
+a.btn.cbo {
+  text-decoration: none;
+}
+/* Spec ZB4-AC3: a crawler made from the samples */
+.ch.smp {
+  border-style: dashed;
+  border-color: var(--mut);
+  color: var(--mut);
+  margin-left: 6px;
+}
 button.ch {
   min-height: 44px;
   padding: 6px 12px;
@@ -1256,6 +1267,12 @@ hr.sp {
   flex: 1 1 160px;
   overflow-wrap: anywhere;
 }
+/* Spec ZB5-AC3: the join screen's link, 4.5:1 or more on the gold card in light and dark */
+.join a:not(.btn) {
+  color: light-dark(#a80f2e, #ffb3c1);
+  text-decoration: underline;
+  font-weight: 700;
+}
 .join .pri {
   width: 100%;
   margin-top: 8px;
@@ -1936,8 +1953,22 @@ details.invite-fold {
   min-height: 44px;
   display: flex;
   align-items: center;
+  gap: 8px;
   cursor: pointer;
   font-weight: 700;
+  list-style: none;
+}
+.invite-fold > summary::-webkit-details-marker {
+  display: none;
+}
+/* Spec ZB3-AC3: the fold's own disclosure marker, ▸ closed and ▾ open */
+.fold-mk {
+  color: var(--gold-ink, currentColor);
+  min-width: 1em;
+}
+details:not([open]) > summary .mk-o,
+details[open] > summary .mk-c {
+  display: none;
 }
 
 /* Spec W2-C: the claimed player's Fight tab (mockup design/player-fight-mockup-v2.html, v3 screens) */

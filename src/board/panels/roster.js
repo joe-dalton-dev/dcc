@@ -20,9 +20,80 @@ DCCBoard.register({
     const isDying = (r) => r.state.dying !== null && r.state.dying !== undefined;
     const cards = new Map(); // cid -> { el, info, msg, ver, key }
     let partyId = '';
+    // Spec ZB4-AC3: a crawler made from the samples carries one of the three sample numbers in DCCSamples
+    const SAMPLE_NOS =
+      typeof DCCSamples !== 'undefined' && DCCSamples.DRAFTS ? DCCSamples.DRAFTS.map((d) => String(d.no)) : [];
+    const isSample = (r) => SAMPLE_NOS.indexOf(String((r.identity && r.identity.no) || '')) >= 0;
+    const unclaimed = (c) => !c.claimed && !(typeof c.player === 'string' && c.player);
+    let clearAsk = false;
+    let clearing = false;
+    let clearMsg = '';
 
-    ctx.dom.html(container, `<div class="rgrid" ${tid('roster')}></div>`);
-    const grid = container.firstElementChild;
+    ctx.dom.html(container, `<div class="rc-bar"></div><div class="rgrid" ${tid('roster')}></div>`);
+    const bar = container.firstElementChild;
+    const grid = container.lastElementChild;
+    const samplesLeft = (state) =>
+      state && state.crawlers ? state.crawlers.filter((c) => unclaimed(c) && isSample(c.rec)) : [];
+    let barKey = null;
+    function drawBar(state) {
+      const n = samplesLeft(state).length;
+      const key = `${n}|${clearAsk}|${clearing}|${clearMsg}`;
+      if (key === barKey) return;
+      const had = document.activeElement && bar.contains(document.activeElement);
+      barKey = key;
+      if (!n) clearAsk = false;
+      const msg = clearMsg
+        ? `<p class="msg" data-kind="error" role="alert" ${tid('roster-clear-msg')}>${esc(clearMsg)}</p>`
+        : '';
+      ctx.dom.html(
+        bar,
+        !n
+          ? msg
+          : clearAsk
+            ? `<div class="rc-ask" role="group" aria-label="Remove the sample crawlers"><p class="sm">Remove ${n} sample crawler${n === 1 ? '' : 's'} nobody has claimed? Players' own crawlers stay.</p><div class="row"><button type="button" class="btn red" data-clear="confirm" ${tid('roster-clear-confirm')} ${clearing ? 'disabled' : ''}>Remove ${n}</button><button type="button" class="btn" data-clear="cancel" ${tid('roster-clear-cancel')}>Keep them</button></div>${msg}</div>`
+            : `<div class="row"><button type="button" class="btn" data-clear="ask" ${tid('roster-clear-samples')}>Remove the sample crawlers</button></div>${msg}`,
+      );
+      if (had) {
+        const b = bar.querySelector('button:not([disabled])');
+        if (b) b.focus();
+      }
+    }
+    function clearSamples() {
+      const ids = samplesLeft(ctx.getState()).map((c) => c.rec.id);
+      if (!ids.length || clearing) return;
+      clearing = true;
+      clearMsg = '';
+      drawBar(ctx.getState());
+      let failed = false;
+      ids
+        .reduce(
+          (p, cid) =>
+            p.then(() =>
+              ctx.send({ type: 'remove', cid }).catch((e) => {
+                if (!(e && e.message === 'not_found')) failed = true;
+              }),
+            ),
+          Promise.resolve(),
+        )
+        .then(() => {
+          clearing = false;
+          clearAsk = false;
+          clearMsg = failed ? "Some samples weren't removed. Try again." : '';
+          barKey = null;
+          drawBar(ctx.getState());
+        });
+    }
+    function onBar(ev) {
+      const b = ev.target.closest('button[data-clear]');
+      if (!b) return;
+      const a = b.dataset.clear;
+      if (a === 'ask') {
+        clearAsk = true;
+        clearMsg = '';
+      } else if (a === 'cancel') clearAsk = false;
+      else if (a === 'confirm') return clearSamples();
+      drawBar(ctx.getState());
+    }
 
     function playerOf(c) {
       if (typeof c.player === 'string') return c.player || 'Unassigned';
@@ -35,7 +106,7 @@ DCCBoard.register({
       const dying = isDying(r);
       const slots = [];
       for (let i = 0; i < 10; i++) slots.push(`<span class="${i < d.slotsNow ? 'on' : 'off'}"></span>`);
-      return `<div class="rc-top"><b ${tid('roster-name')}>${esc(sname(r))}</b><span class="sm mut" ${tid('roster-player')}>${esc(playerOf(c))}</span></div>
+      return `<div class="rc-top"><b ${tid('roster-name')}>${esc(sname(r))}</b>${isSample(r) ? `<span class="ch smp" ${tid('sample-chip')}>Sample</span>` : ''}<span class="sm mut" ${tid('roster-player')}>${esc(playerOf(c))}</span></div>
       <div class="rhb ${d.band}" data-band="${d.band}" role="img" aria-label="Health: ${d.slotsNow} of 10 slots, ${d.pct} percent" ${tid('roster-health')}>${slots.join('')}</div>
       <div class="rc-stats"><span class="band ${d.band}" ${tid('roster-band')}>${d.pct}%${st.dead ? ' · Dead' : dying ? ' · Dying ' + st.dying : ''}</span>
       <span class="num" ${tid('roster-mana')}>${st.mana}/${d.maxMana} mana</span>
@@ -58,6 +129,7 @@ DCCBoard.register({
 
     function draw(state) {
       if (!state) return;
+      drawBar(state);
       partyId = state.party && typeof state.party.id === 'string' ? state.party.id : partyId;
       if (!state.crawlers.length) {
         cards.forEach((k) => k.el.remove());
@@ -157,11 +229,13 @@ DCCBoard.register({
     }
 
     container.addEventListener('click', onClick);
+    bar.addEventListener('click', onBar);
     const off = ctx.subscribe(draw);
     draw(ctx.getState());
     return () => {
       off();
       container.removeEventListener('click', onClick);
+      bar.removeEventListener('click', onBar);
     };
   },
 });

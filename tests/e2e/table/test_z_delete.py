@@ -571,8 +571,9 @@ def fill_live_draft(p, d):
 
 
 def to_finish(p):
-    p.click('#t-intake')
-    p.locator('#pips [data-go]').last.click()
+    # ZB5-AC4: the table builder hides its one-tab strip, and under 600 px the step dots; a dispatched click works on both
+    p.locator('#t-intake').dispatch_event('click')
+    p.locator('#pips [data-go]').last.dispatch_event('click')
     p.wait_for_selector('#cpCode', timeout=10000)
 
 

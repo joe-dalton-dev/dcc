@@ -243,3 +243,35 @@ main > .back {
   color: var(--mut);
   cursor: progress;
 }
+/* ZB2-AC1: "Bring which character?" after a game code is accepted */
+.bring {
+  display: grid;
+  gap: 10px;
+  justify-items: start;
+}
+.bring .join-h:focus {
+  outline: none;
+}
+.bring .join-h:focus-visible {
+  outline: 3px solid var(--gold);
+  outline-offset: 2px;
+}
+.bring-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.bring-list .go,
+.bring > .go {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.bring > p {
+  margin: 0;
+}
+.join-form[hidden] {
+  display: none;
+}

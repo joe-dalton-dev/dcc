@@ -358,7 +358,7 @@ def t_party_player(b):
     dana = p.locator('[data-testid="party-row"]').filter(has_text='Dana').first
     claim = dana.locator('[data-testid="claim"]')
     (claim.first if claim.count() else p.locator(f'[data-testid="claim"][data-id="{dana.get_attribute("data-id")}"]').first).click()
-    V.wait_for(lambda: 'Dana' in V.txt(T(p, 'party-role')), 10, page=p)
+    V.wait_for(lambda: 'Dana' in V.txt(T(p, 'app-title')), 10, page=p)  # ZB3-AC4: the claimed crawler's name is the h1
     open_crawler(p, 'Dana')
     # W1-AC8: the claimed player's fold is on Sheet (tab-edit), and not on Fight (W1-AC6)
     fv = fold_checks(p, 'player', 'Dana (own)', where='edit')
@@ -542,7 +542,8 @@ def t_w3_header(b):
     st = T(p, 'invite-strip')
     check('W3-AC2 invite-strip is a <details> that starts closed', st.count() == 1 and st.first.evaluate('(e) => e.tagName === "DETAILS" && !e.open'), st.count())
     sm = st.first.locator('summary').first
-    check('W3-AC2 its summary reads "Invite players"', V.txt(sm) == 'Invite players', V.txt(sm))
+    # ZB3-AC3 adds a disclosure marker (▸/▾) to the summary; the words stay "Invite players"
+    check('W3-AC2 its summary reads "Invite players"', ' '.join(V.txt(sm).replace('▸', ' ').replace('▾', ' ').split()) == 'Invite players', V.txt(sm))
     check('W3-AC2 its summary is 44 px tall', abs(V.height_of(sm) - 44) <= 1 or V.height_of(sm) >= 43.5, V.height_of(sm))
     check('W3-AC2 closed, the code and the link are not shown', not V.shown(T(p, 'party-code')) and not V.shown(T(p, 'invite-strip-link')), None)
     sm.click()

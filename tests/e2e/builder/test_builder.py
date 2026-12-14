@@ -585,15 +585,15 @@ def run_goldens(b, vp, pdf):
         check(f'A4-AC1 {tag}: option labels', 'Tooth and claw' in p.inner_text('#card [data-cb="nat"]') and 'Magic' in p.inner_text('#card [data-cb="spell"]'))
         check(f'A4-AC1 {tag}: Magic disabled at Intelligence 3', p.locator('#card [data-cb="spell"]').is_disabled())
         m = GOLD[4]['draft']['m']
-        p.click(f'#pips [data-go="{pip(m, "stats")}"]')
+        p.dispatch_event(f'#pips [data-go="{pip(m, "stats")}"]', 'click')
         rows = p.locator('#card .orow b').all_inner_texts()
         i = rows.index('Intelligence')
         p.click(f'#card [data-up="{i}"]')
-        p.click(f'#pips [data-go="{pip(m, "combat")}"]')
+        p.dispatch_event(f'#pips [data-go="{pip(m, "combat")}"]', 'click')
         check(f'A4-AC1 {tag}: Magic enabled once Intelligence is 4', p.locator('#card [data-cb="spell"]').is_enabled())
-        p.click(f'#pips [data-go="{pip(m, "stats")}"]')
+        p.dispatch_event(f'#pips [data-go="{pip(m, "stats")}"]', 'click')
         p.click(f'#card [data-dn="{i - 1}"]')
-        p.click(f'#pips [data-go="{pip(m, "combat")}"]')
+        p.dispatch_event(f'#pips [data-go="{pip(m, "combat")}"]', 'click')
         check(f'A4-AC1 {tag}: Magic disabled again at Intelligence 3', p.locator('#card [data-cb="spell"]').is_disabled())
         p.click('#card [data-cb="nat"]')
         fs = p.locator('#card [data-fs]')
@@ -604,8 +604,8 @@ def run_goldens(b, vp, pdf):
         check(f'A4-AC2 {tag}: Back Claw shows the reason "already have this"', 'already have this' in bc.inner_text(), bc.inner_text())
         check(f'A4-AC2 {tag}: Bite stays enabled', p.locator('#card [data-fs="Bite"]').is_enabled())
         card = p.inner_text('#card')
-        check(f'A4-AC3 {tag}: natural weapon note says "GM ruling"', 'GM ruling' in card and 'check this with your GM' not in card,
-              [x for x in card.split('\n') if 'GM' in x])
+        check(f'A4-AC3/ZB3-AC1 {tag}: natural weapon note says "DM ruling"', 'DM ruling' in card and 'check this with your DM' not in card,
+              [x for x in card.split('\n') if 'DM' in x or 'GM' in x])
 
     def g4():
         build_golden(p, GOLD[4], tag, {'combat': g4_combat})
@@ -653,7 +653,7 @@ def run_goldens(b, vp, pdf):
         codes[5] = verify_finish(p, g5, tag, pdf=pdf)
         m = g5['draft']['m']
         # A1-AC1: the combat pick (Pugilism) counts; Childhood Problem Child and Gymnast are now dead ends
-        p.click(f'#pips [data-go="{pip(m, "e0")}"]')
+        p.dispatch_event(f'#pips [data-go="{pip(m, "e0")}"]', 'click')
         dead_checks(p, 'Childhood (after combat pick)', de['childhood_dead_after_combat'], [])
         check(f'A1-AC1 {tag}: the selected background (Military Brat) is not disabled', bg_button(p, 4).is_enabled())
         # A1-AC3: change Childhood to an own background that also has Perception (Hobby picked Perception)
@@ -666,9 +666,9 @@ def run_goldens(b, vp, pdf):
         for other in ['e1', 'e2']:
             c2 = p.locator(f'#pips [data-go="{pip(m, other)}"]').get_attribute('class') or ''
             check(f'A1-AC3 {tag}: untouched stage {other} pip not flagged', 'bad' not in c2.split(), c2)
-        p.click(f'#pips [data-go="{pip(m, "e3")}"]')
+        p.dispatch_event(f'#pips [data-go="{pip(m, "e3")}"]', 'click')
         check(f'A1-AC3 {tag}: later stage card shows one .warn', p.locator('#card .warn').count() == 1, p.locator('#card .warn').all_inner_texts())
-        p.click(f'#pips [data-go="{pip(m, "fin")}"]')
+        p.dispatch_event(f'#pips [data-go="{pip(m, "fin")}"]', 'click')
         w = ' '.join(p.locator('#card .warn').all_inner_texts())
         check(f'A1-AC3 {tag}: Finish lists the clash ("No double dipping")', 'No double dipping' in w, w)
     section(f'O1 {tag} golden 5', run_g5)
@@ -789,7 +789,9 @@ def visit_all_pips(p):
         el = p.locator('#pips [data-go]').nth(k)
         if el.is_visible():
             el.click()
-    p.locator('#pips [data-go]').last.click()  # back to Finish
+        elif not p.locator('#pips').is_visible():  # ZB5-AC4: under 600 px the dots are hidden behind step-progress
+            el.dispatch_event('click')
+    p.locator('#pips [data-go]').last.dispatch_event('click')  # back to Finish
 
 
 def run_hostile(b, vp, full):
@@ -802,7 +804,9 @@ def run_hostile(b, vp, full):
     p = ctx.new_page()
     p.set_default_timeout(8000)
     watch(p, f'hostile{tag}')
-    finish = {f: P(f) for f in ['n', 'pr', 'no', 't', 'l', 'r', 'cl', 'pk', 'od']}
+    # ZB5-AC5: the Crawler number takes digits only, so it is no longer a free text field here
+    finish = {f: P(f) for f in ['n', 'pr', 't', 'l', 'r', 'cl', 'pk', 'od']}
+    finish['no'] = '600000'
 
     # H1 (R-A1 shape): own backgrounds whose skill repeats in another stage, so Finish lists clash messages with the names
     def h1():
@@ -837,7 +841,7 @@ def run_hostile(b, vp, full):
         check(f'{cid}: the build is clean (no warning)', p.locator('#card .warn').count() == 0, p.locator('#card .warn').all_inner_texts())
         hostile_ok(p, cid, 'Finish step, preview, side sheet')
         txt = read_clipboard_after(p, '#cpSheet')
-        miss = [k for k in ['n', 'pr', 'no', 't', 'l', 'r', 'cl', 'pk', 'od', 'cn0', 'c00', 'c01', 'wp'] if P(k) not in txt]
+        miss = [k for k in ['n', 'pr', 't', 'l', 'r', 'cl', 'pk', 'od', 'cn0', 'c00', 'c01', 'wp'] if P(k) not in txt]
         check(f'{cid}: text sheet shows every typed string literally', not miss, {'missing': miss})
         hostile_ok(p, cid, 'text sheet copied')
         if full:
@@ -886,15 +890,15 @@ def run_dupes(b, vp):
         build_golden(p, sc, tag, quiet=True)
         m = sc['draft']['m']
         cid = f'R-A4 A1-AC3 {tag}: own Hobby skills {what}'
-        p.locator('#pips [data-go]').last.click()
+        p.locator('#pips [data-go]').last.dispatch_event('click')
         pipel = p.locator(f'#pips [data-go="{pip(m, stage)}"]')
         cls = pipel.get_attribute('class') or ''
         check(f'{cid}: the stage pip gets class "bad"', 'bad' in cls.split(), cls)
         check(f'{cid}: the pip aria-label ends ", needs attention"', (pipel.get_attribute('aria-label') or '').endswith(', needs attention'),
               pipel.get_attribute('aria-label'))
-        p.click(f'#pips [data-go="{pip(m, stage)}"]')
+        p.dispatch_event(f'#pips [data-go="{pip(m, stage)}"]', 'click')
         check(f'{cid}: the stage card shows one .warn', p.locator('#card .warn').count() == 1, p.locator('#card .warn').all_inner_texts())
-        p.locator('#pips [data-go]').last.click()
+        p.locator('#pips [data-go]').last.dispatch_event('click')
         check(f'{cid}: Finish lists it', p.locator('#card .warn').count() >= 1)
 
     cases = [
@@ -924,10 +928,10 @@ def run_dupes(b, vp):
             check(f'{cid}: refused at Combat with "already have this"', 'already have this' in seen['text'], seen['text'])
         else:
             m = sc['draft']['m']
-            p.locator('#pips [data-go]').last.click()
+            p.locator('#pips [data-go]').last.dispatch_event('click')
             cls = p.locator(f'#pips [data-go="{pip(m, "e3")}"]').get_attribute('class') or ''
             check(f'{cid}: the stage pip gets class "bad"', 'bad' in cls.split(), cls)
-            p.click(f'#pips [data-go="{pip(m, "e3")}"]')
+            p.dispatch_event(f'#pips [data-go="{pip(m, "e3")}"]', 'click')
             check(f'{cid}: the stage card shows one .warn', p.locator('#card .warn').count() == 1)
     section(f'R-A4 {tag} RA4-spell', spell_case)
 
@@ -957,7 +961,7 @@ def run_dupes(b, vp):
         sc = scenario(1, 'RA2-own', lp={0: own('Band', 'Tuba', 'Knots')})
         build_golden(p, sc, tag, quiet=True)
         m = sc['draft']['m']
-        p.click(f'#pips [data-go="{pip(m, "e0")}"]')
+        p.dispatch_event(f'#pips [data-go="{pip(m, "e0")}"]', 'click')
         cid = f'R-A2 A1-AC3 {tag}: typing an own skill that Hobby already has'
         cls = lambda st: p.locator(f'#pips [data-go="{pip(m, st)}"]').get_attribute('class') or ''
         check(f'{cid}: before typing, Next shows and no pip is flagged', has_next(p) and 'bad' not in cls('e0').split() and 'bad' not in cls('e3').split(),
@@ -981,7 +985,7 @@ def run_dupes(b, vp):
         sc = GOLD[3]
         build_golden(p, sc, tag, quiet=True)
         m = sc['draft']['m']
-        p.click(f'#pips [data-go="{pip(m, "combat")}"]')
+        p.dispatch_event(f'#pips [data-go="{pip(m, "combat")}"]', 'click')
         cid = f'R-A2 A1-AC3 {tag}: typing a custom weapon named like a Career skill (Tactics)'
         cls = lambda: p.locator(f'#pips [data-go="{pip(m, "e2")}"]').get_attribute('class') or ''
         box = p.locator('#cbn')

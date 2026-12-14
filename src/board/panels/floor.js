@@ -97,7 +97,7 @@ DCCBoard.register({
       controls();
     }
     const REASONS = {
-      forbidden: 'Only the GM can move the party.',
+      forbidden: 'Only the DM can move the party.',
       invalid: 'Pick a Floor from 1 to 99.',
       rate: 'Too many changes at once. Wait a moment.',
       closed: 'Not connected. Reload the page.',

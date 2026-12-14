@@ -92,7 +92,7 @@ DCCBoard.register({
         rows = `<ul class="ls" ${tid('member-list')}>${members
           .map((m) => {
             const names = crawlersOf(m.email);
-            return `<li class="li" ${tid('member-row')} data-email="${esc(m.email)}"><div><b>${esc(m.email)}</b><span class="sm mut">${m.role === 'gm' ? 'GM' : 'Player'}${names.length ? ' · ' + esc(names.join(', ')) : ''}</span></div>${
+            return `<li class="li" ${tid('member-row')} data-email="${esc(m.email)}"><div><b>${esc(m.email)}</b><span class="sm mut">${m.role === 'gm' ? 'DM' : 'Player'}${names.length ? ' · ' + esc(names.join(', ')) : ''}</span></div>${
               m.role === 'gm'
                 ? ''
                 : `<button class="btn" data-act="member-remove" data-email="${esc(m.email)}" aria-label="Remove ${esc(m.email)}" ${tid('member-remove')} ${busy ? 'disabled' : ''}>Remove</button>`
@@ -181,7 +181,7 @@ DCCBoard.register({
     }
     const MEMBER_ERR = {
       400: "That isn't an email address.",
-      403: 'Only the GM can change the members.',
+      403: 'Only the DM can change the members.',
       404: 'That party or member is gone.',
       409: 'The party is full.',
       429: 'Too many member changes this hour. Try again later.',

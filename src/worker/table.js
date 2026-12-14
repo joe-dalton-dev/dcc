@@ -35,7 +35,7 @@ import { isLibraryPath, libraryApi } from './library-routes.js';
 import { charactersApi, isCharactersPath, returnCharacters } from './characters.js';
 
 const HOUR = 3600 * 1000;
-const DEFAULT_NAME = 'New party';
+const DEFAULT_NAME = 'New game';
 
 const PARTY_ID = '([0-9a-f]{64})';
 // The table party routes (spec H "Table API"): path, method, and whether it is the WebSocket upgrade.
@@ -106,8 +106,14 @@ function json(status, body) {
 const error = (status, code) => json(status, { error: code });
 // A body schema's refusal: 413 `too_big` or 400 with its code (H7-AC3).
 const refused = (parsed) => error(parsed.code === 'too_big' ? 413 : 400, parsed.code);
-const notFoundPage = () =>
-  new Response('Not found', { status: 404, headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
+// ZB1-AC4: an unknown page answers 404 with the site's styled page (src/site/notfound.html, fan notice included),
+// read with a bare GET. API paths keep their JSON errors.
+async function notFoundPage(request, env) {
+  // dist/site always holds notfound.html (build.mjs); the status is 404 whatever the asset read answers
+  const res = await env.ASSETS.fetch(new Request(new URL('/notfound', request.url), { method: 'GET' }));
+  // (a HEAD answer drops the body on the way out)
+  return new Response(res.body, { status: 404, headers: { 'Content-Type': 'text/html; charset=utf-8' } });
+}
 
 /**
  * One table request. `email` is the signed-in email (checked by accounts.identity), `now` the clock in ms, and `readBody(request,
@@ -133,11 +139,12 @@ async function page(request, env, pathname, email, now) {
   if (PAGES.has(pathname)) return bare(PAGES.get(pathname));
   if (pathname === '/library/') return bare('/library/table');
   for (const [re, file] of PAGE_ROUTES) if (re.test(pathname)) return bare(file);
-  if (NO_DIRECT.test(pathname)) return notFoundPage();
+  if (NO_DIRECT.test(pathname)) return notFoundPage(request, env);
   if (FILES.has(pathname) || FILE_PREFIXES.some((p) => pathname.startsWith(p) && pathname.length > p.length)) {
-    return env.ASSETS.fetch(request);
+    const res = await env.ASSETS.fetch(request);
+    return res.status === 404 ? notFoundPage(request, env) : res;
   }
-  return notFoundPage();
+  return notFoundPage(request, env);
 }
 
 async function api(request, env, pathname, who, readBody) {

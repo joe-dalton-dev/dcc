@@ -21,18 +21,17 @@
       '<li class="party" data-testid="table-party" data-party="' +
       id +
       '" data-role="player"><p class="name">' +
-      esc(p.name || 'Party') +
+      esc(p.name || 'Game') +
       '</p><p class="acts"><a class="go" data-testid="table-party-open" href="/p/' +
       id +
       '?crawler=mine">Play</a></p></li>'
     );
   }
 
-  // U5-AC4: only the games joined with no character of yours: a game that holds one of your characters (`placed`)
-  // is left out; when the characters could not be loaded, every game.
-  function renderParties(parties, heldIds) {
+  // ZB1-AC3: every game the caller plays in (a member, not its DM), whether or not one of their characters is in it
+  function renderParties(parties) {
     var plays = (parties || []).filter(function (p) {
-      return p && T.ID.test(p.id) && p.role !== 'gm' && !(heldIds && heldIds[p.id]);
+      return p && T.ID.test(p.id) && p.role !== 'gm';
     });
     T.html(
       $('play-parties'),
@@ -155,18 +154,28 @@
     })[0];
   }
 
-  // "Use in a game" form (U4-AC3): a typed code is joined first, then the character is placed, then the party opens.
+  // "Use in a game" form (U4-AC3, ZB2-AC3): a picker of the games the caller is in; typing a game code is the join
+  // form's job alone (under "Games you play in"). The character is placed, then the party opens.
   function openUse(li) {
     var slot = li.querySelector('.use-slot');
     if (slot.firstChild) {
       T.html(slot, '');
       return;
     }
+    var games = (chars.open || []).filter(function (o) {
+      return o && T.ID.test(String(o.partyId));
+    });
+    if (!games.length) {
+      T.html(
+        slot,
+        '<p class="mut" data-testid="char-use-msg" role="status">You aren\u2019t in a game with a free seat yet. ' +
+          'Join one with its game code under Games you play in.</p>',
+      );
+      return;
+    }
     var options = '<option value="">Choose a game</option>';
-    (chars.open || []).forEach(function (o) {
-      if (o && T.ID.test(String(o.partyId))) {
-        options += '<option value="' + esc(o.partyId) + '">' + esc(o.party || 'Party') + '</option>';
-      }
+    games.forEach(function (o) {
+      options += '<option value="' + esc(o.partyId) + '">' + esc(o.party || 'Game') + '</option>';
     });
     T.html(
       slot,
@@ -175,13 +184,10 @@
         '<select id="use-party" class="sel" data-testid="char-use-party">' +
         options +
         '</select>' +
-        '<label class="lbl" for="use-code">Or a game code</label>' +
-        '<input id="use-code" class="code-in" data-testid="char-use-code" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="20" placeholder="XXXX-XXXX" />' +
         '<button type="submit" class="go" data-testid="char-use-go">Use here</button>' +
         '<p class="mut" data-testid="char-use-msg" role="status" aria-live="polite"></p></form>',
     );
     var form = slot.querySelector('form');
-    var code = form.querySelector('input');
     var sel = form.querySelector('select');
     var go = form.querySelector('button');
     var msg = form.querySelector('[data-testid=char-use-msg]');
@@ -192,8 +198,8 @@
     })[0];
     var id = mine ? String(mine.id) : '';
     function openParty(value) {
-      var hit = (chars.open || []).filter(function (o) {
-        return o && o.partyId === value;
+      var hit = games.filter(function (o) {
+        return o.partyId === value;
       })[0];
       return hit ? String(hit.partyId) : '';
     }
@@ -201,63 +207,47 @@
       msg.textContent = text;
       msg.className = bad ? 'err' : 'mut';
     }
-    code.addEventListener('input', function () {
-      var shown = T.format(T.clean(code.value));
-      if (code.value !== shown) code.value = shown;
-    });
-    function place(partyId) {
-      // Only a 64-hex party id and a character id of our own shape ever reach the address (no open redirect).
-      if (!T.ID.test(String(partyId)) || !SAFE.test(String(id))) {
-        say("The character couldn't be placed. Try again.", true);
-        go.disabled = false;
-        return Promise.resolve();
-      }
-      return T.call('/api/characters/' + encodeURIComponent(id) + '/placing', 'POST', { partyId: partyId }).then(
-        function (out) {
-          if (out.status !== 200) {
-            say(placeRefusal(out), true);
-            go.disabled = false;
-            return;
-          }
-          say('Opening the game…');
-          // Literal checks on the two values themselves, right before they reach the address (no open redirect).
-          if (typeof partyId !== 'string' || !/^[0-9a-f]{64}$/.test(partyId)) return;
-          if (typeof id !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(id)) return;
-          location.assign('/p/' + partyId + '?crawler=mine&character=' + id);
-        },
-      );
-    }
     form.addEventListener('submit', function (e) {
       e.preventDefault();
-      var typed = T.clean(code.value);
-      code.value = T.format(typed);
-      if (!typed && !sel.value) {
-        say('Choose a game, or type a game code of 8 letters and numbers.', true);
-        return;
-      }
-      if (typed && typed.length !== 8) {
-        say('A game code has 8 letters and numbers, like XXXX-XXXX.', true);
-        code.focus();
+      if (!sel.value) {
+        say('Choose a game first.', true);
+        sel.focus();
         return;
       }
       go.disabled = true;
       say('Working…');
-      var step = typed
-        ? T.joinByCode(typed).then(function (r) {
-            if (r.message) {
-              say(r.message, true);
-              go.disabled = false;
-              return null;
-            }
-            return place(r.partyId);
-          })
-        : place(openParty(sel.value));
-      step.catch(function () {
-        say("The game server can't be reached right now. Try again.", true);
-        go.disabled = false;
-      });
+      placeAndOpen(id, openParty(sel.value))
+        .then(function (refusal) {
+          if (refusal) {
+            say(refusal, true);
+            go.disabled = false;
+          } else say('Opening the game…');
+        })
+        .catch(function () {
+          say("The game server can't be reached right now. Try again.", true);
+          go.disabled = false;
+        });
     });
     sel.focus();
+  }
+
+  // Places character `id` in game `partyId` (POST /api/characters/<id>/placing, U4-AC3) and opens the game on it.
+  // Resolves to a refusal's text, or '' once the page is on its way.
+  function placeAndOpen(id, partyId) {
+    // Only a 64-hex party id and a character id of our own shape ever reach the address (no open redirect).
+    if (!T.ID.test(String(partyId)) || !SAFE.test(String(id))) {
+      return Promise.resolve("The character couldn't be placed. Try again.");
+    }
+    return T.call('/api/characters/' + encodeURIComponent(id) + '/placing', 'POST', { partyId: partyId }).then(
+      function (out) {
+        if (out.status !== 200) return placeRefusal(out);
+        // Literal checks on the two values themselves, right before they reach the address (no open redirect).
+        if (typeof partyId !== 'string' || !/^[0-9a-f]{64}$/.test(partyId)) return '';
+        if (typeof id !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(id)) return '';
+        location.assign('/p/' + partyId + '?crawler=mine&character=' + id);
+        return '';
+      },
+    );
   }
 
   function rowMsg(li, text) {
@@ -349,6 +339,11 @@
     T.joinByCode(typed)
       .then(function (r) {
         if (r.partyId) {
+          if (bringable().length) {
+            joinSay('Joined.');
+            offerBring(r.partyId);
+            return;
+          }
           joinSay('Joined. Opening the game…');
           location.assign('/p/' + r.partyId);
           return;
@@ -360,6 +355,83 @@
         joinSay("The game server can't be reached right now. Check the connection and try again.", true);
         go.disabled = false;
       });
+  }
+
+  // ZB2-AC1: the caller's characters not yet in a game (and not on their way into one)
+  function bringable() {
+    return chars
+      ? (chars.unplaced || []).filter(function (c) {
+          return c && SAFE.test(String(c.id)) && !c.placing;
+        })
+      : [];
+  }
+
+  // ZB2-AC1: after a code is accepted, "Bring which character?" with one button per unplaced character and "Not now"
+  function offerBring(partyId) {
+    var host = $('join-bring-slot');
+    var list = bringable();
+    T.html(
+      host,
+      '<div class="bring" data-testid="join-bring" role="group" aria-labelledby="join-bring-h">' +
+        '<h3 id="join-bring-h" class="join-h" tabindex="-1">Bring which character?</h3>' +
+        '<ul class="bring-list">' +
+        list
+          .map(function (c) {
+            return (
+              '<li><button type="button" class="go" data-testid="join-bring-pick" data-id="' +
+              esc(c.id) +
+              '">Bring ' +
+              esc(c.name || 'Crawler') +
+              '</button></li>'
+            );
+          })
+          .join('') +
+        '</ul>' +
+        '<button type="button" class="go alt" data-testid="join-bring-skip">Not now</button>' +
+        '<p class="mut" data-testid="join-bring-msg" role="status" aria-live="polite"></p></div>',
+    );
+    var box = host.querySelector('[data-testid=join-bring]');
+    var msg = box.querySelector('[data-testid=join-bring-msg]');
+    function say(text, bad) {
+      msg.textContent = text;
+      msg.className = bad ? 'err' : 'mut';
+    }
+    function lock(on) {
+      Array.prototype.forEach.call(box.querySelectorAll('button'), function (b) {
+        b.disabled = on;
+      });
+    }
+    box.addEventListener('click', function (e) {
+      var b = e.target && e.target.closest ? e.target.closest('button[data-testid]') : null;
+      if (!b || b.disabled) return;
+      if (b.getAttribute('data-testid') === 'join-bring-skip') {
+        lock(true);
+        say('Opening the game…');
+        if (T.ID.test(partyId)) location.assign('/p/' + partyId);
+        return;
+      }
+      // The id comes from the characters answer, looked up by the button's key (never DOM text)
+      var key = b.getAttribute('data-id');
+      var c = list.filter(function (x) {
+        return x.id === key;
+      })[0];
+      if (!c) return;
+      lock(true);
+      say('Bringing ' + String(c.name || 'your character') + '…');
+      placeAndOpen(String(c.id), partyId)
+        .then(function (refusal) {
+          if (refusal) {
+            say(refusal, true);
+            lock(false);
+          } else say('Opening the game…');
+        })
+        .catch(function () {
+          say("The game server can't be reached right now. Try again.", true);
+          lock(false);
+        });
+    });
+    $('join-form').hidden = true;
+    box.querySelector('h3').focus();
   }
 
   $('join-code').addEventListener('input', function () {
@@ -402,16 +474,7 @@
 
   // the names of games being joined come from /api/me or `open`, so draw the characters once both are in
   Promise.all([meDone, charsDone]).then(function (r) {
-    if (myParties) {
-      var heldIds = null;
-      if (r[1]) {
-        heldIds = {};
-        (r[1].placed || []).forEach(function (c) {
-          if (c && c.partyId) heldIds[c.partyId] = true;
-        });
-      }
-      renderParties(myParties, heldIds);
-    }
+    if (myParties) renderParties(myParties);
     if (!r[1]) return;
     r[1].open.forEach(function (o) {
       if (o && T.ID.test(String(o.partyId)) && !games[o.partyId]) games[o.partyId] = o.party;

@@ -78,8 +78,15 @@ def gm_level(pA, reason='hours', n=None):
     if n is not None:
         fill(T(pA, 'lvl-n'), n)
     T(pA, 'lvl-all').first.evaluate('e => { if (e.checked) e.click(); }') if T(pA, 'lvl-all').count() else None
-    t0 = time.time()
     T(pA, 'lvl-go').first.click()
+    # ZB4-AC4: lvl-go asks first; only lvl-confirm sends levelUp, so U-R2 times from the confirm click
+    conf = T(pA, 'lvl-confirm')
+    asked = wait_for(lambda: conf.count() > 0 and conf.first.is_visible(), 3, page=pA)
+    check('ZB4-AC4 the party page\'s lvl-go swaps for an inline confirm (lvl-confirm, lvl-cancel)',
+          asked and T(pA, 'lvl-cancel').count() > 0, (conf.count(), T(pA, 'lvl-cancel').count()))
+    t0 = time.time()
+    if asked:
+        conf.first.click()
     return t0
 
 
@@ -212,6 +219,8 @@ def t_ac5_tracker():
     T(p, 'lvl-reason').select_option('quest')
     fill(T(p, 'lvl-n'), 2)
     T(p, 'lvl-go').first.click()
+    if wait_for(lambda: T(p, 'lvl-confirm').count() > 0, 2, page=p):  # ZB4-AC4 (if /tracker/ shares the confirm)
+        T(p, 'lvl-confirm').first.click()
     ok = wait_for(lambda: T(p, 'level-done').count() > 0, 5, page=p)
     check('U6-AC5 /tracker/ shows level-done after a levelUp', ok, T(p, 'level-done').count())
     check('U6-AC5 /tracker/ shows no level-banner', T(p, 'level-banner').count() == 0, T(p, 'level-banner').count())

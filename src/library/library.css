@@ -120,6 +120,16 @@ button {
 .top h1 {
   font-size: clamp(24px, 4vw, 36px);
 }
+/* ZB5-AC6: the site brand, as on the other table pages (site.css .top .brand) */
+.top .brand {
+  font-family: Bungee, Impact, sans-serif;
+  font-size: clamp(18px, 4vw, 24px);
+  line-height: 1;
+  color: #fff;
+  padding-bottom: 4px;
+  border-bottom: 3px solid var(--gold);
+  justify-self: start;
+}
 .top small {
   font-size: 14px;
 }
@@ -825,4 +835,13 @@ textarea.code {
 .packcard ul {
   margin: 0;
   padding-left: 20px;
+}
+
+/* ZB4-AC7: which game a fight starts in, for a DM who runs more than one */
+.fightpick {
+  display: grid;
+  gap: 8px;
+  padding: 10px;
+  border: 2px solid var(--gold);
+  border-radius: 10px;
 }

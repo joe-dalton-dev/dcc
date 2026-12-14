@@ -418,7 +418,8 @@ def send(p, op):
 
 
 def card(p, name):
-    return p.locator('[data-testid="roster-card"]').filter(has_text=name)
+    # ZB4-AC3: whole words, so 'Sam' doesn't match every card's "Sample" chip
+    return p.locator('[data-testid="roster-card"]').filter(has_text=re.compile(r'\b' + re.escape(name) + r'\b'))
 
 
 def counted(p):

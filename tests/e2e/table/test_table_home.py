@@ -543,7 +543,7 @@ def t_new_party(browser, base):
     shows a message and gives the button back. (Now on /run/.)"""
     cases = [
         ('501 not_ready', (501, '{"error":"not_ready"}'), 'next release'),
-        ('403 forbidden', (403, '{"error":"forbidden"}'), 'Only a GM'),
+        ('403 forbidden', (403, '{"error":"forbidden"}'), 'Only a DM'),  # ZB3-AC1 (was Only a GM)
         ('409 limit', (409, '{"error":"limit"}'), '20 games'),  # ZA2-AC1 words
         ('a body that is not JSON', (500, 'oops'), 'could not be started'),
         ('a failed request', 'abort', 'could not be started'),
@@ -593,8 +593,9 @@ def t_u9_name_input(browser, base):
           inDm: !!i.closest('[data-testid=table-dm]'), shown: i.getClientRects().length > 0 }; }""")
     check('U9-AC1 table-new-party-name is a visible text input in the DM section, before table-new-party',
           bool(info) and info['type'] == 'text' and info['inDm'] and info['shown'] and info['before'], info)
-    check('U9-AC1 the name input is labelled "Party name", maxlength 40, placeholder "New party"',
-          bool(info) and info['lab'] == 'Party name' and info['max'] == '40' and info['ph'] == 'New party', info)
+    # ZB3-AC2: the label reads "Game name" and the placeholder "e.g. Saturday crew" (were "Party name", "New party")
+    check('U9-AC1 ZB3-AC2 the name input is labelled "Game name", maxlength 40, placeholder "e.g. Saturday crew"',
+          bool(info) and info['lab'] == 'Game name' and info['max'] == '40' and info['ph'] == 'e.g. Saturday crew', info)
     p.close()
     ctx.close()
     cases = [('a trimmed name', '  Dungeon Dogs  ', 'click', {'name': 'Dungeon Dogs'}),
@@ -1074,60 +1075,12 @@ def t_char_use(browser, base):
     check('U5-AC3 use: the form is not shown before char-use is pressed', not p.locator('[data-testid=char-use-form]').count()
           or not p.locator('[data-testid=char-use-form]').first.is_visible())
     form, code, party, go, msg = use_form(p)
-    check('U5-AC3 use: char-use opens char-use-form with char-use-code, char-use-party, char-use-go and char-use-msg',
-          form.count() == 1 and form.first.is_visible() and code.count() == 1 and party.count() == 1 and go.count() == 1 and msg.count() == 1,
+    # ZB2-AC3: "Use in a game" offers only the picker of games the caller joined; its game code box is gone (the typed
+    # code cases that were here, U-R6 and the join-then-place order, now belong to the join form: test_zb_front.py)
+    check('U5-AC3 ZB2-AC3 use: char-use opens char-use-form with char-use-party, char-use-go and char-use-msg, and no char-use-code',
+          form.count() == 1 and form.first.is_visible() and code.count() == 0 and party.count() == 1 and go.count() == 1 and msg.count() == 1,
           [form.count(), code.count(), party.count(), go.count(), msg.count()])
-    if code.count() == 1:
-        code.fill('abcd efgh')
-        check('U5-AC3 use: char-use-code formats as the join form does, ABCD-EFGH (U-R6)', code.input_value() == 'ABCD-EFGH', code.input_value())
-        code.fill('abc')
-        n = len(REQS)
-        go.click()
-        p.wait_for_timeout(300)
-        check('U5-AC3 use: fewer than 8 characters shows a message containing "8" and sends no request',
-              '8' in msg.inner_text() and not [r for r in REQS[n:] if r['key'].startswith('POST ')], [msg.inner_text(), REQS[n:]])
     ctx.close()
-    for label, answer, words in (('404', (404, '{"error":"not_found"}'), 'No game has that code'),
-                                 ('429', (429, '{"error":"rate_limited"}'), 'Too many tries')):
-        n0 = len(ERRORS)
-        ctx, p, resp, outside, api = chars_open(browser, base, tag=f'u5-use-{label}', answers={'POST /api/join': answer})
-        form, code, party, go, msg = use_form(p)
-        code.fill('abcdefgh')
-        go.click()
-        try:
-            p.get_by_text(words, exact=False).first.wait_for(timeout=5000)
-        except Exception:  # noqa: BLE001
-            pass
-        check(f'U5-AC3 use {label}: char-use-msg contains "{words}"', words in msg.inner_text(), msg.inner_text())
-        check(f'U5-AC3 use {label}: nothing is placed after a failed join and the page stays',
-              not posts(f'POST /api/characters/{U1}/placing') and '/play/' in p.url, p.url)
-        errs = errs_of(n0)
-        check(f'U5-AC3 use {label}: no page error', not errs, errs)
-        ctx.close()
-    # success with a typed code: join, then placing, then navigate (in that order)
-    n0 = len(ERRORS)
-    dest = f'/p/{JOIN_ID}?crawler=mine&character={U1}'
-    ctx, p, resp, outside, api = chars_open(browser, base, tag='u5-use-code', answers={
-        'POST /api/join': (200, json.dumps({'partyId': JOIN_ID})), f'POST /api/characters/{U1}/placing': (200, '{}')})
-    form, code, party, go, msg = use_form(p)
-    code.fill('abcdefgh')
-    go.click()
-    try:
-        p.wait_for_url(base + dest, timeout=5000)
-    except Exception:  # noqa: BLE001
-        pass
-    keys = [r['key'] for r in REQS if r['key'].startswith('POST ')]
-    check('U5-AC3 U4-AC3 use with a code: POST /api/join, then POST /api/characters/<id>/placing, then the page opens /p/<partyId>?crawler=mine&character=<id>',
-          keys == ['POST /api/join', f'POST /api/characters/{U1}/placing'] and p.url == base + dest, [keys, p.url])
-    j, pl = posts('POST /api/join'), posts(f'POST /api/characters/{U1}/placing')
-    try:
-        jb, pb = json.loads(j[0]['body']), json.loads(pl[0]['body'])
-    except (ValueError, IndexError, TypeError):
-        jb = pb = None
-    check('U5-AC3 U4-AC3 use with a code: bodies are {"code":"ABCD-EFGH"} and {"partyId":<id>}, both JSON',
-          jb == {'code': 'ABCD-EFGH'} and pb == {'partyId': JOIN_ID} and all('application/json' in x['ctype'] for x in j + pl), [j, pl])
-    ctx.close()
-    ERRORS[n0:] = [e for e in ERRORS[n0:] if '404' not in e]
     # success choosing an open party: no join, only placing
     n0 = len(ERRORS)
     dest = f'/p/{ID3}?crawler=mine&character={U1}'
@@ -1211,7 +1164,8 @@ def t_char_listing(browser, base):
     ctx, p, resp, outside, api = chars_open(browser, base, tag='s5')
     p.wait_for_timeout(300)
     ids = p.evaluate("() => [...document.querySelectorAll('[data-testid=table-play-parties] li[data-testid=table-party]')].map(r => r.getAttribute('data-party'))")
-    check('S5 games holding my placed characters are not also listed as table-play rows', ID1 not in ids and ID2 not in ids, ids)
+    # ZB1-AC3 (was S5: games holding a placed character were left out): every game the caller plays in is listed
+    check('S5 ZB1-AC3 games holding my placed characters are listed as table-play rows too', ID1 in ids and ID2 in ids, ids)
     check('S5 a joined game with no character stays a table-play row', ID3 in ids, ids)
     ctx.close()
     # N3: a placed crawler with no name lists as "Crawler"

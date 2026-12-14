@@ -49,7 +49,7 @@ const SCHEMA_VERSION = 1;
 // than this loses its oldest undo steps until it fits (review-M2 M1); only a fight too big with no undo at all (40 mobs
 // of very large monsters) is refused `cap` with no change.
 const MAX_FIGHT_BYTES = 1536 * 1024;
-const DEFAULT_NAME = 'New party';
+const DEFAULT_NAME = 'New game';
 const HOUR = 3600 * 1000;
 const MINUTE = 60 * 1000;
 const DAY = 24 * HOUR;

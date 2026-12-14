@@ -768,15 +768,82 @@
     } catch (e) {}
     return typeof p === 'string' && TRACKER_PATH.test(p) ? p : mode === 'api' ? '/run/' : '/tracker/';
   }
-  function startFight(id) {
+  // ZB4-AC7: on the table, the games the caller runs (GET /api/me, newest first), read once when first needed.
+  // Resolves to [{ id, name }] (64-hex ids only), or null when /api/me can't be read.
+  const PARTY_ID = /^[0-9a-f]{64}$/;
+  let runsP = null;
+  function myRuns() {
+    if (!runsP) {
+      runsP = window
+        .fetch('/api/me', { credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'application/json' } })
+        .then((res) => (res.ok ? res.json() : null))
+        .then((me) =>
+          me && Array.isArray(me.parties)
+            ? me.parties
+                .filter((p) => p && p.role === 'gm' && PARTY_ID.test(String(p.id)))
+                .map((p) => ({ id: String(p.id), name: String(p.name || 'Game') }))
+            : null,
+        )
+        .catch(() => null)
+        .then((runs) => {
+          if (!runs) runsP = null; // try again on the next press
+          return runs;
+        });
+    }
+    return runsP;
+  }
+  /** The game the caller opened last, among `runs`: the board or party page the tracker noted, else dccParty.last. */
+  function lastRun(runs) {
+    const has = (id) => runs.some((r) => r.id === id);
+    let p = null;
+    try {
+      p = storage ? storage.getItem('dcc.combat.tracker') : null;
+    } catch (e) {}
+    const m = typeof p === 'string' ? /^\/[pb]\/([0-9a-f]{64})$/.exec(p) : null;
+    if (m && has(m[1])) return m[1];
+    try {
+      const v = JSON.parse(storage ? storage.getItem('dccParty.last') : 'null');
+      if (v && typeof v.id === 'string' && has(v.id)) return v.id;
+    } catch (e) {}
+    return runs[0].id;
+  }
+  function handOver(id) {
     try {
       storage.setItem('dcc.combat.pending', JSON.stringify({ encounterId: id, at: Date.now() }));
     } catch (e) {
       S.error = 'This browser won’t let the Library hand the encounter to the tracker (storage is blocked).';
       render();
-      return;
+      return false;
     }
-    window.location.assign(trackerPath());
+    return true;
+  }
+  function openBoard(partyId) {
+    // Only a 64-hex id from the caller's own /api/me answer reaches the address (no open redirect).
+    if (typeof partyId !== 'string' || !/^[0-9a-f]{64}$/.test(partyId)) return;
+    window.location.assign('/b/' + partyId);
+  }
+  async function startFight(id) {
+    const ed = S.ed.encounters;
+    if (mode === 'api') {
+      const runs = await myRuns();
+      if (runs && runs.length > 1) {
+        ed.fightPick = { encounterId: id, runs, chosen: lastRun(runs) };
+        render('lib-fight-game');
+        return;
+      }
+      if (runs && runs.length === 1) {
+        if (handOver(id)) openBoard(runs[0].id);
+        return;
+      }
+    }
+    if (handOver(id)) window.location.assign(trackerPath());
+  }
+  function fightGo() {
+    const pick = S.ed.encounters.fightPick;
+    if (!pick) return;
+    const hit = pick.runs.filter((r) => r.id === pick.chosen)[0];
+    if (!hit) return;
+    if (handOver(pick.encounterId)) openBoard(hit.id);
   }
   function open(kind, row) {
     const ed = newEd(kind, S.ed[kind]);
@@ -898,8 +965,10 @@
   }
   function renderMode() {
     const el = document.getElementById('store-mode');
+    // ZB5-AC6: on the table the header carries the site brand and no store chip; the demo keeps "This device"
     el.textContent = mode === 'api' ? 'Table' : 'This device';
     el.title = mode === 'api' ? 'Saved to your table library' : 'Saved in this browser only';
+    el.hidden = mode === 'api';
     DCCLogout.known(mode === 'api');
     DCCLogout.place(el.closest('header'));
   }
@@ -2126,7 +2195,7 @@
         : null,
       e
         ? null
-        : h('p', { cls: 'mut sm', text: 'No effect: using it is noted in the log and the GM says what happens.' }),
+        : h('p', { cls: 'mut sm', text: 'No effect: using it is noted in the log and the DM says what happens.' }),
     );
   }
   function itemPreview() {
@@ -2406,19 +2475,48 @@
             attrs: { 'aria-describedby': 'enc-start-note' },
             click: () => startFight(ed.id),
           }),
+          fightPicker(ed),
           h('p', {
             tid: 'enc-start-note',
             cls: 'mut sm',
             attrs: { id: 'enc-start-note' },
             text: saved
               ? mode === 'api'
-                ? 'Opens the combat board of the game you ran last, with this encounter picked. The fight starts when you press Start fight there.'
+                ? 'Opens the DM board with this encounter picked; if you run more than one game, it asks which first. The fight starts when you press Start fight there.'
                 : 'Opens the combat board in the tracker you used last, with this encounter picked. The fight starts when you press Start fight there.'
               : 'Save the encounter first',
           }),
         ];
       }, 'stack'),
       actions('encounters'),
+    );
+  }
+  // ZB4-AC7: "Which game?" for a DM who runs more than one, under Start fight
+  function fightPicker(ed) {
+    const pick = ed.fightPick;
+    if (!pick || pick.encounterId !== ed.id) return null;
+    // Its own change handler: the choice is kept without redrawing the part that holds it
+    const sel = h(
+      'select',
+      { tid: 'lib-fight-game', cls: 'inp', on: { change: (e) => (pick.chosen = e.target.value) } },
+      pick.runs.map((r) => h('option', { props: { value: r.id, selected: r.id === pick.chosen }, text: r.name })),
+    );
+    return h(
+      'div',
+      { cls: 'fightpick', tid: 'lib-fight-pick' },
+      fld('Which game?', sel),
+      h(
+        'div',
+        { cls: 'row' },
+        btn('Open its DM board', { tid: 'lib-fight-go', cls: 'red', click: fightGo }),
+        btn('Cancel', {
+          tid: 'lib-fight-cancel',
+          click: () => {
+            ed.fightPick = null;
+            render('enc-start');
+          },
+        }),
+      ),
     );
   }
   function encounterSummaryCard() {

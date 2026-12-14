@@ -735,12 +735,12 @@ def t_m4_gm_opens_invite():
     p.goto(inv['url'])
     p.locator('[data-testid="party-row"]').first.wait_for(timeout=15000)
     wait_for(lambda: p.evaluate('location.hash') == '', 5, page=p)
-    note = wait_for(lambda: re.search(r'GM of this party', p.locator('body').inner_text(), re.I), 5, page=p)
+    note = wait_for(lambda: re.search(r'DM of this party', p.locator('body').inner_text(), re.I), 5, page=p)
     p.wait_for_timeout(500)
     check('F4-AC3 (review-F4) M4 the GM opening the invite link in the same browser trades nothing (no POST .../session)',
           len(A.sessions) == n0, A.sessions[n0:])
     check('F4-AC3 (review-F4) M4 ... the fragment is removed', p.evaluate('location.hash') == '' and inv['secret'] not in p.url, p.url)
-    check('F4-AC3 (review-F4) M4 ... the page says "You\'re the GM of this party; share the invite link instead"', note,
+    check('F4-AC3 (review-F4) M4 ... the page says "You\'re the DM of this party; share the invite link instead" (ZB3-AC1)', note,
           p.locator('body').inner_text()[:300])
     me = p.evaluate('async (id) => { const r = await fetch(`/api/parties/${id}/me`); return [r.status, await r.text()]; }', pid)
     role = None
@@ -1282,9 +1282,9 @@ def t_h5_join():
         p1.locator(f'[data-testid="join-screen"] [data-id="{ids["Marcus"]}"]').first.click(timeout=5000)
         check('H5-AC1 claiming from the join screen makes Marcus the player\'s: the join screen goes away',
               wait_for(lambda: not H5.on_join_screen(p1), 10, page=p1))
-        check('H5-AC1 J4 ... party-role names Marcus and his row is the current one',
-              wait_for(lambda: 'Marcus' in txt(T(p1, 'party-role')) and H5.own_row_current(p1, ids['Marcus']), 10, page=p1),
-              txt(T(p1, 'party-role')))
+        check('H5-AC1 J4 ... app-title names (ZB3-AC4) Marcus and his row is the current one',
+              wait_for(lambda: 'Marcus' in txt(T(p1, 'app-title')) and H5.own_row_current(p1, ids['Marcus']), 10, page=p1),
+              txt(T(p1, 'app-title')))
         check('H5-AC1 ... and the GM sees Marcus claimed', wait_for(lambda: claimed_on(g, ids['Marcus']), 10, page=g))
 
 
@@ -1315,9 +1315,9 @@ def t_h5_join():
               wait_for(lambda: not H5.on_join_screen(p2), 10, page=p2), H5.join_msg(p2))
         juno = wait_for(lambda: demo_rows(g).get('Juno'), 10, page=g)
         check('H5-AC2 ... the GM sees the new crawler Juno, claimed', juno and wait_for(lambda: claimed_on(g, juno), 10, page=g), demo_rows(g))
-        check('H5-AC2 J4 ... it is the player\'s own (party-role names Juno, its row is current)',
-              wait_for(lambda: 'Juno' in txt(T(p2, 'party-role')) and juno and H5.own_row_current(p2, juno), 10, page=p2),
-              txt(T(p2, 'party-role')))
+        check('H5-AC2 J4 ... it is the player\'s own (app-title names (ZB3-AC4) Juno, its row is current)',
+              wait_for(lambda: 'Juno' in txt(T(p2, 'app-title')) and juno and H5.own_row_current(p2, juno), 10, page=p2),
+              txt(T(p2, 'app-title')))
         select(p2, 'Juno')
         check('H5-AC2 ... and the player can act on it (open-damage enabled)', wait_for(lambda: enabled(T(p2, 'open-damage')), 5, page=p2))
         check('H5-AC2 ... the other crawlers were not claimed by the import', not claimed_on(g, ids['Dana']) and not claimed_on(g, ids['Sam']))
@@ -1337,8 +1337,8 @@ def t_h5_join():
             raise RuntimeError('no join screen')
         H5.submit_import(p3, codes['Tove'])
         check('H5-AC1 H5-AC2 importing one DCT1. code from the join screen makes it the player\'s own',
-              wait_for(lambda: not H5.on_join_screen(p3) and 'Tove' in txt(T(p3, 'party-role')), 10, page=p3),
-              (H5.join_msg(p3), txt(T(p3, 'party-role'))))
+              wait_for(lambda: not H5.on_join_screen(p3) and 'Tove' in txt(T(p3, 'app-title')), 10, page=p3),
+              (H5.join_msg(p3), txt(T(p3, 'app-title'))))
         tove = wait_for(lambda: demo_rows(g).get('Tove'), 10, page=g)
         check('H5-AC2 ... the GM sees Tove, claimed', tove and wait_for(lambda: claimed_on(g, tove), 10, page=g), demo_rows(g))
 

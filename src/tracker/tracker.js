@@ -87,6 +87,7 @@ const newPm = (id) => ({
   joinMsg: null, // { kind: 'error', html } under the join box
   mine: null, // the player's own crawler id at the last sync (to follow a GM's assign on the table, H5-AC4)
   landed: false, // the first snapshot has been shown
+  bring: null, // the table's join screen: { state, list: [{ id, name }], busy } of the caller's unplaced characters
 });
 let pm = PARTY_PATH ? newPm(PARTY_PATH[1]) : null;
 const INVITE_KEY = 'dccParty.v1.invite.';
@@ -657,7 +658,7 @@ function chipsFor(c, sk) {
   if (sk.n === 'Noggin Nocker') out.push({ t: 'Lose 1 slot on a hit', rm: 1 });
   if (info.kind === 'weapon' && !info.dmgStat) out.push({ t: 'No damage stat' });
   if (info.kind === 'custom')
-    out.push({ t: info.unset ? 'Damage not set: see Edit' : 'GM-set damage', rm: info.unset ? 1 : 0 });
+    out.push({ t: info.unset ? 'Damage not set: see Edit' : 'DM-set damage', rm: info.unset ? 1 : 0 });
   return out;
 }
 function chipHtml(c, sk, withAi) {
@@ -726,6 +727,21 @@ function render() {
   combatSync();
   restoreFocus(fk);
   kitMenuFocus();
+  fightScroll();
+}
+// Spec ZB5-AC1: after an attack or spell is chosen on the Fight tab, the first target list it needs comes into view
+// (the enemies; the party for a spell on yourself)
+function fightScroll() {
+  if (!fui.scroll) return;
+  fui.scroll = false;
+  if (!fui.sel || ui.tab !== 'status' || !claimedPlayer()) return;
+  const el = fui.sel.heal
+    ? document.querySelector('[data-testid="party-strip"]')
+    : document.querySelector('[data-testid="fight-enemies"]');
+  const box = el && (el.closest('.ft-card') || el);
+  if (!box || !box.scrollIntoView) return;
+  const tall = box.getBoundingClientRect().height > window.innerHeight * 0.6;
+  box.scrollIntoView({ block: tall ? 'start' : 'center', behavior: 'auto' });
 }
 // After the ⋯ button opens a menu, its first action that can apply takes focus; after Escape, the ⋯ button again
 function kitMenuFocus() {
@@ -765,8 +781,12 @@ function restoreFocus(k) {
 function headerHtml(c) {
   const bad = pm ? !partyLive() : saveFailed || conflict;
   const chip = pm ? (partyLive() ? 'Live ✓' : 'Offline') : saveFailed || conflict ? 'Not saved!' : 'Saved ✓';
-  return `<div class="in"><div class="r1"><h1 ${tid('app-title')}>${c ? esc(dname(c)) : 'Party'}</h1><span class="hb"><span class="sv${bad ? ' bad' : ''}" ${tid('save-state')}>${chip}</span>${headerCodeHtml()}${c ? crawlerCodeHeadHtml(c) : ''}${combatButtonHtml()}</span></div>
-  ${c ? `<div class="r1" ${tid('app-sub')}><small>#${esc(c.identity.no || '—')} · ${esc(c.identity.species || '—')} · ${esc(c.identity.size || '')}</small><small><b><span ${tid('status-level')}>Level ${c.state.level}</span> · <span ${tid('status-floor')}>Floor ${c.state.floor}</span></b></small></div>` : `<small>${recs.length} crawler${recs.length === 1 ? '' : 's'} ${pm ? 'in this party' : 'on this device'}</small>`}${pm && !pm.final ? partyBarHtml() : ''}</div>`;
+  // Spec ZB3-AC4: in a game the heading is the game's name, except for a player who has claimed a crawler (theirs)
+  const ps = pm && !pm.final && pm.store ? pm.store.state() : null;
+  const gameHead = !!pm && !pm.final && !claimedPlayer();
+  const title = gameHead ? (ps && ps.party && ps.party.name) || 'Live game' : c ? dname(c) : 'Party';
+  return `<div class="in"><div class="r1"><h1 ${tid('app-title')}>${esc(title)}</h1><span class="hb"><span class="sv${bad ? ' bad' : ''}" ${tid('save-state')}>${chip}</span>${headerCodeHtml()}${c ? crawlerCodeHeadHtml(c) : ''}${combatButtonHtml()}</span></div>
+  ${c ? `<div class="r1" ${tid('app-sub')}><small>${gameHead ? `<b ${tid('app-sub-name')}>${esc(dname(c))}</b> · ` : ''}#${esc(c.identity.no || '—')} · ${esc(c.identity.species || '—')} · ${esc(c.identity.size || '')}</small><small><b><span ${tid('status-level')}>Level ${c.state.level}</span> · <span ${tid('status-floor')}>Floor ${c.state.floor}</span></b></small></div>` : `<small>${recs.length} crawler${recs.length === 1 ? '' : 's'} ${pm ? 'in this party' : 'on this device'}</small>`}${pm && !pm.final ? partyBarHtml() : ''}</div>`;
 }
 function bannerHtml(c) {
   if (pm) return partyBannerHtml();
@@ -818,7 +838,7 @@ function partyHtml(c) {
     canClaim = pm && pm.landed && !gm && !myCrawler();
   h += `<div class="cols"><div class="col"><div class="h4"><h2>Party</h2><span class="sm mut">${recs.length} ${pm ? 'in this party' : 'on this device'}</span></div>`;
   if (!recs.length)
-    h += `<p class="msg gm" ${tid('party-empty')}>${pm ? (gm ? 'No crawlers in this party yet. Paste a code from the Crawler Intake builder.' : canClaim ? (pm.table || tableMeta() ? 'No crawlers in this party yet. Wait for the GM to add yours.' : 'No crawlers in this party yet. Bring yours with its code below, or wait for the GM to add them.') : 'No crawlers in this party yet. The GM adds them.') : 'No crawlers on this device yet. Paste a code from the Crawler Intake builder below.'}</p>`;
+    h += `<p class="msg gm" ${tid('party-empty')}>${pm ? (gm ? 'No crawlers in this party yet. Paste a code from the Crawler Intake builder.' : canClaim ? (pm.table || tableMeta() ? 'No crawlers in this party yet. Wait for the DM to add yours.' : 'No crawlers in this party yet. Bring yours with its code below, or wait for the DM to add them.') : 'No crawlers in this party yet. The DM adds them.') : 'No crawlers on this device yet. Paste a code from the Crawler Intake builder below.'}</p>`;
   if (canClaim) h += joinHtml();
   h += `<div class="ls" ${tid('party-list')}>${recs
     .map((r) => {
@@ -827,11 +847,11 @@ function partyHtml(c) {
         e = pm ? pEntry(r.id) : null,
         mine = pm && myCrawler() === r.id,
         claimed = e && e.claimed;
-      const row = `<button class="li" data-act="sel" data-id="${esc(r.id)}" aria-current="${r.id === ui.cur}" ${tid('party-row')}><div><b ${tid('party-row-name')}>${esc(dname(r))}</b><span class="sm mut" ${tid('party-row-meta')}>#${esc(r.identity.no || '—')} · ${esc(r.identity.species)} · Level ${st.level} · Floor ${st.floor}</span>${claimed ? `<span class="ch${mine ? ' ai' : ''}" ${tid('party-row-claimed')}>${mine ? 'You' : 'Claimed'}</span>` : ''}</div>
+      const row = `<button class="li" data-act="sel" data-id="${esc(r.id)}" aria-current="${r.id === ui.cur}" ${tid('party-row')}><div><b ${tid('party-row-name')}>${esc(dname(r))}</b><span class="sm mut" ${tid('party-row-meta')}>#${esc(r.identity.no || '—')} · ${esc(r.identity.species)} · Level ${st.level} · Floor ${st.floor}</span>${claimed ? `<span class="ch${mine ? ' ai' : ''}" ${tid('party-row-claimed')}>${mine ? 'You' : 'Claimed'}</span>` : ''}${pm ? sampleChip(r) : ''}</div>
     <div class="r"><span class="band ${d.band}" ${tid('party-row-band')}>${d.pct}%${st.dead ? ' · Dead' : dying(r) ? ' · Dying' : ''}</span><div class="sm num" ${tid('party-row-health')}>${d.slotsNow}/10 slots · ${st.mana}/${d.maxMana} mana</div></div></button>`;
       if (!pm) return row;
       const extra =
-        canClaim && !claimed
+        canClaim && !claimed && !(isSample(r) && hasOwnToBring())
           ? `<button class="btn gold" data-act="claim" data-id="${esc(r.id)}" ${tid('claim')}>This is me</button>`
           : gm && claimed
             ? `<button class="btn" data-act="party-release" data-id="${esc(r.id)}" aria-label="Release ${esc(sname(r))} for another player" ${tid('party-release')}>Release</button>`
@@ -889,7 +909,7 @@ function promptHtml() {
     )
     .join('');
   return `<div class="card" ${tid('cw-prompt')} role="group" aria-label="Custom weapon damage"><div class="h4"><h3>${esc(sname(q.rec))}'s weapon needs damage</h3></div>
-  <p class="sm">The builder said <b>${esc(w)}</b>: "GM sets the damage". Ask your GM once; you can change it later in Sheet.</p>
+  <p class="sm">The builder said <b>${esc(w)}</b>: "DM sets the damage". Ask your DM once; you can change it later in Sheet.</p>
   <div class="fld"><span class="lbl">Damage die</span><div class="u-seg6 seg" ${tid('cw-die')}>${dieB}</div></div>
   <div class="fld"><span class="lbl">Damage stat</span><div class="u-seg3 seg">${stB}</div></div>
   <div class="fld"><span class="lbl">Melee or ranged</span><div class="seg">${rgB}</div></div>
@@ -1147,7 +1167,7 @@ function statusHtml(c) {
     last = und[und.length - 1];
   let h = '';
   if (st.dead)
-    h += `<div class="dying" role="status" ${tid('dead-banner')}><h2>Countdown over</h2><p>The Dying countdown reached 0: ${esc(sname(c))} is dead. The GM has the final word; Undo still works.</p></div>`;
+    h += `<div class="dying" role="status" ${tid('dead-banner')}><h2>Countdown over</h2><p>The Dying countdown reached 0: ${esc(sname(c))} is dead. The DM has the final word; Undo still works.</p></div>`;
   else if (dying(c))
     h += `<div class="dying" role="status" ${tid('dying-banner')}><h2>Dying</h2><div class="cd" ${tid('dying-count')}>${st.dying}</div><p>rounds left · countdown started at CON mod (${sg(d.mods.CON)})</p><div class="u-jc row"><button class="btn gold" data-act="dying-tick" ${tid('dying-tick')}>Clean Up tick<small>&nbsp;countdown −1</small></button></div></div>`;
   const cp = claimedPlayer();
@@ -1185,7 +1205,7 @@ function statusHtml(c) {
     <button class="btn red" data-act="open-damage" ${tid('open-damage')}>Take damage</button><button class="btn" data-act="open-heal" ${tid('open-heal')}>Heal</button><button class="btn" data-act="open-rest" ${tid('open-rest')}>Rest</button>
     <button class="btn" data-act="open-evade" ${tid('open-evade')} ${cantAct(c) ? 'disabled' : ''}>Evade<small>d20 ${sg(d.evadeBonus)}</small></button><button class="btn col" data-act="undo" ${tid('undo')} ${last ? '' : 'disabled'}>Undo<small ${tid('undo-label')}>${last ? esc(last.label) : 'nothing yet'}</small></button><button class="btn" data-act="open-roll" ${tid('open-roll')} ${cantAct(c) ? 'disabled' : ''}>Roll…</button>
   </div>
-  ${cantAct(c) ? `<div class="card warn" ${tid('cant-act')}><div class="h4"><h3>Can't act</h3></div><p class="sm">A Dying crawler can't roll or spend actions. Heal is self only, so ${esc(sname(c))} can't cast it now. Any healing ends Dying: an amount healed here, an ally's healing, or an item the GM hands out.</p></div>` : ''}
+  ${cantAct(c) ? `<div class="card warn" ${tid('cant-act')}><div class="h4"><h3>Can't act</h3></div><p class="sm">A Dying crawler can't roll or spend actions. Heal is self only, so ${esc(sname(c))} can't cast it now. Any healing ends Dying: an amount healed here, an ally's healing, or an item the DM hands out.</p></div>` : ''}
   <div class="h4"><h2>Attacks</h2></div>
   <div class="ls">${c.skills
     .filter((s) => s.kind === 'Attack' || s.kind === 'Spell')
@@ -1217,6 +1237,7 @@ const fui = {
   junkName: '',
   drank: Object.create(null), // crawler id -> the round of its last healing or mana drink (memory only, for the reminder)
   busy: false,
+  scroll: false, // spec ZB5-AC1: bring the target list into view after the next render
 };
 function fightFor(c) {
   if (!c || fui.cid === c.id) return;
@@ -1504,6 +1525,7 @@ function fightAct(a, ds) {
       fui.item = null;
       const valid = validTargets(c, x);
       fui.picks = valid.length === 1 ? valid.slice() : [];
+      fui.scroll = true; // spec ZB5-AC1: the target list comes into view after the render
       return true;
     }
     case 'fight-target': {
@@ -1726,15 +1748,17 @@ function fightEnemiesHtml(c, v, sel, picks) {
         const band = own(MOB_BANDS, m.band) ? m.band : 'full',
           down = band === 'down';
         const nm = `<b class="ft-L">${esc(m.letter)}</b> ${down ? '<s>' : ''}<span class="ft-n">${esc(m.name)}</span>${down ? '</s>' : ''}`;
-        const body = r
-          ? tickHtml(
-              { kind: 'mob', letter: m.letter },
-              r.mob(m.letter),
-              picks.some((p) => p.kind === 'mob' && p.letter === m.letter),
-              `<span class="ft-rw">${nm}</span>${bandTag(band)}`,
-              `${m.letter} ${m.name}, ${MOB_BANDS[band]}`,
-            )
-          : `<span class="ft-rw">${nm}</span>${bandTag(band)}`;
+        // Spec ZB5-AC1: a mob that is down is not offered as a target
+        const body =
+          r && !down
+            ? tickHtml(
+                { kind: 'mob', letter: m.letter },
+                r.mob(m.letter),
+                picks.some((p) => p.kind === 'mob' && p.letter === m.letter),
+                `<span class="ft-rw">${nm}</span>${bandTag(band)}`,
+                `${m.letter} ${m.name}, ${MOB_BANDS[band]}`,
+              )
+            : `<span class="ft-rw">${nm}</span>${bandTag(band)}`;
         // X4-AC4: what the crawler's interface says about this mob (player-facing), shown as text
         const ai =
           typeof m.aiText === 'string' && m.aiText
@@ -1868,7 +1892,7 @@ function fightHtml(c) {
   }
   let h = claimedPlayer() ? levelBannerHtml(c) : '';
   if (st.dead)
-    h += `<div class="dying" role="status" ${tid('dead-banner')}><h2>Countdown over</h2><p>The Dying countdown reached 0: ${esc(sname(c))} is dead. The GM has the final word.</p></div>`;
+    h += `<div class="dying" role="status" ${tid('dead-banner')}><h2>Countdown over</h2><p>The Dying countdown reached 0: ${esc(sname(c))} is dead. The DM has the final word.</p></div>`;
   else if (dying(c))
     h += `<div class="dying" role="status" ${tid('dying-banner')}><h2>Dying</h2><div class="cd" ${tid('dying-count')}>${st.dying}</div><p>rounds left · countdown started at CON mod (${sg(d.mods.CON)})</p><div class="u-jc row"><button class="btn gold" data-act="dying-tick" ${tid('dying-tick')}>Clean Up tick<small>&nbsp;countdown −1</small></button></div></div>`;
   // Spec ZA5-AC1: under 600 px the parts run in one column in this order (tracker.css, .ft-o-*): health card, attacks
@@ -1904,7 +1928,7 @@ function fightItemSheetHtml(c) {
   let body = '';
   if (!u) {
     // X4-AC3: the item's "System AI says" text under its effect
-    body = `<p class="sm">${esc(it.description || 'No effect is set on this item: use it and tell the GM what happens.')}</p>${aiSayHtml(it)}<p class="sm mut">Uses ${esc(cost)}.</p>`;
+    body = `<p class="sm">${esc(it.description || 'No effect is set on this item: use it and tell the DM what happens.')}</p>${aiSayHtml(it)}<p class="sm mut">Uses ${esc(cost)}.</p>`;
   } else {
     const r = targetRules(c, { use: u }),
       g = useTargets(u),
@@ -1939,8 +1963,9 @@ function fightItemSheetHtml(c) {
     if (g === 'enemies' || g === 'any')
       body += grp(
         'Enemies',
-        v && v.mobs.length
+        v && v.mobs.some(mobUp)
           ? v.mobs
+              .filter(mobUp)
               .map((m) => {
                 const band = own(MOB_BANDS, m.band) ? m.band : 'full';
                 return tick(
@@ -1958,7 +1983,7 @@ function fightItemSheetHtml(c) {
   const v0 = v ? v.round : 0;
   const sick =
     isDrink(it) && own(fui.drank, c.id) !== undefined && v0 - fui.drank[c.id] <= 1
-      ? `<p class="msg" role="note" ${tid('fight-sickness')}>Sickness reminder: more than one healing drink every other round brings sickness by the rules. The GM says what it does.</p>`
+      ? `<p class="msg" role="note" ${tid('fight-sickness')}>Sickness reminder: more than one healing drink every other round brings sickness by the rules. The DM says what it does.</p>`
       : '';
   const n = fui.itemPicks.length;
   const go = !u ? 'Used it' : n === 1 ? 'Use on ' + targetName(fui.itemPicks[0]) : n ? 'Use on ' + n : 'Pick a target';
@@ -1985,7 +2010,7 @@ function effectsHtml(c) {
       d && d.dmg
         ? `<span class="ch rm" ${tid('effect-dmg')}>${esc(d.dmg)} + ${st.floor}${d.type ? ' ' + esc(d.type) : ''} each round${e.stacks > 1 ? ', ×' + e.stacks : ''}</span>`
         : '';
-    return `<div class="li fx" ${tid('effect')} data-id="${esc(e.id)}" data-index="${i}" data-name="fx-${i}"><div><b>${esc(fxName(e))}${bits.length ? ` <span class="ch ai">${bits.join(' · ')}</span>` : ''}</b>${d && d.text ? `<span class="sm mut">${esc(d.text)}</span>` : e.id === 'custom' ? '<span class="sm mut">Custom debuff: the GM says what it does.</span>' : ''}${dmg ? `<div class="chips">${dmg}</div>` : ''}</div><button class="btn" aria-label="Remove ${esc(fxName(e))}" data-act="fx-remove" data-i="${i}" ${tid('effect-remove')}>✕</button></div>`;
+    return `<div class="li fx" ${tid('effect')} data-id="${esc(e.id)}" data-index="${i}" data-name="fx-${i}"><div><b>${esc(fxName(e))}${bits.length ? ` <span class="ch ai">${bits.join(' · ')}</span>` : ''}</b>${d && d.text ? `<span class="sm mut">${esc(d.text)}</span>` : e.id === 'custom' ? '<span class="sm mut">Custom debuff: the DM says what it does.</span>' : ''}${dmg ? `<div class="chips">${dmg}</div>` : ''}</div><button class="btn" aria-label="Remove ${esc(fxName(e))}" data-act="fx-remove" data-i="${i}" ${tid('effect-remove')}>✕</button></div>`;
   };
   const kind = FX.find(f.kind),
     custom = f.kind === 'custom';
@@ -2120,7 +2145,7 @@ function subject(c) {
         name: n,
         title: n,
         untrained: true,
-        blocked: "Spells can't be used untrained (a scroll still works: ask the GM).",
+        blocked: "Spells can't be used untrained (a scroll still works: ask the DM).",
       };
     const b = own(R.SKILLS, n);
     if (!b) return null;
@@ -2179,7 +2204,7 @@ function subject(c) {
         title: sk.n,
         sk,
         untrained: true,
-        blocked: "Rank 0: spells can't be used untrained (a scroll still works: ask the GM).",
+        blocked: "Rank 0: spells can't be used untrained (a scroll still works: ask the DM).",
       };
     if (sk.kind === 'Passive' || R.STATS.indexOf(stKey) < 0)
       return {
@@ -2291,7 +2316,7 @@ function rollHtml(c) {
   <p class="u-mtn6 sm mut">Both on cancel out to a plain d20.${sj && sj.untrained ? ' Untrained adds a Disadvantage.' : ''}</p>
   <div class="g2"><div class="fld"><label for="rm">Modifier this roll</label><div class="stp"><button aria-label="Modifier minus 1" data-act="roll-mod" data-d="-1" ${tid('roll-mod-minus')}>−</button><input id="rm" inputmode="numeric" data-live="rs.mod" ${tid('roll-mod')} value="${esc(rs.mod)}"><button aria-label="Modifier plus 1" data-act="roll-mod" data-d="1" ${tid('roll-mod-plus')}>+</button></div></div>
   <div class="fld"><span class="lbl">Standing</span><div class="inp num u-flexc${d.standing ? ' u-bred' : ''}" ${tid('roll-standing')}>${d.standing ? esc(sg(d.standing)) : 'None'}</div><small class="sm mut">${d.standingParts.length ? esc(d.standingParts.map((p) => p.t).join(', ')) + ' · every d20' : 'from Status'}</small></div></div>
-  <div class="fld"><label for="rt2">Target (optional)</label><input class="inp" id="rt2" inputmode="numeric" data-live="rs.target" ${tid('roll-target')} value="${esc(rs.target)}" placeholder="Blank: the GM calls the degree">
+  <div class="fld"><label for="rt2">Target (optional)</label><input class="inp" id="rt2" inputmode="numeric" data-live="rs.target" ${tid('roll-target')} value="${esc(rs.target)}" placeholder="Blank: the DM calls the degree">
   <div class="chips"><button class="ch" data-act="diff" data-v="stat" ${tid('diff-stat')}>Stat ${P.difficulty('stat', c.state.floor)}</button><button class="ch" data-act="diff" data-v="unopposed" ${tid('diff-unopposed')}>Unopposed ${P.difficulty('unopposed', c.state.floor)}</button><button class="ch" data-act="diff" data-v="opposed" ${tid('diff-opposed')}>Opposed ${10 + c.state.floor} + mod</button>
   <label class="sm" for="om">mod</label><input class="u-w45 inp" id="om" inputmode="numeric" data-live="rs.opp" ${tid('roll-opp-mod')} value="${esc(rs.opp)}"></div></div>
   <div class="fld"><span class="lbl">Dice</span><div class="seg"><button aria-pressed="${!rs.typed}" data-act="dice" data-v="app" ${tid('dice-app')}>App rolls</button><button aria-pressed="${rs.typed}" data-act="dice" data-v="typed" ${tid('dice-typed')}>Type my own die</button></div></div>`;
@@ -2318,12 +2343,15 @@ function rollHtml(c) {
   }
   if (rs.note) setup += `<p class="msg gm" ${tid('roll-note')}>${esc(rs.note)}</p>`;
   const result = res && res.cid === c.id ? resultHtml(c) : '';
-  return `<div class="cols roll-cols"><div class="col">${setup}</div><div class="col res-col">${result || '<p class="sm mut">Pick what to roll, set Advantage, Disadvantage and a modifier, then roll (or type a physical die). With no target the GM calls the degree and you tap it.</p>'}</div></div>${claimedPlayer() ? recentRollsHtml() : ''}`;
+  return `<div class="cols roll-cols"><div class="col">${setup}</div><div class="col res-col">${result || '<p class="sm mut">Pick what to roll, set Advantage, Disadvantage and a modifier, then roll (or type a physical die). With no target the DM calls the degree and you tap it.</p>'}</div></div>${claimedPlayer() ? recentRollsHtml() : ''}`;
 }
 // Spec W1-AC5: the newest 5 rolls of the party's whole feed under the roll controls; All rolls opens the full log
 function recentRollsHtml() {
   const open = !!ui.rollsAll;
-  const rows = DCCFeedView.rows(panelState(), '').slice(0, 5);
+  // Spec ZB4-AC5: level-ups (levelUp's log entries) are not rolls; the full Log keeps them
+  const rows = DCCFeedView.rows(panelState(), '')
+    .filter((e) => !(e.kind === 'level' && (typeof e.reason === 'string' || /→/.test(String(e.what)))))
+    .slice(0, 5);
   return `<section class="card recent" aria-labelledby="rr-h" ${tid('recent-rolls')}><div class="h4"><h2 id="rr-h">Recent rolls</h2><button class="btn" data-act="recent-rolls-all" aria-expanded="${open}" ${tid('recent-rolls-all')}>${open ? 'Fewer rolls' : 'All rolls'}</button></div>${
     open
       ? logHtml()
@@ -2614,7 +2642,7 @@ function resultHtml(c) {
     }[g.id];
     return `<button aria-pressed="${R0.degree === g.id}" data-act="degree" data-v="${g.id}" ${tid('degree-' + g.id)} ${locked ? 'disabled' : ''}>${lab}</button>`;
   }).join('')}</div>
-  <p class="sm" ${tid('result-degree')}><b>${R0.degree ? esc(P.degreeLabel(R0.degree)) : 'Tap the degree the GM calls'}</b>${R0.degree && R0.target !== null && nat !== 20 && nat !== 1 ? ' · picked by the app from the target' : nat === 20 || nat === 1 ? ' · a natural ' + nat + ' always wins' : ''}</p>
+  <p class="sm" ${tid('result-degree')}><b>${R0.degree ? esc(P.degreeLabel(R0.degree)) : 'Tap the degree the DM calls'}</b>${R0.degree && R0.target !== null && nat !== 20 && nat !== 1 ? ' · picked by the app from the target' : nat === 20 || nat === 1 ? ' · a natural ' + nat + ' always wins' : ''}</p>
   ${R0.typedMode && !R0.rerolled && c.state.aiFavor >= 1 && nat !== 1 && !cantAct(c) ? `<div class="g2"><div class="fld"><label for="rr1">New d20 for a reroll</label><input class="inp num" id="rr1" inputmode="numeric" data-live="rs.r1" ${tid('reroll-d20-1')} value="${esc(rs.r1)}"></div>${roll.mode !== 'normal' ? `<div class="fld"><label for="rr2">second new d20</label><input class="inp num" id="rr2" inputmode="numeric" data-live="rs.r2" ${tid('reroll-d20-2')} value="${esc(rs.r2)}"></div>` : ''}</div>` : ''}
   ${rs.rerr ? `<div class="msg" ${tid('reroll-error')} role="alert">${esc(rs.rerr)}</div>` : ''}
   <div class="row"><button class="btn grow" data-act="ai-reroll" ${tid('ai-reroll')} ${R0.rerolled || c.state.aiFavor < 1 || nat === 1 || cantAct(c) ? 'disabled' : ''}>AI Favor reroll<small>&nbsp;· ${c.state.aiFavor} left${nat === 1 ? ' · not on a natural 1' : R0.rerolled ? ' · used' : ''}</small></button></div>`;
@@ -2646,7 +2674,7 @@ function resultHtml(c) {
 function showResultHtml(R0) {
   if (R0.pop) return `<div class="msg okm" role="status" ${tid('show-result')}>${esc(showText(R0.pop))}</div>`;
   let h = `<div class="card gold show-card"><div class="h4"><h3>Show check</h3></div>`;
-  if (!R0.degree) return h + `<p class="sm">Tap the degree the GM calls: Popularity changes with it.</p></div>`;
+  if (!R0.degree) return h + `<p class="sm">Tap the degree the DM calls: Popularity changes with it.</p></div>`;
   const row = own(FX.TABLE10, R0.degree);
   if (row && row.picks)
     h += `<p class="sm"><b>${esc(P.degreeLabel(R0.degree))}:</b> pick one.</p><div class="g2">${row.picks.map((k) => `<button class="btn${k === 'self' || k === 'party' ? ' gold' : ' red'}" data-act="show-pick" data-pick="${k}" ${tid('show-pick')}>${esc(PICKS[k])}</button>`).join('')}</div>`;
@@ -2869,7 +2897,7 @@ function sheetHtml(c) {
     <div class="fld"><label for="dt">Type</label><select class="inp" id="dt" data-live="sheet.dtype" ${tid('dmg-type')}>${types.map((t) => `<option${s.dtype === t ? ' selected' : ''}>${t}</option>`).join('')}</select></div></div>
     <div class="fld"><label for="dd">DR (from the sheet, works on every type; this hit only)</label><input class="inp" id="dd" inputmode="numeric" data-live="sheet.dr" ${tid('dmg-dr')} value="${esc(s.dr)}"></div>
     <div class="fld"><span class="lbl">${esc(sname(c))} is…</span><div class="seg">${modes.map(([k, l, x]) => `<button aria-pressed="${s.mode === k}" data-act="dmg-mode" data-v="${k}" ${tid('dmg-mode-' + k)}>${l}${x ? `<small>${x}</small>` : ''}</button>`).join('')}</div></div>
-    <hr class="sp"><div class="h4"><h3>Evade outcome (GM's call)</h3></div>
+    <hr class="sp"><div class="h4"><h3>Evade outcome (DM's call)</h3></div>
     <div class="deg">${ev.map(([k, l, x]) => `<button aria-pressed="${s.evade === k}" data-act="dmg-evade" data-v="${k}" ${tid('evade-' + k)}>${l}${x ? `<br><small>${x}</small>` : ''}</button>`).join('')}</div>
     <button class="tg" aria-pressed="${s.area}" data-act="dmg-area" ${tid('dmg-area')}>Area attack (a success halves it)</button>
     <div id="live" class="u-grid14">${dmgLive(c)}</div></div></div></div>`;
@@ -2894,7 +2922,7 @@ function sheetHtml(c) {
     ['day', 'Full day · 30 h', `Full ${pv('day')}`, 'Also ends a Long-Term Major Injury'],
   ];
   return `<div class="ov" data-act="ov"><div class="sh" role="dialog" aria-modal="true" aria-labelledby="shh" ${tid('sheet-heal')}><div class="ah"><h2 id="shh">Heal &amp; rest</h2><span class="sv">${esc(sname(c))} · ${d.slotsNow}/10 · ${st.mana}/${d.maxMana} mana</span><button class="btn" data-act="sheet-close" ${tid('sheet-close')} aria-label="Close">✕</button></div><div class="pc">
-  ${ui.revive ? `<div class="card warn" ${tid('revive-prompt')} role="alertdialog" aria-label="Bring back"><p><b>Bring ${esc(sname(c))} back? (GM's call)</b> The Dying countdown is over. Only go ahead if the GM has ruled ${esc(sname(c))} alive.</p><div class="g2"><button class="btn red" data-act="revive-yes" ${tid('revive-yes')}>Yes, bring back</button><button class="btn" data-act="revive-no" ${tid('revive-no')}>No</button></div></div>` : ''}
+  ${ui.revive ? `<div class="card warn" ${tid('revive-prompt')} role="alertdialog" aria-label="Bring back"><p><b>Bring ${esc(sname(c))} back? (DM's call)</b> The Dying countdown is over. Only go ahead if the DM has ruled ${esc(sname(c))} alive.</p><div class="g2"><button class="btn red" data-act="revive-yes" ${tid('revive-yes')}>Yes, bring back</button><button class="btn" data-act="revive-no" ${tid('revive-no')}>No</button></div></div>` : ''}
   ${ui.healMsg ? `<div class="msg okm" ${tid('heal-msg')} role="status">${esc(ui.healMsg)}</div>` : ''}
   <div class="h4"><h3>Heal slots</h3></div>
   <div class="g2"><div class="stp"><button aria-label="Heal minus 1" data-act="heal-step" data-d="-1" ${tid('heal-minus')}>−</button><input aria-label="Slots to heal" inputmode="numeric" data-live="sheet.amount" ${tid('heal-amount')} value="${esc(s.amount)}"><button aria-label="Heal plus 1" data-act="heal-step" data-d="1" ${tid('heal-plus')}>+</button></div><div id="live" class="u-grid">${healLive(c)}</div></div>
@@ -3078,11 +3106,6 @@ async function askRemove(c) {
   }
   doOp({ type: 'remove', cid: id }, done, failed);
   render();
-}
-// The table's tracker page (tracker/table.html) carries <meta name="dcc-library" content="api">
-function onTableApp() {
-  const meta = document.querySelector('meta[name="dcc-library"]');
-  return !!meta && meta.getAttribute('content') === 'api';
 }
 // Manual edits (B15) are `edit` ops on a closed list of fields; nothing is sent when the value doesn't change
 function editField(f, raw, delta) {
@@ -3401,6 +3424,7 @@ const kui = {
   advAsk: null, // typed dice asked for: { when, names, vals }
   lvl: { reason: 'hours', n: '1', boss: '1', adjust: '0', d2: false, all: false },
   lvlMsg: null,
+  lvlAsk: false, // spec ZB4-AC4: Level up's inline confirm is showing
   addOpen: false, // spec ZA5-AC3: the Add an item fold; an add or an error leaves it open
 };
 // Messages, the open preview and the last check's rows belong to one crawler
@@ -3422,6 +3446,7 @@ function kitFor(c) {
     advLearn: '',
     advAsk: null,
     lvlMsg: null,
+    lvlAsk: false,
   });
 }
 const kitOf = (c) => c.kit || DCCKit.empty();
@@ -4014,7 +4039,15 @@ function kitAct(a, ds) {
     case 'adv-typed-go':
       advTypedGo(c);
       return true;
+    // Spec ZB4-AC4: Level up asks first; only the confirm sends levelUp
     case 'lvl-go':
+      kui.lvlAsk = true;
+      kui.lvlMsg = null;
+      return true;
+    case 'lvl-cancel':
+      kui.lvlAsk = false;
+      return true;
+    case 'lvl-confirm':
       lvlGo(c);
       return true;
     case 'lvl-open':
@@ -4109,7 +4142,7 @@ function levelBannerHtml(c) {
 function levelCardHtml(c) {
   const n = unspentOf(c);
   return n
-    ? `<div class="card gold lvc" ${tid('level-card')}><p><b>Level ${c.state.level}</b>: ${n} level${n === 1 ? '' : 's'} to spend</p><p class="sm">Your GM says what each level buys. Make those changes below, then go back to the fight.</p><button class="btn pri" data-act="lvl-spend" ${tid('level-done')}>Done, back to the fight</button></div>`
+    ? `<div class="card gold lvc" ${tid('level-card')}><p><b>Level ${c.state.level}</b>: ${n} level${n === 1 ? '' : 's'} to spend</p><p class="sm">Your DM says what each level buys. Make those changes below, then go back to the fight.</p><button class="btn pri" data-act="lvl-spend" ${tid('level-done')}>Done, back to the fight</button></div>`
     : '';
 }
 // levelSpend: the levels count as spent; a player lands back on Fight once the server has said yes
@@ -4142,18 +4175,24 @@ function lvlHtml(c) {
       : why === 'boss'
         ? `<div class="fld"><label for="lvn">Boss tier</label><select class="inp" id="lvn" data-kv="lvl.boss" ${tid('lvl-n')}>${DCCKit.BOSS_TIERS.map((t) => `<option value="${t.n}"${String(t.n) === v.boss ? ' selected' : ''}>${t.n} ${esc(t.name)}</option>`).join('')}</select></div>`
         : '';
-  return `<div class="card"><div class="h4"><h3>Level up</h3><span class="sm mut">GM only</span></div>
+  return `<div class="card"><div class="h4"><h3>Level up</h3><span class="sm mut">DM only</span></div>
   <div class="g2"><div class="fld"><label for="lvr">Reason</label><select class="inp" id="lvr" data-kv="lvl.reason" ${tid('lvl-reason')}>${DCCKit.LEVEL_REASONS.map((r) => `<option value="${r}"${why === r ? ' selected' : ''}>${LVL_TEXT[r] || r}</option>`).join('')}</select></div>${n}
   ${why === 'kill' ? `<div class="fld"><label for="lva">Adjustment for the level gap (−15 to 15)</label><input class="inp" id="lva" inputmode="numeric" data-kv="lvl.adjust" ${tid('lvl-adjust')} value="${esc(v.adjust)}"></div>` : ''}</div>
   ${why === 'grind' ? `<label class="kchk"><input type="checkbox" data-kv="lvl.d2" ${tid('lvl-d2')}${v.d2 ? ' checked' : ''}> Roll 1d2 for the lowest level</label>` : ''}
   <label class="kchk"><input type="checkbox" data-kv="lvl.all" ${tid('lvl-all')}${v.all ? ' checked' : ''}> Whole party (${recs.length})</label>
-  <button class="btn gold" data-act="lvl-go" ${tid('lvl-go')}>${v.all ? 'Level up the party' : 'Level up ' + esc(sname(c))}</button>
+  ${
+    kui.lvlAsk
+      ? `<div class="row lvl-ask" role="group" aria-label="Level up"><button class="btn gold" data-act="lvl-confirm" ${tid('lvl-confirm')}>Level up ${lvlCids(c).length}</button><button class="btn" data-act="lvl-cancel" ${tid('lvl-cancel')}>Cancel</button></div>`
+      : `<button class="btn gold" data-act="lvl-go" ${tid('lvl-go')}>${v.all ? 'Level up the party' : 'Level up ' + esc(sname(c))}</button>`
+  }
   ${m ? `<div class="msg${m.kind === 'ok' ? ' okm' : ''}" role="${m.kind === 'ok' ? 'status' : 'alert'}" data-kind="${m.kind}" ${tid('lvl-msg')}>${esc(m.t)}</div>` : ''}</div>`;
 }
+const lvlCids = (c) => (kui.lvl.all ? recs.map((r) => r.id).slice(0, 12) : [c.id]);
 function lvlGo(c) {
+  kui.lvlAsk = false;
   const v = kui.lvl,
     why = DCCKit.LEVEL_REASONS.indexOf(v.reason) >= 0 ? v.reason : 'hours',
-    cids = v.all ? recs.map((r) => r.id).slice(0, 12) : [c.id],
+    cids = lvlCids(c),
     op = { type: 'levelUp', cids, reason: why };
   if (why === 'quest' || why === 'other') op.n = clamp(toInt(v.n, 1), 1, 15);
   if (why === 'boss') op.n = clamp(toInt(v.boss, 1), 1, 6);
@@ -4810,6 +4849,15 @@ const claimedPlayer = () => !!pm && !pm.final && !isGm() && !!myCrawler() && rec
 const partyLive = () => !!pm && !!pm.store && pm.store.status() === 'open' && !pm.final;
 // The viewer may change this crawler: everyone in this-device mode; in a party the GM, or the player who claimed it
 const mayAct = (c) => !pm || (!!c && (isGm() || myCrawler() === c.id));
+// The table (GET /api/me answers there, or the page carries the table's meta); the demo otherwise
+const onTableApp = () => (!!pm && !!pm.table) || tableMeta();
+// Spec ZB4-AC1: on the table the DM board is the one place to run a fight, give loot and invite players
+const boardRuns = () => !!pm && !pm.final && isGm() && onTableApp();
+// Spec ZB4-AC3: a crawler made from the samples carries one of the three sample numbers (DCCSamples)
+const SAMPLE_NOS =
+  typeof DCCSamples !== 'undefined' && DCCSamples.DRAFTS ? DCCSamples.DRAFTS.map((d) => String(d.no)) : [];
+const isSample = (r) => !!r && !!r.identity && SAMPLE_NOS.indexOf(String(r.identity.no || '')) >= 0;
+const sampleChip = (r) => (isSample(r) ? `<span class="ch smp" ${tid('sample-chip')}>Sample</span>` : '');
 const pEntry = (id) => {
   const st = pm && pm.store && pm.store.state();
   return st ? st.crawlers.find((x) => x.rec.id === id) || null : null;
@@ -4961,9 +5009,9 @@ async function partyBoot() {
       partyFinal(
         'error',
         s === 429
-          ? 'Too many tries with a wrong link from here. Wait an hour, or ask the GM for a new link.'
+          ? 'Too many tries with a wrong link from here. Wait an hour, or ask the DM for a new link.'
           : s === 409
-            ? 'This party has no free seats. Ask the GM.'
+            ? 'This party has no free seats. Ask the DM.'
             : s === 0
               ? "The party server can't be reached right now. Check the connection and reload."
               : 'The party server had a problem. Try again later.',
@@ -5039,12 +5087,10 @@ async function resetLink(which) {
       kind: 'ok',
       t:
         which === 'gm'
-          ? 'New GM link made. The old one no longer works.'
+          ? 'New DM link made. The old one no longer works.'
           : 'New invite link made. Players must open it again.',
     };
-  } else if (r.status === 401) partyFinal('signed-out');
-  else if (r.status === 404) partyFinal('missing');
-  else pm.linkMsg = { kind: 'error', t: "Couldn't make a new link. Try again." };
+  } else pm.linkMsg = { kind: 'error', t: "Couldn't make a new link. Try again." }; // spec ZB1-AC1: never a notice
   render();
 }
 // Spec J2-AC1: the party code, fetched from the server each time the page opens the party; held in memory only
@@ -5136,7 +5182,7 @@ async function copyLink(which) {
   if (!text) return;
   try {
     await navigator.clipboard.writeText(text);
-    pm.linkMsg = { kind: 'ok', t: which === 'gm' ? 'GM link copied. Keep it private.' : 'Invite link copied.' };
+    pm.linkMsg = { kind: 'ok', t: which === 'gm' ? 'DM link copied. Keep it private.' : 'Invite link copied.' };
   } catch (e) {
     if (el) window.getSelection().selectAllChildren(el);
     pm.linkMsg = { kind: 'ok', t: 'Copying was blocked here. The link is selected: copy it yourself.' };
@@ -5149,7 +5195,7 @@ async function copyLink(which) {
 const JOIN_REFUSED = {
   forbidden: 'You already have a crawler in this party, so this one was not added. Nothing changed.',
   invalid: 'The party server could not read that code. Copy it again. Nothing changed.',
-  cap: 'This party is full. Ask the GM. Nothing changed.',
+  cap: 'This party is full. Ask the DM. Nothing changed.',
   rate: 'Too many changes at once. Wait a moment and try again.',
 };
 function joinRefused(code) {
@@ -5230,6 +5276,51 @@ function charMsgHtml() {
     ? `<div class="msg" role="status" ${tid('char-msg')}>${esc(pm.charMsg)} <button class="btn" data-act="char-msg-ok" ${tid('char-msg-ok')}>OK</button></div>`
     : '';
 }
+// Spec ZB2-AC2: on the table the join screen lists the caller's characters not yet in a game (GET /api/characters),
+// each a "Bring <name>" button; a pick is placed in this game with the request "Use in a game" sends on /play/
+// (POST /api/characters/<id>/placing), then brought in and claimed as a ?character= link does (bringCharacter).
+const CHAR_ID = /^[A-Za-z0-9_-]{1,64}$/;
+const hasOwnToBring = () => !!pm && !!pm.bring && pm.bring.list.length > 0 && onTableApp();
+async function loadBring() {
+  pm.bring = { state: 'loading', list: [] };
+  const r = await PartyApi.call('GET', '/api/characters');
+  const rows = r.status === 200 && r.json && Array.isArray(r.json.unplaced) ? r.json.unplaced : [];
+  pm.bring = {
+    state: 'ready',
+    list: rows
+      .filter((c) => c && CHAR_ID.test(String(c.id)) && (!c.placing || c.placing === pm.id))
+      .map((c) => ({ id: String(c.id), name: String(c.name || 'Character').slice(0, 60) })),
+  };
+  render();
+}
+const BRING_REFUSED = {
+  has_crawler: 'You already have a character in this game.',
+  placing: 'This character is already joining another game. Cancel that on Play a character first.',
+};
+async function bringPick(id) {
+  const b = pm.bring;
+  if (!b || b.busy || !b.list.some((x) => x.id === id) || !CHAR_ID.test(id)) return;
+  b.busy = true;
+  pm.joinMsg = null;
+  render();
+  const r = await PartyApi.call('POST', '/api/characters/' + encodeURIComponent(id) + '/placing', { partyId: pm.id });
+  b.busy = false;
+  if (r.status !== 200) {
+    const code = r.status === 409 && r.json ? r.json.error : '';
+    const t =
+      r.status === 404
+        ? "That character wasn't found, or you're not in this game."
+        : r.status === 0
+          ? "The game server can't be reached right now. Try again."
+          : own(BRING_REFUSED, code) || "The character couldn't be placed. Try again.";
+    pm.joinMsg = { kind: 'error', html: esc(t) };
+    render();
+    return;
+  }
+  b.list = b.list.filter((x) => x.id !== id);
+  pm.char = id;
+  bringCharacter();
+}
 function joinHtml() {
   const free = recs.filter((r) => {
     const e = pEntry(r.id);
@@ -5240,16 +5331,25 @@ function joinHtml() {
   // Spec ZA2-AC7: on the table a character joins a game from Play a character (one character, one game), so the
   // paste box is not here; the demo keeps it
   const table = pm.table || tableMeta();
-  const picks = free.length
-    ? `<div class="join-picks">${free.map((r) => `<button class="btn gold" data-act="claim" data-join="1" data-id="${esc(r.id)}" ${tid('join-claim')}>This is me: ${esc(sname(r))}</button>`).join('')}</div>`
-    : `<p class="sm">${recs.length ? 'Every crawler here has a player already.' : 'No crawlers here yet.'}${table ? '' : ' Bring yours with its code.'}</p>`;
+  if (table && !pm.bring) setTimeout(() => pm && !pm.bring && loadBring(), 0);
+  const toBring = table && pm.bring ? pm.bring.list : [];
+  // Spec ZB4-AC3: with characters of their own to bring, the samples are not offered as "This is me"
+  const offer = toBring.length ? free.filter((r) => !isSample(r)) : free;
+  const picks = offer.length
+    ? `<div class="join-picks">${offer.map((r) => `<button class="btn gold" data-act="claim" data-join="1" data-id="${esc(r.id)}" ${tid('join-claim')}>This is me: ${esc(sname(r))}</button>`).join('')}</div>`
+    : `<p class="sm">${toBring.length ? 'Or pick a character of your own below.' : recs.length ? 'Every crawler here has a player already.' : 'No crawlers here yet.'}${table ? '' : ' Bring yours with its code.'}</p>`;
   const head = `<section class="card gold join" aria-labelledby="join-h" ${tid('join-screen')}><div class="h4"><h2 id="join-h">Join this game</h2></div>`;
-  if (table)
+  if (table) {
+    const bb = pm.bring && pm.bring.busy;
+    const bring = toBring.length
+      ? `<div class="fld join-bring"><span class="lbl">Or bring a character you made</span><div class="join-picks">${toBring.map((x) => `<button class="btn pri" data-act="bring-pick" data-id="${esc(x.id)}" ${tid('join-bring-pick')} ${bb || busy ? 'disabled' : ''}>Bring ${esc(x.name)}</button>`).join('')}</div></div>`
+      : `<p class="sm">To bring a character you made, use <a href="${FRONT}play/" ${tid('join-play-link')}>Play a character</a>.</p>`;
     return `${head}
   <p class="sm">Pick the crawler that is yours. Then you change only that one; the others are read-only.</p>
   ${picks}
-  <p class="sm">To bring a character you made, use <a href="${FRONT}play/" ${tid('join-play-link')}>Play a character</a>.</p>
+  ${bring}
   ${jm ? `<div class="msg" id="jmsg" data-kind="${jm.kind}" role="alert" ${tid('join-msg')}>${jm.html}</div>` : ''}</section>`;
+  }
   return `${head}
   <p class="sm">Pick the crawler that is yours, or bring your own with its code. Then you change only that one; the others are read-only.</p>
   ${picks}
@@ -5264,6 +5364,9 @@ function partyAct(a, ds) {
       return true;
     case 'char-msg-ok':
       pm.charMsg = '';
+      return true;
+    case 'bring-pick':
+      bringPick(String(ds.id || ''));
       return true;
     case 'claim': {
       const id = ds.id;
@@ -5334,17 +5437,16 @@ function partyBarHtml() {
   const st = pm.store ? pm.store.status() : 'connecting';
   const state = PARTY_FINAL.indexOf(st) >= 0 ? 'closed' : st;
   const s = pm.store && pm.store.state();
-  const mine = recs.find((r) => r.id === myCrawler());
   // Spec ZA5-AC5: one live indicator in the header: save-state says Live; this pill shows only while not connected
-  return `<div class="r1 pbar" ${tid('party-bar')}><small><b ${tid('party-name')}>${esc(s ? s.party.name : 'Live game')}</b> · <span ${tid('party-role')}>${isGm() ? 'GM' : 'Player' + (mine ? ' · ' + esc(sname(mine)) : '')}</span></small>${state === 'open' ? '' : `<span class="sv conn ${state}" data-state="${state}" role="status" ${tid('conn-state')}>${CONN[state]}</span>`}${state === 'closed' && !pm.final ? `<button class="btn" data-act="conn-retry" ${tid('conn-retry')}>Reconnect</button>` : ''}</div>`;
+  return `<div class="r1 pbar" ${tid('party-bar')}><small><b ${tid('party-name')}>${esc(s ? s.party.name : 'Live game')}</b> · <span ${tid('party-role')}>${isGm() ? 'DM' : 'Player'}</span></small>${state === 'open' ? '' : `<span class="sv conn ${state}" data-state="${state}" role="status" ${tid('conn-state')}>${CONN[state]}</span>`}${state === 'closed' && !pm.final ? `<button class="btn" data-act="conn-retry" ${tid('conn-retry')}>Reconnect</button>` : ''}</div>`;
 }
 const NOTICES = {
   'signed-out': [
     'signed-out',
     'This link no longer works',
-    'The GM made a new link, or this device has no seat in this game. Ask the GM for the current link and open it here.',
+    'The DM made a new link, or this device has no seat in this game. Ask the DM for the current link and open it here.',
   ],
-  missing: ['party-missing', 'This game is gone', 'The GM deleted it, or the link is wrong. Nothing about it is kept.'],
+  missing: ['party-missing', 'This game is gone', 'The DM deleted it, or the link is wrong. Nothing about it is kept.'],
   busy: [
     'party-busy',
     'The live games are busy today',
@@ -5373,21 +5475,22 @@ function noticeHtml() {
   const [id, title, notice] = NOTICES[pm.final];
   const text =
     pm.final === 'signed-out' && pm.table
-      ? "You aren't a member of this game, or it no longer exists. Ask the GM to add you."
+      ? "You aren't a member of this game, or it no longer exists. Ask the DM to add you."
       : notice;
   return `<div class="view"><div class="card warn notice" role="alert" ${tid(id)}><h2>${title}</h2><p>${esc(text || pm.why || 'Try again later.')}</p><a class="btn pri" href="${FRONT}" ${tid('party-home')}>Back to the front page</a></div></div>`;
 }
 // Spec V3-AC1: the GM's invite link, in view on every tab of the party page
+// Spec ZB4-AC1: not on the table, where the DM board has it
 function inviteStripHtml() {
-  if (!pm || pm.final || !isGm()) return '';
+  if (!pm || pm.final || !isGm() || onTableApp()) return '';
   const lm = ui.tab === 'party' ? null : pm.linkMsg;
   const cm = pm.codeMsg;
-  const code = `<div class="pcode"><span class="lbl">Game code</span><b class="pcode-v" ${tid('party-code')} aria-live="polite">${pm.code ? esc(pm.code) : '····-····'}</b><p class="sm">Read it out: players type it at <b>${esc(location.host)}/join/</b>.</p>${
+  const code = `<div class="pcode"><span class="lbl">Game code</span><b class="pcode-v" ${tid('party-code')} aria-live="polite">${pm.code ? esc(pm.code) : '····-····'}</b><p class="sm">Read it out: players type it on Play a character or at <b>${esc(location.host)}/join/</b>.</p>${
     pm.codeAsk
       ? `<p class="sm">The old code stops working. Players already in stay in.</p><div class="row"><button class="btn red" data-act="code-reset-confirm" ${tid('party-code-reset-confirm')}>Make a new code</button><button class="btn" data-act="code-reset-cancel" ${tid('party-code-reset-cancel')}>Keep this code</button></div>`
       : `<div class="row"><button class="btn" data-act="code-copy" ${tid('party-code-copy')} ${pm.code ? '' : 'disabled'}>Copy code</button><button class="btn" data-act="code-reset" ${tid('party-code-reset')}>New code</button></div>`
   }${cm ? `<div class="msg${cm.kind === 'ok' ? ' okm' : ''}" data-kind="${cm.kind}" role="status" ${tid('party-code-msg')}>${esc(cm.t)}</div>` : ''}</div>`;
-  return `<details class="card gold invite-fold" ${tid('invite-strip')} data-fold="invite"${pm.inviteOpen ? ' open' : ''}><summary>Invite players</summary>${code}<div class="pinv">${
+  return `<details class="card gold invite-fold" ${tid('invite-strip')} data-fold="invite"${pm.inviteOpen ? ' open' : ''}><summary><span class="fold-mk" aria-hidden="true"><span class="mk-c">▸</span><span class="mk-o">▾</span></span> Invite players</summary>${code}<div class="pinv">${
     pm.invite
       ? `<span class="lbl">Or share the invite link</span><code class="lnk" ${tid('invite-strip-link')}>${esc(pm.invite)}</code><p class="sm">Players open this link to join.</p><div class="row"><button class="btn" data-act="link-copy" data-v="invite" ${tid('invite-strip-copy')}>Copy invite link</button></div>`
       : `<p class="sm">This device has no invite link. Make a new one to share it (players then open the new one).</p><div class="row"><button class="btn" data-act="link-reset" data-v="invite" ${tid('invite-strip-new')}>New invite link</button></div>`
@@ -5402,7 +5505,7 @@ function headerCodeHtml() {
 function partyBannerHtml() {
   let h = '';
   if (pm.gmNote)
-    h += `<div class="ban" role="status" ${tid('gm-note')}><b>You're the GM of this party; share the invite link instead</b><p class="sm">This device stays the GM. The invite link is for the players' devices.</p><div class="row"><button class="btn" data-act="gm-note-ok" ${tid('gm-note-ok')}>OK</button></div></div>`;
+    h += `<div class="ban" role="status" ${tid('gm-note')}><b>You're the DM of this party; share the invite link instead</b><p class="sm">This device stays the DM. The invite link is for the players' devices.</p><div class="row"><button class="btn" data-act="gm-note-ok" ${tid('gm-note-ok')}>OK</button></div></div>`;
   if (pm.stale)
     h += `<div class="ban" role="alert" ${tid('stale-banner')}><b>${esc(pm.stale.name)} changed on another device first</b><p class="sm">Your change was not made, so nothing was overwritten. This is the current state: check it and try again.</p><div class="row"><button class="btn pri" data-act="stale-ok" ${tid('stale-ok')}>OK</button></div></div>`;
   if (pm.rate)
@@ -5413,17 +5516,23 @@ function partyBannerHtml() {
 function startHtml() {
   if (ui.startBusy)
     return `<div class="card warn" ${tid('party-busy')} role="status"><div class="h4"><h3>The live games are busy today</h3></div><p class="sm">The site has used up today's share. Live games open again after midnight UTC: come back then. This device's tracker still works.</p></div>`;
-  return `<div class="card gold"><div class="h4"><h3>Play together, live</h3></div><p class="sm">Start a live party and every phone at the table shows the same crawlers; a change on one appears on all. You get a private GM link, a short party code players type at /join/, and an invite link for the players. Crawlers on this device stay here.</p><button class="btn pri" data-act="party-start" ${tid('party-start')} ${ui.starting ? 'disabled' : ''}>${ui.starting ? 'Starting…' : 'Start a live party'}</button>${ui.startMsg ? `<div class="msg" data-kind="error" role="alert" ${tid('party-start-msg')}>${esc(ui.startMsg)}</div>` : ''}</div>`;
+  return `<div class="card gold"><div class="h4"><h3>Play together, live</h3></div><p class="sm">Start a live party and every phone at the table shows the same crawlers; a change on one appears on all. You get a private DM link, a short party code players type at /join/, and an invite link for the players. Crawlers on this device stay here.</p><button class="btn pri" data-act="party-start" ${tid('party-start')} ${ui.starting ? 'disabled' : ''}>${ui.starting ? 'Starting…' : 'Start a live party'}</button>${ui.startMsg ? `<div class="msg" data-kind="error" role="alert" ${tid('party-start-msg')}>${esc(ui.startMsg)}</div>` : ''}</div>`;
 }
 function linksHtml() {
   const lm = pm.linkMsg;
-  return `<div class="card" ${tid('party-links')}><div class="h4"><h3>Party links</h3></div>
-  <div class="fld"><span class="lbl">GM link · Keep this private</span>${pm.gmLink ? `<code class="lnk" ${tid('link-gm')}>${esc(pm.gmLink)}</code>` : `<p class="sm mut" ${tid('link-gm-hidden')}>Shown only when it is made. Make a new one to see it here (the old one then stops working).</p>`}
-  <div class="row">${pm.gmLink ? `<button class="btn" data-act="link-copy" data-v="gm" ${tid('link-gm-copy')}>Copy GM link</button>` : ''}<button class="btn" data-act="link-reset" data-v="gm" ${tid('link-reset-gm')}>New GM link</button></div></div>
+  // Spec ZB1-AC1: the table has no DM link (Access signs the DM in); the demo keeps it
+  const table = onTableApp();
+  return `<div class="card" ${tid('party-links')}><div class="h4"><h3>Invite links</h3></div>
+  ${
+    table
+      ? ''
+      : `<div class="fld"><span class="lbl">DM link · Keep this private</span>${pm.gmLink ? `<code class="lnk" ${tid('link-gm')}>${esc(pm.gmLink)}</code>` : `<p class="sm mut" ${tid('link-gm-hidden')}>Shown only when it is made. Make a new one to see it here (the old one then stops working).</p>`}
+  <div class="row">${pm.gmLink ? `<button class="btn" data-act="link-copy" data-v="gm" ${tid('link-gm-copy')}>Copy DM link</button>` : ''}<button class="btn" data-act="link-reset" data-v="gm" ${tid('link-reset-gm')}>New DM link</button></div></div>`
+  }
   <div class="fld"><span class="lbl">Invite link for players</span>${pm.invite ? `<code class="lnk" ${tid('link-invite')}>${esc(pm.invite)}</code>` : `<p class="sm mut" ${tid('link-invite-hidden')}>Not on this device. Make a new one to share it (players then open the new one).</p>`}
   <div class="row">${pm.invite ? `<button class="btn" data-act="link-copy" data-v="invite" ${tid('link-invite-copy')}>Copy invite link</button>` : ''}<button class="btn" data-act="link-reset" data-v="invite" ${tid('link-reset-invite')}>New invite link</button></div></div>
   ${lm ? `<div class="msg${lm.kind === 'ok' ? ' okm' : ''}" data-kind="${lm.kind}" role="status" ${tid('link-msg')}>${esc(lm.t)}</div>` : ''}
-  <p class="sm mut">Anyone with the GM link runs the party. Players open the invite link, then tap This is me on their crawler.</p></div>
+  <p class="sm mut">${table ? '' : 'Anyone with the DM link runs the party. '}Players open the invite link, then tap This is me on their crawler.</p></div>
   <div class="card warn"><div class="h4"><h3>Delete this party</h3></div><p class="sm">Removes every crawler, roll and link, for everyone. It can't be undone.</p>
   <button class="btn red" data-act="party-delete" ${tid('party-delete')} ${pm.deleteBusy ? 'disabled aria-busy="true"' : ''}>${pm.deleteBusy ? 'Deleting…' : 'Delete party…'}</button></div>`;
 }
@@ -5477,9 +5586,11 @@ const FREE_ACTS = new Set([
   'kit-layout',
   'kit-pos',
   'kit-pos-close',
+  'lvl-cancel',
 ]);
 const PARTY_VIEW_OPS = new Set([
   'claim',
+  'bring-pick',
   'join-import',
   'imp-add',
   'party-release',
@@ -5534,7 +5645,7 @@ function rememberTracker() {
 // Once, as the GM (or on this device): a pending entry under 10 minutes old opens the Combat panel with it selected.
 // The entry is removed whatever its age; a player's page leaves it for the GM's.
 function combatPending() {
-  if (combat.pendingChecked || !combatGm() || (pm && (pm.final || !pm.store))) return;
+  if (combat.pendingChecked || !combatGm() || boardRuns() || (pm && (pm.final || !pm.store))) return;
   combat.pendingChecked = true;
   const raw = lsGet(COMBAT_PENDING);
   if (raw === null) return;
@@ -5629,6 +5740,9 @@ function openEvadeFor(cid, info) {
 }
 function combatButtonHtml() {
   if ((pm && pm.final) || !combatGm()) return '';
+  // Spec ZB4-AC1: on the table the DM runs the fight on the board
+  if (boardRuns())
+    return `<a class="btn gold cbo" href="${FRONT}b/${esc(pm.id)}" ${tid('run-on-board')}>Run the fight on the DM board</a>`;
   const st = combatState();
   return `<button class="btn gold cbo" data-act="combat-open" aria-expanded="${combat.open}" aria-controls="combat" ${tid('combat-open')}>Combat${st.fight ? ` · Round ${esc(st.fight.round)}` : ''}</button>`;
 }
@@ -5647,7 +5761,7 @@ function combatAct(a) {
 function combatSync() {
   combatPending();
   const gone = pm && (pm.final || !pm.store);
-  const wantBoard = combat.open && !gone && combatGm();
+  const wantBoard = combat.open && !gone && combatGm() && !boardRuns();
   const wantStrip = !!pm && !gone && !combatGm();
   if (!wantBoard && combat.board) {
     combat.board();
@@ -5721,11 +5835,20 @@ const HOSTED = [
   },
 ];
 const hosted = {}; // key → { el, role, unmount }
+// Spec ZB1-AC6: /tracker/ on the table shows the loot card only to someone on the DM list (GET /api/me's gm); null
+// until known. Spec ZB4-AC1: the table's party page has no loot card (the DM board gives loot).
+let deviceDm = null;
+if (!pm && tableMeta())
+  PartyApi.call('GET', '/api/me').then((r) => {
+    deviceDm = r.status === 200 && !!r.json && r.json.gm === true;
+    render();
+  });
+const lootHere = () => (pm ? !boardRuns() : !tableMeta() || deviceDm === true);
 function hostPanels() {
   const role = pm ? (isGm() ? 'gm' : 'player') : 'gm';
   HOSTED.forEach((p) => {
     const host = $(p.host);
-    if (!host) return;
+    if (!host || (p.key === 'kit' && !lootHere())) return;
     let h = hosted[p.key];
     if (h && h.role !== role) {
       h.unmount();
