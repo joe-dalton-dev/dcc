@@ -651,15 +651,16 @@ const PRE_K = [
   'f67daff3e562e47deb3aa2630714a8d816217306ca8454bd23ecd04f580b8e03',
   '9af25066836c73ba04e050e10deee29cfea9e361a3298150942f87637c5cd655',
 ];
-test('K1-AC2 the three samples and the golden crawlers decode to the same crawlers (plus an empty kit)', () => {
+test('K1-AC2 ZD17 the three samples and the golden crawlers decode to the same crawlers (plus their starting kit)', () => {
   K();
   const codes = SAMPLE_CODES.concat(GOLDEN.map((c) => R.encode(clone(c.draft))));
   assert.equal(codes.length, PRE_K.length);
   codes.forEach((code, i) => {
     const r = P.fromCode(code, { now: Date.UTC(2026, 11, 10, 20), id: 'cfp' });
     const s = P.sanitize(r);
-    assert.deepEqual(s.kit, emptyKit(), `crawler ${i}: sanitize gives an empty kit`);
-    if (r.kit !== undefined) assert.deepEqual(r.kit, emptyKit(), `crawler ${i}: fromCode's kit is empty`);
+    // ZD17: fromCode starts the kit with what the crawler walked in with; sanitize keeps it as made
+    assert.deepEqual(s.kit, r.kit, `crawler ${i}: sanitize keeps fromCode's starting kit`);
+    assert.deepEqual({ ...s.kit, items: [] }, emptyKit(), `crawler ${i}: nothing but the starting items`);
     const bare = clone(s);
     delete bare.kit;
     // U6-AC1 (lead): sanitize now writes state.unspent (0 for these crawlers); the pre-K hashes leave it out.

@@ -33,6 +33,14 @@ ZDT4 ZD1/ZD6/ZD7 on the real table use /builder/?new=1; a finished crawler is pu
      as the builder suites do (ZDB readings). "No save" = no POST or PUT to /api/characters from the page, and Bea's
      GET /api/characters lists no character afterwards.
 ZDT5 ZD9 a well-formed id that is not Ann's (zdmissing0123456789) answers 404 for GET /api/characters/<id>.
+ZDT6 ZD17-AC5 (added for spec ZD17, written from docs/SPEC.md ZD17 and docs/KIT-UI.md before the ZD17 build): on Ann's
+     Gear tab (tab-kit) the Hand 1 cell is [data-testid="kit-pos"][data-slot="held1"], data-filled "true", its text naming
+     "Warhammer"; "the carried list" is the kit-item rows (KIT-UI: pack, Hotlist and equipped), so there are exactly four,
+     one each named (kit-item-name) "Warhammer", "Work boots, overalls", "Lighter" and "Tape measure". "The Fight tab's
+     attack line for that weapon skill is unchanged": on Fight (tab-status, W2-C) exactly one fight-action names
+     Warhammer (the held item, which has no weapon block, adds no second attack) and it still reads the golden 1 line,
+     "+5" to hit and "1d10 + 1d2 + 2" damage (the numbers of tests/golden/builder_golden.json crawler 1).
+     ZD17-AC4 in the browser: after a reload, and again after the ZD4 Background edits, still exactly those four rows.
 """
 import sys, os, re, json, atexit
 
@@ -150,6 +158,61 @@ def t_baggage(b):
     lo = vals.get('Loose ends')
     check('ZD4-AC1 ZDT1 at most 400 characters: 450 entered, at most 400 kept', lo is not None and len(lo) <= 400 and lo != 'Unpaid tab',
           len(lo or ''))
+    a.close()
+
+
+# ------------------------------------------------------------------ ZD17
+ZD17_ITEMS = ['Warhammer', 'Work boots, overalls', 'Lighter', 'Tape measure']
+
+
+def gear_tab(p):
+    Z.settle(p, f'{S["base"]}/p/{S["pid"]}')
+    Z.party_ready(p)
+    Z.tab(p, 'kit')
+    V.wait_for(lambda: p.locator('[data-testid="kit-pos"][data-slot="held1"]').count() > 0, 10, page=p)
+
+
+def gear_rows(p):
+    return [norm(x) for x in p.locator('[data-testid="kit-item"]:visible [data-testid="kit-item-name"]').all_inner_texts()]
+
+
+def t_gear(b):
+    a = S['A'].new_page()
+    gear_tab(a)
+    hand = a.locator('[data-testid="kit-pos"][data-slot="held1"]')
+    V.wait_for(lambda: hand.count() and hand.first.get_attribute('data-filled') == 'true', 8, page=a)
+    check('ZD17-AC5 ZDT6 setup: Ann\'s Gear tab (tab-kit) shows the Hand 1 cell', hand.count() == 1, Z.tabs_of(a))
+    check('ZD17-AC5 ZDT6 after Bring, Hand 1 holds the starting weapon Warhammer',
+          hand.count() == 1 and hand.first.get_attribute('data-filled') == 'true' and 'Warhammer' in V.txt(hand),
+          (hand.first.get_attribute('data-filled') if hand.count() else None, V.txt(hand)))
+    rows = gear_rows(a)
+    for name in ZD17_ITEMS[1:]:
+        check(f'ZD17-AC5 ZDT6 the carried list shows "{name}"', rows.count(name) == 1, rows)
+    check('ZD17-AC5 ZDT6 the list holds exactly the weapon and the three plain items', sorted(rows) == sorted(ZD17_ITEMS), rows)
+    Z.tab(a, 'status')
+    acts = a.locator('[data-testid="view-status"] [data-testid="fight-action"]')
+    V.wait_for(lambda: acts.count() > 0, 10, page=a)
+    names = [norm(x) for x in acts.all_inner_texts()]
+    wh = [n for n in names if re.search(r'\bWarhammer\b', n)]
+    check('ZD17-AC5 ZDT6 the Fight tab still has one Warhammer attack (the held item adds no second one)', len(wh) == 1, names)
+    line = wh[0] if wh else ''
+    check('ZD17-AC5 ZDT6 ... and its attack line is unchanged: d20 +5, then 1d10 + 1d2 + 2',
+          re.search(r'\+\s?5\b', line) is not None and re.search(r'1d10\s?\+\s?1d2\s?\+\s?2', line) is not None, names)
+    a.close()
+    a = S['A'].new_page()
+    gear_tab(a)
+    V.wait_for(lambda: len(gear_rows(a)) >= 4, 8, page=a)
+    rows = gear_rows(a)
+    check('ZD17-AC4 ZDT6 after a reload the Gear tab still has exactly the four items (none added again)', sorted(rows) == sorted(ZD17_ITEMS), rows)
+    a.close()
+
+
+def t_gear_after_edits(b):
+    a = S['A'].new_page()
+    gear_tab(a)
+    V.wait_for(lambda: len(gear_rows(a)) >= 4, 8, page=a)
+    rows = gear_rows(a)
+    check('ZD17-AC4 ZDT6 after the Background edits the Gear tab still has exactly the four items', sorted(rows) == sorted(ZD17_ITEMS), rows)
     a.close()
 
 
@@ -298,7 +361,9 @@ def main():
             b = pw.chromium.launch()
             section('ZD setup', t_setup, b)
             if S.get('pid') and S.get('A'):
+                section('ZD17 gear', t_gear, b)
                 section('ZD4 background', t_baggage, b)
+                section('ZD17 gear after edits', t_gear_after_edits, b)
                 section('ZD16 chips', t_chips, b)
                 section('ZD7 name live', t_name, b)
                 section('ZD1 ZD6 new live', t_new, b)
