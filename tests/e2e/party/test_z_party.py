@@ -140,7 +140,10 @@ REGIONS = """() => {
              left: Math.min(...r.map((x) => x.left)), right: Math.max(...r.map((x) => x.right)), n: els.length }; };
   const T = (ids) => ids.map((i) => `[data-testid="${i}"]`).join(', ');
   const fv = document.querySelector('[data-testid="fight-view"]');
-  const wide = fv ? [...fv.querySelectorAll('*')].filter(vis).filter((e) => e.getBoundingClientRect().right > window.innerWidth + 1)
+  // ZA5-AC2: the Hotlist row scrolls sideways on purpose, so what sits inside a sideways scroller is not clipped
+  const inScroller = (e) => { for (let a = e.parentElement; a && a !== fv; a = a.parentElement) {
+    const ox = getComputedStyle(a).overflowX; if ((ox === 'auto' || ox === 'scroll') && a.getBoundingClientRect().right <= window.innerWidth + 1) return true; } return false; };
+  const wide = fv ? [...fv.querySelectorAll('*')].filter(vis).filter((e) => !inScroller(e)).filter((e) => e.getBoundingClientRect().right > window.innerWidth + 1)
     .slice(0, 5).map((e) => (e.getAttribute('data-testid') || e.tagName) + ' ' + Math.round(e.getBoundingClientRect().right)) : ['no fight-view'];
   return { regions: [
       ['health', grp(T(['fight-top']))], ['attacks', grp(T(['fight-action']))],
