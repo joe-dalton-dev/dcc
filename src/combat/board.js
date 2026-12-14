@@ -30,7 +30,7 @@ var DCCCombatBoard = (function () {
   var ERRORS = {
     invalid: 'The board refused that: it does not fit the fight as it is now.',
     not_found: 'That mob or damage entry is no longer there.',
-    forbidden: 'Only the GM can run the fight.',
+    forbidden: 'Only the DM can run the fight.',
     offline: 'Not connected: wait for Live, then try again.',
     closed: 'Not connected: wait for Live, then try again.',
     stale: 'That crawler changed on another device first. Nothing was overwritten: check it and try again.',
@@ -321,8 +321,11 @@ var DCCCombatBoard = (function () {
           '</select></div>';
       }
       if (lib.monsters.length) {
+        // Spec ZB4-AC6: while an encounter is chosen the one-monster fields are hidden (and disabled)
         h +=
-          '<div class="cb-g2"><div class="cb-fld"><label for="cb-mon">Monster</label><select id="cb-mon" class="cb-inp" data-cb-in="start.mon" ' +
+          '<div class="cb-g2 cb-one"' +
+          (s.enc ? ' hidden' : '') +
+          '><div class="cb-fld"><label for="cb-mon">Monster</label><select id="cb-mon" class="cb-inp" data-cb-in="start.mon" ' +
           tid('combat-monster') +
           (s.enc ? ' disabled' : '') +
           '>' +
@@ -707,7 +710,7 @@ var DCCCombatBoard = (function () {
           : '1 Move and ' + m.actions + ' actions a round (one per crawler)';
       var rule =
         m.kind === 'rival'
-          ? 'Rival crawler: ' + acts + '. Down at 0%: the GM decides what happens next.'
+          ? 'Rival crawler: ' + acts + '. Down at 0%: the DM decides what happens next.'
           : (m.kind === 'elite' || m.kind === 'boss' ? kind : 'Ordinary ' + kind.toLowerCase()) +
             ': ' +
             acts +
@@ -1673,7 +1676,7 @@ var DCCCombatBoard = (function () {
       var st = state();
       var k = focusKey();
       var h = '';
-      if (ctx.role !== 'gm') h = '<p class="cb-mut">Only the GM runs the fight.</p>';
+      if (ctx.role !== 'gm') h = '<p class="cb-mut">Only the DM runs the fight.</p>';
       else if (!st.fight || !Array.isArray(st.fight.mobs)) {
         ui.endAsk = false;
         h = spoilsHtml(st) + startHtml(st);

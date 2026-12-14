@@ -440,7 +440,7 @@ def populate(page):
 # ------------------------------------------------------------------ L2-AC6 and the page frame
 def t_empty(page):
     reset(page)
-    check('L2 page title reads GM library', 'GM library' in txt(T(page, 'lib-title')), txt(T(page, 'lib-title')))
+    check('L2 page title reads DM library (ZB3-AC1)', 'DM library' in txt(T(page, 'lib-title')), txt(T(page, 'lib-title')))
     check('L2-AC8 the local store is used by default: mode() is local', hook(page, 'window.__dccLibrary.mode()') == 'local',
           hook(page, 'window.__dccLibrary.mode()'))
     check('L2-AC8 store-mode chip says This device', 'This device' in txt(T(page, 'store-mode')), txt(T(page, 'store-mode')))
@@ -1242,7 +1242,7 @@ def t_api_store(browser, vp):
         mode = p.evaluate('window.__dccLibrary.mode()')
         if not check('L2-AC8 with <meta name="dcc-library" content="api"> the page uses the API store: mode() is api', mode == 'api', mode):
             return
-        check('L2-AC8 store-mode chip says Table', 'Table' in txt(T(p, 'store-mode')), txt(T(p, 'store-mode')))
+        check('L2-AC8/ZB5-AC6 the Table store-mode chip is gone on the table', T(p, 'store-mode').count() == 0 or not shown(T(p, 'store-mode')))
         tab(p, 'monsters')
         wait_until(p, lambda: row_named(p, 'mon', 'Brass Drone').count() == 1)
         check('L2-AC8 apiStore lists the monsters from GET /api/library/monsters', api.calls('GET', 'monsters')

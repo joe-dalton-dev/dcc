@@ -482,7 +482,7 @@ var DCCCombat = (function () {
     m[op.field] = op.value;
     // The GM's override: all slots lost also sets down; a mob newly down fell this round
     if (op.field === 'slotsLost' && op.value === m.slots) m.down = true;
-    addLog(x, 'edit', m.letter + ': ' + op.field + ' set by the GM');
+    addLog(x, 'edit', m.letter + ': ' + op.field + ' set by the DM');
     x.result = { field: op.field, value: op.value };
     if (!m.down) {
       m.downRound = null;

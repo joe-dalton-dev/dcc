@@ -53,10 +53,10 @@ var DCCLootBox = (function () {
   // Plain words for an enchanted item's benefits (no numbers beyond the stat and DR ones)
   var BENEFIT_TEXT = {
     skill: 'One rank in a skill you already have, chosen when you first equip it',
-    buff: 'Once per Floor, a buff of the GM’s choosing for one fight',
-    passive: 'A passive skill at Floor rank, chosen by the GM',
-    spell: 'A built-in spell with a cooldown, chosen by the GM',
-    unique: 'Something unique: the GM decides what, and it is weird',
+    buff: 'Once per Floor, a buff of the DM’s choosing for one fight',
+    passive: 'A passive skill at Floor rank, chosen by the DM',
+    spell: 'A built-in spell with a cooldown, chosen by the DM',
+    unique: 'Something unique: the DM decides what, and it is weird',
     recovery: 'Full Health or full Mana, once per Floor',
   };
 

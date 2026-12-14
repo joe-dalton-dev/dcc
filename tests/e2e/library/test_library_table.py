@@ -244,7 +244,7 @@ def t_page(browser):
         check('H3-AC4 /library/ on the table is the API-store page (<meta name="dcc-library" content="api">)', meta == 'api', meta)
         mode = p.evaluate('() => window.__dccLibrary && window.__dccLibrary.mode()')
         check('H3-AC4 L2-AC8 the page uses the API store (mode() is api)', mode == 'api', mode)
-        check('H3-AC4 the store-mode chip says Table', 'Table' in ntxt(T(p, 'store-mode')), ntxt(T(p, 'store-mode')))
+        check('H3-AC4/ZB5-AC6 the Table store-mode chip is gone on the table', T(p, 'store-mode').count() == 0 or not shown(T(p, 'store-mode')))
         tab(p, 'monsters')
         ok = wait_until(p, lambda: any(m == 'GET' and '/api/library/monsters' in u and s == 200 for m, u, s in net))
         check('H3-AC4 the page loads the monsters list from GET /api/library/monsters (200)', ok, net)

@@ -30,6 +30,22 @@
     if (!(age >= 0 && age < PENDING_MS)) return null;
     return { encounterId: p.encounterId };
   }
+  // Spec ZB4-AC6: a picked-up Start fight opens the Combat panel (shown again if it was hidden), scrolls it into view
+  // and moves focus to its heading. The shell's own Show button does the opening, so the layout keeps the choice.
+  function reveal(container) {
+    const section = container.closest && container.closest('[data-testid="board-panel"]');
+    if (!section || !section.isConnected) return;
+    if (container.hidden) {
+      const btn = section.querySelector('.bp-tools [data-act="collapse"]');
+      if (btn) btn.click();
+    }
+    const h = section.querySelector('.bp-h h2');
+    if (h) {
+      h.setAttribute('tabindex', '-1');
+      h.focus({ preventScroll: true });
+    }
+    section.scrollIntoView({ block: 'start' });
+  }
   DCCBoard.register({
     id: 'combat',
     title: 'Combat',
@@ -39,15 +55,18 @@
     mount(container, ctx) {
       const board = window.DCCCombatBoard;
       if (!board || typeof board.mount !== 'function') throw new Error('DCCCombatBoard is not loaded');
-      return board.mount(container, {
+      const preselect = ctx.role === 'gm' ? takePending() : null;
+      const un = board.mount(container, {
         role: ctx.role,
         getState: ctx.getState,
         subscribe: ctx.subscribe,
         send: ctx.send,
         dom: ctx.dom,
         library: DCCBoard.library(),
-        preselect: ctx.role === 'gm' ? takePending() : null,
+        preselect,
       });
+      if (preselect) setTimeout(() => reveal(container), 0);
+      return un;
     },
   });
 })();

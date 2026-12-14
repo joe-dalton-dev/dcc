@@ -115,8 +115,9 @@ def to_finish(p, seed=None):
         p.evaluate('(d) => localStorage.setItem("dccgen-draft5", JSON.stringify(d))', seed)
         p.reload()
         p.wait_for_selector('#card', state='attached')
-    p.click('#t-intake')
-    p.locator('#pips [data-go]').last.click()
+    if p.locator('#t-intake').first.is_visible():  # ZB5-AC4: on the table the one-tab strip is not shown
+        p.click('#t-intake')
+    p.locator('#pips [data-go]').last.dispatch_event('click')
     p.wait_for_selector('#cpCode', timeout=10000)
 
 

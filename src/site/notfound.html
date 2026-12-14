@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="description" content="Page not found." />
+    <title>Page not found</title>
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/css/tokens.css" />
+    <link rel="stylesheet" href="/site.css" />
+    <link rel="stylesheet" href="/css/notice.css" />
+  </head>
+  <body data-testid="notfound-page">
+    <header class="top">
+      <div class="in">
+        <p class="brand" data-testid="brand">Crawler Tools</p>
+        <p class="credit" data-testid="credit">Brought to you by Dungeon Crawler Joe</p>
+        <h1>Page not found</h1>
+      </div>
+    </header>
+    <main>
+      <section class="card" aria-labelledby="nf-h">
+        <h2 id="nf-h">Nothing here</h2>
+        <p class="lead">This page isn't on the table. The link may be old, or the address may have a typo.</p>
+        <a class="go" data-testid="notfound-home" href="/">Back to the front page</a>
+      </section>
+    </main>
+    <footer class="mut" data-testid="fan-notice">
+      <p>Signed in through your group's sign-in page. Only the people in a game can open it.</p>
+    </footer>
+    <script src="/js/notice.js"></script>
+  </body>
+</html>

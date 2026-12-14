@@ -31,7 +31,7 @@ AXE = V.AXE
 R = V.Suite('test_visible_codes_builder')
 check, section, T = R.check, R.section, V.T
 GOLD = {c['id']: c for c in json.load(open(ROOT + '/tests/golden/builder_golden.json'))['crawlers']}
-COPY_MSG = 'Character code copied. Send it to your GM.'  # ZA2-AC3 (was Party code copied.)
+COPY_MSG = 'Character code copied. Send it to your DM.'  # ZA2-AC3, ZB3-AC1 (was Party code copied.)
 
 
 def make_codes():
@@ -69,8 +69,9 @@ def to_finish(p, gid=5):
     p.evaluate('(d) => localStorage.setItem("dccgen-draft5", JSON.stringify(d))', GOLD[gid]['draft'])
     p.reload()
     p.wait_for_selector('#card', state='attached')
-    p.click('#t-intake')
-    p.locator('#pips [data-go]').last.click()
+    if p.locator('#t-intake').first.is_visible():  # ZB5-AC4: on the table the one-tab strip is not shown
+        p.click('#t-intake')
+    p.locator('#pips [data-go]').last.dispatch_event('click')
     p.wait_for_selector('#cpCode', timeout=10000)
 
 

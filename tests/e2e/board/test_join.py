@@ -177,8 +177,9 @@ def join_screen_checks(b, base, label, code, token=None, who=None):
         claim = T(p, 'join-claim') if T(p, 'join-claim').count() else T(p, 'claim')
         if claim.count():
             claim.first.click()
-            ok = V.wait_for(lambda: re.search(r'^player\s*·', V.txt(T(p, 'party-role')), re.I), 15, page=p)
-            check(f'J2-AC2 {label}: claiming a crawler makes the player (party-role "Player · <name>")', ok, V.txt(T(p, 'party-role')))
+            # ZB3-AC4: the party bar no longer repeats the crawler's name after the role
+            ok = V.wait_for(lambda: re.fullmatch(r'player', V.txt(T(p, 'party-role')).strip(), re.I), 15, page=p)
+            check(f'J2-AC2 ZB3-AC4 {label}: claiming a crawler makes the player (party-role "Player", no name after it)', ok, V.txt(T(p, 'party-role')))
         check(f'J2-AC2 {label} JB5: the code is on the joiner\'s device nowhere (storage, URL)', not_stored(p, code), sorted(V.storage(p)))
         S[f'{label}-joined'] = pid
     check(f'J2-AC2 {label} JB5: the code is in no request URL of the joiner\'s device', not [u for u in ctx.requests if code.replace('-', '') in u.upper().replace('-', '')], None)
@@ -377,13 +378,11 @@ def t_table(b):
     pg = G.new_page()
     pg.goto(f'{base}/p/{pid}')
     pg.locator('[data-testid="party-row"]').first.wait_for(timeout=15000)
-    open_invite_fold(pg)  # W3-AC3
-    V.wait_for(lambda: V.shown(T(pg, 'party-code')), 15, page=pg)
-    ids2 = ('invite-strip', 'party-code', 'party-code-copy', 'party-code-reset', 'invite-strip-link')
-    c2 = strip_checks(pg, pid, 'table party page', ids2, G.requests)
-    check('J2-AC1 table: the party page and the board show the same code', same_code(c2, S['tcode']), (c2, S['tcode']))
-    if c2:
-        S['tcode'] = reset_flow(pg, pid, 'table party page', ids2, c2) or c2
+    # ZB4-AC1: on the table the GM's invite fold is gone from /p/<id> (the board has it), so the party page's
+    # strip, same-code and new-code checks are gone; the board strip above carries J2-AC1 on the table.
+    pg.wait_for_timeout(800)
+    gone = [i for i in ('invite-strip', 'party-code', 'party-code-copy', 'party-code-reset', 'invite-strip-link') if T(pg, i).count()]
+    check('J2-AC1 ZB4-AC1 table: the GM\'s party page has no invite fold or game code strip', not gone, gone)
     check('J2-AC1 table: the code is in no storage on the GM device', not S['tcode'] or not_stored(pg, S['tcode']), sorted(V.storage(pg)))
     pg.close()
 

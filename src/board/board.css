@@ -346,10 +346,39 @@ body.board-full {
 .lvlb > .btn {
   justify-self: start;
 }
+/* Spec ZB4-AC4: Level up asks first; the go button and the confirm pair take turns */
+.lvlb-acts,
+.lvlb-ask {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.lvlb-acts [hidden] {
+  display: none;
+}
+/* Spec ZB5-AC2: each tick box's label row is a 44 px tap target */
+.lvlb-list .kchk {
+  min-height: 44px;
+  cursor: pointer;
+}
+/* Spec ZB4-AC3: the roster's Remove the sample crawlers control and its inline confirm */
+.rc-bar:empty {
+  display: none;
+}
+.rc-bar {
+  margin-bottom: 10px;
+}
+.rc-ask {
+  display: grid;
+  gap: 8px;
+}
 .lvlb .g2 {
   grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
 }
 .lvlb-more:empty,
 .lvlb-d2:empty {
   display: none;
+}
+.rc-top .ch.smp {
+  margin-right: auto;
 }

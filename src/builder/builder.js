@@ -221,18 +221,32 @@
             : x === 'combat'
               ? cbOk()
               : false;
+  // ZB5-AC5: a crawler number is blank, or digits only from 500,000 to 12,900,000
+  const crawlerNoOk = (v) => v === '' || (/^[0-9]{6,8}$/.test(v) && Number(v) >= 500000 && Number(v) <= 12900000);
+  // A step's name: "Stats", "Combat", "Finish" or "Question N" (the pip's label and title)
+  const stepName = (x, i) =>
+    x === 'fin' ? 'Finish' : x === 'stats' ? 'Stats' : x === 'combat' ? 'Combat' : 'Question ' + i;
   function renderPips() {
     const ks = steps(dr.m);
+    // ZB5-AC4: under 600 px the dots give way to "Step N of M" and a progress bar (builder.css); the dots keep their
+    // order and each carries its step's name as its title. The path choice is step 1.
+    const n = Math.min(dr.step, ks.length - 1) + 1,
+      m = ks.length,
+      k = ks[n - 1];
+    const progress = dr.m
+      ? `<div class="stepprog" data-testid="step-progress"><p>Step ${n} of ${m}${k === 'stats' || k === 'combat' ? ' · ' + stepName(k, n - 1) : ''}</p><progress max="${m}" value="${n}" aria-label="Step ${n} of ${m}"></progress></div>`
+      : '';
     html(
       $('pips'),
       dr.m
-        ? ks
-            .map((x, i) =>
-              x === 'mode'
-                ? ''
-                : `<button class="pip ${isDone(x) ? 'done' : ''} ${dr.step === i ? 'cur' : ''} ${isBad(x) ? 'bad' : ''}" data-go="${i}" aria-label="${x === 'fin' ? 'Finish' : x === 'stats' ? 'Stats' : x === 'combat' ? 'Combat' : 'Question ' + i}${isBad(x) ? ', needs attention' : ''}">${x === 'fin' ? '✓' : x === 'stats' ? 'S' : x === 'combat' ? 'C' : i}</button>`,
-            )
-            .join('')
+        ? progress +
+            ks
+              .map((x, i) =>
+                x === 'mode'
+                  ? ''
+                  : `<button class="pip ${isDone(x) ? 'done' : ''} ${dr.step === i ? 'cur' : ''} ${isBad(x) ? 'bad' : ''}" data-go="${i}" title="${stepName(x, i)}" aria-label="${stepName(x, i)}${isBad(x) ? ', needs attention' : ''}">${x === 'fin' ? '✓' : x === 'stats' ? 'S' : x === 'combat' ? 'C' : i}</button>`,
+              )
+              .join('')
         : '',
     );
   }
@@ -298,7 +312,7 @@
     <button data-mode="real" class="${dr.m === 'real' ? 'sel' : ''}"><b>Real-world measures</b><span class="fx">${dr.an && dr.aq ? 'Ten honest measures of a real animal, like jumping, tug-of-war and vet visits.' : 'Ten honest measures, like bench press, a balance test and sick days.'} Any of them can be passed.</span></button></div>
     <p class="note">Either way you then pick your life path backgrounds from the book. Everyone uses the standard array (6, 5, 4, 3, 2) and the same skill ranks.</p>
     <h3 class="sub3">Human or animal?</h3>
-    <div class="ans two"><button data-an="0" class="${!dr.an ? 'sel' : ''}"><b>Human</b><span class="fx">AI Favor 1. Size Medium.</span></button><button data-an="1" class="${dr.an ? 'sel' : ''}"><b>Animal</b><span class="fx">Only one per party, with GM approval. Gives up AI Favor. Uses the animal tables.</span></button></div>
+    <div class="ans two"><button data-an="0" class="${!dr.an ? 'sel' : ''}"><b>Human</b><span class="fx">AI Favor 1. Size Medium.</span></button><button data-an="1" class="${dr.an ? 'sel' : ''}"><b>Animal</b><span class="fx">Only one per party, with DM approval. Gives up AI Favor. Uses the animal tables.</span></button></div>
     ${dr.an ? `<div class="u-mt12 two"><div class="fld"><label for="f-sp">Species</label><input id="f-sp" value="${esc(dr.sp)}" placeholder="Cat, goat, emu…" autocomplete="off"></div><div class="fld"><label>Size</label><div class="u-m0 row">${['Small', 'Medium'].map((z) => `<button class="btn ${dr.sz === z ? 'pri' : ''}" data-sz="${z}">${z}</button>`).join('')}</div></div></div>` : ''}
     ${dr.m ? nav(true) : ''}</div>`;
     } else if (k[0] === 'r') {
@@ -347,7 +361,7 @@
         return `<div class="skr"><input aria-label="Skill name" data-cs="${i}.${j}" value="${esc(c.n)}" placeholder="Skill ${j + 1}" list="sklist" maxlength="40" autocomplete="off">${b ? `<span class="rk">${SKD[b][0]} · book</span>` : `<select aria-label="Stat it uses" data-cst="${i}.${j}">${stOpts(c.st)}</select>`}<span class="rk">Rank ${E.rk}</span></div>`;
       })
       .join('')}</div>
-    <p class="note">Type to pick from the book's skills, or invent one (the book says the list is endless) and give it a stat. Your GM has the final say.</p>
+    <p class="note">Type to pick from the book's skills, or invent one (the book says the list is endless) and give it a stat. Your DM has the final say.</p>
     <datalist id="sklist">${SKN.filter((n) => SKD[n][1] !== 'Attack' && (dr.an || !ANIMAL_ONLY.includes(n)))
       .map((n) => `<option value="${esc(n)}">`)
       .join('')}</datalist>`
@@ -402,7 +416,7 @@
      ${AN ? `<button data-cb="nat" class="${cb.k === 'nat' ? 'sel' : ''}"><b>Tooth and claw</b><span class="fx">A natural attack.</span></button>` : `<button data-cb="weapon" class="${cb.k === 'weapon' ? 'sel' : ''}"><b>A weapon</b><span class="fx">Whatever was in your hands when the stairwell opened.</span></button>`}
      <button data-cb="spell" class="${cb.k === 'spell' ? 'sel' : ''}" ${canSpell ? '' : 'disabled'}><b>Magic</b><span class="fx">${canSpell ? 'One starting attack spell, since your Intelligence is 4 or more.' : `Needs Intelligence 4 or more. Yours is ${st.INT}.`}</span></button>
      ${AN ? '' : `<button data-cb="fist" class="${cb.k === 'fist' ? 'sel' : ''}"><b>Nothing but my fists</b><span class="fx">A specialised unarmed style.</span></button>`}</div>
-    ${cb.k === 'weapon' ? pickList(WEAPONS, 'wp', winfo) + `<div class="u-mt10 ans"><button data-wp="__custom" class="${isCustom ? 'sel' : ''}"><b>Something else</b><span class="fx">A tennis racket, a frying pan… Name it. Your GM sets the damage (Improvised Weapons is a good model).</span></button></div>` + (isCustom ? `<div class="u-mt10 skr"><input aria-label="Weapon skill name" id="cbn" value="${esc(cb.n)}" placeholder="Tennis Racket Whack" maxlength="40" autocomplete="off"><select aria-label="Stat it uses" id="cbs">${stOpts(cb.st || 'STR')}</select><span class="rk">Rank 3</span></div>` : '') : ''}
+    ${cb.k === 'weapon' ? pickList(WEAPONS, 'wp', winfo) + `<div class="u-mt10 ans"><button data-wp="__custom" class="${isCustom ? 'sel' : ''}"><b>Something else</b><span class="fx">A tennis racket, a frying pan… Name it. Your DM sets the damage (Improvised Weapons is a good model).</span></button></div>` + (isCustom ? `<div class="u-mt10 skr"><input aria-label="Weapon skill name" id="cbn" value="${esc(cb.n)}" placeholder="Tennis Racket Whack" maxlength="40" autocomplete="off"><select aria-label="Stat it uses" id="cbs">${stOpts(cb.st || 'STR')}</select><span class="rk">Rank 3</span></div>` : '') : ''}
     ${
       cb.k === 'spell'
         ? pickList(SPELLS, 'sp', (n) => {
@@ -412,7 +426,7 @@
         : ''
     }
     ${cb.k === 'fist' ? pickList(FISTS, 'fs', winfo) : ''}
-    ${cb.k === 'nat' ? pickList(NATURAL, 'fs', winfo) + '<p class="note">GM ruling for this table: an animal\'s second combat skill is Bite or Back Claw at rank 3, or a starting spell under Magic if Intelligence is 4 or more.</p>' : ''}
+    ${cb.k === 'nat' ? pickList(NATURAL, 'fs', winfo) + '<p class="note">DM ruling for this table: an animal\'s second combat skill is Bite or Back Claw at rank 3, or a starting spell under Magic if Intelligence is 4 or more.</p>' : ''}
     <div id="lwarn">${combatWarnHTML()}</div><div id="lnav">${nav(cbOk())}</div></div>`;
     } else {
       const pr = problems(dr);
@@ -420,7 +434,7 @@
     ${pr.length ? `<div class="warn">To finish: ${pr.map(esc).join(' ')}</div>` : ''}
     <div class="two"><div class="fld"><label for="f-n">First name</label><small>You'll be Crawler (your name).</small><input id="f-n" value="${esc(dr.n)}" autocomplete="off"></div>
     <div class="fld"><label for="f-pr">Gender / pronouns</label><small>&nbsp;</small><input id="f-pr" value="${esc(dr.pr)}" autocomplete="off"></div></div>
-    <div class="fld"><label for="f-no">Crawler number</label><small>Pick or roll a number from 500,000 to 12,900,000, or take one from your GM.</small><div class="u-numrow"><input id="f-no" value="${esc(dr.no)}" inputmode="numeric" autocomplete="off"><button class="btn" id="rollNo">Roll</button></div></div>
+    <div class="fld"><label for="f-no">Crawler number</label><small>Pick or roll a number from 500,000 to 12,900,000, or take one from your DM.</small><div class="u-numrow"><input id="f-no" value="${esc(dr.no)}" inputmode="numeric" pattern="[0-9]*" maxlength="8" autocomplete="off" aria-describedby="f-no-msg"><button class="btn" id="rollNo">Roll</button></div><p class="nomsg" id="f-no-msg" data-testid="crawler-number-msg" role="status" aria-live="polite"></p></div>
     <h3 class="sub3">Baggage</h3><p class="u-mt0 note">Playing yourself? Lighter, made-up traumas are fine. This is supposed to be fun.</p>
     <div class="fld"><label for="f-t">Past trauma</label><small>The worst thing that ever happened to you, or a serious phobia.</small><textarea id="f-t">${esc(dr.t)}</textarea></div>
     <div class="fld"><label for="f-l">Loose ends</label><small>Unfinished business up top.</small><textarea id="f-l">${esc(dr.l)}</textarea></div>
@@ -430,7 +444,7 @@
     <div class="fld"><label for="f-pk">Pocket items</label><small>A bit of food, a notebook, a lighter…</small><input id="f-pk" value="${esc(dr.pk)}" autocomplete="off"></div>
     <div class="fld"><label for="f-od">One odd thing you always carry</label><small>Guitar picks, dice, a tape measure…</small><input id="f-od" value="${esc(dr.od)}" autocomplete="off"></div>
     <h3 class="sub3">Your sheet</h3><p class="u-mt0 note">Laid out like the paper sheet, so you can copy it across.</p>${previewHTML(dr)}
-    <div class="fld codefld"><label for="sheet-code">Character code</label><small>${tableMode ? 'Send this to your GM.' : 'Send this to your GM, or paste it into the party tab or the tracker.'}</small><textarea id="sheet-code" data-testid="sheet-code" class="codebox" readonly rows="3">${esc(safeCode(dr))}</textarea></div>
+    <div class="fld codefld"><label for="sheet-code">Character code</label><small>${tableMode ? 'Send this to your DM.' : 'Send this to your DM, or paste it into the party tab or the tracker.'}</small><textarea id="sheet-code" data-testid="sheet-code" class="codebox" readonly rows="3">${esc(safeCode(dr))}</textarea></div>
     <div class="row">${tableMode ? '' : '<button class="btn pri" id="toParty">Save crawler</button>'}<button class="btn" id="dlSheet">Download sheet (PDF)</button><button class="btn" id="cpSheet">Copy character sheet</button><button class="btn" id="cpCode">Copy character code</button><button class="btn" id="restart">Start over</button></div>
     <div class="msg" id="imsg" role="status"></div><textarea id="fallback"></textarea>
     <div class="nav"><button class="btn" data-go="${dr.step - 1}">Back</button></div></div>`;
@@ -477,10 +491,17 @@
     const old = document.querySelector('.after-save');
     if (old) old.remove();
   }
+  // ZB1-AC2: the template sits after this script in the page, so a first render straight onto the last step (a
+  // reload, or an edited character that is finished) runs before it is parsed: it is added once the page is in.
   function addSaveControl() {
     const tpl = $('save-tpl'),
       at = $('imsg');
-    if (!tableMode || !tpl || !at || !$('cpCode')) return;
+    if (!tableMode || !at || !$('cpCode') || $('saveChar')) return;
+    if (!tpl) {
+      if (document.readyState === 'loading')
+        document.addEventListener('DOMContentLoaded', addSaveControl, { once: true });
+      return;
+    }
     at.parentNode.insertBefore(tpl.content.cloneNode(true), at);
     addDeleteControl();
   }
@@ -591,7 +612,7 @@
       } else if (r.status === 409)
         say('You already have 20 characters, the most you can keep. Delete one to save another.');
       else if (r.status === 400) say('The table refused that sheet as invalid. Check every step is finished.');
-      else say('Could not save the character. Try again, and tell the GM if it keeps happening.');
+      else say('Could not save the character. Try again, and tell the DM if it keeps happening.');
     } catch (e) {
       say('Could not reach the table. Check your connection and try again.');
     }
@@ -1035,7 +1056,7 @@
       copy(sheetText(dr), 'Character sheet copied.');
       return;
     } else if (T.id === 'cpCode') {
-      copy(myCode(), 'Character code copied. Send it to your GM.');
+      copy(myCode(), 'Character code copied. Send it to your DM.');
       return;
     } else if (T.id === 'toParty') {
       const me = dec(myCode());
@@ -1105,7 +1126,14 @@
         'f-od': 'od',
       }[t.id];
       if (!m) return;
-      dr[m] = t.value;
+      if (m === 'no') {
+        // ZB5-AC5: digits only, 500,000 to 12,900,000; anything else is not kept, and says so under the field
+        const ok = crawlerNoOk(t.value);
+        const msg = $('f-no-msg');
+        if (msg) msg.textContent = ok ? '' : 'Use digits only, from 500000 to 12900000 (no commas or spaces).';
+        t.setAttribute('aria-invalid', ok ? 'false' : 'true');
+        dr.no = ok ? t.value : '';
+      } else dr[m] = t.value;
     }
     save('dccgen-draft5', dr);
     renderSheet();
@@ -1230,7 +1258,7 @@
       const ta = cc.closest('.codefld').querySelector('textarea');
       navigator.clipboard.writeText(ta.value).then(
         () => {
-          $('pmsg').textContent = 'Character code copied. Send it to your GM.';
+          $('pmsg').textContent = 'Character code copied. Send it to your DM.';
         },
         () => {
           ta.focus();
@@ -1318,6 +1346,8 @@
     ['t-party', 't-rules', 'v-party', 'v-rules'].forEach((id) => {
       $(id).hidden = true;
     });
+    // ZB5-AC4: a strip with one tab (t-intake alone) says nothing, so on the table it is not shown
+    document.querySelector('header.top .tabs').hidden = true;
     if (typeof DCCLogout !== 'undefined') {
       DCCLogout.known(true);
       DCCLogout.place(document.querySelector('header.top'));

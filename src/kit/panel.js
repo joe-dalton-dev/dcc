@@ -86,7 +86,7 @@ var DCCKitPanel = (function () {
     invalid: 'Not a valid item or table',
     cap: "That crawler's kit is full",
     not_found: 'That crawler is no longer here',
-    forbidden: 'Only the GM can do that',
+    forbidden: 'Only the DM can do that',
     stale: 'That crawler changed on another device first',
   };
 
@@ -152,7 +152,7 @@ var DCCKitPanel = (function () {
           'div',
           { cls: 'h4' },
           h('h3', { text: 'Loot', attrs: { id: 'kp-h' } }),
-          h('span', { cls: 'sm mut', text: 'GM only' }),
+          h('span', { cls: 'sm mut', text: 'DM only' }),
         ),
       );
       if (st.msg) root.appendChild(h('div', { cls: 'msg', tid: 'loot-msg', text: st.msg, attrs: { role: 'alert' } }));
@@ -171,8 +171,8 @@ var DCCKitPanel = (function () {
       if (st.loaded && !st.tables.length) {
         var a = h('a', {
           cls: 'btn',
-          text: 'Open the GM library',
-          attrs: { href: '/library/', 'aria-label': 'Open the GM library' },
+          text: 'Open the DM library',
+          attrs: { href: '/library/', 'aria-label': 'Open the DM library' },
         });
         root.appendChild(
           h('div', { cls: 'msg gm kp-empty', tid: 'loot-empty' }, h('p', { text: 'No loot tables yet.' }), a),

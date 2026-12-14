@@ -196,6 +196,15 @@ def go_text(p):
     return V.txt(T(p, 'lvlb-go'))
 
 
+def level_send(p):
+    """ZB4-AC4: lvlb-go swaps for an inline confirm; only lvlb-confirm sends levelUp."""
+    if T(p, 'lvlb-go').count():
+        T(p, 'lvlb-go').first.click()
+    V.wait_for(lambda: V.shown(T(p, 'lvlb-confirm')), 5, page=p)
+    if T(p, 'lvlb-confirm').count():
+        T(p, 'lvlb-confirm').first.click()
+
+
 def t_level(b):
     pid, G = S['pid'], S['G']
     p = S['b']
@@ -210,7 +219,11 @@ def t_level(b):
     names = ['Dana', 'Marcus', 'Sam']
     info = picks.evaluate_all("""(els) => els.map((e) => ({ checked: e.checked, type: e.type,
         label: ((e.labels && e.labels[0]) ? e.labels[0].textContent : '') + ' ' + (e.getAttribute('aria-label') || '') + ' ' + (e.dataset.name || '') }))""")
-    check('ZA4-AC1 ZB2 one lvlb-pick checkbox per crawler, all ticked', len(info) == 3 and all(i['type'] == 'checkbox' and i['checked'] for i in info), info)
+    # ZB4-AC3: Dana, Marcus and Sam are the sample crawlers, so the panel leaves them unticked; tick them for the checks below
+    check('ZA4-AC1 ZB2 ZB4-AC3 one lvlb-pick checkbox per crawler, samples unticked', len(info) == 3 and all(i['type'] == 'checkbox' and not i['checked'] for i in info), info)
+    for i in range(picks.count()):
+        picks.nth(i).check()
+    p.wait_for_timeout(150)
     check('ZA4-AC1 ZB2 each pick names its crawler', all(any(n in i['label'] for i in info) for n in names), info)
     sel = lv.locator('[data-testid="lvlb-reason"]')
     opts = sel.first.evaluate("(s) => [...s.options].map((o) => [o.value, o.textContent.trim()])") if sel.count() else []
@@ -254,8 +267,7 @@ def t_level(b):
     before = levels(p)
     ids = p.evaluate("() => [...document.querySelectorAll('[data-testid=lvlb-pick]')].map((e) => e.checked)")
     n0 = len(p.frames_out)
-    if T(p, 'lvlb-go').count():
-        T(p, 'lvlb-go').first.click()
+    level_send(p)  # ZB4-AC4
     ok = V.wait_for(lambda: V.txt(T(p, 'lvlb-msg')), 10, page=p)
     sent = ops(p, n0, 'levelUp')
     check('ZA4-AC1 lvlb-go sends one levelUp op with the ticked crawlers (2) and the reason', len(sent) == 1
@@ -269,7 +281,10 @@ def t_level(b):
     q = open_board(G, pid, reject='levelUp')
     lv2 = box(q, 'level')
     if lv2.count() and T(q, 'lvlb-go').count():
-        T(q, 'lvlb-go').first.click()
+        qp = lv2.locator('[data-testid="lvlb-pick"]')
+        for i in range(qp.count()):
+            qp.nth(i).check()  # ZB4-AC3: samples start unticked
+        level_send(q)  # ZB4-AC4
         got = V.wait_for(lambda: V.txt(T(q, 'lvlb-msg')), 10, page=q)
         check('ZA4-AC1 ZB3 a refusal shows the server\'s reason in lvlb-msg (not the success list)', got and not re.search(r'Level \d+', got), got)
     else:

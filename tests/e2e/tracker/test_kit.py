@@ -784,6 +784,13 @@ def lvl_go(page, reason, n=None, adjust=None, all_=False):
         fill(T(page, 'lvl-adjust'), adjust)
     set_on(T(page, 'lvl-all'), all_)
     T(page, 'lvl-go').click()
+    # ZB4-AC4: on the party page lvl-go asks first (lvl-confirm); confirm it here too if this page shares that step
+    conf = T(page, 'lvl-confirm')
+    try:
+        conf.first.wait_for(state='visible', timeout=1500)
+        conf.first.click()
+    except Exception:
+        pass
 
 
 def t_level(page):

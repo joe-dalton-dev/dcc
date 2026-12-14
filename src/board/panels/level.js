@@ -3,7 +3,7 @@
 // Board panel `level` (spec ZA4-AC1; docs/TRACKER-UI.md "DM board"): level up some or all of the game's crawlers from
 // the board, with the party page's reasons and labels, through the existing GM-only party op
 // `levelUp { cids (1 to 12), reason, n?, adjust?, d2? }`. The form is made once, so a value being typed is never lost
-// to an update; only the crawler list is redrawn, and a tick stays as the GM left it. New crawlers come ticked.
+// to an update; only the crawler list is redrawn, and a tick stays as the DM left it. New crawlers come ticked, samples unticked (ZB4-AC3).
 DCCBoard.register({
   id: 'level',
   title: 'Level up',
@@ -31,15 +31,22 @@ DCCBoard.register({
     const REFUSED = {
       invalid: 'No level to add (Level 99 is the most)',
       not_found: 'That crawler is no longer here',
-      forbidden: 'Only the GM can level up crawlers',
+      forbidden: 'Only the DM can level up crawlers',
       rate: 'Too many changes at once. Wait a moment, then try again',
       closed: 'Not connected. Reload the page',
       offline: 'Not connected: wait for Live, then try again',
       stale: 'Changed on another device first: check it and try again',
     };
     const sname = (r) => String(r.identity.name).replace(/ \(sample\)$/, '');
-    const unticked = new Set(); // crawler ids the GM unticked; everything else is ticked
+    // Spec ZB4-AC3: a crawler made from the samples (one of DCCSamples' numbers) starts unticked, the rest ticked;
+    // a tick the DM changed stays as left
+    const SAMPLE_NOS =
+      typeof DCCSamples !== 'undefined' && DCCSamples.DRAFTS ? DCCSamples.DRAFTS.map((d) => String(d.no)) : [];
+    const isSample = (r) => SAMPLE_NOS.indexOf(String((r.identity && r.identity.no) || '')) >= 0;
+    const ticks = new Map(); // crawler id -> ticked, for the ones the DM changed
+    const ticked = (r) => (ticks.has(r.id) ? ticks.get(r.id) : !isSample(r));
     let sending = false;
+    let asking = false; // spec ZB4-AC4: Level up asks first, inline
 
     ctx.dom.html(
       container,
@@ -47,7 +54,7 @@ DCCBoard.register({
       <fieldset class="lvlb-picks"><legend>Crawlers</legend><div class="lvlb-list"></div></fieldset>
       <div class="g2"><div class="fld"><label for="lvlb-r">Reason</label><select class="inp" id="lvlb-r" ${tid('lvlb-reason')}>${REASONS.map((r) => `<option value="${esc(r)}">${esc(TEXT[r] || r)}</option>`).join('')}</select></div><div class="lvlb-more"></div></div>
       <div class="lvlb-d2"></div>
-      <button type="button" class="btn gold" ${tid('lvlb-go')}>Level up</button>
+      <div class="lvlb-acts"><button type="button" class="btn gold" ${tid('lvlb-go')}>Level up</button><span class="lvlb-ask" role="group" aria-label="Level up" hidden><button type="button" class="btn gold" ${tid('lvlb-confirm')}>Level up</button><button type="button" class="btn" ${tid('lvlb-cancel')}>Cancel</button></span></div>
       <div class="lvlb-out" role="status"></div></div>`,
     );
     const list = container.querySelector('.lvlb-list');
@@ -55,6 +62,9 @@ DCCBoard.register({
     const more = container.querySelector('.lvlb-more');
     const d2Slot = container.querySelector('.lvlb-d2');
     const go = container.querySelector('[data-testid="lvlb-go"]');
+    const ask = container.querySelector('.lvlb-ask');
+    const yes = container.querySelector('[data-testid="lvlb-confirm"]');
+    const no = container.querySelector('[data-testid="lvlb-cancel"]');
     const out = container.querySelector('.lvlb-out');
 
     const crawlers = () => {
@@ -63,7 +73,7 @@ DCCBoard.register({
     };
     const picked = () =>
       crawlers()
-        .filter((r) => !unticked.has(r.id))
+        .filter(ticked)
         .map((r) => r.id);
 
     function say(kind, text) {
@@ -95,13 +105,18 @@ DCCBoard.register({
     }
     function controls() {
       const n = Math.min(picked().length, MAX_CIDS);
+      if (n === 0) asking = false;
       go.textContent = `Level up ${n} crawler${n === 1 ? '' : 's'}`;
       go.disabled = sending || n === 0;
+      go.hidden = asking;
+      ask.hidden = !asking;
+      yes.textContent = `Level up ${n}`;
+      yes.disabled = sending || n === 0;
     }
     let drawn = ''; // the list as last drawn (ids, names, levels, ticks), so an unchanged list is left alone
     function draw() {
       const rs = crawlers();
-      const key = JSON.stringify(rs.map((r) => [r.id, sname(r), r.state.level, unticked.has(r.id)]));
+      const key = JSON.stringify(rs.map((r) => [r.id, sname(r), r.state.level, ticked(r), isSample(r)]));
       if (key !== drawn) {
         drawn = key;
         const had = document.activeElement && list.contains(document.activeElement) ? document.activeElement : null;
@@ -112,7 +127,7 @@ DCCBoard.register({
             ? rs
                 .map(
                   (r) =>
-                    `<label class="kchk"><input type="checkbox" data-cid="${esc(r.id)}" ${tid('lvlb-pick')}${unticked.has(r.id) ? '' : ' checked'}> <span><span ${tid('lvlb-name')}>${esc(sname(r))}</span> <span class="sm mut">Level ${esc(r.state.level)}</span></span></label>`,
+                    `<label class="kchk"><input type="checkbox" data-cid="${esc(r.id)}" ${tid('lvlb-pick')}${ticked(r) ? ' checked' : ''}> <span><span ${tid('lvlb-name')}>${esc(sname(r))}</span> <span class="sm mut">Level ${esc(r.state.level)}</span>${isSample(r) ? ` <span class="ch smp" ${tid('sample-chip')}>Sample</span>` : ''}</span></label>`,
                 )
                 .join('')
             : `<p class="sm mut" ${tid('lvlb-empty')}>No crawlers in this game yet.</p>`,
@@ -172,7 +187,20 @@ DCCBoard.register({
     }
     function onClick(ev) {
       const b = ev.target.closest('button');
-      if (b === go && !go.disabled) send();
+      if (b === go && !go.disabled) {
+        asking = true;
+        say('', '');
+        controls();
+        yes.focus();
+      } else if (b === no) {
+        asking = false;
+        controls();
+        go.focus();
+      } else if (b === yes && !yes.disabled) {
+        asking = false;
+        send();
+        go.focus();
+      }
     }
     function onChange(ev) {
       const t = ev.target;
@@ -180,8 +208,7 @@ DCCBoard.register({
         fields();
         say('', '');
       } else if (t.dataset && t.dataset.cid) {
-        if (t.checked) unticked.delete(t.dataset.cid);
-        else unticked.add(t.dataset.cid);
+        ticks.set(t.dataset.cid, !!t.checked);
         drawn = '';
         draw();
       }

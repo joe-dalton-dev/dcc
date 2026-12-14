@@ -19,7 +19,7 @@
       '<li class="party" data-testid="table-party" data-party="' +
       id +
       '" data-role="gm"><p class="name">' +
-      esc(p.name || 'Party') +
+      esc(p.name || 'Game') +
       '</p><p class="acts"><a class="go" data-testid="table-party-open" href="/b/' +
       id +
       '">Open the DM board</a><a class="alt-link" data-testid="table-party-play" href="/p/' +
@@ -85,7 +85,7 @@
   });
 
   var MESSAGES = {
-    forbidden: 'Only a GM can start a game.',
+    forbidden: 'Only a DM can start a game.',
     limit: 'You already have 20 games. Delete one to start another.',
     not_ready: 'Starting a game on the table arrives in the next release.',
   };
@@ -127,9 +127,9 @@
       if (isGm) {
         T.html(
           $('gm'),
-          '<label for="new-party-name" class="lbl">Party name</label>' +
+          '<label for="new-party-name" class="lbl">Game name</label>' +
             '<input id="new-party-name" class="name-in" data-testid="table-new-party-name" type="text" ' +
-            'autocomplete="off" maxlength="40" placeholder="New party" />' +
+            'autocomplete="off" maxlength="40" placeholder="e.g. Saturday crew" />' +
             '<button type="button" class="go" id="new-party" data-testid="table-new-party">New game</button>',
         );
         $('new-party').addEventListener('click', newParty);

@@ -17,6 +17,8 @@ VB2 Table setup (as test_board_table.py BT1, BT2): each context sends Cf-Access-
     "New party" on the table home and lands on /b/<id>.
 VB3 (V3-AC3, GM 11 Dec) On the table nothing is kept: after "New party" no dccParty.v1.invite.* key exists and the strip offers
     board-invite-new; pressing it (or invite-reset) shows the link from memory, stored nowhere; a reload loses it.
+    ZB4-AC2 (13 Dec): on the table the board strip shows the game code only, so the table checks make and read the link
+    in the members panel (invite-reset, invite-link), and ZB4-AC1 drops the table party page's invite fold.
 VB4 Strip and members panel show the same link, whichever made it (held in memory, on the demo too: the board never writes
     dccParty.v1.invite.<id>, and removes the old kept one).
 VB5 Old links stop working after a reset: POST /api/parties/<id>/session with the old secret answers 401, 403 or 404.
@@ -185,36 +187,33 @@ def t_table(b):
     # V3-AC3: "New party" keeps nothing on the device, so the strip offers a new link
     check('V3-AC3 after "New party" no dccParty.v1.invite.* key exists on the device', not V.invite_keys(h), V.invite_keys(h))
     board_ready(h)
-    check('V3-AC3 after "New party" the board strip shows "New invite link" (board-invite-new) and no link',
-          V.shown(T(h, 'board-invite')) and V.shown(T(h, 'board-invite-new')) and not V.link_in(h, 'board-invite-link')
-          and re.search(r'new invite link', V.txt(T(h, 'board-invite-new')), re.I), V.txt(T(h, 'board-invite')))
-    check('V3-AC3 the members panel shows no link either (invite-reset offered)', not V.link_in(h, 'invite-link') and T(h, 'invite-reset').count() == 1, V.link_in(h, 'invite-link'))
+    # ZB4-AC2: on the table the board's strip shows the game code only; invite links stay in the members panel alone
+    h.wait_for_timeout(500)
+    links = [i for i in ('board-invite-link', 'board-invite-new', 'board-invite-copy') if T(h, i).count()]
+    check('V3-AC3 ZB4-AC2 table: the board strip holds no invite link controls (board-invite-link, -new, -copy absent)', not links, links)
+    check('V3-AC3 the members panel shows no link (invite-reset offered)', not V.link_in(h, 'invite-link') and T(h, 'invite-reset').count() == 1, V.link_in(h, 'invite-link'))
     check('V3-AC3 V-R6 no GM link is stored on the device (storage holds no #gm=)', '#gm=' not in ' '.join(str(v) for v in V.storage(h).values()), None)
     check('V3-AC4 the GM link never appears on the table board', '#gm=' not in h.content(), None)
-    if not V.shown(T(h, 'board-invite-new')):
-        check('V3-AC3 board-invite-new can be pressed', False, 'not shown')
+    if T(h, 'invite-reset').count() == 0:
+        check('V3-AC3 invite-reset can be pressed', False, 'absent')
         h.close()
         return
-    T(h, 'board-invite-new').first.click()
-    new = V.wait_for(lambda: V.link_in(h, 'board-invite-link'), 10, page=h)
-    check('V3-AC3 board-invite-new shows the new link in the strip (held in memory)', new and new['id'] == pid, new)
+    h.locator('[data-testid="invite-reset"]').first.click()
+    new = V.wait_for(lambda: V.link_in(h, 'invite-link'), 10, page=h)
+    check('V3-AC3 ZB4-AC2 invite-reset shows the new link in the members panel (held in memory)', new and new['id'] == pid, new)
     if not new:
         h.close()
         return
     check('V3-AC3 ... and still nothing is stored on the device (no invite key, no secret in any storage value)',
           not V.invite_keys(h) and new['secret'] not in ' '.join(str(v) for v in V.storage(h).values()), V.invite_keys(h))
-    strip_checks(h, pid, new, 'table', True)
-    mem = V.wait_for(lambda: V.link_in(h, 'invite-link'), 5, page=h)
-    check('V3-AC3 the strip and the members panel show the same link', mem and mem['secret'] == new['secret'], mem)
-    # the members panel's reset makes another link; both places show it; the old one stops working
+    check('V3-AC3 ZB4-AC2 ... and the board strip still shows no link', T(h, 'board-invite-link').count() == 0, T(h, 'board-invite-link').count())
+    # the members panel's reset makes another link; the old one stops working
     h.locator('[data-testid="invite-reset"]').first.click()
     new2 = V.wait_for(lambda: (lambda x: x if x and x['secret'] != new['secret'] else None)(V.link_in(h, 'invite-link')), 10, page=h)
     check('V3-AC3 a reset in the members panel makes another link', new2 and new2['id'] == pid, new2)
     if not new2:
         h.close()
         return
-    st = V.wait_for(lambda: (lambda x: x if x and x['secret'] == new2['secret'] else None)(V.link_in(h, 'board-invite-link')), 5, page=h)
-    check('V3-AC3 ... and the board strip shows the same link', st is not None, V.link_in(h, 'board-invite-link'))
     check('V3-AC3 ... and still nothing is stored on the device', not V.invite_keys(h) and new2['secret'] not in ' '.join(str(v) for v in V.storage(h).values()), V.invite_keys(h))
     A = V.new_ctx(R, b, base, 'table-ann', vp=(390, 800), token=tok[ANN])
     ap = A.new_page()
@@ -228,20 +227,17 @@ def t_table(b):
     # a reload loses the link: nothing was kept
     h.reload()
     board_ready(h)
-    check('V3-AC3 after a reload the board strip shows no link again and offers "New invite link"',
-          V.shown(T(h, 'board-invite-new')) and not V.link_in(h, 'board-invite-link') and not V.link_in(h, 'invite-link') and not V.invite_keys(h), V.txt(T(h, 'board-invite')))
-    # the party page on the table: same, no kept link
+    check('V3-AC3 after a reload the members panel shows no link again (nothing kept)',
+          not V.link_in(h, 'invite-link') and not V.invite_keys(h) and T(h, 'board-invite-link').count() == 0, V.link_in(h, 'invite-link'))
+    # ZB4-AC1: the GM's invite fold is gone from /p/<id> on the table (the board has it)
     pg = G.new_page()
     pg.goto(f'{base}/p/{pid}')
     pg.locator('[data-testid="party-row"]').first.wait_for(timeout=15000)
-    # W3-AC3: the strip is on the Party tab only and starts folded: open the Party tab, then the fold
     if T(pg, 'tab-party').count() and T(pg, 'tab-party').first.get_attribute('aria-selected') != 'true':
         T(pg, 'tab-party').first.click()
-    V.wait_for(lambda: V.shown(T(pg, 'invite-strip')), 10, page=pg)
-    if not T(pg, 'invite-strip').first.evaluate('(e) => e.open'):
-        T(pg, 'invite-strip').first.locator('summary').first.click()
-    check('V3-AC3 V3-AC1 the party page on the table shows "New invite link" and no link (nothing kept)',
-          V.shown(T(pg, 'invite-strip-new')) and not V.link_in(pg, 'invite-strip-link') and not V.invite_keys(pg), V.txt(T(pg, 'invite-strip')))
+    pg.wait_for_timeout(800)
+    check('V3-AC3 ZB4-AC1 the party page on the table has no invite fold (invite-strip absent) and keeps no link',
+          T(pg, 'invite-strip').count() == 0 and not V.invite_keys(pg), T(pg, 'invite-strip').count())
     pg.close()
     cur = new2
     check('V3-AC4 the invite secret is in no request URL of the GM device', bool(cur) and not [u for u in G.requests if cur['secret'] in u or new['secret'] in u], None)
@@ -286,15 +282,17 @@ def t_table_quality(b):
             p = G.new_page()
             p.goto(f'{base}/b/{pid}')
             board_ready(p)
-            if T(p, 'board-invite-new').count() and not V.link_in(p, 'board-invite-link'):
-                T(p, 'board-invite-new').first.click()  # nothing is kept, so make a link to measure
-                V.wait_for(lambda: V.link_in(p, 'board-invite-link'), 10, page=p)
+            # ZB4-AC2: the link lives in the members panel on the table; the strip has the code and its Copy
+            if T(p, 'invite-reset').count() and not V.link_in(p, 'invite-link'):
+                T(p, 'invite-reset').first.click()  # nothing is kept, so make a link to measure
+                V.wait_for(lambda: V.link_in(p, 'invite-link'), 10, page=p)
             ok, sw = V.no_sideways(p)
-            check(f'V4-AC1 table board with the strip has no horizontal scroll ({tag})', ok, sw)
-            lk = T(p, 'board-invite-link')
+            check(f'V4-AC1 table board with the strip and a link has no horizontal scroll ({tag})', ok, sw)
+            lk = T(p, 'invite-link')
             f = V.field(lk) if lk.count() else None
-            check(f'V4-AC1 table: the link wraps inside its field ({tag})', f is not None and not f['overflowX'], f)
-            check(f'V4-AC1 table: the strip\'s Copy button is at least 44 px tall ({tag})', V.height_of(T(p, 'board-invite-copy')) >= 43.5, V.height_of(T(p, 'board-invite-copy')))
+            check(f'V4-AC1 ZB4-AC2 table: the members panel link wraps inside its field ({tag})', f is not None and not f['overflowX'], f)
+            check(f'V4-AC1 ZB4-AC2 table: the strip\'s code Copy button (board-party-code-copy) is at least 44 px tall ({tag})',
+                  V.height_of(T(p, 'board-party-code-copy')) >= 43.5, V.height_of(T(p, 'board-party-code-copy')))
             v = V.axe(p)
             check(f'V4-AC2 axe clean on the table board with the strip ({tag})', not v, '; '.join(v)[:500])
             G.close()

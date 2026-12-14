@@ -641,9 +641,9 @@ def t_player_views():
     check('T2-AC2 /p/<id>?crawler=mine as a player with a crawler opens her crawler\'s Status tab (tab-status aria-selected)',
           wait_for(lambda: T(ctx_mine, 'tab-status').count() > 0 and T(ctx_mine, 'tab-status').first.get_attribute('aria-selected') == 'true', 10, page=ctx_mine),
           T(ctx_mine, 'tab-status').first.get_attribute('aria-selected') if T(ctx_mine, 'tab-status').count() else None)
-    check('T2-AC2 ... and the sheet shows Dana (party-role names Dana)',
-          wait_for(lambda: 'Dana' in txt(T(ctx_mine, 'party-role')), 10, page=ctx_mine),
-          txt(T(ctx_mine, 'party-role')))
+    check('T2-AC2 ... and the sheet shows Dana (app-title names (ZB3-AC4) Dana)',
+          wait_for(lambda: 'Dana' in txt(T(ctx_mine, 'app-title')), 10, page=ctx_mine),
+          txt(T(ctx_mine, 'app-title')))
     check('T2-AC2 ... with no join screen', not H5.on_join_screen(ctx_mine))
     ctx_mine.close()
     page_text = a.content() + json.dumps(a.frames_in)
@@ -831,8 +831,8 @@ def t_u9_rename():
     inp = T(p, 'board-rename-input').first
     info = inp.evaluate("""(e) => ({ v: e.value, max: e.getAttribute('maxlength'), sel: [e.selectionStart, e.selectionEnd],
         lab: (e.labels && e.labels[0] && e.labels[0].textContent.trim()) || e.getAttribute('aria-label') || '' })""")
-    check('U9-AC2 Rename opens board-rename-input (labelled "Party name", maxlength 40, current name, selected) with Save and Cancel',
-          info['v'] == old and info['max'] == '40' and info['lab'] == 'Party name' and info['sel'] == [0, len(old)]
+    check('U9-AC2/ZB3-AC2 Rename opens board-rename-input (labelled "Game name", maxlength 40, current name, selected) with Save and Cancel',
+          info['v'] == old and info['max'] == '40' and info['lab'] == 'Game name' and info['sel'] == [0, len(old)]
           and txt(T(p, 'board-rename-save')) == 'Save' and txt(T(p, 'board-rename-cancel')) == 'Cancel', info)
     n0 = len(p.frames_out)
     inp.fill('   ')
@@ -983,9 +983,9 @@ def t_h5_join():
         # AC4: Fay lands on Marcus, no code, no link
         F, lf, f = member(FAY, f'{base}/p/{pid}')
         seen.append(('Fay', lf, [f], F))
-        check('H5-AC4 an assigned member opening /p/<id> lands on its crawler (Marcus row current, party-role names Marcus)',
-              wait_for(lambda: H5.own_row_current(f, ids['Marcus']) and 'Marcus' in txt(T(f, 'party-role')), 10, page=f),
-              txt(T(f, 'party-role')))
+        check('H5-AC4 an assigned member opening /p/<id> lands on its crawler (Marcus row current, app-title names (ZB3-AC4) Marcus)',
+              wait_for(lambda: H5.own_row_current(f, ids['Marcus']) and 'Marcus' in txt(T(f, 'app-title')), 10, page=f),
+              txt(T(f, 'app-title')))
         f.wait_for_timeout(500)
         check('H5-AC4 ... with no join screen, no claim and no import box', not H5.on_join_screen(f) and H5.join_claims(f).count() == 0
               and T(f, 'join-import').count() == 0)
@@ -1015,8 +1015,8 @@ def t_h5_join():
             check('H5-AC1 axe: the table join screen (390 light)', not v, '; '.join(v)[:700])
         d.screenshot(path=f'{SHOTS}/h5-join-table-390.png', full_page=True)
         d.locator(f'[data-testid="join-screen"] [data-id="{ids["Sam"]}"]').first.click(timeout=5000)
-        check('H5-AC1 claiming Sam: the join screen goes away and party-role names Sam',
-              wait_for(lambda: not H5.on_join_screen(d) and 'Sam' in txt(T(d, 'party-role')), 10, page=d), txt(T(d, 'party-role')))
+        check('H5-AC1 claiming Sam: the join screen goes away and app-title names (ZB3-AC4) Sam',
+              wait_for(lambda: not H5.on_join_screen(d) and 'Sam' in txt(T(d, 'app-title')), 10, page=d), txt(T(d, 'app-title')))
         check('H5-AC1 ... the GM board shows Dee as Sam\'s player',
               wait_for(lambda: DEE in txt(card(b, 'Sam').locator('[data-testid="roster-player"]')), 8, page=b))
 
@@ -1034,8 +1034,8 @@ def t_h5_join():
         check('ZA2-AC7 table: no join-import box on the join screen', e.locator('[data-testid="join-screen"] [data-testid="join-import"]').count() == 0)
         r0 = H5.raw_op(e, pid, {'opId': 'h5tablefirst1', 'type': 'import', 'codes': [codes['Wren']]})
         check('H5-AC2 table: one DCT1. import op from the player is accepted', (r0.get('result') or {}).get('type') == 'ack', r0)
-        check('H5-AC2 importing one DCT1. code: the join screen goes away and party-role names Wren',
-              wait_for(lambda: not H5.on_join_screen(e) and 'Wren' in txt(T(e, 'party-role')), 10, page=e), (H5.join_msg(e), txt(T(e, 'party-role'))))
+        check('H5-AC2 importing one DCT1. code: the join screen goes away and app-title names (ZB3-AC4) Wren',
+              wait_for(lambda: not H5.on_join_screen(e) and 'Wren' in txt(T(e, 'app-title')), 10, page=e), (H5.join_msg(e), txt(T(e, 'app-title'))))
         wait_for(lambda: 'Wren' in crawler_ids(b), 8, page=b)
         wren = crawler_ids(b).get('Wren')
         check('H5-AC2 ... the GM board shows Wren with Eve as its player',
@@ -1073,8 +1073,8 @@ def t_h5_join():
             ids_now = H5.claim_ids(g)
             check('T2-AC3 ... with a claim button for Dana', ids['Dana'] in ids_now, ids_now)
             g.locator(f'[data-testid="join-screen"] [data-id="{ids["Dana"]}"]').first.click(timeout=5000)
-            check('T2-AC3 after claiming, the join screen goes away and party-role names Dana',
-                  wait_for(lambda: not H5.on_join_screen(g) and 'Dana' in txt(T(g, 'party-role')), 10, page=g), txt(T(g, 'party-role')))
+            check('T2-AC3 after claiming, the join screen goes away and app-title names (ZB3-AC4) Dana',
+                  wait_for(lambda: not H5.on_join_screen(g) and 'Dana' in txt(T(g, 'app-title')), 10, page=g), txt(T(g, 'app-title')))
             check('T2-AC3 ... and the page opens her crawler\'s Status tab (tab-status aria-selected)',
                   wait_for(lambda: T(g, 'tab-status').count() > 0 and T(g, 'tab-status').first.get_attribute('aria-selected') == 'true', 10, page=g),
                   T(g, 'tab-status').first.get_attribute('aria-selected') if T(g, 'tab-status').count() else None)

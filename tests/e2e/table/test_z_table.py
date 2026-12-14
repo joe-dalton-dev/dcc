@@ -32,7 +32,8 @@ ZT5 ZA2-AC7 the join screen's heading is its h2; the line "To bring a character 
 ZT6 ZA3-AC3 dccParty.last is read with localStorage.getItem and parsed as JSON; {id, as} must match exactly.
     The Continue card (front-continue) is the first card of the page's main content; its link is the <a> inside.
 ZT7 ZA4-AC2 table: with dcc.combat.tracker removed, the library's Start fight (enc-start on a saved encounter) goes
-    to /run/; with /b/<id> recorded it goes there.
+    to /run/; with /b/<id> recorded it goes there. ZB4-AC7 (13 Dec): the GM here runs one game, so with nothing
+    recorded it goes straight to /b/<id>.
 """
 import sys, os, re, json, atexit
 
@@ -341,7 +342,8 @@ def t_library(b):
         return urlpath(lib.url).split('?')[0]
 
     path = start(None)
-    check('ZA4-AC2 ZT7 table library: with nothing recorded, Start fight goes to /run/', path == '/run/', path)
+    # ZB4-AC7: the GM here runs one game, so with nothing recorded Start fight goes straight to that game's board
+    check('ZA4-AC2 ZT7 ZB4-AC7 table library: with nothing recorded and one game run, Start fight goes to /b/<id>', path == f'/b/{pid}', path)
     path = start(f'/b/{pid}')
     check('ZA4-AC2 ZT7 table library: a recorded /b/<id> is where Start fight goes', path == f'/b/{pid}', path)
     if path == f'/b/{pid}':

@@ -1703,8 +1703,8 @@ def t_c1_cant_act(page):
     t = txt(card)
     check("C1-AC6 the Can't act card shows while Dying", shown(card) and cur(page)['state']['dying'] is not None, t)
     check("C1-AC6 the Can't act card says healing ends Dying", re.search(r'heal', t, re.I) and re.search(r'ends? Dying', t, re.I), t)
-    check("C1-AC6 the Can't act card names healing by amount, an ally's healing and an item the GM hands out",
-          re.search(r'amount', t, re.I) and re.search(r'\bally|\ballies', t, re.I) and re.search(r'\bitem', t, re.I) and 'GM' in t, t)
+    check("C1-AC6/ZB3-AC1 the Can't act card names healing by amount, an ally's healing and an item the DM hands out",
+          re.search(r'amount', t, re.I) and re.search(r'\bally|\ballies', t, re.I) and re.search(r'\bitem', t, re.I) and 'DM' in t, t)
     check("C1-AC6 the Can't act card names no potion", not re.search(r'potion', t, re.I), t)
 
 

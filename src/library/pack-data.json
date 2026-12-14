@@ -942,7 +942,7 @@
         "special": [
           {
             "name": "Feeds on Popularity",
-            "text": "While Latched (it hit with Latch last round and wasn't removed), it drains the crawler's view count. At GM's call, the crawler loses a little Popularity each round. Pulling it off: STR check 12+F."
+            "text": "While Latched (it hit with Latch last round and wasn't removed), it drains the crawler's view count. At DM's call, the crawler loses a little Popularity each round. Pulling it off: STR check 12+F."
           },
           {
             "name": "Fat on Fame",
@@ -950,7 +950,7 @@
           }
         ],
         "loot": "1d6 gold and a slimy subscriber badge (worthless).",
-        "description": "A wet, pinkish slug the size of a forearm with a lens-like eye and a sucker mouth. It hangs around wherever the show's floating cameras gather and goes after whoever the audience likes most. Nasty in groups because it's a pure Popularity tax. Weakness: it's lured by attention. A crawler who does something showy (GM's call) can pull every Clout Leech to themselves, which is either heroic or stupid.",
+        "description": "A wet, pinkish slug the size of a forearm with a lens-like eye and a sucker mouth. It hangs around wherever the show's floating cameras gather and goes after whoever the audience likes most. Nasty in groups because it's a pure Popularity tax. Weakness: it's lured by attention. A crawler who does something showy (DM's call) can pull every Clout Leech to themselves, which is either heroic or stupid.",
         "aiText": "CLOUT LEECH. Level 3. A parasite that feeds on fame, so it'll starve on you. It is currently more popular than 89% of living crawlers. That's not a joke. I checked. I check every day."
       }
     },
@@ -1116,7 +1116,7 @@
           },
           {
             "name": "Badge Reader",
-            "text": "Each carries a key card. Three of them open the office's locked supply closet (a small cache, GM's choice)."
+            "text": "Each carries a key card. Three of them open the office's locked supply closet (a small cache, DM's choice)."
           }
         ],
         "loot": "1d6 gold, a key card, and someone's untouched lunch (a cold, edible sandwich).",
@@ -1466,7 +1466,7 @@
         "special": [
           {
             "name": "Engagement Drain",
-            "text": "Each HB slot it removes from a crawler also drains some Popularity from them (GM's call), and the Wight heals 1 HB slot if that crawler was more Popular than it."
+            "text": "Each HB slot it removes from a crawler also drains some Popularity from them (DM's call), and the Wight heals 1 HB slot if that crawler was more Popular than it."
           },
           {
             "name": "Filter",
@@ -1474,7 +1474,7 @@
           }
         ],
         "loot": "2d6 gold, a cracked phone with 1 unread notification (it's bad news).",
-        "description": "A gaunt undead in a fur-lined designer-looking coat, its face frozen in a perfect pout, haloed by a ring light on a stalk growing from its spine. It talks in a constant stream to an audience that isn't there, and fights to be seen: blinding glare, chilling touch, and a burst of whispering cruelty. Key tactic: crawlers should smash the ring light first. Twist: the floating show cameras love it; if the crawlers kill it on camera in a stylish way, the GM gives them a Popularity bump.",
+        "description": "A gaunt undead in a fur-lined designer-looking coat, its face frozen in a perfect pout, haloed by a ring light on a stalk growing from its spine. It talks in a constant stream to an audience that isn't there, and fights to be seen: blinding glare, chilling touch, and a burst of whispering cruelty. Key tactic: crawlers should smash the ring light first. Twist: the floating show cameras love it; if the crawlers kill it on camera in a stylish way, the DM gives them a Popularity bump.",
         "aiText": "INFLUENCER WIGHT. Level 6. Elite. Undead. It died mid-livestream and has been posting through it ever since. 2 million followers, all dead. Its engagement is higher than yours. Its pulse is lower. One of those numbers matters to the audience, and it isn't the pulse."
       }
     },
@@ -2729,7 +2729,7 @@
         "slot": "none",
         "weight": "light",
         "uses": 1,
-        "description": "Scratch as an action and roll 1d20. 20: the GM gives you a random Silver item. 2-19: 'Try again!'. 1: you lose 1d4 Health and the ticket laughs at you.",
+        "description": "Scratch as an action and roll 1d20. 20: the DM gives you a random Silver item. 2-19: 'Try again!'. 1: you lose 1d4 Health and the ticket laughs at you.",
         "aiText": "Odds of winning: 1 in 20. Odds of the ticket gloating: 20 in 20. Every scratch is broadcast to the galaxy in slow motion. Losers get a sound effect. Winners get a worse sound effect. Play again! You have nothing else to do."
       }
     },
@@ -2782,7 +2782,7 @@
           "dice": "1d2",
           "targets": "self"
         },
-        "description": "Crack and eat it: heal 1d2, then the GM reads you the fortune, a true hint about your current quest or floor. On a d6 roll of 1 the hint is true but deeply unhelpful.",
+        "description": "Crack and eat it: heal 1d2, then the DM reads you the fortune, a true hint about your current quest or floor. On a d6 roll of 1 the hint is true but deeply unhelpful.",
         "aiText": "Your fortune: 'Something in the next room wants to wear you.' Lucky numbers: 4, 9, your remaining health. The fortunes are always true. They are written by a bored intern who hates you personally."
       }
     },
@@ -2795,7 +2795,7 @@
         "tier": "bronze",
         "slot": "held1",
         "weight": "light",
-        "description": "Ask a yes-or-no question and shake it. Roll 1d6: on 4+ the GM answers truthfully; on 1-3 the GM answers however they like. You don't know which.",
+        "description": "Ask a yes-or-no question and shake it. Roll 1d6: on 4+ the DM answers truthfully; on 1-3 the DM answers however they like. You don't know which.",
         "aiText": "A plastic ball of murky fluid with a twenty-sided oracle inside. Answers include: 'Yes', 'No', 'Ask again later', and 'Duck'. 'Duck' is always correct. The rest are a coin flip with commitment issues."
       }
     },
@@ -3053,7 +3053,7 @@
         "tier": "bronze",
         "slot": "none",
         "weight": "light",
-        "description": "A hand-drawn map of the nearby area by a previous crawler. Once per floor, the GM reveals one room or path within a mile, plus one note in the margin (sometimes a lie).",
+        "description": "A hand-drawn map of the nearby area by a previous crawler. Once per floor, the DM reveals one room or path within a mile, plus one note in the margin (sometimes a lie).",
         "aiText": "Drawn in crayon by someone who died halfway through drawing it. The X marks a spot. It may be treasure. It may be where they died. In our experience those are the same spot. Margin note: 'DON'T TRUST BRIAN.' Who's Brian? Exactly."
       }
     },
@@ -3752,7 +3752,7 @@
         "tier": "bronze",
         "weight": "light",
         "uses": 1,
-        "description": "Casts Laugh Track at rank 1 | Lasts: Next thing anyone does | Range: Everyone in the fight | Roll: No roll | Reference: spell Laugh Track, rank 1. Canned studio laughter follows the next thing anyone says or does. Mobs with INT 3 or more take it personally and target you next. On Floor 2 the GM may grant a tiny Popularity bump.",
+        "description": "Casts Laugh Track at rank 1 | Lasts: Next thing anyone does | Range: Everyone in the fight | Roll: No roll | Reference: spell Laugh Track, rank 1. Canned studio laughter follows the next thing anyone says or does. Mobs with INT 3 or more take it personally and target you next. On Floor 2 the DM may grant a tiny Popularity bump.",
         "aiText": "A studio audience that does not exist laughs at whatever just happened. Your friend's tragic death? Laugh track. Your heartfelt speech? Laugh track. The viewers find it hilarious. The mobs find it rude."
       },
       "boxes": ["adventurer", "asshole", "longshot"],
@@ -4218,7 +4218,7 @@
             "kind": "skill",
             "skill": "Applause Reading",
             "x": 2,
-            "text": "Read the galactic audience's mood. On a success the GM tells you what action would earn the most Popularity right now, and whether viewers are currently rooting for you or for your death.",
+            "text": "Read the galactic audience's mood. On a success the DM tells you what action would earn the most Popularity right now, and whether viewers are currently rooting for you or for your death.",
             "when": "equipped"
           },
           {
@@ -4610,7 +4610,7 @@
             "kind": "skill",
             "skill": "Applause Reading",
             "x": 5,
-            "text": "Read the galactic audience's mood. On a success the GM tells you what action would earn the most Popularity right now, and whether viewers are rooting for you or for your death.",
+            "text": "Read the galactic audience's mood. On a success the DM tells you what action would earn the most Popularity right now, and whether viewers are rooting for you or for your death.",
             "when": "equipped"
           },
           {
@@ -4844,7 +4844,7 @@
             "count": 2
           }
         ],
-        "notes": "A town square full of the show's floating cameras, a big screen showing ads for the next interview show. Two Clout Leeches hang off a statue, waiting for someone interesting. They go for the most Popular crawler. Twist: a crawler who does something showy (GM's call) can lure both leeches to themselves, gaining a small Popularity bump if they survive with no slots lost. The AI announces: 'You're on camera! Smile. Your audience loves a little body horror before lunch.'"
+        "notes": "A town square full of the show's floating cameras, a big screen showing ads for the next interview show. Two Clout Leeches hang off a statue, waiting for someone interesting. They go for the most Popular crawler. Twist: a crawler who does something showy (DM's call) can lure both leeches to themselves, gaining a small Popularity bump if they survive with no slots lost. The AI announces: 'You're on camera! Smile. Your audience loves a little body horror before lunch.'"
       }
     },
     {
@@ -5744,7 +5744,7 @@
       "heal": "1d4 Health Bar slots",
       "attack": "No roll",
       "range": "20 ft around you",
-      "rank5": "+1d4 healing; if the fight is being watched, the GM may grant a small Popularity bump",
+      "rank5": "+1d4 healing; if the fight is being watched, the DM may grant a small Popularity bump",
       "chart": [
         {
           "rank": "1-4",
@@ -5756,7 +5756,7 @@
           "rank": "5-9",
           "effect": "2d4 Health Bar slots",
           "range": "20 ft around you",
-          "extra": "If the fight is being watched, the GM may grant a small Popularity bump."
+          "extra": "If the fight is being watched, the DM may grant a small Popularity bump."
         }
       ]
     },
@@ -5962,7 +5962,7 @@
       "mana": 1,
       "cast": "Action",
       "target": "The whole fight",
-      "desc": "Canned studio laughter follows the next thing anyone says or does. Mobs with INT 3 or more take it personally and target you next. On Floor 2 the GM may grant a tiny Popularity bump.",
+      "desc": "Canned studio laughter follows the next thing anyone says or does. Mobs with INT 3 or more take it personally and target you next. On Floor 2 the DM may grant a tiny Popularity bump.",
       "duration": "Next thing anyone does",
       "attack": "No roll",
       "range": "Everyone in the fight",
