@@ -1017,3 +1017,103 @@ th.n {
 .nomsg:empty {
   display: none;
 }
+
+/* ZD2: "Jump to step" on a phone, under the progress bar */
+.stepjump {
+  display: none;
+  margin-top: 10px;
+  gap: 4px;
+}
+.stepjump label {
+  font-weight: 700;
+}
+.stepjump select {
+  min-height: 44px;
+  width: 100%;
+  font: inherit;
+  font-size: 16px;
+  padding: 8px 10px;
+  border: 2px solid var(--ink);
+  border-radius: 10px;
+  background: var(--bg);
+  color: var(--ink);
+}
+@media (max-width: 600px) {
+  .stepjump {
+    display: grid;
+  }
+}
+/* ZD2: each "To finish" line is a button that opens its step */
+.fin-list {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+.fgo {
+  min-height: 44px;
+  width: 100%;
+  text-align: left;
+  padding: 8px 12px;
+  border: 2px solid var(--gink);
+  border-radius: 10px;
+  background: var(--bg);
+  color: var(--ink);
+  font: inherit;
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+/* ZD3: what each stat does, under its name on the Stats step */
+.orow .what {
+  display: block;
+  font-size: 14px;
+  color: var(--ink);
+  margin-top: 2px;
+}
+/* ZD13: before the Stats step the panel's numbers are unknown */
+.sr.unk .v {
+  color: var(--mut);
+}
+/* ZD1: a draft kept on this device */
+.kept {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  justify-content: space-between;
+  border: 2px solid var(--gold);
+  border-radius: 12px;
+  padding: 10px 14px;
+  margin-bottom: 14px;
+  background: color-mix(in srgb, var(--gold) 18%, var(--bg));
+}
+.kept p {
+  margin: 0;
+  font-weight: 700;
+}
+/* ZD6: Save to my characters is the gold button; Start over is muted and last */
+.btn.gold {
+  background: var(--gold);
+  color: var(--gink);
+  border-color: var(--gink);
+}
+.btn.mutd {
+  background: transparent;
+  border-color: var(--line);
+  color: var(--mut);
+}
+.savetop {
+  margin: 18px 0 6px;
+  padding: 14px;
+  border: 2px solid var(--ink);
+  border-radius: 12px;
+  background: var(--pan);
+}
+.savetop .row {
+  margin-top: 0;
+}
+.savetop .note {
+  margin: 10px 0 0;
+}

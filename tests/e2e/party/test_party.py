@@ -1003,8 +1003,11 @@ def t_markup():
         check(f'F4-AC8 a name with markup shows as text on the {who} device', ok, list(rows(p)))
         check(f'F4-AC8 ... no element was made from it on the {who} device (no img src=x, window.__xss unset)',
               p.evaluate('() => window.__xss === undefined && !document.querySelector(\'img[src="x"]\')'))
+    # ZD16: a claimed player's header always names their own crawler, so the check reads the selected crawler's chip.
     select(pB, HOSTILE)
-    check('F4-AC8 the markup name shows as text in the header of the other device', HOSTILE in txt(T(pB, 'app-title')), txt(T(pB, 'app-title')))
+    cur = pB.locator('[data-testid="party-strip-item"][aria-current="true"]')
+    check('F4-AC8 the markup name shows as text on the selected crawler of the other device', HOSTILE in (cur.first.text_content() or ''),
+          cur.first.text_content())
 
 
 # ------------------------------------------------------------------ axe on the party screens

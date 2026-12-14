@@ -464,46 +464,53 @@ var DCCRules = (function () {
     return [n[0], n[1] && n[1] !== 'None' ? 'Rank 5: ' + n[1] : ''].filter(Boolean).join(' · ');
   }
 
-  // What still stops a crawler being finished (v1), plus no double dipping per stage (GM ruling, doc 12)
-  function problems(p) {
+  // What still stops a crawler being finished (v1), plus no double dipping per stage (GM ruling, doc 12). Each item
+  // carries the builder step that fixes it (spec ZD2, finish-goto); problems() gives the messages alone.
+  function problemItems(p) {
     var out = [], ks = steps(p.m), E = eras(p), T = lifeTables(p);
+    var at = function (k) { return ks.indexOf(k); };
+    var add = function (msg, step) { out.push({ msg: msg, step: step }); };
     var miss = ks.map(function (x, i) {
       return (x[0] === 'r' && !((p.ra || [])[+x.slice(1)] >= 0)) || (x[0] === 'q' && !((p.a || [])[+x.slice(1)] >= 0)) ? i : 0;
     }).filter(Boolean);
-    if (miss.length) out.push('Answer question ' + miss.join(', ') + '.');
-    if (p.an && !str(p.sp).trim()) out.push('Name your species.');
+    // ZD14: the measures path names its steps "measure N"
+    if (miss.length) add('Answer ' + (p.m === 'real' ? 'measure ' : 'question ') + miss.join(', ') + '.', miss[0]);
+    if (p.an && !str(p.sp).trim()) add('Name your species.', 0);
     var lp = p.lp || [];
-    var badLp = [0, 1, 2, 3].map(function (i) {
+    var badLp = [0, 1, 2, 3].filter(function (i) {
       var L = lp[i] || {};
-      if (L.b >= 0) return (L.pk || []).length === 2 ? '' : E[i].g;
-      if (L.b === -1) return (L.cs || []).every(function (c) { return c && str(c.n).trim() && (book(c.n) || STATS.indexOf(c.st) >= 0); }) ? '' : E[i].g;
-      return E[i].g;
-    }).filter(Boolean);
-    if (badLp.length) out.push('Pick a background and two skills for: ' + badLp.join(', ') + '.');
-    var cb = p.cb || {}, st = stats(p);
-    if (!cb.k) out.push('Choose your extra combat skill.');
-    else if (cb.k === 'spell' && (!SPELLS[cb.n] || st.INT < 4)) out.push(st.INT < 4 ? 'A starting spell needs Intelligence 4 or more. Pick another option, or move Intelligence up.' : 'Pick your starting spell.');
-    else if (cb.k !== 'spell' && !str(cb.n).trim()) out.push('Pick or name your extra combat skill.');
+      if (L.b >= 0) return (L.pk || []).length !== 2;
+      if (L.b === -1) return !(L.cs || []).every(function (c) { return c && str(c.n).trim() && (book(c.n) || STATS.indexOf(c.st) >= 0); });
+      return true;
+    });
+    if (badLp.length) add('Pick a background and two skills for: ' + badLp.map(function (i) { return E[i].g; }).join(', ') + '.', at('e' + badLp[0]));
+    var cb = p.cb || {}, st = stats(p), cs = at('combat');
+    if (!cb.k) add('Choose your extra combat skill.', cs);
+    else if (cb.k === 'spell' && (!SPELLS[cb.n] || st.INT < 4)) add(st.INT < 4 ? 'A starting spell needs Intelligence 4 or more. Pick another option, or move Intelligence up.' : 'Pick your starting spell.', cs);
+    else if (cb.k !== 'spell' && !str(cb.n).trim()) add('Pick or name your extra combat skill.', cs);
     var ci = combatIssue(p);
-    if (ci && ci.kind !== 'dup') out.push(ci.msg);
+    if (ci && ci.kind !== 'dup') add(ci.msg, cs);
     var stageLines = [], covered = {};
     [0, 1, 2, 3].forEach(function (i) {
       if (!stageWarning(p, i)) return;
       var L = lp[i];
       if (L.b >= 0 && deadEnd(p, i, L.b)) {
-        stageLines.push('No double dipping: you already have ' + clash(p, i, L.b).join(' and ') + ', so the ' + E[i].g + ' background ' +
-          T[i][L.b][0] + ' can\'t give you two new skills. Pick another ' + E[i].g + ' background.');
+        stageLines.push({ msg: 'No double dipping: you already have ' + clash(p, i, L.b).join(' and ') + ', so the ' + E[i].g + ' background ' +
+          T[i][L.b][0] + ' can\'t give you two new skills. Pick another ' + E[i].g + ' background.', step: at('e' + i) });
       } else {
         var names = stageRepeats(p, i);
         names.forEach(function (n) { covered[low(n)] = 1; });
-        stageLines.push('No double dipping: ' + E[i].g + ' repeats ' + names.join(' and ') + ', which you already have. Change it there or here.');
+        stageLines.push({ msg: 'No double dipping: ' + E[i].g + ' repeats ' + names.join(' and ') + ', which you already have. Change it there or here.', step: at('e' + i) });
       }
     });
     // skills listed twice, apart from those a stage line above already names
     var seen = {}, dup = [];
     skills(p).forEach(function (s) { var k = s.n.toLowerCase(); if (seen[k] && dup.indexOf(s.n) < 0 && !covered[low(s.n)]) dup.push(s.n); seen[k] = 1; });
-    if (dup.length) out.push('No double dipping: ' + dup.join(', ') + ' appears twice. Pick a different one.');
+    if (dup.length) add('No double dipping: ' + dup.join(', ') + ' appears twice. Pick a different one.', cs);
     return out.concat(stageLines);
+  }
+  function problems(p) {
+    return problemItems(p).map(function (x) { return x.msg; });
   }
 
   // ---------------------------------------------------------------- party codes (DCC5, unchanged from v1)
@@ -585,7 +592,7 @@ var DCCRules = (function () {
     modOf: modOf, fmtMod: fmtMod, rankDie: rankDie, eras: eras, lifeTables: lifeTables,
     lean: lean, autoOrder: autoOrder, order: order, stats: stats, lpSkills: lpSkills, skills: skills,
     heldOutside: heldOutside, clash: clash, deadEnd: deadEnd, stageWarning: stageWarning, stageRepeats: stageRepeats, combatIssue: combatIssue,
-    dodgeRank: dodgeRank, derived: derived, attackLine: attackLine, problems: problems,
+    dodgeRank: dodgeRank, derived: derived, attackLine: attackLine, problems: problems, problemItems: problemItems,
     encode: encode, decode: decode,
     // helpers the pages share
     steps: steps, isPerm: isPerm, book: book, note: note, mk: mk, stMod: stMod, hotlist: hotlist, upNote: upNote, pick: pick

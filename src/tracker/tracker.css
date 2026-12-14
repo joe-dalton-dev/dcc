@@ -1917,6 +1917,18 @@ hr.sp {
   background: color-mix(in srgb, var(--gold) 28%, var(--bg));
   box-shadow: inset 0 -4px 0 var(--red);
 }
+/* Spec ZD16: on the Sheet tab the strip is plain text (no buttons); the player's own crawler keeps the gold mark */
+.party-strip.plain .ps-item {
+  border-style: dashed;
+}
+.party-strip.plain .ps-item.mine {
+  border-style: solid;
+  border-color: light-dark(var(--gink), var(--gold));
+}
+/* Spec ZD4: the Sheet tab's Background section */
+.bgsec {
+  margin-top: 14px;
+}
 .ps-you {
   font-size: 11px;
   font-weight: 700;
