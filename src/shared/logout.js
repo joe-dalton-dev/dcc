@@ -5,6 +5,7 @@
    table (GET /api/me answered, or <meta name="dcc-library" content="api">), then DCCLogout.place(host) after each time
    it draws the header. place() adds one <a data-testid="logout"> at the end of the host's first .in (or the host), with
    one Home link (data-testid "home-link", to the front page) before it on every page but the front page "/" (spec ZA1-AC1).
+   When the header has a DM bar (spec ZE1-AC1), the row goes into its [data-acct-slot] instead.
    Before the page navigates, the click removes this app's own keys for the signed-in person (O1-AC3): localStorage keys
    starting "dccParty." and sessionStorage keys starting "dcc". The link then navigates as usual (same tab).
    Nodes are built with createElement and textContent only; the style is in /css/notice.css (class dcc-logout). */
@@ -86,7 +87,8 @@ var DCCLogout = (function () {
       wipe();
     });
     row.appendChild(a);
-    (host.querySelector('.in') || host).appendChild(row);
+    // Spec ZE1-AC1: on a DM page Home and Log out end the header's DM bar
+    (host.querySelector('[data-acct-slot]') || host.querySelector('.in') || host).appendChild(row);
     return a;
   }
 

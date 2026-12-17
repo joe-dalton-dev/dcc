@@ -409,7 +409,7 @@ def t_panel(b):
         const code = el.querySelector('[data-testid="members-code"]'); if (!code) return null;
         const others = [...el.querySelectorAll('button, input, select, textarea, a, code')].filter((e) => vis(e) && !e.closest('[data-testid="members-code"]')
             && !['board-party-code-reset', 'panel-collapse'].includes(e.getAttribute('data-testid')))
-            .filter((e) => !e.closest('[data-testid="panel-collapse"]'));
+            .filter((e) => !e.closest('[data-testid="panel-collapse"]') && !/^panel-/.test(e.getAttribute('data-testid') || ''));
         return { code: code.getBoundingClientRect().top, others: others.map((e) => [e.getAttribute('data-testid'), e.getBoundingClientRect().top]) }; }""")
     check('ZE4-AC4 ZE-R9 the Game code block is at the top of the panel (above the invite and member controls)',
           tops and all(tops['code'] < t for _, t in tops['others']), tops)

@@ -383,3 +383,13 @@ body.board-full {
 .rc-top .ch.smp {
   margin-right: auto;
 }
+/* Spec ZE4: the game code at the top of the Members and links panel */
+.mb-code-v {
+  display: block;
+  font:
+    400 24px/1.1 Bungee,
+    Impact,
+    sans-serif;
+  letter-spacing: 0.06em;
+  user-select: all;
+}

@@ -1,7 +1,7 @@
 'use strict';
 /* global DCCBoard, PartyApi */
 // Built-in panel `members` (spec H4-AC7; docs/TRACKER-UI.md "Panel members").
-// Both apps: the invite link with copy and reset. Table only: the member list with add and remove (the table API,
+// Both apps: the game code with New code (spec ZE4; the header's DM bar copies it) and the invite link with copy and reset. Table only: the member list with add and remove (the table API,
 // spec H "Table API") and a crawler-to-member `assign` select per crawler (op `assign`, spec H2-AC6).
 // Secrets: a new invite link is shown from the response that made it and is never stored. On the demo the link this
 // device kept when it made the party (F4-AC2, the one exception) is shown until it is replaced; a reset removes it.
@@ -31,6 +31,11 @@ DCCBoard.register({
     let listErr = '';
     let memberMsg = null;
     let busy = false;
+    // Spec ZE4: the game code, memory only, fetched when the panel mounts
+    const PARTY_CODE = /^[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}$/;
+    let code = null;
+    let codeAsk = false;
+    let codeMsg = null;
 
     const readKept = () => {
       try {
@@ -51,7 +56,7 @@ DCCBoard.register({
 
     ctx.dom.html(
       container,
-      `<div class="col" ${tid('members')}><div class="mb-invite"></div>${
+      `<div class="col" ${tid('members')}><div class="mb-code"></div><div class="mb-invite"></div>${
         table
           ? `<div class="mb-list"></div><div class="fld"><label for="mb-email">Add a player by email</label><input class="inp" id="mb-email" type="email" autocomplete="off" spellcheck="false" maxlength="254" ${tid('member-email')}></div><div class="row"><button class="btn pri" data-act="member-add" ${tid('member-add')}>Add player</button></div><div class="mb-msg"></div><div class="mb-assign"></div>`
           : ''
@@ -64,6 +69,36 @@ DCCBoard.register({
       m
         ? `<p class="msg${m.kind === 'ok' ? ' okm' : ''}" data-kind="${m.kind}" role="status" ${tid(t)}>${esc(m.t)}</p>`
         : '';
+
+    function drawCode() {
+      ctx.dom.html(
+        $('.mb-code'),
+        `<div class="fld"><span class="lbl">Game code</span><b class="mb-code-v" ${tid('members-code')}>${code ? esc(code) : '····-····'}</b><p class="sm">Players type it on Play a character or at <b>${esc(location.host)}/join/</b>.</p></div>${
+          codeAsk
+            ? `<p class="sm">The old code stops working. Players already in stay in.</p><div class="row"><button class="btn red" data-act="code-confirm" ${tid('board-party-code-reset-confirm')}>Make a new code</button><button class="btn" data-act="code-cancel" ${tid('board-party-code-reset-cancel')}>Keep this code</button></div>`
+            : `<div class="row"><button class="btn" data-act="code-reset" ${tid('board-party-code-reset')}>New code</button></div>`
+        }${line(codeMsg, 'board-party-code-msg-panel')}`,
+      );
+    }
+    async function loadCode() {
+      const r = await PartyApi.code(id);
+      if (gone) return;
+      if (r.status === 200 && r.json && PARTY_CODE.test(String(r.json.partyCode))) code = r.json.partyCode;
+      else codeMsg = { kind: 'error', t: "Couldn't load the game code. Reload to try again." };
+      drawCode();
+    }
+    async function resetCode() {
+      codeAsk = false;
+      codeMsg = null;
+      const r = await PartyApi.codeReset(id);
+      if (gone) return;
+      if (r.status === 200 && r.json && PARTY_CODE.test(String(r.json.partyCode))) {
+        code = r.json.partyCode;
+        codeMsg = { kind: 'ok', t: 'New game code made. The old code no longer works.' };
+        window.dispatchEvent(new CustomEvent('dcc-code-changed', { detail: code }));
+      } else codeMsg = { kind: 'error', t: "Couldn't make a new code. Try again." };
+      drawCode();
+    }
 
     function drawInvite() {
       ctx.dom.html(
@@ -207,7 +242,12 @@ DCCBoard.register({
       const btn = ev.target.closest('button[data-act]');
       if (!btn) return;
       const a = btn.dataset.act;
-      if (a === 'invite-reset') resetInvite();
+      if (a === 'code-reset' || a === 'code-cancel') {
+        codeAsk = a === 'code-reset';
+        codeMsg = null;
+        drawCode();
+      } else if (a === 'code-confirm') resetCode();
+      else if (a === 'invite-reset') resetInvite();
       else if (a === 'invite-copy' && invite) copyInvite();
       else if (a === 'member-add') {
         const email = String($('[data-testid="member-email"]').value || '')
@@ -252,6 +292,8 @@ DCCBoard.register({
       drawList();
       drawAssign();
     });
+    drawCode();
+    loadCode();
     drawInvite();
     drawList();
     if (table) loadMembers();
