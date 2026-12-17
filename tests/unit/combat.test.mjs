@@ -203,6 +203,9 @@ test('M1-AC1 M1-AC7 DCCActions.OPS keeps every crawler and party op and gains th
   // Workstream W2-B adds two crawler ops: act and junkPull
   const W2_OPS = ['act', 'junkPull'];
   for (const o of W2_OPS) assert.ok(ops.includes(o), `OPS lists the W2 op ${o}`);
+  // Workstream GC (the game clock) adds three party ops and two crawler ops
+  const GC_OPS = ['clockMove', 'clockFlash', 'clockDays', 'restStart', 'restStop'];
+  for (const o of GC_OPS) assert.ok(ops.includes(o), `OPS lists the GC op ${o}`);
   assert.equal(
     ops.length,
     OLD_OPS.length +
@@ -211,7 +214,8 @@ test('M1-AC1 M1-AC7 DCCActions.OPS keeps every crawler and party op and gains th
       FIGHT_OPS.length +
       M4_FIGHT_OPS.length +
       H8_OPS.length +
-      W2_OPS.length,
+      W2_OPS.length +
+      GC_OPS.length,
     'no other op types',
   );
 });

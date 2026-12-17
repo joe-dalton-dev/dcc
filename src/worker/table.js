@@ -85,6 +85,7 @@ const FILE_PREFIXES = [
   '/table/',
   '/combat/',
   '/kit/',
+  '/clock/',
   '/join/',
   '/tour/',
   '/js/',

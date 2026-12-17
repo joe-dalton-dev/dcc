@@ -39,6 +39,7 @@ SERVED = {
     '/library/page.js': 'src/library/page.js',
     '/library/stores.js': 'src/library/stores.js',
     '/kit/panel.js': 'src/kit/panel.js',
+    '/clock/ui.js': 'src/clock/ui.js',  # spec GC: the game clock header and tile (test_gc_clock)
     '/table/table.js': 'src/site/table/table.js',  # SPEC H coverage: the table home script (test_table_home, H1)
 }
 # SPEC H4: the DM board's scripts, served under /board/ as copies of src/board/ (the board suite's reading H5)

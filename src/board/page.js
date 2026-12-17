@@ -1,5 +1,5 @@
 'use strict';
-/* global DCCBoard, PartyStore, PartyApi, DCCLogout, DCCConfirm */
+/* global DCCBoard, PartyStore, PartyApi, DCCLogout, DCCConfirm, DCCClockUI */
 // The DM board page at /b/<partyId> (spec H4-AC2; docs/TRACKER-UI.md "DM board"). Loaded last, after board.js and
 // the panel files. It finds the caller's role (GET /api/parties/<id>/me) and the app (GET /api/me answers only on
 // the table), opens the party store and starts the board. Full-page notices are the tracker's.
@@ -196,6 +196,11 @@
     }
   });
 
+  // Spec GC: the game clock in the red header (time to collapse, the time, the fight's round)
+  function clockStrip() {
+    const s = store && !final ? store.state() : null;
+    return s && typeof DCCClockUI !== 'undefined' ? DCCClockUI.headHtml(s.clock, s.fight) : '';
+  }
   function header() {
     // Spec ZB1-AC5: a player sees only the notice: no game name, connection pill or Character sheets link
     if (role === 'player' && !final) {
@@ -222,6 +227,7 @@
         c.dataset.state = conn;
         c.textContent = CONN[conn];
       }
+      if ($('board-clock-slot')) html($('board-clock-slot'), clockStrip());
       return;
     }
     const name = nameNow();
@@ -235,7 +241,7 @@
     html(
       $('hdr'),
       `<div class="in"><small class="lbl bd-kicker" ${tid('board-label')}>DM board</small><div class="r1"><div class="rn-row">${nameRow}</div><span class="sv conn ${conn}" data-state="${conn}" role="status" ${tid('conn-state')}>${CONN[conn]}</span></div>
-      ${partyId && !final ? (role === 'gm' ? dmBar() : `<div class="r1"><a class="hlink" href="/p/${partyId}" ${tid('board-tracker')}>Character sheets</a></div>`) : ''}${codeMsg && role === 'gm' && !final ? `<div class="msg" data-kind="${codeMsg.kind}" role="status" ${tid('board-party-code-msg')}>${esc(codeMsg.t)}</div>` : ''}${deleteMsg && !final ? `<div class="msg" role="status" ${tid('party-delete-msg')}>${esc(deleteMsg)}</div>` : ''}</div>`,
+      ${partyId && !final ? (role === 'gm' ? dmBar() : `<div class="r1"><a class="hlink" href="/p/${partyId}" ${tid('board-tracker')}>Character sheets</a></div>`) : ''}${codeMsg && role === 'gm' && !final ? `<div class="msg" data-kind="${codeMsg.kind}" role="status" ${tid('board-party-code-msg')}>${esc(codeMsg.t)}</div>` : ''}${deleteMsg && !final ? `<div class="msg" role="status" ${tid('party-delete-msg')}>${esc(deleteMsg)}</div>` : ''}<div id="board-clock-slot">${clockStrip()}</div></div>`,
     );
     DCCLogout.place($('hdr'));
   }

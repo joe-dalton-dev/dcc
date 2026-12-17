@@ -187,6 +187,19 @@ const OP = z.discriminatedUnion('type', [
   }),
   // The party Floor (spec H8-AC1): the GM sets every crawler's Floor, the per-crawler edit's range
   partyOp('floorSet', { floor: int(1, 99) }),
+  // The game clock (spec GC): the DM moves it by up to a day, or sets it (to: seconds since the floor began, at most
+  // 30 days); `how` answers what to do with what the clock did when it goes back. The reducer checks the rest.
+  partyOp('clockMove', {
+    by: int(-108000, 108000).optional(),
+    to: int(0, 30 * 108000).optional(),
+    why: z.enum(['time', 'short', 'long', 'day', 'set']).optional(),
+    how: z.enum(['undo', 'keep', 'flash']).optional(),
+  }).refine((o) => (o.by === undefined) !== (o.to === undefined)),
+  partyOp('clockFlash', { on: bool }),
+  partyOp('clockDays', { days: int(1, 30) }),
+  // A crawler's own rest (spec GC): its owner or the DM; away (the player leaves the game) is a long rest only
+  crawlerOp('restStart', { kind: z.enum(['short', 'long', 'day']), away: z.literal(true).optional() }),
+  crawlerOp('restStop', {}),
   // Spending a level (spec U6-AC3): the crawler's owner and the GM; the reducer refuses it at 0 unspent
   crawlerOp('levelSpend', {}),
   // `own` (spec U8-AC3): the importer's own crawler, one code and no `replace`; authz checks the rest

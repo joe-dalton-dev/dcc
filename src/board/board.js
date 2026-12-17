@@ -22,7 +22,7 @@
 //   });
 //
 // ctx is frozen, with exactly: role ('gm' | 'player'); getState() (the party snapshot { version, party, crawlers,
-// logs, you, fight } (fight: the role's view of the running fight, spec M, or null), a deep-frozen copy, or null before the first snapshot); subscribe(cb) → unsubscribe (cb(state) after
+// logs, you, fight, clock } (fight: the role's view of the running fight, spec M, or null; clock: the game clock, spec GC), a deep-frozen copy, or null before the first snapshot); subscribe(cb) → unsubscribe (cb(state) after
 // every snapshot and event); send(op) → Promise (the store's apply: resolves with the ack result, rejects
 // Error(code)); dom (DCCDom: the only way to set markup, under Trusted Types). Escape every value put in markup.
 // A panel whose mount or subscribe callback throws is unmounted and shows an error in its own section only.
@@ -162,6 +162,7 @@ const DCCBoard = (() => {
                   logs: s.logs,
                   you: s.you,
                   fight: s.fight || null,
+                  clock: s.clock || null,
                 }),
               ),
             )

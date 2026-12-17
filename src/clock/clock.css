@@ -1,0 +1,317 @@
+/* The game clock (spec GC): the header strip and the Floor clock tile. Loaded by the DM board and the player pages
+   after tracker.css, so .btn, .msg, .mut and .sm come from there. */
+
+/* ---------------------------------------------------------------- the strip in the red header */
+.clk-h {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  margin-top: 6px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: rgb(0 0 0 / 0.25);
+  color: #fff;
+  font-size: 15px;
+}
+.clk-h.flash {
+  background: #5b3fa6;
+}
+.clk-h .narrow {
+  display: none;
+}
+.clk-h .clk-bar {
+  flex: 1 1 100px;
+  max-width: 220px;
+  height: 6px;
+}
+.clk-t {
+  font-variant-numeric: tabular-nums;
+  font-size: 14px;
+}
+.clk-chip {
+  background: var(--gold);
+  color: var(--gink);
+  border-radius: 6px;
+  padding: 1px 8px;
+  font-weight: 700;
+  font-size: 13px;
+}
+.clk-chip.fl {
+  background: #fff;
+  color: #432d7d;
+}
+@media (max-width: 560px) {
+  .clk-h .wide {
+    display: none;
+  }
+  .clk-h .narrow {
+    display: inline;
+  }
+  .clk-h .clk-bar {
+    order: 5;
+    flex-basis: 100%;
+    max-width: none;
+  }
+}
+
+/* ---------------------------------------------------------------- the bar (a <progress>) */
+.clk-bar {
+  appearance: none;
+  display: block;
+  width: 100%;
+  height: 8px;
+  border: 0;
+  border-radius: 4px;
+  overflow: hidden;
+  background: rgb(255 255 255 / 0.3);
+  color: var(--gold);
+}
+.clk-bar::-webkit-progress-bar {
+  background: rgb(255 255 255 / 0.3);
+}
+.clk-bar::-webkit-progress-value {
+  background: var(--gold);
+}
+.clk-bar::-moz-progress-bar {
+  background: var(--gold);
+}
+.clk-bar.big {
+  background: var(--pan);
+  color: var(--deep);
+}
+.clk-bar.big::-webkit-progress-bar {
+  background: var(--pan);
+}
+.clk-bar.big::-webkit-progress-value {
+  background: var(--redtx);
+}
+.clk-bar.big::-moz-progress-bar {
+  background: var(--redtx);
+}
+.clk-tile.flash .clk-bar.big::-webkit-progress-value {
+  background: #7b5cd6;
+}
+.clk-tile.flash .clk-bar.big::-moz-progress-bar {
+  background: #7b5cd6;
+}
+
+/* ---------------------------------------------------------------- the tile */
+.clk-tile {
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--bg);
+  color: var(--ink);
+  overflow: hidden;
+}
+.clk-tile.flash {
+  border-color: #7b5cd6;
+}
+.clk-tg {
+  all: unset;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 52px;
+  padding: 8px 14px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  cursor: pointer;
+}
+.clk-tg:focus-visible {
+  outline: 3px solid var(--blue);
+  outline-offset: -3px;
+}
+.clk-tg .t {
+  font:
+    700 18px 'Barlow Condensed',
+    sans-serif;
+}
+.clk-tg .s {
+  color: var(--mut);
+  font-size: 14px;
+}
+.clk-tg .c {
+  margin-left: auto;
+  font-weight: 700;
+}
+.clk-body {
+  padding: 0 14px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.clk-big {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+}
+.clk-big .n {
+  font-family: Bungee, sans-serif;
+  font-size: 28px;
+  line-height: 1.1;
+}
+.clk-fb {
+  background: #5b3fa6;
+  color: #fff;
+  border-radius: 9px;
+  padding: 6px 10px;
+  font-weight: 700;
+  font-size: 14px;
+}
+.clk-lbl {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--mut);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+.clk-g4,
+.clk-g3,
+.clk-g2,
+.clk-g1 {
+  display: grid;
+  gap: 6px;
+}
+.clk-g4 {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.clk-g3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.clk-g2 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.clk-g4 .btn,
+.clk-g3 .btn,
+.clk-g2 .btn {
+  min-width: 0;
+  padding-left: 4px;
+  padding-right: 4px;
+}
+.clk-g2.info > div {
+  background: var(--pan);
+  border-radius: 10px;
+  padding: 8px 10px;
+  font-size: 14px;
+}
+.clk-rb {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  min-height: 52px;
+  text-align: left;
+}
+.clk-rb small {
+  display: block;
+  font-weight: 400;
+  font-size: 13px;
+}
+.clk-rb small.gd {
+  color: var(--grn);
+}
+.clk-rb s {
+  color: var(--mut);
+}
+.btn.pur {
+  background: #5b3fa6;
+  border-color: #432d7d;
+  color: #fff;
+}
+.btn.blu {
+  background: light-dark(#eaf1fc, #13233d);
+  border-color: var(--blue);
+}
+.clk-now {
+  margin: 0;
+}
+.clk-set,
+.clk-cf {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.clk-cf {
+  border: 2px solid var(--redtx);
+}
+.clk-set p,
+.clk-cf p {
+  margin: 0;
+}
+.clk-cf ul {
+  margin: 0;
+  padding-left: 18px;
+}
+.clk-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.clk-row label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.clk-row select,
+.clk-row input {
+  min-height: 44px;
+  font: inherit;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--ink);
+  box-sizing: border-box;
+}
+.clk-row input {
+  width: 84px;
+}
+.clk-rest,
+.clk-log {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 14px;
+}
+.clk-rest li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+}
+.clk-rest li span {
+  margin-left: auto;
+  font-weight: 700;
+}
+.clk-log {
+  border-top: 1px solid var(--line);
+  padding-top: 8px;
+  font-size: 13px;
+}
+.clk-log li {
+  display: flex;
+  gap: 8px;
+}
+.clk-log li .mut {
+  flex: none;
+  width: 92px;
+}
+.clk-msg:empty {
+  display: none;
+}
+.clk-msg .msg {
+  margin: 0;
+}
+/* The player's tile sits at the bottom of the Sheet tab */
+.clk-sheet {
+  margin-top: 16px;
+}
