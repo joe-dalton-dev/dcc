@@ -133,7 +133,7 @@
   async function askDelete() {
     if (deleting || role !== 'gm' || final) return;
     const s = store && store.state();
-    const name = s && s.party ? s.party.name : 'this party';
+    const name = s && s.party ? s.party.name : 'this game';
     const list = (s ? s.crawlers : []).map((c) => ({
       name: String(c.rec.identity.name).replace(/ \(sample\)$/, ''),
       claimed: c.claimed,
@@ -153,7 +153,7 @@
     const gone = r.status === 204 || r.status === 404;
     if (gone && app === 'table') return location.assign('/run/');
     if (gone || r.status === 401) return showFinal(gone ? 'missing' : 'signed-out');
-    deleteMsg = "Couldn't delete the party. Nothing changed. Try again.";
+    deleteMsg = "Couldn't delete the game. Nothing changed. Try again.";
     header();
   }
   document.addEventListener('click', (e) => {
@@ -283,7 +283,7 @@
     html(
       $('hdr'),
       `<div class="in"><small class="lbl bd-kicker" ${tid('board-label')}>DM board</small><div class="r1"><div class="rn-row">${nameRow}</div><span class="sv conn ${conn}" data-state="${conn}" role="status" ${tid('conn-state')}>${CONN[conn]}</span></div>
-      ${partyId && !final ? `<div class="r1"><a class="hlink" href="/p/${partyId}" ${tid('board-tracker')}>Character sheets</a>${role === 'gm' ? `<button type="button" class="btn red bd-del" data-board-delete="1" ${tid('party-delete')} ${deleting ? 'disabled aria-busy="true"' : ''}>${deleting ? 'Deleting…' : 'Delete party…'}</button>` : ''}</div>` : ''}${deleteMsg && !final ? `<div class="msg" role="status" ${tid('party-delete-msg')}>${esc(deleteMsg)}</div>` : ''}</div>`,
+      ${partyId && !final ? `<div class="r1"><a class="hlink" href="/p/${partyId}" ${tid('board-tracker')}>Character sheets</a>${role === 'gm' ? `<button type="button" class="btn red bd-del" data-board-delete="1" ${tid('party-delete')} ${deleting ? 'disabled aria-busy="true"' : ''}>${deleting ? 'Deleting…' : 'Delete game…'}</button>` : ''}</div>` : ''}${deleteMsg && !final ? `<div class="msg" role="status" ${tid('party-delete-msg')}>${esc(deleteMsg)}</div>` : ''}</div>`,
     );
     DCCLogout.place($('hdr'));
     if ($('board-invite-slot')) html($('board-invite-slot'), inviteStrip());

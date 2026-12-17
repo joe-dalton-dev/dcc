@@ -5230,7 +5230,7 @@ async function copyCode() {
 async function askDeleteParty() {
   if (pm.deleteBusy) return;
   const st = pm.store && pm.store.state();
-  const party = (st && st.party && st.party.name) || 'this party';
+  const party = (st && st.party && st.party.name) || 'this game';
   const list = recs.map((r) => {
     const e = pEntry(r.id);
     return { name: sname(r), claimed: !!(e && e.claimed) };
@@ -5252,7 +5252,7 @@ async function deleteParty() {
   pm.deleteBusy = false;
   if (r.status === 204 || r.status === 404) partyFinal('missing');
   else if (r.status === 401) partyFinal('signed-out');
-  else pm.linkMsg = { kind: 'error', t: "Couldn't delete the party. Nothing changed. Try again." };
+  else pm.linkMsg = { kind: 'error', t: "Couldn't delete the game. Nothing changed. Try again." };
   render();
 }
 async function copyLink(which) {
@@ -5617,8 +5617,8 @@ function linksHtml() {
   <div class="row">${pm.invite ? `<button class="btn" data-act="link-copy" data-v="invite" ${tid('link-invite-copy')}>Copy invite link</button>` : ''}<button class="btn" data-act="link-reset" data-v="invite" ${tid('link-reset-invite')}>New invite link</button></div></div>
   ${lm ? `<div class="msg${lm.kind === 'ok' ? ' okm' : ''}" data-kind="${lm.kind}" role="status" ${tid('link-msg')}>${esc(lm.t)}</div>` : ''}
   <p class="sm mut">${table ? '' : 'Anyone with the DM link runs the party. '}Players open the invite link, then tap This is me on their crawler.</p></div>
-  <div class="card warn"><div class="h4"><h3>Delete this party</h3></div><p class="sm">Removes every crawler, roll and link, for everyone. It can't be undone.</p>
-  <button class="btn red" data-act="party-delete" ${tid('party-delete')} ${pm.deleteBusy ? 'disabled aria-busy="true"' : pm.store && pm.store.state() ? '' : 'disabled'}>${pm.deleteBusy ? 'Deleting…' : 'Delete party…'}</button></div>`;
+  <div class="card warn"><div class="h4"><h3>Delete this game</h3></div><p class="sm">Removes every crawler, roll and link, for everyone. It can't be undone.</p>
+  <button class="btn red" data-act="party-delete" ${tid('party-delete')} ${pm.deleteBusy ? 'disabled aria-busy="true"' : pm.store && pm.store.state() ? '' : 'disabled'}>${pm.deleteBusy ? 'Deleting…' : 'Delete game…'}</button></div>`;
 }
 // Controls that change state: disabled while not Live, and on a crawler this player didn't claim (read-only)
 const FREE_ACTS = new Set([

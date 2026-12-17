@@ -337,7 +337,7 @@ def t_board_delete():
     ids = BT.crawler_ids(b)
     check(f'Z1-AC3 {tag}: DCCConfirm.ask is on /b/<id>', b.evaluate("() => typeof (window.DCCConfirm || {}).ask === 'function'"))
     d = board_delete(b)
-    check(f'{tag}: the GM board has party-delete "Delete party…"', shown(d) and txt(d) == 'Delete party…', [d.count(), txt(d)])
+    check(f'{tag}: the GM board has party-delete "Delete game…" (GM, 17 Dec: game, not party)', shown(d) and txt(d) == 'Delete game…', [d.count(), txt(d)])
     if not shown(d):
         b.close()
         return
