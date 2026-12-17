@@ -375,6 +375,9 @@ jobs:
       # Spec ZC: the third review pass on the DM board (its own wrangler dev)
       - name: Board pass 3 checks (ZC)
         run: python tests/e2e/board/test_zc_board.py
+      # Spec ZE: one DM header (dm-bar) with a small game code button, board and party page on the table (its own wrangler dev)
+      - name: DM header checks (ZE)
+        run: python tests/e2e/board/test_ze_header.py
       # Spec ZA7-AC1: the spoils card after End combat, party page and DM board (its own wrangler dev)
       - name: Spoils checks (ZA7)
         run: python tests/e2e/combat/test_z7_spoils.py
@@ -384,6 +387,7 @@ jobs:
           name: board-report
           path: |
             reports/test_board.json
+            reports/test_ze_header.json
             reports/board-wrangler.log
             reports/board-shots/
           if-no-files-found: ignore
