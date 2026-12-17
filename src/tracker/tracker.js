@@ -1,5 +1,5 @@
 'use strict';
-/* global LocalStore, PartyStore, PartyApi, DCCLogout, DCCConfirm, DCCActions, DCCEffects, DCCFeedView, DCCPanels, DCCKit, DCCLibrary, DCCKitPanel, DCCCombatBoard, DCCMobStrip, DCCCombat */
+/* global LocalStore, PartyStore, PartyApi, DCCLogout, DCCConfirm, DCCActions, DCCEffects, DCCFeedView, DCCPanels, DCCKit, DCCLibrary, DCCKitPanel, DCCCombatBoard, DCCMobStrip, DCCCombat, DCCClockUI */
 // ---------------------------------------------------------------- basics
 const R = DCCRules,
   P = DCCPlay,
@@ -216,7 +216,7 @@ function saveUi() {
   if (pm) return true; // party mode keeps nothing on the device
   return write(KEY + 'ui', JSON.stringify({ cur: ui.cur, tab: ui.tab, order: recs.map((r) => r.id) }));
 }
-const KIT_LOG = ['use', 'give', 'advance', 'loot', 'level'];
+const KIT_LOG = ['use', 'give', 'advance', 'loot', 'level', 'clock'];
 // Roll log entries from storage: checked field by field, bad ones dropped (review R-B8)
 function cleanEntry(e) {
   if (!e || typeof e !== 'object' || Array.isArray(e)) return null;
@@ -815,7 +815,7 @@ function headerHtml(c) {
   const gameHead = !!pm && !pm.final && !claimedPlayer();
   const title = gameHead ? (ps && ps.party && ps.party.name) || 'Live game' : c ? dname(c) : 'Party';
   return `<div class="in"><div class="r1"><h1 ${tid('app-title')}>${esc(title)}</h1><span class="hb"><span class="sv${bad ? ' bad' : ''}" ${tid('save-state')}>${chip}</span>${headerCodeHtml()}${c ? crawlerCodeHeadHtml(c) : ''}${combatButtonHtml()}</span></div>
-  ${c ? `<div class="r1" ${tid('app-sub')}><small>${gameHead ? `<b ${tid('app-sub-name')}>${esc(dname(c))}</b> · ` : ''}#${esc(c.identity.no || '—')} · ${esc(c.identity.species || '—')} · ${esc(c.identity.size || '')}</small><small><b><span ${tid('status-level')}>Level ${c.state.level}</span> · <span ${tid('status-floor')}>Floor ${c.state.floor}</span></b></small></div>` : `<small ${picking ? tid('app-sub') : ''}>${picking && recs.length ? 'Pick your crawler below' : `${recs.length} crawler${recs.length === 1 ? '' : 's'} ${pm ? 'in this party' : 'on this device'}`}</small>`}${pm && !pm.final ? partyBarHtml() : ''}</div>`;
+  ${c ? `<div class="r1" ${tid('app-sub')}><small>${gameHead ? `<b ${tid('app-sub-name')}>${esc(dname(c))}</b> · ` : ''}#${esc(c.identity.no || '—')} · ${esc(c.identity.species || '—')} · ${esc(c.identity.size || '')}</small><small><b><span ${tid('status-level')}>Level ${c.state.level}</span> · <span ${tid('status-floor')}>Floor ${c.state.floor}</span></b></small></div>` : `<small ${picking ? tid('app-sub') : ''}>${picking && recs.length ? 'Pick your crawler below' : `${recs.length} crawler${recs.length === 1 ? '' : 's'} ${pm ? 'in this party' : 'on this device'}`}</small>`}${pm && !pm.final ? partyBarHtml() + clockHeadHtml() : ''}</div>`;
 }
 function bannerHtml(c) {
   if (pm) return partyBannerHtml();
@@ -2407,7 +2407,9 @@ function recentRollsHtml() {
   const open = !!ui.rollsAll;
   // Spec ZB4-AC5: level-ups (levelUp's log entries) are not rolls; the full Log keeps them
   const rows = DCCFeedView.rows(panelState(), '')
-    .filter((e) => !(e.kind === 'level' && (typeof e.reason === 'string' || /→/.test(String(e.what)))))
+    .filter(
+      (e) => e.kind !== 'clock' && !(e.kind === 'level' && (typeof e.reason === 'string' || /→/.test(String(e.what)))),
+    )
     .slice(0, 5);
   return `<section class="card recent" aria-labelledby="rr-h" ${tid('recent-rolls')}><div class="h4"><h2 id="rr-h">Recent rolls</h2><button class="btn" data-act="recent-rolls-all" aria-expanded="${open}" ${tid('recent-rolls-all')}>${open ? 'Fewer rolls' : 'All rolls'}</button></div>${
     open
@@ -3131,6 +3133,8 @@ function editHtml(c) {
   }
   ${mayRemove(c) ? `<button class="btn red" data-act="remove" ${tid('remove-crawler')} ${removing ? 'disabled aria-busy="true"' : ''}>${removing ? 'Deleting…' : pm ? `Delete ${esc(sname(c))}…` : `Remove ${esc(sname(c))} from this device…`}</button>${ui.removeMsg ? `<div class="msg" role="status" ${tid('remove-msg')}>${esc(ui.removeMsg)}</div>` : ''}` : ''}
   </div></div>${claimedPlayer() ? crawlerCodeCard(c, true) : ''}`;
+  // Spec GC: the Floor clock tile at the bottom of the player's own Sheet tab (starts minimised)
+  if (claimedPlayer() && c.id === myCrawler() && clockT()) h += `<div class="clk-sheet">${clockT().html()}</div>`;
   return h;
 }
 // Spec Z2-AC4: who sees Delete on the Sheet tab: everyone on this device; in a party the GM on every crawler, and the
@@ -4761,6 +4765,9 @@ function act(a, el) {
 let evTarget = null;
 document.addEventListener('click', (e) => {
   evTarget = e.target;
+  // Spec GC: the Floor clock tile's own buttons
+  const ck = e.target.closest('[data-clk]');
+  if (ck && clockT() && clockT().click(ck)) return;
   const el = e.target.closest('[data-act]');
   // A tap outside the open item menu (and its ⋯ button) closes it (spec K3b decision (2))
   const shut =
@@ -4926,6 +4933,30 @@ const myCrawler = () => {
 // Spec W1: a player in a live party who has claimed a crawler gets four tabs (Fight, Roll, Gear, Sheet)
 const claimedPlayer = () => !!pm && !pm.final && !isGm() && !!myCrawler() && recs.some((r) => r.id === myCrawler());
 const partyLive = () => !!pm && !!pm.store && pm.store.status() === 'open' && !pm.final;
+// Spec GC: the game clock. The header strip for everyone in a game; the player's Floor clock tile (DCCClockUI.tile),
+// made on first use
+let clockTile = null;
+function clockT() {
+  if (!clockTile && pm && typeof DCCClockUI !== 'undefined')
+    clockTile = DCCClockUI.tile({
+      role: 'player',
+      getState: () => (pm && pm.store ? pm.store.state() : null),
+      cid: () => myCrawler(),
+      send: (op) =>
+        partyLive()
+          ? pm.store.send(op).then((out) => {
+              sync();
+              return out.result;
+            })
+          : Promise.reject(new Error('closed')),
+      redraw: () => render(),
+    });
+  return clockTile;
+}
+function clockHeadHtml() {
+  const s = pm && !pm.final && pm.store ? pm.store.state() : null;
+  return s && typeof DCCClockUI !== 'undefined' ? DCCClockUI.headHtml(s.clock, s.fight) : '';
+}
 // The viewer may change this crawler: everyone in this-device mode; in a party the GM, or the player who claimed it
 const mayAct = (c) => !pm || (!!c && (isGm() || myCrawler() === c.id));
 // The table (GET /api/me answers there, or the page carries the table's meta); the demo otherwise

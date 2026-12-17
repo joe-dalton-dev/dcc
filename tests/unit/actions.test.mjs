@@ -142,6 +142,8 @@ const K_OP_TYPES = [
 const H8_OP_TYPES = ['floorSet'];
 // W2-B (the player's Fight tab) adds the crawler ops act and junkPull; their tests are tests/unit/w2-act.test.mjs
 const W2_OP_TYPES = ['act', 'junkPull'];
+// GC (the game clock) adds three party ops and two crawler ops; their tests are tests/unit/gc-clock.test.mjs
+const GC_OP_TYPES = ['clockMove', 'clockFlash', 'clockDays', 'restStart', 'restStop'];
 const REJECTED = [
   'stale',
   'forbidden',
@@ -325,7 +327,10 @@ test('F2-AC1 DCCActions exports applyOp, newState and OPS', () => {
 test('F2-AC1 OPS lists exactly the op types in the spec op table', () => {
   const ops = A().OPS;
   const list = Array.isArray(ops) ? ops : Object.keys(ops);
-  assert.deepEqual([...list].sort(), [...OP_TYPES, ...K_OP_TYPES, ...H8_OP_TYPES, ...W2_OP_TYPES].sort());
+  assert.deepEqual(
+    [...list].sort(),
+    [...OP_TYPES, ...K_OP_TYPES, ...H8_OP_TYPES, ...W2_OP_TYPES, ...GC_OP_TYPES].sort(),
+  );
 });
 
 test('F2-AC1 newState(records, now) holds each record once, version a whole number, logs and undo per crawler', () => {

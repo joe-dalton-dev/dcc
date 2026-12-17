@@ -4,6 +4,7 @@
 //   Crawler ops: the GM on any crawler; a player only on the crawler its seat owns.
 //   remove (spec Z2-AC6): the GM, or a player or GM whose seat owns the named crawler.
 //   release, rename, lootRoll, levelUp, floorSet (spec H8) and the fight ops (spec M2-AC2, M4): the GM. claim: a player who owns no crawler, only an unclaimed crawler.
+//   clockMove, clockFlash, clockDays (spec GC): the GM. restStart, restStop (spec GC): crawler ops, owner and GM.
 //   popAward, popLoss (spec P5): crawler ops, but the GM's alone. levelSpend (spec U6-AC3): a crawler op, owner and GM.
 //   import: the GM; or a player who owns no crawler, with exactly one code and no `replace` (spec H2-AC6, both apps):
 //   that crawler becomes the player's own (the Party object sets its owner). With `own: true` (spec U8-AC3) the GM is
@@ -57,6 +58,9 @@ const CRAWLER_OPS = new Set([
   // The player's Fight tab (spec W2-B AC5): the owner and the GM; what act may touch is the reducer's (decisions (3), (4))
   'act',
   'junkPull',
+  // The game clock (spec GC): a crawler's owner (or the DM) starts and stops its rest
+  'restStart',
+  'restStop',
 ]);
 /** The fight ops (spec M "Fight ops"): party ops, the GM's alone, even mobDamage, which names a crawler. */
 export const FIGHT_OPS = new Set([
@@ -78,7 +82,9 @@ export const FIGHT_OPS = new Set([
 const GM_CRAWLER_OPS = new Set(['popAward', 'popLoss']);
 // lootRoll names a crawler but, like levelUp, is the GM's alone (spec K decisions: loot rolls and levels). import is
 // not here: a player may import one crawler of their own (H2-AC6), handled below.
-const GM_OPS = new Set(['release', 'rename', 'lootRoll', 'levelUp', 'floorSet', ...FIGHT_OPS]);
+// The game clock (spec GC): only the DM moves it
+const CLOCK_OPS = ['clockMove', 'clockFlash', 'clockDays'];
+const GM_OPS = new Set(['release', 'rename', 'lootRoll', 'levelUp', 'floorSet', ...CLOCK_OPS, ...FIGHT_OPS]);
 const ROLES = new Set(['gm', 'player']);
 
 const refuse = (code) => ({ ok: false, code });

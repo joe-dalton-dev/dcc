@@ -161,6 +161,9 @@ if python3 "$t"; then record "$t" PASS; else record "$t" FAIL; fi
 # Spec ZC: the third review pass on the DM board (its own wrangler dev)
 t=tests/e2e/board/test_zc_board.py; echo "-- $t"
 if python3 "$t"; then record "$t" PASS; else record "$t" FAIL; fi
+# Spec GC: the game clock in the header, the DM board tile and the player's Sheet tab (its own wrangler dev)
+t=tests/e2e/board/test_gc_clock.py; echo "-- $t"
+if python3 "$t"; then record "$t" PASS; else record "$t" FAIL; fi
 # Spec ZA7-AC1: the spoils card after End combat (its own wrangler dev)
 t=tests/e2e/combat/test_z7_spoils.py; echo "-- $t"
 if python3 "$t"; then record "$t" PASS; else record "$t" FAIL; fi

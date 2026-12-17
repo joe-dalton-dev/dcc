@@ -21,7 +21,7 @@
   const tid = (id) => `data-testid="${id}"`;
   const sname = (rec) => String(rec.identity.name).replace(/ \(sample\)$/, '');
   // Gear, advancement, loot and level entries (spec K, src/rules/kit.js) carry no total and no degree
-  const KIT_KINDS = ['use', 'give', 'advance', 'loot', 'level'];
+  const KIT_KINDS = ['use', 'give', 'advance', 'loot', 'level', 'clock']; // clock: rests on the game clock (spec GC)
   const KINDS = ['d20', 'damage', 'effect', 'pop'].concat(KIT_KINDS);
 
   // ---------------------------------------------------------------- one log row (Log view and feed panel)
