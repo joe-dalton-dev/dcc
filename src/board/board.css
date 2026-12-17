@@ -33,7 +33,7 @@ body.board-page {
   align-items: center;
   text-underline-offset: 3px;
 }
-/* Spec Z3-AC1: the GM's "Delete party…" in the red header: white outline on red, 44 px */
+/* Spec Z3-AC1: the GM's "Delete game…" in the red header: white outline on red, 44 px */
 .top .bd-del {
   min-height: 44px;
   margin-left: auto;
