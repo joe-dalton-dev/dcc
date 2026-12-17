@@ -518,7 +518,12 @@ var DCCLibrary = (function () {
     'weight',
     'use',
     'aiText',
+    'rest',
   ];
+  // Spec GC: an item's Rest effect. Each rest's time is one of these (seconds: the normal time, shorter, or 0 for
+  // instant); `when` it works and `who` it helps. The same steps as DCCClock.REST_STEPS (clock.js loads after this).
+  var REST_KEYS = ['short', 'long', 'day', 'when', 'who'];
+  var REST_STEPS = { short: [7200, 3600, 1800, 0], long: [28800, 14400, 7200, 0], day: [108000, 54000, 0] };
   // Spec W2-A AC1: what an item does when used. effect is required; dice for heal, mana and damage; damageType for
   // damage; area, debuff and rounds for damage and debuff (debuff and rounds: debuff only)
   // W2-D AC2: rank, a damage scroll's cast rank (1..15)
@@ -610,7 +615,29 @@ var DCCLibrary = (function () {
     if (!absent(own(o, 'use')) && shape(own(o, 'use'), 'use', USE_KEYS, c))
       out.use = checkUse(own(o, 'use'), c, out.kind);
     aiText(o, '', out, c);
+    // Spec GC: optional, left out when absent (and when it changes no rest) so existing records are unchanged
+    if (!absent(own(o, 'rest')) && shape(own(o, 'rest'), 'rest', REST_KEYS, c)) {
+      var rest = checkRest(own(o, 'rest'), c);
+      if (rest) out.rest = rest;
+    }
     return out;
+  }
+  /** Spec GC: an item's Rest effect, normalised: the rests it shortens, when it works and who it helps; null if none. */
+  function checkRest(r, c) {
+    var out = {},
+      any = false;
+    Object.keys(REST_STEPS).forEach(function (k) {
+      if (absent(own(r, k))) return;
+      var v = own(r, k);
+      if (REST_STEPS[k].indexOf(v) < 0) return c.err(join('rest', k), 'range');
+      if (v !== REST_STEPS[k][0]) {
+        out[k] = v;
+        any = true;
+      }
+    });
+    out.when = oneOf(r, 'when', 'rest', ['carried', 'equipped'], false, 'carried', c);
+    out.who = oneOf(r, 'who', 'rest', ['owner', 'party'], false, 'owner', c);
+    return any ? out : null;
   }
   // A field the effect does not use is refused `unknown`, like weapon fields on an item that is not a weapon
   function notFor(u, key, ok, c) {

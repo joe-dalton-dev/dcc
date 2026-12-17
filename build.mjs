@@ -13,11 +13,13 @@
 //               <!-- dcc:panels --> marker (the only file the build changes)
 //     combat/   board.js strip.js board.css   the combat board and the mob strip (spec M3), copied from src/combat/;
 //               the tracker page loads them (and /library/stores.js) and its single-file page inlines them
+//     clock/    ui.js clock.css   the game clock's header strip and tile (spec GC), loaded by the board and tracker pages
 //     kit/      panel.js   the GM loot panel DCCKitPanel (spec K2), loaded by the tracker pages
 //     js/dcc-rules.js   the shared rules modules joined, unchanged and in order (RULES_MODULES): DCCRules, DCCPlay,
 //                       DCCEffects (spec P), DCCSamples, DCCActions, the GM library DCCLibrary (src/library/library.js, spec L1-AC1),
 //                       the fight rules DCCCombat (src/combat/combat.js, spec M1-AC1)
-//                       and gear, advancement and loot DCCKit (src/rules/kit.js, spec K1-AC1)
+//                       gear, advancement and loot DCCKit (src/rules/kit.js, spec K1-AC1)
+//                       and the game clock DCCClock (src/rules/clock.js, spec GC)
 //     js/dom.js         src/shared/dom.js
 //     js/logout.js      src/shared/logout.js: the table's Log out link (spec O1)
 //     js/confirm.js     src/shared/confirm.js: the approve pop-up for every delete (spec Z1, DCCConfirm)
@@ -56,6 +58,7 @@ const RULES_MODULES = [
   'src/library/library.js',
   'src/combat/combat.js',
   'src/rules/kit.js',
+  'src/rules/clock.js',
 ];
 const RULES_GLOBALS = [
   'DCCRules',
@@ -66,6 +69,7 @@ const RULES_GLOBALS = [
   'DCCLibrary',
   'DCCCombat',
   'DCCKit',
+  'DCCClock',
 ];
 
 // The served pages and their files (spec F1-AC1, Interfaces)
@@ -79,7 +83,7 @@ const PAGES = {
 const SERVED_ONLY = new Set(['board']);
 
 // Panels that pages load from their own folder (no page of their own): served path folder -> files (spec M3)
-const PANELS = { combat: ['board.js', 'strip.js', 'board.css'] };
+const PANELS = { combat: ['board.js', 'strip.js', 'board.css'], clock: ['ui.js', 'clock.css'] };
 // Scripts served on their own (no page of their own): served path -> source (spec K2: the loot panel)
 const EXTRA = { 'kit/panel.js': 'src/kit/panel.js' };
 

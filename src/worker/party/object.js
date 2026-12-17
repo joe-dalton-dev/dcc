@@ -78,6 +78,11 @@ const REJECTED = new Set([
   'targets',
   'not_hot',
   'no_junk',
+  // Spec GC: going back over what the clock did needs `how`; a crawler already resting, not resting, or dead
+  'crossing',
+  'resting',
+  'not_resting',
+  'dead',
 ]);
 // Rate: review-F4 decision 2 closes a socket after its third refusal within 60 s with 1008 (policy violation).
 const CLOSE = { signedOut: 4001, replaced: 4002, deleted: 4004, rate: 1008, tooBig: 1009, busy: 4029 };
@@ -246,6 +251,19 @@ function sampleRecords(R, now) {
   }));
 }
 
+/** The floor most crawlers are on (ties: the lower), 1 with none: where a party with no saved clock starts it. */
+function partyFloor(crawlers) {
+  const count = new Map();
+  for (const c of crawlers) {
+    const f = Number(c.rec.state.floor);
+    if (Number.isInteger(f) && f >= 1 && f <= 99) count.set(f, (count.get(f) || 0) + 1);
+  }
+  let best = 1;
+  let n = 0;
+  for (const [f, k] of count) if (k > n || (k === n && f < best)) [best, n] = [f, k];
+  return best;
+}
+
 export class Party {
   constructor(ctx, env) {
     this.ctx = ctx;
@@ -285,13 +303,25 @@ export class Party {
     const table = this.sql.exec("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'meta'").toArray();
     if (table.length === 0) return null;
     const out = {};
-    for (const { k, v } of this.sql.exec("SELECT k, v FROM meta WHERE k != 'fight'")) out[k] = v;
+    for (const { k, v } of this.sql.exec("SELECT k, v FROM meta WHERE k != 'fight' AND k != 'clock'")) out[k] = v;
     return out.partyId ? out : null;
   }
   /** The party's fight from the meta row `fight` (absent: no fight). */
   fight() {
     const row = this.sql.exec("SELECT v FROM meta WHERE k = 'fight'").toArray()[0];
     return row ? JSON.parse(row.v) : null;
+  }
+  /**
+   * The game clock (spec GC) from the meta row `clock`; a party with none (made before the clock) gets a fresh one on
+   * the floor most of its crawlers are on. Needs the rules loaded.
+   */
+  clock(crawlers = this.crawlers()) {
+    const row = this.sql.exec("SELECT v FROM meta WHERE k = 'clock'").toArray()[0];
+    let saved = null;
+    try {
+      saved = row ? JSON.parse(row.v) : null;
+    } catch {}
+    return rules.DCCClock.read(saved, partyFloor(crawlers));
   }
   setMeta(k, v) {
     this.sql.exec('INSERT INTO meta (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v', k, v);
@@ -1123,6 +1153,8 @@ export class Party {
       you: { role, crawlerId: own ? own.rec.id : null }, // a GM's own crawler too (spec U8-AC4)
       caps: CAPS,
       fight: fightFor(role, this.fight()),
+      // Spec GC: the game clock, the same for every role (no saved crawler states)
+      clock: rules.DCCClock.viewOf(this.clock(crawlers)),
     };
   }
 
@@ -1306,6 +1338,7 @@ export class Party {
 
     const next = out.state;
     const fightChanged = next.fight !== state.fight;
+    const clockChanged = next.clock !== state.clock;
     const fightText = fightChanged && next.fight ? fitFight(next.fight) : null;
     if (fightChanged && next.fight && fightText === null) return reject('cap');
     this.ctx.storage.transactionSync(() => {
@@ -1313,6 +1346,7 @@ export class Party {
         if (fightText) this.setMeta('fight', fightText);
         else this.sql.exec("DELETE FROM meta WHERE k = 'fight'");
       }
+      if (clockChanged) this.setMeta('clock', JSON.stringify(next.clock));
       this.persist(state, next, now);
       this.setMeta('opsToday', `${dayOf(now)}|${applied + 1}`);
       this.sql.exec(
@@ -1338,6 +1372,8 @@ export class Party {
     };
     if (out.result.dropped) event.dropped = out.result.dropped;
     if (next.name !== state.name) event.party = { id: meta.partyId, name: next.name };
+    // Spec GC: an event carries the clock only when the op changed it
+    if (clockChanged) event.clock = R.DCCClock.viewOf(next.clock);
     this.broadcastEvent(
       event,
       next.crawlers.filter((c) => !before.has(c)),
@@ -1375,8 +1411,9 @@ export class Party {
     this.partial = new Set();
     const fightOp = FIGHT_OPS.has(op.type);
     let undoAct = false;
-    // floorSet (spec H8) changes every crawler, so it loads every crawler's log and undo
-    const every = op.type === 'floorSet' ? crawlers.map((c) => c.rec.id) : [];
+    // floorSet (spec H8) changes every crawler, so it loads every crawler's log and undo; so does clockMove (spec GC:
+    // a 2-hour mark levels every crawler, and rests end)
+    const every = op.type === 'floorSet' || op.type === 'clockMove' ? crawlers.map((c) => c.rec.id) : [];
     // act (spec W2-B) may heal, restore or debuff the crawlers it targets, and reads the fight for its mob targets
     const acted = op.type === 'act' ? op.targets.filter((t) => t.kind === 'crawler').map((t) => t.id) : [];
     const cids = [op.cid, op.replace, op.to].concat(Array.isArray(op.cids) ? op.cids : [], every, acted);
@@ -1422,7 +1459,8 @@ export class Party {
       }
     }
     const fight = fightOp || op.type === 'act' || undoAct ? this.fight() : undefined;
-    return { version: meta.version, name: meta.name, crawlers, logs, undo, fight };
+    // Spec GC: every op reads the clock (it is small); a fight op moves it each round, a rest starts on it
+    return { version: meta.version, name: meta.name, crawlers, logs, undo, fight, clock: this.clock(crawlers) };
   }
 
   /** Write the difference between two states (entries the reducer kept are the same objects). */

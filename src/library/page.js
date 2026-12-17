@@ -503,6 +503,11 @@
     'use.area': 'When used: area',
     'use.debuff': 'When used: debuff',
     'use.rounds': 'When used: rounds',
+    'rest.short': 'Rest effect: short rest',
+    'rest.long': 'Rest effect: long rest',
+    'rest.day': 'Rest effect: full day',
+    'rest.when': 'Rest effect: works when',
+    'rest.who': 'Rest effect: who',
   };
   const RANGES = {
     size: [1, 8],
@@ -2014,6 +2019,7 @@
           )
         : null,
       useSection(ed),
+      restSection(d),
       section(
         'Benefits',
         h('p', { tid: 'item-benefits-count', cls: 'lbl', text: 'Benefits · ' + d.benefits.length + ' of ' + max }),
@@ -2143,6 +2149,96 @@
     );
   }
   // Spec W2-A AC2: the "When used" section, showing only the fields the effect uses
+  // Spec GC (mockup RestItems): an item's Rest effect. Each rest's time (normal, shorter or instant), when it works
+  // and who it helps. All normal: no effect (the record leaves `rest` out).
+  const REST_TIMES = {
+    short: [
+      [7200, '2 h (normal)'],
+      [3600, '1 h'],
+      [1800, '30 min'],
+      [0, 'Instant'],
+    ],
+    long: [
+      [28800, '8 h (normal)'],
+      [14400, '4 h'],
+      [7200, '2 h'],
+      [0, 'Instant'],
+    ],
+    day: [
+      [108000, '30 h (normal)'],
+      [54000, '15 h'],
+      [0, 'Instant'],
+    ],
+  };
+  const REST_LABELS = { short: 'Short rest', long: 'Long rest', day: 'Full day' };
+  function restSection(d) {
+    const r = d.rest || {};
+    const put = (k, v) => {
+      const next = Object.assign({ when: 'carried', who: 'owner' }, d.rest || {});
+      if (k === 'when' || k === 'who') next[k] = v;
+      else if (Number(v) === REST_TIMES[k][0][0]) delete next[k];
+      else next[k] = Number(v);
+      if (['short', 'long', 'day'].some((x) => next[x] !== undefined)) d.rest = next;
+      else delete d.rest;
+    };
+    return h(
+      'fieldset',
+      { tid: 'item-rest', cls: 'sec' },
+      h('legend', { text: 'Rest effect' }),
+      h('p', {
+        cls: 'mut sm',
+        text: 'Makes rests shorter. Several items: the shortest time wins. The heal stays the normal rest’s heal.',
+      }),
+      h(
+        'div',
+        { cls: 'g3' },
+        ['short', 'long', 'day'].map((k) =>
+          fld(
+            REST_LABELS[k],
+            select(
+              'item-rest-' + k,
+              REST_TIMES[k].map(([v, t]) => [String(v), t]),
+              String(r[k] === undefined ? REST_TIMES[k][0][0] : r[k]),
+              (v) => put(k, v),
+              { render: true, label: REST_LABELS[k] },
+            ),
+          ),
+        ),
+      ),
+      d.rest
+        ? h(
+            'div',
+            { cls: 'g2' },
+            fld(
+              'Works when',
+              select(
+                'item-rest-when',
+                [
+                  ['carried', 'Carried'],
+                  ['equipped', 'Equipped'],
+                ],
+                r.when || 'carried',
+                (v) => put('when', v),
+                { label: 'Works when' },
+              ),
+            ),
+            fld(
+              'Who',
+              select(
+                'item-rest-who',
+                [
+                  ['owner', 'Its owner'],
+                  ['party', 'The whole party'],
+                ],
+                r.who || 'owner',
+                (v) => put('who', v),
+                { label: 'Who it helps' },
+              ),
+            ),
+          )
+        : null,
+    );
+  }
   function useSection(ed) {
     const u = ed.use;
     const e = u.effect;

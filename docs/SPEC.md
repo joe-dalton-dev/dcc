@@ -2272,3 +2272,23 @@ The GM (14 Dec 2026): "do another review of the site with the intent of building
 - AC5. After Bring, the player's Gear tab shows the weapon in Hand 1 and the plain items in the carried list, and the Fight tab's attack line for that weapon skill is unchanged.
 
 Tests: written from this section and the review's ACs by the test writer before the code, in `tests/e2e/builder/test_zd_*.py`, `tests/e2e/table/test_zd_*.py` and, if needed, `tests/unit/zd-*.test.mjs`.
+
+## Workstream GC: The game clock (GM, 15-17 Dec 2026)
+
+The GM approved the clock mockups v2 and v3 (canvas "Game clock", artboards Tile, RestItems, V3DM, V3Player) and, on 17 Dec, the build ("I approve the clock automation"). Rules module `src/rules/clock.js` (DCCClock), one `clock` meta row per party in the Party object, page script `src/clock/ui.js` (DCCClockUI) shared by the board and the player page.
+
+- GC-AC1. Time is seconds since the floor began. A dungeon day is 30 hours (00:00 to 29:59). Floor 1 lasts 5 days and Floor 2 6 days; the DM can set 1 to 30 days. Floor 3+ is a stub: 10 days until its book says otherwise. A new floor starts a fresh clock; away rests carry over.
+- GC-AC2. Only the DM moves the clock (`clockMove` by or to, `clockFlash`, `clockDays`, party ops, DM only): −1 h, −10 m, +10 m, +1 h, Skip ahead a rest (short 2 h, long 8 h, day 30 h) and Set time (day, time, floor length). The tile log keeps the last 3 moves.
+- GC-AC3. Every 2 hours of clock time (the high-water mark, so going back and forward again never pays twice) every living crawler below level 99 gains a level (level +1, a level to spend) and the log reminds the table to roll skill checks for skills ranked 4 or lower.
+- GC-AC4. Players start and stop their own crawler's rests (`restStart`, `restStop`, crawler ops). A rest ends, and heals as the rest rules say, when the DM's clock passes its end. "I'm leaving" sets an away rest: repeating long rests until the player taps "I'm back", across floors.
+- GC-AC5. Moving back over a level mark or a rest end asks first: Undo (a mistake: the levels and the rest's healing are taken back; a rest is restored only when the crawler is unchanged since), Keep (the clock moves, the changes stay) or Flashback (the clock shows the earlier time; nothing automatic runs until the DM ends the flashback).
+- GC-AC6. Items can change rest length: an item's "Rest effect" sets the short, long or full-day rest to a shorter length (short 1 h or 30 m, long 4 h or 2 h, day 15 h) or instant, when carried or equipped, for its owner or the whole party. The shortest wins. An instant rest heals on tap without moving the clock.
+- GC-AC7. In a fight each round is 10 seconds and the clock advances itself as rounds pass; ending the fight logs the rounds and time.
+- GC-AC8. The clock shows in the red header on the DM board and the player page, in combat too (floor, Day and time, time to collapse, a progress bar, Round N in a fight, a Flashback chip). No sideways scroll at 390 px; axe clean.
+- GC-AC9. The DM board's last panel is the Floor clock tile; it starts minimised and opens to the moves, Set time, who is resting and the log.
+- GC-AC10. The player's Sheet tab has the same tile (minimised), just above the character code fold, which stays last (W1-AC6), with the next level time, rest buttons with item-adjusted lengths, "I'm leaving" and the current rest.
+- GC-AC11. In a fight the header shows the round and seconds.
+
+Lead's calls (17 Dec 2026, overridable): Floor 3+ length 10 days (stub); the 2-hour mark levels every living crawler automatically and only reminds about the skill-check rolls; undoing a rest needs the crawler unchanged since it ended; away rests are repeating long rests; the item "Rest effect" works when carried or equipped (the mockup's "in a saferoom" option waits for saferooms); the Calm hour stays instant.
+
+Tests: `tests/unit/gc-clock.test.mjs`, `tests/unit/gc-worker.test.mjs`, `tests/workers/gc-clock.test.mjs`, `tests/e2e/board/test_gc_clock.py` (page coverage suite for `src/clock/ui.js` and `src/board/panels/clock.js`).

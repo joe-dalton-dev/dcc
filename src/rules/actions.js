@@ -1,4 +1,4 @@
-/* global DCCRules, DCCPlay, DCCEffects, DCCKit, DCCCombat, DCCLibrary */
+/* global DCCRules, DCCPlay, DCCEffects, DCCKit, DCCCombat, DCCLibrary, DCCClock */
 /* DCC Crawler Tools: shared play actions (DCCActions), spec workstream F2.
    Plain script, no imports, like rules.js and play.js: defines the global DCCActions and also works under Node (require).
    One reducer for both tracker modes: the party server applies client ops with it, and this-device mode runs the same
@@ -64,6 +64,13 @@ var DCCActions = (function () {
     'junkPull',
     // The party Floor (SPEC H8): the GM sets every crawler's Floor in one step
     'floorSet',
+    // The game clock (spec GC): the DM moves it; a crawler's owner starts and stops its rests. Before the fight ops,
+    // which are the end of this list (FIGHT_OPS)
+    'clockMove',
+    'clockFlash',
+    'clockDays',
+    'restStart',
+    'restStop',
     // Fight ops (spec M, M1): GM only, applied by DCCCombat
     'fightStart',
     'fightStep',
@@ -1361,6 +1368,8 @@ var DCCActions = (function () {
       });
       closeCrawler(y);
     });
+    // Spec GC: a new floor starts its own clock (collapse timer)
+    if (x.s.clock && x.s.clock.floor !== v) x.s.clock = clockMod().newFloor(x.s.clock, v);
   }
 
   var CRAWLER = {
@@ -1446,6 +1455,51 @@ var DCCActions = (function () {
     levelUp: kit,
     floorSet: floorSet,
   };
+
+  // ---------------------------------------------------------------- the game clock (spec GC): DCCClock
+  function clockMod() {
+    return typeof DCCClock !== 'undefined' ? DCCClock : require('./clock.js');
+  }
+  // A clock log entry (rests, and the 2-hour levels), shaped as the kit's entries: no total, no degree
+  function clockEntry(who, what, kind, extra) {
+    return Object.assign(
+      {
+        who: who,
+        what: what,
+        kind: kind,
+        mode: '',
+        dice: [],
+        kept: null,
+        first: null,
+        firstKept: null,
+        terms: '',
+        total: null,
+        degree: '',
+        typed: false,
+        reroll: false,
+        mod: 0,
+      },
+      extra,
+    );
+  }
+  var CLOCK_HELPERS = {
+    open: openOther,
+    close: closeCrawler,
+    addEntry: addEntry,
+    entry: clockEntry,
+    // A rest the clock ends (or an instant one): the same as the rest op, injuries, The Taint and debuffs included
+    rest: function (y, kind) {
+      rest(y, { kind: kind });
+    },
+  };
+  function clockOp(x, op) {
+    clockMod().apply(x, op, CLOCK_HELPERS);
+  }
+  CRAWLER.restStart = clockOp;
+  CRAWLER.restStop = clockOp;
+  PARTY.clockMove = clockOp;
+  PARTY.clockFlash = clockOp;
+  PARTY.clockDays = clockOp;
 
   // ---------------------------------------------------------------- the fight (spec M, M1): DCCCombat and its effects
   var FIGHT_OPS = OPS.slice(OPS.indexOf('fightStart'));
@@ -2097,7 +2151,10 @@ var DCCActions = (function () {
     check(crawlerOp || fight || (typeof t === 'string' && HAS.call(PARTY, t)));
     var x = begin(state, ctx);
     if (fight) {
+      var was = x.s.fight === undefined ? null : x.s.fight;
       fightOp(x, op);
+      // Spec GC: each round moves the game clock 10 seconds
+      if (x.s.clock) clockMod().fightClock(x, was, x.s.fight, CLOCK_HELPERS);
       return { state: x.s, changed: x.changed, log: x.log, result: x.result, fightLog: x.fightLog };
     }
     if (crawlerOp) {
