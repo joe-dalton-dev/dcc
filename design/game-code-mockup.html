@@ -1,0 +1,44 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DM header and game code mockup</title>
+<link rel="stylesheet" href="../src/shared/tokens.css"><link rel="stylesheet" href="../src/tracker/tracker.css"><link rel="stylesheet" href="../src/board/board.css">
+<style>
+body{padding-bottom:30px}
+.opt{font:700 14px Barlow,sans-serif;background:#111;color:#ffc929;padding:8px 14px;letter-spacing:.04em;margin-top:26px}
+.opt small{display:block;color:#fff;font-weight:400;font-size:13px}
+.top .kick{font:400 12px Bungee,sans-serif;letter-spacing:.06em;color:var(--gold);background:var(--blk);padding:2px 8px;border-radius:6px;justify-self:start}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:6px}
+.bar .sp{flex:1 1 0;min-width:0}
+.hbtn{min-height:44px;display:inline-flex;align-items:center;gap:8px;padding:0 14px;border:2px solid #fff;border-radius:8px;background:rgb(0 0 0/.22);color:#fff;font:700 15px Barlow,sans-serif;white-space:nowrap;text-decoration:none}
+.hbtn.on{background:#fff;color:var(--red)}
+.hbtn .v{font:400 15px/1 Bungee,Impact,sans-serif;letter-spacing:.06em}
+.hbtn .k{font-size:13px;opacity:.9}
+.hbtn.del{border-style:dashed}
+.wrap{position:relative}
+.pop{background:var(--bg);position:absolute;left:0;top:52px;z-index:5;width:min(320px,calc(100vw - 28px));display:grid;gap:8px;padding:14px;color:var(--ink);box-shadow:0 8px 24px rgb(0 0 0/.35)}
+.pop .big{font:400 30px/1.1 Bungee,Impact,sans-serif;letter-spacing:.06em}
+.stub{padding:14px}
+.note{max-width:1180px;margin:8px auto;padding:0 14px;font-size:14px}
+</style></head><body class="board-page">
+
+<div class="opt">OPTION A: one tap copies the code<small>"New code" and the "where players type it" help move into the Members and links panel.</small></div>
+<header class="top"><div class="in"><span class="kick">DM board</span>
+<div class="r1"><div class="rn-row"><h1>Saturday crew</h1><button class="btn rn-go">Rename</button></div><span class="sv">Live ✓</span></div>
+<div class="bar"><button class="hbtn"><span class="k">Game code</span><span class="v">3B3R-HZRS</span><span class="k">Copy</span></button><a class="hbtn on" href="#">DM board</a><a class="hbtn" href="#">Character sheets</a><span class="sp"></span><button class="hbtn del">Delete party…</button><a class="hbtn" href="#">Home</a><a class="hbtn" href="#">Log out</a></div></div></header>
+<main><section class="card stub"><b class="lbl">Roster</b><p class="sm">The panels start right under the header. The big gold Invite players card is gone.</p></section></main>
+<header class="top" style="margin-top:14px"><div class="in"><span class="kick">Character sheets</span>
+<div class="r1"><h1>Saturday crew</h1><span class="sv">Live ✓</span></div>
+<div class="bar"><button class="hbtn"><span class="k">Game code</span><span class="v">3B3R-HZRS</span><span class="k">Copy</span></button><a class="hbtn" href="#">DM board</a><a class="hbtn on" href="#">Character sheets</a><span class="sp"></span><a class="hbtn" href="#">Home</a><a class="hbtn" href="#">Log out</a></div>
+<small>4 crawlers in this party</small></div></header>
+<main><section class="card stub"><b class="lbl">Members and links</b><span class="lbl">Game code</span><div class="row"><b>3B3R-HZRS</b><button class="btn">New code</button></div><p class="sm">Players type it on Play a character or at dcc.joedalton.us/join/. A new code stops the old one working; players already in stay in.</p></section></main>
+
+<div class="opt">OPTION B (recommended): tap opens a small card<small>Big code to read out, Copy, New code and the join help, all in one place. Tap outside or Esc closes it.</small></div>
+<header class="top"><div class="in"><span class="kick">DM board</span>
+<div class="r1"><div class="rn-row"><h1>Saturday crew</h1><button class="btn rn-go">Rename</button></div><span class="sv">Live ✓</span></div>
+<div class="bar"><div class="wrap"><button class="hbtn" aria-expanded="true"><span class="k">Game code</span><span class="v">3B3R-HZRS</span><span class="k">▾</span></button>
+<div class="card gold pop"><span class="lbl">Game code</span><b class="big">3B3R-HZRS</b><p class="sm">Read it out: players type it on Play a character or at <b>dcc.joedalton.us/join/</b>.</p><div class="row"><button class="btn">Copy code</button><button class="btn">New code</button></div></div></div><a class="hbtn on" href="#">DM board</a><a class="hbtn" href="#">Character sheets</a><span class="sp"></span><button class="hbtn del">Delete party…</button><a class="hbtn" href="#">Home</a><a class="hbtn" href="#">Log out</a></div></div></header>
+<main><section class="card stub" style="margin-top:200px"><b class="lbl">Roster</b><p class="sm">Panels start right under the header.</p></section></main>
+<header class="top" style="margin-top:14px"><div class="in"><span class="kick">Character sheets</span>
+<div class="r1"><h1>Saturday crew</h1><span class="sv">Live ✓</span></div>
+<div class="bar"><button class="hbtn"><span class="k">Game code</span><span class="v">3B3R-HZRS</span><span class="k">▾</span></button><a class="hbtn" href="#">DM board</a><a class="hbtn on" href="#">Character sheets</a><span class="sp"></span><a class="hbtn" href="#">Home</a><a class="hbtn" href="#">Log out</a></div>
+<small>4 crawlers in this party</small></div></header>
+</body></html>

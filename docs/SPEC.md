@@ -2272,3 +2272,16 @@ The GM (14 Dec 2026): "do another review of the site with the intent of building
 - AC5. After Bring, the player's Gear tab shows the weapon in Hand 1 and the plain items in the carried list, and the Fight tab's attack line for that weapon skill is unchanged.
 
 Tests: written from this section and the review's ACs by the test writer before the code, in `tests/e2e/builder/test_zd_*.py`, `tests/e2e/table/test_zd_*.py` and, if needed, `tests/unit/zd-*.test.mjs`.
+
+## Workstream ZE: One DM header with a small game code button (GM, 17 Dec 2026)
+
+The GM: the game code at the top of the DM board is too big; make it a small button across the DM pages, and give the buttons in the red header consistent position and spacing. Mockup `design/game-code-mockup.html`; the GM picked option A (a tap copies the code; New code moves to the Members and links panel).
+
+- AC1. The DM bar. On the DM board (`/b/<id>`, the DM) and on the DM's party page (`/p/<id>`, while the party is live), the red header has one row `dm-bar` below the game's name, the same on both pages, in this order: the game code button, `DM board`, `Character sheets`, a flexible gap, then (board only) the delete control, then Home and Log out. Every control in the row is 44 px tall with 8 px between them; on a phone the row wraps and nothing scrolls sideways. The link for the page you are on is filled white with `aria-current="page"`.
+  - Board: the game code button is `board-party-code-copy`, holding the code `board-party-code`; the links are `board-nav-board` (current) and `board-tracker` ("Character sheets", to `/p/<id>`).
+  - Party page: the game code button is `header-code` with `header-code-value`; the links are `run-on-board` ("DM board", to `/b/<id>`, table only) and `party-nav-sheets` (current). On the demo there is no board link: the Combat button `combat-open` stays in the header as before.
+  - Home and Log out (`home-link`, `logout`) sit at the end of `dm-bar` when the page has one; elsewhere they are unchanged.
+- AC2. The game code button reads "Game code", the code, and "Copy" (after a tap, "Copied" for 2 s). A tap copies the code; when copying is blocked it selects the code text. On the board a failure to load the code, or a blocked copy, shows `board-party-code-msg` in the header.
+- AC3. The board's gold "Invite players" strip (`board-invite`) is gone; the panels start right under the header.
+- AC4. The Members and links panel (DM) gains a "Game code" block at its top: the code (`members-code`), the help line "Players type it on Play a character or at <host>/join/.", and `board-party-code-reset` "New code", which asks first (`board-party-code-reset-confirm` "Make a new code", `board-party-code-reset-cancel` "Keep this code"; "The old code stops working. Players already in stay in."). The result shows in `board-party-code-msg-panel`. A new code updates the header button at once.
+- AC5. Players never see `dm-bar` or the game code.
