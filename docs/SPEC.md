@@ -2286,7 +2286,7 @@ The GM approved the clock mockups v2 and v3 (canvas "Game clock", artboards Tile
 - GC-AC7. In a fight each round is 10 seconds and the clock advances itself as rounds pass; ending the fight logs the rounds and time.
 - GC-AC8. The clock shows in the red header on the DM board and the player page, in combat too (floor, Day and time, time to collapse, a progress bar, Round N in a fight, a Flashback chip). No sideways scroll at 390 px; axe clean.
 - GC-AC9. The DM board's last panel is the Floor clock tile; it starts minimised and opens to the moves, Set time, who is resting and the log.
-- GC-AC10. The player's Sheet tab has the same tile (minimised) with the next level time, rest buttons with item-adjusted lengths, "I'm leaving" and the current rest.
+- GC-AC10. The player's Sheet tab has the same tile (minimised), just above the character code fold, which stays last (W1-AC6), with the next level time, rest buttons with item-adjusted lengths, "I'm leaving" and the current rest.
 - GC-AC11. In a fight the header shows the round and seconds.
 
 Lead's calls (17 Dec 2026, overridable): Floor 3+ length 10 days (stub); the 2-hour mark levels every living crawler automatically and only reminds about the skill-check rolls; undoing a rest needs the crawler unchanged since it ended; away rests are repeating long rests; the item "Rest effect" works when carried or equipped (the mockup's "in a saferoom" option waits for saferooms); the Calm hour stays instant.

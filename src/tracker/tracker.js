@@ -3132,10 +3132,13 @@ function editHtml(c) {
   <p class="sm mut">Carries stats, skills, health, mana, AI Favor, DR, standing, ticks, tried-untrained and reminders. The roll log stays here. On the new device: Party → paste.</p>`
   }
   ${mayRemove(c) ? `<button class="btn red" data-act="remove" ${tid('remove-crawler')} ${removing ? 'disabled aria-busy="true"' : ''}>${removing ? 'Deleting…' : pm ? `Delete ${esc(sname(c))}…` : `Remove ${esc(sname(c))} from this device…`}</button>${ui.removeMsg ? `<div class="msg" role="status" ${tid('remove-msg')}>${esc(ui.removeMsg)}</div>` : ''}` : ''}
-  </div></div>${claimedPlayer() ? crawlerCodeCard(c, true) : ''}`;
-  // Spec GC: the Floor clock tile at the bottom of the player's own Sheet tab (starts minimised)
-  if (claimedPlayer() && c.id === myCrawler() && clockT()) h += `<div class="clk-sheet">${clockT().html()}</div>`;
+  </div></div>${claimedPlayer() && c.id === myCrawler() && clockT() ? clockSheet() : ''}${claimedPlayer() ? crawlerCodeCard(c, true) : ''}`;
   return h;
+}
+// Spec GC: the Floor clock tile near the bottom of the player's own Sheet tab (starts minimised), just above the
+// character code fold, which stays last (W1-AC6)
+function clockSheet() {
+  return `<div class="clk-sheet">${clockT().html()}</div>`;
 }
 // Spec Z2-AC4: who sees Delete on the Sheet tab: everyone on this device; in a party the GM on every crawler, and the
 // crawler's owner (a claimed player, or a GM on their own crawler)
