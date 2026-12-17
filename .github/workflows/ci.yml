@@ -375,6 +375,9 @@ jobs:
       # Spec ZC: the third review pass on the DM board (its own wrangler dev)
       - name: Board pass 3 checks (ZC)
         run: python tests/e2e/board/test_zc_board.py
+      # Spec ZE: one DM header (dm-bar) with a small game code button, board and party page on the table (its own wrangler dev)
+      - name: DM header checks (ZE)
+        run: python tests/e2e/board/test_ze_header.py
       # Spec GC: the game clock in the header, the DM board tile and the player's Sheet tab (its own wrangler dev)
       - name: Game clock checks (GC)
         run: python tests/e2e/board/test_gc_clock.py
@@ -387,6 +390,7 @@ jobs:
           name: board-report
           path: |
             reports/test_board.json
+            reports/test_ze_header.json
             reports/board-wrangler.log
             reports/board-shots/
           if-no-files-found: ignore

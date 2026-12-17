@@ -669,7 +669,7 @@ In this-device mode the viewer is the GM (stage 1), so the GM controls show.
 
 Builder: `sheet-code` (last step), `crawler-code` (many, `data-name`), `crawler-code-copy` (many) on the Party tab.
 Tracker: `crawler-code-head`, `crawler-code-head-value` (header beside Saved, `/tracker/` only, V2-AC5), `crawler-code-blocked`, `crawler-code-blocked-ok`, `crawler-code-top` (banner when copying is blocked); in a party `crawler-code-fold` holding `crawler-code-card`, `crawler-code-top`, `crawler-code-top-copy`; `invite-strip`, `invite-strip-link`, `invite-strip-copy`, `invite-strip-new` (GM, every tab of `/p/<id>`).
-Board: `board-invite`, `board-invite-link`, `board-invite-copy`, `board-invite-new` (board header, GM).
+Board (spec ZE): `dm-bar` in the header with `board-party-code-copy` (holding `board-party-code`), `board-nav-board`, `board-tracker`, `board-party-code-msg`; Members and links panel: `members-code`, `board-party-code-reset`, `board-party-code-reset-confirm`, `board-party-code-reset-cancel`, `board-party-code-msg-panel`. Party page (DM): `dm-bar` with `header-code`, `run-on-board`, `party-nav-sheets`. `board-invite` was removed by ZE3.
 
 ## Claimed player layout (spec Workstream W1)
 

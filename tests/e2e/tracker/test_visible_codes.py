@@ -10,7 +10,7 @@ the server twice. Writes reports/test_visible_codes_tracker.json. Every check id
 
 Testids (docs/TRACKER-UI.md "Visible codes"): crawler-code-head, crawler-code-head-value (header, /tracker/: V2-AC5),
 crawler-code-blocked, crawler-code-blocked-ok, crawler-code-top (blocked-copy banner); crawler-code-fold (in a party);
-invite-strip, invite-strip-link, invite-strip-copy, invite-strip-new (GM, Party tab of /p/<id>, folded: W3-AC2), header-code, header-code-value (GM header: W3-AC1). Existing: export-code
+invite-strip, invite-strip-link, invite-strip-copy, invite-strip-new (GM, Party tab of /p/<id>, folded: W3-AC2), header-code, header-code-value (GM header: W3-AC1; in the dm-bar row with party-nav-sheets since ZE1-AC1, combat-open staying in the demo header). Existing: export-code
 (Edit tab), import-code, import-add, party-start, link-invite, claim, party-row, tab-<name>. Readings V-R1 to V-R5
 are in tests/support/vcommon.py. In addition:
 VT1 The one line on the card is looked for as text inside crawler-code-card.
@@ -489,12 +489,18 @@ def t_w3_header(b):
             V.wait_for(lambda: V.shown(T(p, 'header-code')), 10, page=p)
             check(f'W3-AC1 the GM sees header-code in the header ({tag})', V.shown(T(p, 'header-code')), T(p, 'header-code').count())
             hb, sb, cb = hc_box(p, 'header-code'), hc_box(p, 'save-state'), hc_box(p, 'combat-open')
-            if hb and sb and cb:
-                rows = lambda a, c: min(a['bottom'], c['bottom']) - max(a['top'], c['top']) > 0  # noqa: E731
-                check(f'W3-AC1 header-code sits beside save-state and combat-open in the header ({tag})',
-                      rows(hb, sb) and rows(hb, cb) and hb['top'] < 200, (hb, sb, cb))
-            else:
-                check(f'W3-AC1 header-code, save-state and combat-open are all visible ({tag})', False, (hb, sb, cb))
+            # ZE1-AC1: header-code moved from beside save-state into the dm-bar row; on the demo combat-open stays in the header
+            where = p.evaluate("""() => { const h = document.getElementById('hdr') || document.querySelector('header');
+                const q = (id) => document.querySelector(`[data-testid="${id}"]`); const bar = q('dm-bar');
+                return { bar: !!bar && !!h && h.contains(bar), code: !!bar && bar.contains(q('header-code')),
+                         combat: !!h && h.contains(q('combat-open')), sheets: !!bar && bar.contains(q('party-nav-sheets')),
+                         sheetsCur: q('party-nav-sheets') ? q('party-nav-sheets').getAttribute('aria-current') : null,
+                         board: !!q('run-on-board') }; }""")
+            check(f'ZE1-AC1 W3-AC1 demo: header-code is in the header\'s dm-bar ({tag})', where['bar'] and where['code'], where)
+            check(f'ZE1-AC1 demo: dm-bar has party-nav-sheets (aria-current="page") and no run-on-board ({tag})',
+                  where['sheets'] and where['sheetsCur'] == 'page' and not where['board'], where)
+            check(f'ZE1-AC1 W3-AC1 demo: combat-open stays in the header, shown ({tag})', where['combat'] and cb is not None, (where, cb))
+            check(f'W3-AC1 header-code, save-state and combat-open are all visible ({tag})', hb and sb and cb and hb['top'] < 200, (hb, sb, cb))
             if hb:
                 check(f'W3-AC1 header-code is 44 px tall ({tag})', abs(hb['h'] - 44) <= 1, hb['h'])
             tab(p, 'party')
@@ -505,7 +511,9 @@ def t_w3_header(b):
             hv = V.txt(T(p, 'header-code-value'))
             code = m.group(0) if m else code
             check(f'W3-AC1 header-code-value shows the party code, the same as party-code ({tag})', m and hv.replace(' ', '') == m.group(0), (hv, pc))
-            check(f'W3-AC1 ZA2-AC4 header-code reads "Copy game code" below the code ({tag})', re.search(r'copy game code', V.txt(T(p, 'header-code')), re.I), V.txt(T(p, 'header-code')))
+            hct = ' '.join((T(p, 'header-code').first.text_content() or '').split()) if T(p, 'header-code').count() else ''
+            check(f'ZE2-AC2 W3-AC1 header-code reads "Game code <code> Copy" (was "Copy game code") ({tag})',
+                  m and re.fullmatch(r'Game code\s*' + re.escape(m.group(0)) + r'\s*Copy', hct, re.I), hct)
             for t in tab_names(p):
                 tab(p, t)
                 ok, sw = V.no_sideways(p)
@@ -526,8 +534,8 @@ def t_w3_header(b):
     check('W3-AC1 tapping header-code puts the party code on the clipboard', code and clip.upper().replace(' ', '') == code, (clip, code))
     check('W3-AC1 after the tap the lower line reads "Copied"', V.wait_for(lambda: re.search(r'copied', V.txt(T(p, 'header-code')), re.I), 3, page=p), V.txt(T(p, 'header-code')))
     check('W3-AC1 ZA2-AC4 the tap shows "Game code copied." in a status line', V.wait_for(lambda: 'Game code copied.' in p.inner_text('body'), 3, page=p), None)
-    check('W3-AC1 ZA2-AC4 "Copied" goes back to "Copy game code" after about 2 seconds (until the next render)',
-          V.wait_for(lambda: re.search(r'copy game code', V.txt(T(p, 'header-code')), re.I) and not re.search(r'copied', V.txt(T(p, 'header-code')), re.I), 6, page=p), V.txt(T(p, 'header-code')))
+    check('ZE2-AC2 W3-AC1 "Copied" goes back to "Copy" after about 2 seconds (until the next render)',
+          V.wait_for(lambda: re.search(r'copy\s*$', V.txt(T(p, 'header-code')), re.I) and not re.search(r'copied', V.txt(T(p, 'header-code')), re.I), 6, page=p), V.txt(T(p, 'header-code')))
     # W3-AC2: the invite card
     for t in tab_names(p):
         tab(p, t)
@@ -584,7 +592,8 @@ def t_w3_header(b):
     p.goto(S['inv']['url'])
     p.locator('[data-testid="party-row"]').first.wait_for(timeout=15000)
     p.wait_for_timeout(500)
-    check('W3-AC1 a player never sees header-code', T(p, 'header-code').count() == 0 and T(p, 'header-code-value').count() == 0, T(p, 'header-code').count())
+    check('W3-AC1 ZE5-AC5 a player never sees header-code or dm-bar', T(p, 'header-code').count() == 0 and T(p, 'header-code-value').count() == 0
+          and T(p, 'dm-bar').count() == 0, (T(p, 'header-code').count(), T(p, 'dm-bar').count()))
     P.close()
 
 

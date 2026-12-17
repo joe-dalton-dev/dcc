@@ -39,9 +39,10 @@ ZT8 ZB3-AC4 app-title for the DM, on the Party and Fight (status) tabs, is the g
     (Bea) sees the game's name too. Claimed (Ann): app-title is the crawler's name as today ("Juno" or "Crawler
     Juno") and party-role reads exactly "Player".
 ZT9 ZB4-AC1 on every DM tab of /p/<id>: no combat-open, combat-board, kit-panel or invite-strip; run-on-board is an
-    <a> reading "Run the fight on the DM board" with href /b/<id>.
-ZT10 ZB4-AC2 the DM board's strip (board-invite) has board-party-code, board-party-code-copy and board-party-code-reset,
-    and no board-invite-link, board-invite-copy or board-invite-new; the members panel keeps invite-reset.
+    <a> reading "DM board" (ZE1-AC1; was "Run the fight on the DM board") with href /b/<id>, inside dm-bar.
+ZT10 ZB4-AC2 as changed by ZE: the board has no strip (board-invite absent, ZE3-AC3); the header's dm-bar has
+    board-party-code-copy holding board-party-code; board-party-code-reset is in the Members and links panel (ZE4-AC4);
+    no board-invite-link, board-invite-copy or board-invite-new anywhere; the members panel keeps invite-reset.
 ZT11 ZB4-AC7 the DM runs two games. With dcc.combat.tracker = /b/<second>, enc-start shows lib-fight-game (a <select>
     of party ids, or radio inputs whose values are party ids) listing both games by name, the second chosen, and
     lib-fight-go; nothing navigates before lib-fight-go, which opens /b/<chosen>. A second DM (on the list) who runs
@@ -223,8 +224,10 @@ def t_gm_party(b):
         lk = T(p, 'run-on-board')
         st = lk.first.evaluate("(e) => ({ tag: e.tagName, text: e.textContent.trim(), href: e.getAttribute('href') })") if lk.count() else None
         if t in ('party', 'status'):
-            check(f'ZB4-AC1 ZT9 ({t} tab): run-on-board reads "Run the fight on the DM board" and goes to /b/<id>',
-                  st == {'tag': 'A', 'text': 'Run the fight on the DM board', 'href': f'/b/{pid}'} and V.shown(lk), st)
+            check(f'ZE1-AC1 ZB4-AC1 ZT9 ({t} tab): run-on-board reads "DM board" and goes to /b/<id>',
+                  st == {'tag': 'A', 'text': 'DM board', 'href': f'/b/{pid}'} and V.shown(lk), st)
+            check(f'ZE1-AC1 ZT9 ({t} tab): run-on-board is in the header\'s dm-bar',
+                  p.locator('[data-testid="dm-bar"] [data-testid="run-on-board"]').count() == 1, None)
     # ZB1-AC1 a failed reset keeps the game open
     tab(p, 'party')
     for status in (404, 500):
@@ -247,17 +250,20 @@ def t_gm_party(b):
     p.close()
 
 
-# ------------------------------------------------------------------ ZB4-AC2 the board strip
+# ------------------------------------------------------------------ ZB4-AC2 the board's game code (ZE: header button, New code in the panel)
 def t_board(b):
     base, pid, G = S['base'], S['pid'], S['G']
     p = G.new_page()
     p.goto(f'{base}/b/{pid}')
     board_ready(p)
     V.wait_for(lambda: V.shown(T(p, 'board-party-code')), 10, page=p)
-    have = {t: V.shown(T(p, t)) for t in ('board-invite', 'board-party-code', 'board-party-code-copy', 'board-party-code-reset')}
-    check('ZB4-AC2 ZT10 the table board strip shows the game code with copy and new code', all(have.values()), have)
+    check('ZE3-AC3 ZT10 the table board has no gold invite strip (board-invite absent)', T(p, 'board-invite').count() == 0, T(p, 'board-invite').count())
+    have = {t: p.locator(f'[data-testid="dm-bar"] [data-testid="{t}"]').count() == 1 and V.shown(T(p, t)) for t in ('board-party-code', 'board-party-code-copy')}
+    check('ZE1-AC1 ZB4-AC2 ZT10 the header\'s dm-bar shows the game code button (board-party-code-copy holding board-party-code)', all(have.values()), have)
+    rs = p.locator('[data-testid="board-panel"][data-panel="members"] [data-testid="board-party-code-reset"]')
+    check('ZE4-AC4 ZB4-AC2 ZT10 New code (board-party-code-reset) is in the Members and links panel', rs.count() == 1 and V.shown(rs), rs.count())
     left = {t: T(p, t).count() for t in ('board-invite-link', 'board-invite-copy', 'board-invite-new') if T(p, t).count()}
-    check('ZB4-AC2 ZT10 ... and no invite link, its copy or "New invite link"', not left, left)
+    check('ZB4-AC2 ZT10 ... and no board invite link, its copy or "New invite link"', not left, left)
     check('ZB4-AC2 ZT10 invite links stay in the Members and links panel (invite-reset)', T(p, 'invite-reset').count() == 1, T(p, 'invite-reset').count())
     hits = gm_hits(p)
     check('ZB3-AC1 ZT6 table /b/<id> (DM): the page says DM, never GM', not hits, hits)
@@ -494,7 +500,7 @@ def main():
             section('ZB setup', t_setup, b)
             if 'pid' in S:
                 section('ZB1-AC1 ZB3-AC3 ZB3-AC4 ZB4-AC1 DM party page', t_gm_party, b)
-                section('ZB4-AC2 board', t_board, b)
+                section('ZB4-AC2 ZE board', t_board, b)
                 section('ZB3-AC1 ZB5-AC6 words', t_words, b)
                 section('ZB1-AC4 404 page', t_notfound, b)
                 section('ZB2-AC2 ZB4-AC3 ZB5-AC3 join screen', t_join, b)

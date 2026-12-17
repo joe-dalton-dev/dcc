@@ -23,10 +23,13 @@ ZT2 ZA1-AC3 the notices are made by asking for a party this device is not in (si
     page" with href "/".
 ZT3 ZA1-AC4 "No page on the table says free demo or No sign-in": the visible text (body innerText) of every table
     page the suite opens, any case. The busy notices read "has used up today's share" and "after midnight UTC".
-ZT4 ZA2-AC4 board strip: the strip's text holds the label "Game code" and the line "Read it out: players type it on
-    Play a character or at <host>/join/." (host = the server's host:port); the copy message (board-party-code-msg)
-    reads "Game code copied."; after New code and its confirm it reads "New game code made. The old code no longer
-    works.". The party page header (W3 header-code) reads "Copy game code"; its label "Game code" is in the header.
+ZT4 ZA2-AC4 as changed by ZE (the strip is gone, ZE3-AC3): the header's game code button (board-party-code-copy)
+    reads "Game code <code> Copy" and "Copied" after a tap (ZE2-AC2; a working copy no longer needs a
+    board-party-code-msg line, which is for failures). The Members and links panel holds the label "Game code" and the
+    line "Players type it on Play a character or at <host>/join/." (ZE4-AC4; host = the server's host:port); after
+    New code (in the panel) and its confirm, board-party-code-msg-panel reads "New game code made. The old code no
+    longer works." (ZA2-AC4's words, kept). The party page header (header-code) reads "Game code <code> Copy" (ZE2-AC2,
+    was "Copy game code"); its label "Game code" is in the header.
 ZT5 ZA2-AC7 the join screen's heading is its h2; the line "To bring a character you made, use Play a character." is
     in the join screen; join-play-link's href is /play/. "This is me" picks stay: join-claim buttons are there.
 ZT6 ZA3-AC3 dccParty.last is read with localStorage.getItem and parsed as JSON; {id, as} must match exactly.
@@ -230,35 +233,45 @@ def t_words(b):
 
 # ------------------------------------------------------------------ ZA2-AC4 board strip and party header
 def board_strip(p, host, label):
-    """ZT4 on one DM board, already open as the GM."""
-    V.wait_for(lambda: V.shown(T(p, 'board-invite')) and re.search(r'[A-Z0-9]{4}-[A-Z0-9]{4}', V.txt(T(p, 'board-party-code'))), 15, page=p)
-    t = V.txt(T(p, 'board-invite'))
-    check(f'ZA2-AC4 ZT4 {label}: the board strip\'s label reads "Game code" (not "Party code")',
+    """ZT4 on one DM board, already open as the GM (ZE: header button, Game code block in the members panel)."""
+    V.wait_for(lambda: re.search(r'[A-Z0-9]{4}-[A-Z0-9]{4}', V.txt(T(p, 'board-party-code'))), 15, page=p)
+    code = (re.search(r'[A-Z0-9]{4}-[A-Z0-9]{4}', V.txt(T(p, 'board-party-code'))) or [None])[0]
+    check(f'ZE3-AC3 ZT4 {label}: the gold invite strip (board-invite) is gone', T(p, 'board-invite').count() == 0, T(p, 'board-invite').count())
+    bt = ' '.join(V.txt(T(p, 'board-party-code-copy')).split())
+    check(f'ZE2-AC2 ZA2-AC4 ZT4 {label}: the header button reads "Game code <code> Copy" (not "Party code")',
+          code and re.fullmatch(r'Game code\s*' + re.escape(code) + r'\s*Copy', bt) is not None, bt)
+    m = p.locator('[data-testid="board-panel"][data-panel="members"]')
+    t = ' '.join(m.first.inner_text().split()) if m.count() else ''
+    check(f'ZE4-AC4 ZA2-AC4 ZT4 {label}: the members panel\'s block is labelled "Game code" (not "Party code")',
           'Game code' in t and 'Party code' not in t, t[:300])
-    line = f'Read it out: players type it on Play a character or at {host}/join/.'
-    check(f'ZA2-AC4 ZT4 {label}: the strip says "{line}"', line in re.sub(r'\s+', ' ', t), t[:300])
+    line = f'Players type it on Play a character or at {host}/join/.'
+    check(f'ZE4-AC4 ZT4 {label}: the members panel says "{line}"', line in t, t[:300])
     if V.shown(T(p, 'board-party-code-copy')):
         T(p, 'board-party-code-copy').first.click()
-        msg = V.wait_for(lambda: V.txt(T(p, 'board-party-code-msg')), 5, page=p) or ''
-        check(f'ZA2-AC4 ZT4 {label}: the copy message reads "Game code copied."', msg == 'Game code copied.', msg)
+        ok = V.wait_for(lambda: 'Copied' in V.txt(T(p, 'board-party-code-copy')), 3, page=p)
+        check(f'ZE2-AC2 ZT4 {label}: after a tap the button reads "Copied"', ok, V.txt(T(p, 'board-party-code-copy')))
     else:
-        check(f'ZA2-AC4 ZT4 {label}: board-party-code-copy is there to press', False, None)
-    if V.shown(T(p, 'board-party-code-reset')):
-        T(p, 'board-party-code-reset').first.click()
+        check(f'ZE2-AC2 ZT4 {label}: board-party-code-copy is there to press', False, None)
+    rs = m.locator('[data-testid="board-party-code-reset"]')
+    if V.shown(rs):
+        rs.first.click()
         cf = T(p, 'board-party-code-reset-confirm')
         if V.wait_for(lambda: V.shown(cf), 3, page=p):
             cf.first.click()
         want = 'New game code made. The old code no longer works.'
-        msg = V.wait_for(lambda: (lambda m: m if m and 'made' in m.lower() or 'couldn' in (m or '').lower() else None)(V.txt(T(p, 'board-party-code-msg'))), 10, page=p) or ''
-        check(f'ZA2-AC4 ZT4 {label}: after a new code the message reads "{want}"', msg == want, msg)
+        mp = T(p, 'board-party-code-msg-panel')
+        msg = V.wait_for(lambda: (lambda x: x if x and 'made' in x.lower() or 'couldn' in (x or '').lower() else None)(V.txt(mp)), 10, page=p) or ''
+        check(f'ZE4-AC4 ZA2-AC4 ZT4 {label}: after a new code the panel\'s message (board-party-code-msg-panel) reads "{want}"', msg == want, msg)
     else:
-        check(f'ZA2-AC4 ZT4 {label}: board-party-code-reset is there to press', False, None)
+        check(f'ZE4-AC4 ZT4 {label}: board-party-code-reset is there to press in the members panel', False, None)
 
 
 def party_header(p, label):
-    V.wait_for(lambda: V.shown(T(p, 'header-code')), 15, page=p)
-    hc = V.txt(T(p, 'header-code'))
-    check(f'ZA2-AC4 ZT4 {label}: the header code button reads "Copy game code"', re.search(r'copy game code', hc, re.I) is not None, hc)
+    V.wait_for(lambda: V.shown(T(p, 'header-code')) and re.search(r'[A-Z0-9]{4}-[A-Z0-9]{4}', V.txt(T(p, 'header-code-value'))), 15, page=p)
+    hc = ' '.join(T(p, 'header-code').first.text_content().split()) if T(p, 'header-code').count() else ''
+    code = (re.search(r'[A-Z0-9]{4}-[A-Z0-9]{4}', V.txt(T(p, 'header-code-value'))) or [None])[0]
+    check(f'ZE2-AC2 ZA2-AC4 ZT4 {label}: the header code button reads "Game code <code> Copy" (was "Copy game code")',
+          code and re.fullmatch(r'Game code\s*' + re.escape(code) + r'\s*Copy', hc) is not None, hc)
     hdr = p.evaluate("() => { const h = document.getElementById('hdr') || document.querySelector('header'); return h ? h.innerText : ''; }")
     check(f'ZA2-AC4 ZT4 {label}: the header\'s code label reads "Game code" (no "Party code")',
           re.search(r'game code', hdr, re.I) is not None and re.search(r'party code', hdr, re.I) is None, hdr[:300])

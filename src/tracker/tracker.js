@@ -814,7 +814,10 @@ function headerHtml(c) {
   const ps = pm && !pm.final && pm.store ? pm.store.state() : null;
   const gameHead = !!pm && !pm.final && !claimedPlayer();
   const title = gameHead ? (ps && ps.party && ps.party.name) || 'Live game' : c ? dname(c) : 'Party';
-  return `<div class="in"><div class="r1"><h1 ${tid('app-title')}>${esc(title)}</h1><span class="hb"><span class="sv${bad ? ' bad' : ''}" ${tid('save-state')}>${chip}</span>${headerCodeHtml()}${c ? crawlerCodeHeadHtml(c) : ''}${combatButtonHtml()}</span></div>
+  // Spec ZE1: the DM's party page names itself above the game's name, as the DM board does
+  const kicker =
+    pm && !pm.final && isGm() ? `<small class="dm-kicker" ${tid('party-kicker')}>Character sheets</small>` : '';
+  return `<div class="in">${kicker}<div class="r1"><h1 ${tid('app-title')}>${esc(title)}</h1><span class="hb"><span class="sv${bad ? ' bad' : ''}" ${tid('save-state')}>${chip}</span>${c ? crawlerCodeHeadHtml(c) : ''}${combatButtonHtml()}</span></div>${dmBarHtml()}
   ${c ? `<div class="r1" ${tid('app-sub')}><small>${gameHead ? `<b ${tid('app-sub-name')}>${esc(dname(c))}</b> · ` : ''}#${esc(c.identity.no || '—')} · ${esc(c.identity.species || '—')} · ${esc(c.identity.size || '')}</small><small><b><span ${tid('status-level')}>Level ${c.state.level}</span> · <span ${tid('status-floor')}>Floor ${c.state.floor}</span></b></small></div>` : `<small ${picking ? tid('app-sub') : ''}>${picking && recs.length ? 'Pick your crawler below' : `${recs.length} crawler${recs.length === 1 ? '' : 's'} ${pm ? 'in this party' : 'on this device'}`}</small>`}${pm && !pm.final ? partyBarHtml() + clockHeadHtml() : ''}</div>`;
 }
 function bannerHtml(c) {
@@ -5614,11 +5617,14 @@ function inviteStripHtml() {
       : `<p class="sm">This device has no invite link. Make a new one to share it (players then open the new one).</p><div class="row"><button class="btn" data-act="link-reset" data-v="invite" ${tid('invite-strip-new')}>New invite link</button></div>`
   }</div>${lm ? `<div class="msg${lm.kind === 'ok' ? ' okm' : ''}" data-kind="${lm.kind}" role="status">${esc(lm.t)}</div>` : ''}</details>`;
 }
-// Spec W3-AC1: the GM's party code, small, in the header; a tap copies it
-function headerCodeHtml() {
+// Spec W3-AC1, ZE1/ZE2: the DM's bar in the header, the same row as the DM board's: the game code (a tap copies it),
+// DM board (table only), Character sheets (this page), a gap, then Home and Log out (DCCLogout puts them in the slot)
+function dmBarHtml() {
   if (!pm || pm.final || !isGm()) return '';
   const done = pm.codeCopied && Date.now() - pm.codeCopied < 2000;
-  return `<button class="btn hcode" data-act="code-copy" ${tid('header-code')} title="Game code: tap to copy" ${pm.code ? '' : 'disabled'}><small class="vh">Game code </small><small class="num" ${tid('header-code-value')}>${pm.code ? esc(pm.code) : '····-····'}</small><small class="hcl">${done ? 'Copied' : 'Copy game code'}</small></button>`;
+  const code = `<button class="btn hbtn hcode2" data-act="code-copy" ${tid('header-code')} title="Game code: tap to copy" ${pm.code ? '' : 'disabled'}><b class="k">Game code</b> <b class="v" ${tid('header-code-value')}>${pm.code ? esc(pm.code) : '····-····'}</b> <b class="k">${done ? 'Copied' : 'Copy'}</b></button>`;
+  const board = boardRuns() ? `<a class="hbtn" href="${FRONT}b/${esc(pm.id)}" ${tid('run-on-board')}>DM board</a>` : '';
+  return `<nav class="dm-bar" aria-label="DM pages" ${tid('dm-bar')}>${code}${board}<a class="hbtn on" href="${FRONT}p/${esc(pm.id)}" aria-current="page" ${tid('party-nav-sheets')}>Character sheets</a><span class="dm-sp"></span><span class="dm-acct" data-acct-slot></span></nav>`;
 }
 function partyBannerHtml() {
   let h = '';
@@ -5859,8 +5865,8 @@ function openEvadeFor(cid, info) {
 function combatButtonHtml() {
   if ((pm && pm.final) || !combatGm()) return '';
   // Spec ZB4-AC1: on the table the DM runs the fight on the board
-  if (boardRuns())
-    return `<a class="btn gold cbo" href="${FRONT}b/${esc(pm.id)}" ${tid('run-on-board')}>Run the fight on the DM board</a>`;
+  // Spec ZB4-AC1, ZE1: on the table the DM bar's "DM board" link takes its place
+  if (boardRuns()) return '';
   const st = combatState();
   return `<button class="btn gold cbo" data-act="combat-open" aria-expanded="${combat.open}" aria-controls="combat" ${tid('combat-open')}>Combat${st.fight ? ` · Round ${esc(st.fight.round)}` : ''}</button>`;
 }

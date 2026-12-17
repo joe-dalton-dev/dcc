@@ -9,13 +9,17 @@ It lives in tests/e2e/board/ beside test_board_invite.py so scripts/test.sh's fi
 directory) does not run it against dist/*.html; the lead adds it to the DM board step next to test_board_invite.py.
 
 Testids (SPEC J2): invite-strip with party-code, party-code-copy, party-code-reset (the party page /p/<id>);
-board-invite with board-party-code, board-party-code-copy, board-party-code-reset (the board /b/<id>); on /join/:
-join-code-input, join-code-go, join-code-msg. Existing: party-start, claim / join-claim / join-screen, party-role.
+on the board /b/<id> since ZE (the strip board-invite is gone, ZE3-AC3): the header's dm-bar button
+board-party-code-copy holding board-party-code, and the Members and links panel (testid members) with members-code and
+board-party-code-reset (ZE4-AC4); on /join/: join-code-input, join-code-go, join-code-msg. Existing: party-start,
+claim / join-claim / join-screen, party-role.
 Readings (where the spec leaves a detail open; listed in the report):
 JB1 The code is the first XXXX-XXXX in the text (or value) of the element; it is read from `party-code`, which may be
     the element itself or hold an input or output.
 JB2 "Large Bungee type": the computed font-family of `party-code` starts with or contains Bungee and its font-size is at
     least 24 px; when an invite link is shown in the same strip the code is at least 1.4 times its size and sits above it.
+    On the board this is retired by ZE (the code is a small header button, ZE1-AC1/ZE2-AC2); board_checks() below has
+    the ZE checks instead.
 JB3 Copy puts the code on the clipboard as shown (XXXX-XXXX); an unhyphenated copy is also accepted (the same eight
     characters, case ignored).
 JB4 "Asks to confirm": pressing New code either raises a native confirm() dialog (the suite records it, then accepts)
@@ -133,6 +137,46 @@ def reset_flow(p, pid, label, ids, old):
     if new:
         check(f'J2-AC1 {label}: the server now holds the new code', same_code(api_code(p, pid), new), api_code(p, pid))
         check(f'J2-AC1 {label} JB5: the new code is not stored on the device either', not_stored(p, new), sorted(V.storage(p)))
+    return new
+
+
+BOARD_IDS = ('members', 'board-party-code', 'board-party-code-copy', 'board-party-code-reset', 'invite-link')
+
+
+def board_checks(p, pid, label, req_log):
+    """J2-AC1 on the DM board as ZE made it: the code in the header button, New code in the Members and links panel."""
+    check(f'ZE3-AC3 J2-AC1 {label}: no gold invite strip (board-invite absent)', T(p, 'board-invite').count() == 0, T(p, 'board-invite').count())
+    in_bar = p.locator('[data-testid="dm-bar"] [data-testid="board-party-code-copy"] [data-testid="board-party-code"]').count() == 1
+    ok = check(f'ZE1-AC1 J2-AC1 {label}: the header\'s dm-bar shows the code (board-party-code in board-party-code-copy)',
+               in_bar and V.shown(T(p, 'board-party-code')) and code_of(p, 'board-party-code'), V.txt(T(p, 'board-party-code-copy')))
+    if not ok:
+        return None
+    code = code_of(p, 'board-party-code')
+    check(f'ZE2-AC2 ZA2-AC4 {label}: the button leads with "Game code"', re.match(r'\s*game code', T(p, 'board-party-code-copy').first.inner_text(), re.I) is not None,
+          T(p, 'board-party-code-copy').first.inner_text()[:100])
+    m = p.locator('[data-testid="board-panel"][data-panel="members"]')
+    check(f'ZE4-AC4 J2-AC1 {label}: the Members and links panel shows the same code (members-code)', same_code(code_of(p, 'members-code'), code)
+          and m.locator('[data-testid="members-code"]').count() == 1, code_of(p, 'members-code'))
+    check(f'ZE4-AC4 J2-AC1 {label}: New code (board-party-code-reset) is in the panel',
+          m.locator('[data-testid="board-party-code-reset"]').count() == 1, m.locator('[data-testid="board-party-code-reset"]').count())
+    check(f'ZE1-AC1 J2-AC1 {label}: the copy and new-code buttons are 44 px tall',
+          abs(V.height_of(T(p, 'board-party-code-copy')) - 44) <= 1 and V.height_of(T(p, 'board-party-code-reset')) >= 43.5,
+          (V.height_of(T(p, 'board-party-code-copy')), V.height_of(T(p, 'board-party-code-reset'))))
+    clip = V.clip_after(p, T(p, 'board-party-code-copy')) if T(p, 'board-party-code-copy').count() else ''
+    check(f'ZE2-AC2 J2-AC1 {label} JB3: board-party-code-copy puts the code on the clipboard', same_code(clip.strip(), code), clip[:40])
+    check(f'J2-AC1 {label}: the server agrees that this is the code', same_code(api_code(p, pid), code), api_code(p, pid))
+    check(f'J2-AC1 {label} JB5: the code is in no storage key or value on the device', not_stored(p, code), sorted(V.storage(p)))
+    check(f'J2-AC1 {label} JB5: the page fetched GET /api/parties/<id>/code', any(u.endswith(f'/api/parties/{pid}/code') for u in req_log), [u for u in req_log if '/code' in u][:3])
+    check(f'J2-AC1 {label} JB5: no request URL holds the code', not [u for u in req_log if code.replace('-', '') in u.upper().replace('-', '')], None)
+    return code
+
+
+def board_reset(p, pid, label, old):
+    """J2-AC1 JB4 on the board: New code in the panel asks first; the header button and members-code follow."""
+    new = reset_flow(p, pid, label, BOARD_IDS, old)
+    if new:
+        check(f'ZE4-AC4 J2-AC1 {label}: members-code shows the new code too', V.wait_for(lambda: same_code(code_of(p, 'members-code'), new), 5, page=p),
+              code_of(p, 'members-code'))
     return new
 
 
@@ -275,13 +319,11 @@ def t_demo_board(b):
     p.goto(f'{base}/b/{pid}')
     board_ready(p)
     V.wait_for(lambda: V.shown(T(p, 'board-party-code')) and code_of(p, 'board-party-code') is not None, 15, page=p)
-    ids = ('board-invite', 'board-party-code', 'board-party-code-copy', 'board-party-code-reset', 'board-invite-link')
-    code = strip_checks(p, pid, 'demo board', ids, A.requests)
+    code = board_checks(p, pid, 'demo board', A.requests)
     check('J2-AC1 demo board: it shows the same code as the party page', same_code(code, S.get('dcode')), (code, S.get('dcode')))
-    check('J2-AC1 demo board: the strip is above the panels', p.evaluate("""() => { const s = document.querySelector('[data-testid="board-invite"]');
-        const g = document.querySelector('[data-testid="board-grid"]'); return !!s && !!g && s.getBoundingClientRect().bottom <= g.getBoundingClientRect().top + 1; }"""), None)
+    # ZE3-AC3: "the strip is above the panels" is retired with the strip; the code button is in the header (board_checks)
     if code:
-        new = reset_flow(p, pid, 'demo board', ids, code)
+        new = board_reset(p, pid, 'demo board', code)
         S['dcode'] = new or code
     p.close()
 
@@ -307,7 +349,8 @@ def t_demo_player(b):
     bp = P.new_page()
     bp.goto(f'{base}/b/{pid}')
     V.wait_for(lambda: V.shown(T(bp, 'board-gm-only')), 15, page=bp)
-    check('J2-AC1 a player on the board sees no board-party-code', T(bp, 'board-party-code').count() == 0 and code.replace('-', '') not in bp.content().upper().replace('-', ''), None)
+    check('J2-AC1 ZE5-AC5 a player on the board sees no board-party-code, members-code or dm-bar', T(bp, 'board-party-code').count() == 0
+          and T(bp, 'members-code').count() == 0 and T(bp, 'dm-bar').count() == 0 and code.replace('-', '') not in bp.content().upper().replace('-', ''), None)
     P.close()
 
 
@@ -368,18 +411,17 @@ def t_table(b):
     S['tpid'] = pid
     board_ready(h)
     V.wait_for(lambda: V.shown(T(h, 'board-party-code')), 15, page=h)
-    ids = ('board-invite', 'board-party-code', 'board-party-code-copy', 'board-party-code-reset', 'board-invite-link')
-    code = strip_checks(h, pid, 'table board', ids, G.requests)
+    code = board_checks(h, pid, 'table board', G.requests)
     S['tcode'] = code
     if code:
-        new = reset_flow(h, pid, 'table board', ids, code)
+        new = board_reset(h, pid, 'table board', code)
         S['tcode'] = new or code
     h.close()
     pg = G.new_page()
     pg.goto(f'{base}/p/{pid}')
     pg.locator('[data-testid="party-row"]').first.wait_for(timeout=15000)
     # ZB4-AC1: on the table the GM's invite fold is gone from /p/<id> (the board has it), so the party page's
-    # strip, same-code and new-code checks are gone; the board strip above carries J2-AC1 on the table.
+    # strip, same-code and new-code checks are gone; the board (header button, members panel) carries J2-AC1 on the table.
     pg.wait_for_timeout(800)
     gone = [i for i in ('invite-strip', 'party-code', 'party-code-copy', 'party-code-reset', 'invite-strip-link') if T(pg, i).count()]
     check('J2-AC1 ZB4-AC1 table: the GM\'s party page has no invite fold or game code strip', not gone, gone)

@@ -2864,3 +2864,97 @@ details[open] > summary .mk-c {
 .lvc {
   margin-bottom: 10px;
 }
+
+/* Spec ZE1/ZE2: the DM bar, one row in the red header on the DM board and the DM's party page: the game code button,
+   DM board, Character sheets, a gap, then (board) delete, Home and Log out. Every control 44 px, 8 px apart. */
+.top .dm-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+}
+.top .dm-bar .dm-sp {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.top .dm-bar .dm-sp:last-child,
+.top .dm-bar .dm-acct:empty {
+  display: none;
+}
+.top .dm-bar .dm-acct,
+.top .dm-bar .dcc-acct {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.top .dm-bar .hbtn,
+.top .dm-bar a.dcc-logout {
+  min-height: 44px;
+  height: 44px;
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 14px;
+  margin: 0;
+  border: 2px solid #fff;
+  border-radius: 8px;
+  background: rgb(0 0 0 / 0.22);
+  color: #fff;
+  font:
+    700 15px/1 Barlow,
+    sans-serif;
+  white-space: nowrap;
+  text-decoration: none;
+}
+.top .dm-bar .hbtn:hover,
+.top .dm-bar a.dcc-logout:hover {
+  background: rgb(0 0 0 / 0.4);
+}
+.top .dm-bar .hbtn:focus-visible {
+  outline: 3px solid #ffc929;
+  outline-offset: 2px;
+}
+.top .dm-bar .hbtn.on {
+  background: #fff;
+  color: var(--red);
+}
+.top .dm-bar .hbtn.del {
+  border-style: dashed;
+}
+.top .dm-bar .hcode2 .k {
+  font-size: 13px;
+  opacity: 0.92;
+}
+.top .dm-bar .hcode2 .v {
+  font:
+    400 15px/1 Bungee,
+    Impact,
+    sans-serif;
+  letter-spacing: 0.06em;
+}
+.top .dm-bar .hbtn:disabled {
+  opacity: 0.6;
+}
+/* Spec ZE1: the small page label above the game's name on the DM's party page (the board's is .bd-kicker) */
+.top .dm-kicker {
+  font-family: Bungee, sans-serif;
+  font-weight: 400;
+  font-size: 12px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--gold);
+  background: var(--blk);
+  padding: 2px 8px;
+  border-radius: 6px;
+  justify-self: start;
+  opacity: 1;
+}
+/* The header's .hb wrapper shares its name with the health bar: keep the save-state pill a pill, like the board's */
+.top .hb > span.sv {
+  height: auto;
+  border: 0;
+  border-radius: 999px;
+  display: inline-block;
+}

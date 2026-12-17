@@ -32,100 +32,55 @@
   let final = null;
   let why = '';
   let role = null;
-  // Spec V3-AC2/AC3: the GM's invite link in the header above the panels. Read from the link the demo kept (F4-AC2), or held
-  // in memory from the response that made it. The table keeps nothing; this page stores nothing.
-  const INVITE_KEY = partyId ? 'dccParty.v1.invite.' + partyId : '';
-  let invite = null;
-  let madeHere = null; // a link made on this page, memory only
-  let inviteMsg = null;
-  // Spec J2-AC1: the party code, fetched from GET .../code each time the board opens; memory only
+  // Spec J2-AC1, ZE2: the game code, fetched from GET .../code each time the board opens; memory only. It shows on the
+  // small copy button in the header's DM bar; New code lives in the Members and links panel (ZE4), which tells this
+  // page a new code through the window event `dcc-code-changed`.
   const PARTY_CODE = /^[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}$/;
   let code = null;
-  let codeAsk = false;
   let codeMsg = null;
+  let codeCopied = 0;
+  let codeTimer = null;
   async function loadCode() {
     const r = await PartyApi.code(partyId);
     if (r.status === 200 && r.json && PARTY_CODE.test(String(r.json.partyCode))) code = r.json.partyCode;
     else codeMsg = { kind: 'error', t: "Couldn't load the game code. Reload to try again." };
     header();
   }
-  // Copy text to the clipboard; when that is blocked, select the element showing it. The message to show.
-  async function copyText(text, what, testid) {
-    try {
-      await navigator.clipboard.writeText(text);
-      return { kind: 'ok', t: `${what} copied.` };
-    } catch (e) {
-      const el = document.querySelector(`[data-testid="${testid}"]`);
-      if (el) window.getSelection().selectAllChildren(el);
-      return { kind: 'ok', t: `Copying was blocked here. The ${what.toLowerCase()} is selected: copy it yourself.` };
+  window.addEventListener('dcc-code-changed', (e) => {
+    if (e.detail && PARTY_CODE.test(String(e.detail))) {
+      code = e.detail;
+      codeCopied = 0;
+      codeMsg = null;
+      header();
     }
-  }
-  async function codeAct(a) {
-    codeAsk = a === 'reset';
-    if (a === 'copy' && code) codeMsg = await copyText(code, 'Game code', 'board-party-code');
-    else if (a === 'confirm') {
-      const r = await PartyApi.codeReset(partyId);
-      const ok = r.status === 200 && r.json && PARTY_CODE.test(String(r.json.partyCode));
-      if (ok) code = r.json.partyCode;
-      codeMsg = ok
-        ? { kind: 'ok', t: 'New game code made. The old code no longer works.' }
-        : { kind: 'error', t: "Couldn't make a new code. Try again." };
-    }
-    header();
-  }
-  function codeBlock() {
-    const msg = codeMsg
-      ? `<div class="msg${codeMsg.kind === 'ok' ? ' okm' : ''}" data-kind="${codeMsg.kind}" role="status" ${tid('board-party-code-msg')}>${esc(codeMsg.t)}</div>`
-      : '';
-    const buttons = codeAsk
-      ? `<p class="sm">The old code stops working. Players already in stay in.</p><div class="row"><button type="button" class="btn red" data-code="confirm" ${tid('board-party-code-reset-confirm')}>Make a new code</button><button type="button" class="btn" data-code="cancel" ${tid('board-party-code-reset-cancel')}>Keep this code</button></div>`
-      : `<div class="row"><button type="button" class="btn" data-code="copy" ${tid('board-party-code-copy')} ${code ? '' : 'disabled'}>Copy code</button><button type="button" class="btn" data-code="reset" ${tid('board-party-code-reset')}>New code</button></div>`;
-    return `<div class="pcode"><span class="lbl">Game code</span><b class="pcode-v" ${tid('board-party-code')} aria-live="polite">${code ? esc(code) : '····-····'}</b><p class="sm">Read it out: players type it on Play a character or at <b>${esc(location.host)}/join/</b>.</p>${buttons}${msg}</div>`;
-  }
-  const readKept = () => {
-    try {
-      const k = INVITE_KEY && localStorage.getItem(INVITE_KEY);
-      return (k && k.indexOf(location.origin + '/p/' + partyId + '#join=') === 0 ? k : null) || madeHere;
-    } catch (e) {
-      return null;
-    }
-  };
-  function inviteStrip() {
-    if (role !== 'gm' || final) return '';
-    const msg = inviteMsg
-      ? `<div class="msg${inviteMsg.kind === 'ok' ? ' okm' : ''}" data-kind="${inviteMsg.kind}" role="status">${esc(inviteMsg.t)}</div>`
-      : '';
-    // Spec ZB4-AC2: on the table the strip shows the game code only; invite links stay in the Members and links panel
-    if (app === 'table')
-      return `<div class="card gold bd-invite" ${tid('board-invite')}><div class="h4"><b class="lbl">Invite players</b></div>${codeBlock()}</div>`;
-    return `<div class="card gold bd-invite" ${tid('board-invite')}><div class="h4"><b class="lbl">Invite players</b></div>${codeBlock()}<div class="pinv">${
-      invite
-        ? `<span class="lbl">Or share the invite link</span><code class="lnk" ${tid('board-invite-link')}>${esc(invite)}</code><p class="sm">Players open this link to join.</p><div class="row"><button type="button" class="btn" data-inv="copy" ${tid('board-invite-copy')}>Copy invite link</button></div>`
-        : `<p class="sm">Make a new invite link to see it here. It is shown once and never kept on the table (players then open the new one).</p><div class="row"><button type="button" class="btn" data-inv="new" ${tid('board-invite-new')}>New invite link</button></div>`
-    }${msg}</div></div>`;
-  }
-  async function inviteAct(a) {
-    if (a === 'copy' && invite) inviteMsg = await copyText(invite, 'Invite link', 'board-invite-link');
-    else if (a === 'new') {
-      const r = await PartyApi.reset(partyId, 'invite');
-      if (r.status === 200 && r.json && /^[A-Za-z0-9_-]{1,128}$/.test(String(r.json.secret))) {
-        madeHere = `${location.origin}/p/${partyId}#join=${r.json.secret}`;
-        try {
-          // the old kept link is now dead: remove it. The new link is held in memory only, never written.
-          if (INVITE_KEY) localStorage.removeItem(INVITE_KEY);
-        } catch (e) {}
-        invite = madeHere;
-        inviteMsg = { kind: 'ok', t: 'New invite link made. Players must open it again.' };
-        window.dispatchEvent(new CustomEvent('dcc-invite-changed', { detail: madeHere }));
-      } else inviteMsg = { kind: 'error', t: "Couldn't make a new link. Try again." };
-    } else return;
-    header();
-  }
-  window.addEventListener('dcc-invite-changed', (e) => {
-    if (e.detail) madeHere = e.detail;
-    invite = readKept();
-    header();
   });
+  async function copyCode() {
+    if (!code) return;
+    try {
+      await navigator.clipboard.writeText(code);
+      codeMsg = null;
+      codeCopied = Date.now();
+      clearTimeout(codeTimer);
+      codeTimer = setTimeout(() => {
+        codeCopied = 0;
+        header();
+      }, 2000);
+    } catch (e) {
+      codeMsg = { kind: 'ok', t: 'Copying was blocked here. The game code is selected: copy it yourself.' };
+    }
+    header();
+    if (codeMsg) {
+      const el = document.querySelector('[data-testid="board-party-code"]');
+      if (el) window.getSelection().selectAllChildren(el);
+    }
+  }
+  // Spec ZE1-AC1: the DM bar, the same row as the party page's: code, DM board, Character sheets | delete, Home, Log out
+  function dmBar() {
+    const done = codeCopied && Date.now() - codeCopied < 2000;
+    const btn = `<button type="button" class="btn hbtn hcode2" data-code="copy" title="Game code: tap to copy" ${tid('board-party-code-copy')} ${code ? '' : 'disabled'}><b class="k">Game code</b> <b class="v" ${tid('board-party-code')} aria-live="polite">${code ? esc(code) : '····-····'}</b> <b class="k">${done ? 'Copied' : 'Copy'}</b></button>`;
+    const del = `<button type="button" class="btn hbtn del" data-board-delete="1" ${tid('party-delete')} ${deleting ? 'disabled aria-busy="true"' : ''}>${deleting ? 'Deleting…' : 'Delete game…'}</button>`;
+    return `<nav class="dm-bar" aria-label="DM pages" ${tid('dm-bar')}>${btn}<a class="hbtn on" href="/b/${partyId}" aria-current="page" ${tid('board-nav-board')}>DM board</a><a class="hbtn" href="/p/${partyId}" ${tid('board-tracker')}>Character sheets</a><span class="dm-sp"></span>${del}<span class="dm-acct" data-acct-slot></span></nav>`;
+  }
   // Spec Z3-AC1: "Delete party…" in the header, GM only, through the approve pop-up. On 204 or 404 the table goes to
   // /run/ (the demo shows the party-missing notice); a failure shows a line in the header and keeps the party.
   let deleting = false;
@@ -158,10 +113,8 @@
   }
   document.addEventListener('click', (e) => {
     if (e.target.closest && e.target.closest('[data-board-delete]')) askDelete();
-    const b = e.target.closest && e.target.closest('[data-inv]');
-    if (b) inviteAct(b.dataset.inv);
     const c = e.target.closest && e.target.closest('[data-code]');
-    if (c) codeAct(c.dataset.code);
+    if (c && c.dataset.code === 'copy') copyCode();
   });
 
   // Spec U9-AC2/AC3: the GM renames the party in the header (op `rename`). While the form is open the header is not
@@ -274,7 +227,6 @@
         c.dataset.state = conn;
         c.textContent = CONN[conn];
       }
-      if ($('board-invite-slot')) html($('board-invite-slot'), inviteStrip());
       if ($('board-clock-slot')) html($('board-clock-slot'), clockStrip());
       return;
     }
@@ -289,10 +241,9 @@
     html(
       $('hdr'),
       `<div class="in"><small class="lbl bd-kicker" ${tid('board-label')}>DM board</small><div class="r1"><div class="rn-row">${nameRow}</div><span class="sv conn ${conn}" data-state="${conn}" role="status" ${tid('conn-state')}>${CONN[conn]}</span></div>
-      ${partyId && !final ? `<div class="r1"><a class="hlink" href="/p/${partyId}" ${tid('board-tracker')}>Character sheets</a>${role === 'gm' ? `<button type="button" class="btn red bd-del" data-board-delete="1" ${tid('party-delete')} ${deleting ? 'disabled aria-busy="true"' : ''}>${deleting ? 'Deleting…' : 'Delete game…'}</button>` : ''}</div>` : ''}${deleteMsg && !final ? `<div class="msg" role="status" ${tid('party-delete-msg')}>${esc(deleteMsg)}</div>` : ''}<div id="board-clock-slot">${clockStrip()}</div></div>`,
+      ${partyId && !final ? (role === 'gm' ? dmBar() : `<div class="r1"><a class="hlink" href="/p/${partyId}" ${tid('board-tracker')}>Character sheets</a></div>`) : ''}${codeMsg && role === 'gm' && !final ? `<div class="msg" data-kind="${codeMsg.kind}" role="status" ${tid('board-party-code-msg')}>${esc(codeMsg.t)}</div>` : ''}${deleteMsg && !final ? `<div class="msg" role="status" ${tid('party-delete-msg')}>${esc(deleteMsg)}</div>` : ''}<div id="board-clock-slot">${clockStrip()}</div></div>`,
     );
     DCCLogout.place($('hdr'));
-    if ($('board-invite-slot')) html($('board-invite-slot'), inviteStrip());
   }
 
   const NOTICES = {
@@ -359,7 +310,6 @@
     role = me.json.role === 'gm' ? 'gm' : 'player';
     // Spec ZA3-AC3: the front page's Continue card reads this; the GM's board is where the GM continues
     if (role === 'gm') lsSet(LAST_KEY, JSON.stringify({ id: partyId, as: 'gm' }));
-    invite = readKept();
     if (role === 'gm') loadCode();
     header();
     const root = $('board');
@@ -370,7 +320,7 @@
       html(root, h);
       return;
     }
-    html(root, `${h}<div id="board-invite-slot"></div><div id="board-root"></div>`);
+    html(root, `${h}<div id="board-root"></div>`);
     header();
     store = PartyStore.create({ partyId });
     store.subscribe((ev) => {
