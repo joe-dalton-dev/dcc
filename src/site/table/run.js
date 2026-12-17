@@ -37,7 +37,7 @@
     var id = button.getAttribute('data-delete');
     if (!li || !T.ID.test(String(id)) || button.disabled) return;
     var nameEl = li.querySelector('.name');
-    var name = nameEl ? nameEl.textContent : 'this party';
+    var name = nameEl ? nameEl.textContent : 'this game';
     DCCConfirm.ask({
       title: 'Delete ' + name + '?',
       lines: [
