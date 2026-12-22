@@ -2958,3 +2958,18 @@ details[open] > summary .mk-c {
   border-radius: 999px;
   display: inline-block;
 }
+
+/* Spec ZF AC-S2: the phone header. Under 600 px the parts marked .hd-more wait behind the menu button (.hd-menu) until
+   the header's .in has data-menu="open". Used by this page and the DM board (page.js), which loads this file too. */
+.btn.hd-menu {
+  display: none;
+}
+@media (max-width: 599px) {
+  .btn.hd-menu {
+    display: inline-flex;
+    flex: none;
+  }
+  .in:not([data-menu='open']) .hd-more {
+    display: none !important;
+  }
+}

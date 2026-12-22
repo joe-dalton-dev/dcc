@@ -2305,3 +2305,88 @@ The GM approved the clock mockups v2 and v3 (canvas "Game clock", artboards Tile
 Lead's calls (17 Dec 2026, overridable): Floor 3+ length 10 days (stub); the 2-hour mark levels every living crawler automatically and only reminds about the skill-check rolls; undoing a rest needs the crawler unchanged since it ended; away rests are repeating long rests; the item "Rest effect" works when carried or equipped (the mockup's "in a saferoom" option waits for saferooms); the Calm hour stays instant.
 
 Tests: `tests/unit/gc-clock.test.mjs`, `tests/unit/gc-worker.test.mjs`, `tests/workers/gc-clock.test.mjs`, `tests/e2e/board/test_gc_clock.py` (page coverage suite for `src/clock/ui.js` and `src/board/panels/clock.js`).
+
+## Workstream ZF: Fight first, one phone screen, pick up where you left off (GM, 22 Dec 2026)
+
+The GM asked for a design review and picked "All three, plus the small fixes": the DM board, the player's fight screen, the front page and the review's 12 small fixes. Three slices with separate files: **ZF1-ZF3** the DM board (`src/board/**`, `src/combat/**`), **ZF4-ZF7** the player and party page (`src/tracker/**`), **ZF8-ZF10** the site pages (`src/site/**`). No rules, op, permission or API change anywhere. Every existing testid keeps its meaning. Where an older requirement says how something is laid out and this section says otherwise, this section wins; the clauses changed are named.
+
+Kept on purpose: nothing is ever put on the Hotlist for the player (GM, 17 Dec); no mob strip on the Fight tab; the ZE1 header row on laptops; the clock in the header in a fight too (GC-AC8); attacks stay allowed outside the crawlers' step.
+
+Shared, all slices:
+
+- AC-S1. Text sizes, spacing and corners come from one list in `src/shared/tokens.css`: `--fs-1` 14px (the smallest text new or changed rules may use), `--fs-2` 16px, `--fs-3` 18px, `--fs-4` 24px, `--fs-5` 32px; `--sp-1` 4px, `--sp-2` 8px, `--sp-3` 12px, `--sp-4` 16px, `--sp-5` 24px; `--rd-1` 8px, `--rd-2` 12px, `--rd-3` 14px. Rules added or changed by ZF use them; untouched rules stay as they are.
+- AC-S2. The phone header. Under 600 px wide a header `.in` shows one row plus the clock line. Parts marked with class `hd-more` are hidden there until the header's `.in` has `data-menu="open"`; a button `header-menu` (class `hd-menu`, text "Menu", `aria-expanded`, 44 px) toggles it. From 600 px the button is not drawn and nothing is hidden. The open state survives a redraw of the header, closes on Escape (focus goes back to the button) and is not kept across reloads. The CSS for both classes is at the end of `src/tracker/tracker.css`, which both pages load.
+- AC-S3. Words on screen: "crawler" for one in play, "character" when building or on the site pages; "game" for the group's game, "party" only for its crawlers; "DM", never "GM". Visible text in each slice's files that breaks this is corrected (ids, testids, code and API codes stay).
+- AC-S4. No sideways scroll at 360, 390, 600, 900, 1200 and 1680 px; axe clean in light and dark; 44 px targets; no CSP or page error.
+
+### ZF1. The board's tile row and Arrange
+
+- AC1. `board-tiles`: a `nav` ("Board tiles") directly above the grid with one button `board-tile` (`data-panel="<id>"`) per mounted panel, reading the panel's title, then `board-arrange` at the end. On phones it is one row that scrolls sideways inside itself. Combat is always the first tile; the others follow the board's order and change with it.
+- AC2. Pressing a tile shows its panel (opened if it was collapsed or tucked away), scrolls it into view and moves focus to its heading. `aria-pressed` on a tile is true while its panel's body is showing.
+- AC3. `board-arrange` ("Arrange tiles", `aria-pressed`; "Done arranging" while on) is the one place for layout: `panel-up`, `panel-down`, `panel-wide` and `panel-full` are drawn only while arranging. Exceptions: `panel-collapse` is always drawn, and a panel that is full screen always shows its `panel-full`. Not kept across reloads. (Changes R1-AC1; sizes, order, full screen and their keys are unchanged.)
+- AC4. Fight view: while `fight` is not null and the board is not being arranged, Combat is the first panel, full width and open whatever the saved layout says, and every other panel is tucked away (its section is not drawn; its tile stays in the row). Pressing a tucked tile shows that panel below Combat for the rest of this fight; its `panel-collapse` ("Hide") tucks it away again. Combat has no `panel-collapse` in the fight view. The saved layout is neither used nor changed by any of this.
+- AC5. While arranging during a fight the board shows the saved layout with all panels; "Done arranging" goes back to the fight view.
+- AC6. When a fight starts, a panel holding the keyboard focus stays shown; otherwise Combat's heading is brought into view and, if focus was lost or in Combat, focused. When the fight ends the saved layout returns and Combat is scrolled into view (spoils show there). Loading the page in the middle of a fight shows Combat directly under the tile row with no scrolling: at 1200x800 and 390x844 `combat-round` is inside the first screen.
+- AC7. Panels are never unmounted or mounted again by any of this.
+
+### ZF2. The fight itself on the board
+
+- AC1. `fight-say` in `fight-head`: one plain sentence for the step, as text. Step 1: "Mobs declare: choose what <Name> does. N mobs still to declare." for the first standing mob (letter order) with actions left and nothing declared ("1 mob" in the singular); with none left, "Every mob has declared. Go on to reactions." Step 2: "Reactions: crawlers can Evade or Interrupt now." Step 3: "Mobs resolve: roll each attack's damage and apply it." Step 4: "Crawlers act: apply their hits here." Step 5: "Clean Up: timers and debuffs run when you go on." Round 0: today's surprise sentence.
+- AC2. The five steps keep `combat-step`; `combat-next` reads "Next: Reactions", "Next: Mobs resolve", "Next: Crawlers act", "Go to Clean Up" and "Start round N" (in round 0: "Start round 1").
+- AC3. `fight-detail` order: in step 4 the hit card first, then the declare card; in every other step the declare card first, then the hit card. After them, folded: `mob-more`, a `details` "Stats, debuffs and loot", holding `mob-card` and all in it. Its open state survives redraws and a change of mob, not a reload.
+- AC4. The declare card names the mob ("Brass Drone declares"); the targets are 44 px chips (the check boxes `declare-target` stay); `declare-btn` reads "Declare <attack> at <names>" ("Declare <attack>" with none ticked; more than two names: "at N crawlers").
+- AC5. The hit card: "Hit <Name>"; amount, damage type and Apply sit on one row from 360 px of card width; the hit source and the resist choice follow below. All testids and behaviour stay.
+- AC6. Under 600 px of window width `combat-undo` and `combat-next` sit in a bar `fight-foot` that stays at the bottom of the window while the fight is on screen; the rest of `fight-head` is not sticky there. The end of the page can scroll clear of the bar. From 600 px they are in `fight-head` as today and there is no `fight-foot`.
+- AC7. Choosing a mob on a phone scrolls its detail into view.
+
+### ZF3. The DM header on a phone, and the roster
+
+- AC1. Board, under 600 px: the one row holds the game's name (cut with an ellipsis), the copy-code button (reading "Copy code"; the code itself is behind the menu) and `header-menu`; the clock line is below. Rename, DM board, Character sheets, Delete game, Home and Log out are `hd-more`. The connection pill shows in the row whenever it is not Live, and in the menu when it is. The header is at most 130 px tall at 390 px with the menu closed. (Changes ZE1-AC1's phone wrap.)
+- AC2. Roster: `roster-favor-up` has the same plain style as `roster-favor-down` and the heal button.
+
+### ZF4. The party page header
+
+- AC1. The DM's party page (`/p/<id>`) follows ZF3-AC1 with its own controls.
+- AC2. A claimed player, under 600 px: the row holds the crawler's name, "Level N · <game>" under it, and `header-menu`; the clock line is below. Home, Log out, number, species, size and floor are `hd-more`; the live pill shows in the row only when not live. At most 130 px tall at 390 px with the menu closed. From 600 px the header is unchanged.
+
+### ZF5. The Fight tab
+
+- AC1. At 390x844, in a fight with one mob and the crawlers' step, `fight-top`, `fight-round`, the first two attacks and Evade are inside the first screen above the tab bar, without scrolling.
+- AC2. `fight-top` has a 10-segment health bar `fight-health-bar` (`role="img"`, "Health n of 10 slots, p percent", `data-band`) in the band colours used everywhere: green from 70%, yellow 40 to 69%, red below. The health number is in the text colour, not red. Mana, Evade and DR sit beside the number.
+- AC3. `fight-round` (black and gold) carries `fight-turn`, plain words: round 0 "Surprise! You get one free action."; step 1 "Mobs are choosing. Your turn is step 4."; step 2 "Reactions: you can Evade or Interrupt now."; step 3 "Mobs hit now. Enter any damage you take."; step 4 "Your turn. Pick an attack, then a target." with actions left, "Your actions are used up. Wait for the next round." with none; step 5 "The round is ending." When the crawler can't act: "You're Dying. Any healing ends it." or "You're dead. The DM has the final word." "Round N" and the actions left stay.
+- AC4. Attacks and spells are two across at every width from 360 px; their second line (to hit, dice) is at least 14 px and never cut off.
+- AC5. "I took damage" (`open-damage`) and "Heal or rest" (`open-heal`) stand side by side right after the attacks; the row in the "more" card is gone.
+- AC6. Out of a fight, a crawler who knows a spell that is not on the Hotlist sees `hot-spell-note` by the Hotlist: "<Spell> isn't on your Hotlist. Add it now: you can't in a fight." with the existing `hot-add-spell` button (when the Hotlist is full: "Your Hotlist is full. Make room on the Gear tab."). Nothing is added by itself.
+- AC7. An empty Hotlist shows "Empty. Items here are one tap to use." and a button `fight-hot-add` "Add items" that opens the Gear tab.
+- AC8. After an attack, cast or item use is confirmed or refused, keyboard focus goes to its result line, never to the page body.
+- AC9. The order on phones stays ZA5-AC1's.
+
+### ZF6. Gear
+
+- AC1. An empty gear slot has a grey dashed outline, a filled one a green solid outline; red is not used for either. The words "empty" and the item's name stay.
+
+### ZF7. The player's Sheet
+
+- AC1. For a claimed player, Background (`sheet-fold-background`), Skills (`sheet-fold-skills`) and Add a skill (`sheet-fold-add`) are folded `details`, closed at first, each summary saying what is inside ("Skills · 12"). Open state survives redraws and tab changes. Skills is open at first while the crawler has levels to spend. The DM's Sheet and `/tracker/` are unchanged.
+
+### ZF8. The front page
+
+- AC1. `front-continue` is headed "Pick up where you left off" and is the first thing on the page when the caller runs or plays a game. It has up to two black and gold cards: `front-resume-game`, the game they run (its name, "You run this game.", a gold link "Open the DM board" to `/b/<id>`), and `front-resume-crawler`, their crawler (its name, "Level N crawler in <game>.", a gold link "Play <first name>" to `/p/<id>?crawler=mine`). Which game: the one this browser opened last if they still run it, else the first in `/api/me`; which crawler: the one in the game this browser played last, else the first placed one in `/api/characters`. Nothing depends on this browser having been used before. (Replaces ZA3-AC3's single link.)
+- AC2. Someone who plays a game but has no placed crawler there gets "Play in <game>" as the second card. No game and no crawler: `front-continue` is absent and the tour is the first card, with the gold button.
+- AC3. Below, a list `front-links` of plain rows, title and one line each: `front-run` "Games you run" (`/run/`, only for a DM or someone who runs a game), `front-play` "Your characters" (`/play/`), `front-join` "Join a game" (`/join/`), `front-library` "DM library" (`/library/`, only for a DM), `front-tour` "Take the tour" (`/tour/`; not twice when it is the first card). (Changes U2-AC1, U2-AC2 and ZA3-AC2's words and tiles, not who sees what.)
+- AC4. If `/api/characters` fails, the rest of the page still works. If `/api/me` fails, today's error line shows with the rows that need no answer.
+- AC5. From 900 px: a slim header (one row: brand, email, Log out; the h1 follows below), the two cards side by side, the list in two columns; the header's content, headings and cards share the same left and right edges within 1 px. On phones the header is at most 130 px tall.
+
+### ZF9. Run a game and Play a character
+
+- AC1. On `/run/` and `/play/` each card or row has at most one gold button, its main action: "Open the DM board" per game, "Play" per crawler in a game, "Use in a game" (or "Finish joining") per other character, "Play" per game played in. New game, Open the DM library, Make a character, Join and Level up are outlined buttons; with no games, New game is gold. The header and cards share edges as in ZF8-AC5.
+
+### ZF10. Words
+
+- AC1. AC-S3 on the site pages: "Only the DM can delete that game.", "The game could not be deleted. Nothing changed. Try again."
+
+### ZF tests
+
+Written from this section by someone other than the builder: `tests/e2e/board/test_zf_board.py`, `tests/e2e/party/test_zf_party.py`, `tests/e2e/table/test_zf_front.py`, each its own CI step in the job of its folder. Older suites that pin a clause changed above are brought to the new clause, never dropped: the check stays, with the extra step (press the tile, open the menu, open the fold) or the new words.
+
+Lead's calls (22 Dec 2026, overridable): one "Hide" button stays on each tile, since hiding is use, not arranging; the fight view is not optional but Arrange shows everything; the hit card moves up only in the crawlers' step.
