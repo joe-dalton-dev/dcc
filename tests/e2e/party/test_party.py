@@ -51,6 +51,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.a
 sys.path.insert(0, ROOT + '/tests/support')
 from common import CSP_INIT  # noqa: E402
 import v8cov  # noqa: E402
+from zf_phone import open_fold  # noqa: E402  (SPEC ZF)
 import h5_join as H5  # noqa: E402
 import rules_gate  # noqa: E402
 rules_gate.install()  # N3-AC4: every context pre-sets dccRules.v1.owned before page scripts run
@@ -552,6 +553,7 @@ def t_join():
     tab(pB, 'roll')
     check('F4-AC3 P4 no roll on another crawler (roll-go absent or disabled)', not enabled(T(pB, 'roll-go')))
     tab(pB, 'edit')
+    open_fold(pB, 'sheet-fold-add')  # ZF7-AC1: the player's Add a skill is a fold
     edits = [t for t in ('edit-name', 'edit-level', 'edit-health', 'remove-crawler', 'add-skill-go')
              if T(pB, t).count() and enabled(T(pB, t)) and T(pB, t).first.get_attribute('readonly') is None]
     check('F4-AC3 P4 no edit on another crawler (Edit inputs absent, disabled or read-only)', not edits, edits)
@@ -692,7 +694,7 @@ def t_reconnect():
 
 # ------------------------------------------------------------------ review-F4 (lead decisions 5, 6 and 8)
 # Readings for these sections (listed in the test report):
-# R1 M4 note: visible text matching "GM of this party" (the decision's wording: "You're the GM of this party; share
+# R1 M4 note: visible text matching "DM of this game" (ZF AC-S3) (the decision's wording: "You're the GM of this party; share
 #    the invite link instead"), anywhere on the page.
 # R2 M5 "never in a URL": no main-frame URL Playwright reports (framenavigated, same-document changes included), no
 #    URL given to history.pushState / replaceState, no location.href at the start of any document, no request URL
@@ -735,12 +737,12 @@ def t_m4_gm_opens_invite():
     p.goto(inv['url'])
     p.locator('[data-testid="party-row"]').first.wait_for(timeout=15000)
     wait_for(lambda: p.evaluate('location.hash') == '', 5, page=p)
-    note = wait_for(lambda: re.search(r'DM of this party', p.locator('body').inner_text(), re.I), 5, page=p)
+    note = wait_for(lambda: re.search(r'DM of this game', p.locator('body').inner_text(), re.I), 5, page=p)
     p.wait_for_timeout(500)
     check('F4-AC3 (review-F4) M4 the GM opening the invite link in the same browser trades nothing (no POST .../session)',
           len(A.sessions) == n0, A.sessions[n0:])
     check('F4-AC3 (review-F4) M4 ... the fragment is removed', p.evaluate('location.hash') == '' and inv['secret'] not in p.url, p.url)
-    check('F4-AC3 (review-F4) M4 ... the page says "You\'re the DM of this party; share the invite link instead" (ZB3-AC1)', note,
+    check('F4-AC3 (review-F4) M4 ... the page says "You\'re the DM of this game; share the invite link instead" (ZB3-AC1, ZF AC-S3)', note,
           p.locator('body').inner_text()[:300])
     me = p.evaluate('async (id) => { const r = await fetch(`/api/parties/${id}/me`); return [r.status, await r.text()]; }', pid)
     role = None

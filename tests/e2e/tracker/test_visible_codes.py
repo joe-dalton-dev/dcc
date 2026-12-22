@@ -30,6 +30,7 @@ import v8cov  # noqa: E402
 import rules_gate  # noqa: E402
 rules_gate.install()  # N3-AC4: every context pre-sets dccRules.v1.owned before page scripts run
 import vcommon as V  # noqa: E402
+from zf_phone import open_menu  # noqa: E402  (SPEC ZF)
 from playwright.sync_api import sync_playwright  # noqa: E402
 
 ARGS = positional()
@@ -488,6 +489,12 @@ def t_w3_header(b):
             p.locator('[data-testid="party-row"]').first.wait_for(timeout=15000)
             V.wait_for(lambda: V.shown(T(p, 'header-code')), 10, page=p)
             check(f'W3-AC1 the GM sees header-code in the header ({tag})', V.shown(T(p, 'header-code')), T(p, 'header-code').count())
+            if vp[0] < 600:
+                # ZF4-AC1 (ZF3-AC1): on a phone the button reads "Copy code"; the code, the DM bar and the live pill are
+                # behind header-menu, so the checks below open it
+                check(f'ZF4-AC1 W3-AC1 header-code reads "Copy code" with the menu closed ({tag})',
+                      ' '.join(V.txt(T(p, 'header-code')).split()) == 'Copy code', V.txt(T(p, 'header-code')))
+                open_menu(p)
             hb, sb, cb = hc_box(p, 'header-code'), hc_box(p, 'save-state'), hc_box(p, 'combat-open')
             # ZE1-AC1: header-code moved from beside save-state into the dm-bar row; on the demo combat-open stays in the header
             where = p.evaluate("""() => { const h = document.getElementById('hdr') || document.querySelector('header');
@@ -512,8 +519,9 @@ def t_w3_header(b):
             code = m.group(0) if m else code
             check(f'W3-AC1 header-code-value shows the party code, the same as party-code ({tag})', m and hv.replace(' ', '') == m.group(0), (hv, pc))
             hct = ' '.join((T(p, 'header-code').first.text_content() or '').split()) if T(p, 'header-code').count() else ''
-            check(f'ZE2-AC2 W3-AC1 header-code reads "Game code <code> Copy" (was "Copy game code") ({tag})',
-                  m and re.fullmatch(r'Game code\s*' + re.escape(m.group(0)) + r'\s*Copy', hct, re.I), hct)
+            if vp[0] >= 600:  # ZF4-AC1: the phone's words are checked above
+                check(f'ZE2-AC2 W3-AC1 header-code reads "Game code <code> Copy" (was "Copy game code") ({tag})',
+                      m and re.fullmatch(r'Game code\s*' + re.escape(m.group(0)) + r'\s*Copy', hct, re.I), hct)
             for t in tab_names(p):
                 tab(p, t)
                 ok, sw = V.no_sideways(p)
@@ -535,7 +543,8 @@ def t_w3_header(b):
     check('W3-AC1 after the tap the lower line reads "Copied"', V.wait_for(lambda: re.search(r'copied', V.txt(T(p, 'header-code')), re.I), 3, page=p), V.txt(T(p, 'header-code')))
     check('W3-AC1 ZA2-AC4 the tap shows "Game code copied." in a status line', V.wait_for(lambda: 'Game code copied.' in p.inner_text('body'), 3, page=p), None)
     check('ZE2-AC2 W3-AC1 "Copied" goes back to "Copy" after about 2 seconds (until the next render)',
-          V.wait_for(lambda: re.search(r'copy\s*$', V.txt(T(p, 'header-code')), re.I) and not re.search(r'copied', V.txt(T(p, 'header-code')), re.I), 6, page=p), V.txt(T(p, 'header-code')))
+          # ZF4-AC1: on a phone the words are "Copy code"
+          V.wait_for(lambda: re.search(r'copy(\s+code)?\s*$', V.txt(T(p, 'header-code')), re.I) and not re.search(r'copied', V.txt(T(p, 'header-code')), re.I), 6, page=p), V.txt(T(p, 'header-code')))
     # W3-AC2: the invite card
     for t in tab_names(p):
         tab(p, t)
@@ -582,6 +591,7 @@ def t_w3_header(b):
     p.goto(f'{base}/p/{pid}')
     p.locator('[data-testid="party-row"]').first.wait_for(timeout=15000)
     V.wait_for(lambda: V.shown(T(p, 'header-code')), 10, page=p)
+    open_menu(p)  # ZF4-AC1: on a phone the code text is behind the menu
     T(p, 'header-code').first.click()
     sel = V.wait_for(lambda: p.evaluate('() => String(getSelection()).trim()'), 4, page=p) or ''
     check('W3-AC1 with the clipboard blocked, tapping header-code selects the code text', code and sel.upper().replace(' ', '') == code, (sel, code))

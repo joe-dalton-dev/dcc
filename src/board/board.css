@@ -55,6 +55,47 @@ body.board-page {
   color: #fff;
   font-weight: 700;
 }
+/* Spec ZF1: the row of tiles above the grid. On phones one row that scrolls sideways inside itself */
+.btiles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  margin-bottom: var(--sp-3);
+}
+.btiles .btn {
+  flex: none;
+  white-space: nowrap;
+  font-size: var(--fs-2);
+  padding: var(--sp-2);
+  border-radius: var(--rd-1);
+}
+.btile {
+  border-color: var(--line);
+}
+.btile[aria-pressed='true'] {
+  border-color: var(--gold);
+  background: var(--blk);
+  color: var(--gold);
+}
+.btile-arr {
+  margin-left: auto;
+  border-style: dashed;
+}
+.btile-arr[aria-pressed='true'] {
+  border-style: solid;
+  background: var(--gold);
+  color: var(--gink);
+}
+@media (max-width: 599px) {
+  .btiles {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    /* room for the focus ring, which the scroll box would cut off */
+    margin: -5px -5px 5px;
+    padding: 5px;
+  }
+}
 .bgrid {
   display: grid;
   gap: 14px;
@@ -134,6 +175,13 @@ body.board-page {
     grid-column: 1 / -1;
   }
 }
+/* Spec ZF1-AC3: the layout buttons are drawn only while arranging; a full-screen panel keeps its way out */
+.bgrid:not([data-arranging]) .bp-tools [data-act='up'],
+.bgrid:not([data-arranging]) .bp-tools [data-act='down'],
+.bgrid:not([data-arranging]) .bp-tools [data-act='wide'],
+.bgrid:not([data-arranging]) .bp:not([data-full='true']) .bp-tools [data-act='full'] {
+  display: none;
+}
 body.board-full {
   overflow: hidden;
 }
@@ -151,6 +199,12 @@ body.board-full {
   overscroll-behavior: contain;
   /* no top padding, so a sticky header inside (the combat scoreboard) meets the top edge with nothing showing above */
   padding: 0 max(2vw, 12px) 24px;
+}
+@media (max-width: 599px) {
+  /* the combat board's own bar (fight-foot) meets the bottom edge */
+  .bp[data-full='true'][data-panel='combat'] > .bp-b {
+    padding-bottom: 0;
+  }
 }
 .bp[data-full='true'] > .bp-b > :first-child {
   margin-top: 12px;
@@ -392,4 +446,75 @@ body.board-full {
     sans-serif;
   letter-spacing: 0.06em;
   user-select: all;
+}
+
+/* Spec ZF3-AC1: the DM header on a phone. The bar holds one row (the game's name, the connection when it is not Live,
+   Copy code, Menu), then what the open menu holds; the clock line is under it. */
+.top .btn.hd-menu {
+  border-color: #fff;
+  background: transparent;
+  color: #fff;
+}
+.top .btn.hd-menu[aria-expanded='true'] {
+  background: #fff;
+  color: var(--red);
+}
+@media (max-width: 599px) {
+  .top:has(.bd-in) {
+    padding: var(--sp-2) 14px;
+  }
+  .top .bd-in {
+    gap: var(--sp-2);
+  }
+  .top .bd-in .dm-bar {
+    margin-top: 0;
+  }
+  .top .bd-in .dm-sp {
+    display: none;
+  }
+  .top .bd-in h1:not(.vh) {
+    flex: 1 1 0;
+    min-width: 0;
+    font-size: 22px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .top .bd-in[data-menu='open'] h1:not(.vh) {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .top .bd-in .hcode2 {
+    margin-left: auto;
+  }
+  .top .bd-in .hcode2,
+  .top .bd-in .hd-menu {
+    padding-inline: var(--sp-3);
+  }
+  .top .bd-in .bd-kicker {
+    flex: 0 0 100%;
+    padding: 0;
+    background: none;
+    color: #fff;
+    font-size: var(--fs-1);
+  }
+  .top .bd-in .hd-code {
+    display: flex;
+    align-items: baseline;
+    gap: var(--sp-2);
+    flex: 0 0 100%;
+    font-size: var(--fs-2);
+  }
+  .top .bd-in .hd-code b {
+    font-family: Bungee, Impact, sans-serif;
+    font-weight: 400;
+    letter-spacing: 0.06em;
+    user-select: all;
+  }
+  .top .bd-in .rn {
+    flex: 0 0 100%;
+  }
+  .top .bd-in .clk-h {
+    margin-top: 0;
+  }
 }

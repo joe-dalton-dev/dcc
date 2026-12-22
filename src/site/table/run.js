@@ -65,17 +65,20 @@
             say(name + ' was deleted.');
             if (list && !list.children.length) {
               T.html($('dm-parties'), '<p class="mut" data-testid="table-dm-empty">You don’t run any games yet.</p>');
+              // ZF9-AC1: with no games, New game is the gold button again
+              var start = $('new-party');
+              if (start) start.classList.remove('alt');
             }
             return;
           }
           back(
             out.status === 403
-              ? 'Only the GM can delete that party.'
-              : 'The party could not be deleted. Nothing changed. Try again.',
+              ? 'Only the DM can delete that game.'
+              : 'The game could not be deleted. Nothing changed. Try again.',
           );
         })
         .catch(function () {
-          back('The party could not be deleted. Nothing changed. Try again.');
+          back('The game could not be deleted. Nothing changed. Try again.');
         });
     });
   }
@@ -134,7 +137,10 @@
           '<label for="new-party-name" class="lbl">Game name</label>' +
             '<input id="new-party-name" class="name-in" data-testid="table-new-party-name" type="text" ' +
             'autocomplete="off" maxlength="40" placeholder="e.g. Saturday crew" />' +
-            '<button type="button" class="go" id="new-party" data-testid="table-new-party">New game</button>',
+            '<button type="button" class="go' +
+            // ZF9-AC1: a game's "Open the DM board" is the gold button; New game is only when there is none
+            (runs.length ? ' alt' : '') +
+            '" id="new-party" data-testid="table-new-party">New game</button>',
         );
         $('new-party').addEventListener('click', newParty);
         // U9-AC1: Enter in the name starts the party, as the button does

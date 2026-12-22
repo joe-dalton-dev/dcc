@@ -323,7 +323,10 @@ def common_end(p, tag, outside, n0, vp, shot=None):
 
 # ------------------------------------------------------------------ U2: the front page
 # Lead: the fan-notice footer's buy links (N2-AC1, test_notice.py) are not front-page actions and are not counted.
-FRONT_ALLOWED = {'/tour/', '/run/', '/play/', '/cdn-cgi/access/logout', '/'}
+# Changed for SPEC ZF8-AC1/AC3: the front page also links to /join/, /library/ and, on the "Pick up where you left off"
+# cards, to the caller's own board (/b/<id>) and crawler (/p/<id>, "?crawler=mine")
+FRONT_ALLOWED = {'/tour/', '/run/', '/play/', '/join/', '/library/', '/cdn-cgi/access/logout', '/'}
+FRONT_CARD_LINK = re.compile(r'^/(b/[0-9a-f]{64}|p/[0-9a-f]{64}(\?crawler=mine)?)$')
 
 
 def front_state(p):
@@ -331,8 +334,11 @@ def front_state(p):
         // ZC1-AC1: drawn means has client rects; the old `closest('[hidden]')` shortcut hid the front-run bug
         const shown = (e) => !!e && e.getClientRects().length > 0;
         const t = (id) => [...document.querySelectorAll(`[data-testid=${id}]`)];
-        const a = (id) => { const e = t(id).filter(shown)[0]; return e ? { tag: e.tagName.toLowerCase(), href: e.getAttribute('href'),
+        // ZF8-AC3: a front-* testid is the link or the row that holds it
+        const a = (id) => { let e = t(id).filter(shown)[0]; if (e && id.startsWith('front-') && !e.matches('a[href]')) e = e.querySelector('a[href]') || e;
+            return e ? { tag: e.tagName.toLowerCase(), href: e.getAttribute('href'),
             text: e.textContent.trim(), h: e.getBoundingClientRect().height } : null; };
+        const away = document.body.cloneNode(true); away.querySelectorAll('[data-testid=front-continue]').forEach((x) => x.remove());
         const body = document.querySelector('[data-testid=table-home]') || document.body;
         return { home: !!document.querySelector('body[data-testid=table-home]'), who: a('table-who'), logout: a('logout'),
             tour: a('front-tour'), run: a('front-run'), play: a('front-play'),
@@ -341,7 +347,7 @@ def front_state(p):
             forms: document.querySelectorAll('form').length,
             banned: ['table-party', 'table-join-form', 'table-new-party', 'table-dm', 'table-play', 'table-library', 'table-builder',
                      'char-list'].filter(id => t(id).length),
-            text: body.innerText, sw: [document.documentElement.scrollWidth, document.documentElement.clientWidth] };
+            text: body.innerText, outside: away.textContent, sw: [document.documentElement.scrollWidth, document.documentElement.clientWidth] };
     }""")
 
 
@@ -362,25 +368,30 @@ def t_front(browser, base, vp, scheme, me, who):
     lo = st['logout']
     check(f'U2-AC1 {tag}: logout is an <a> to /cdn-cgi/access/logout', bool(lo) and lo['tag'] == 'a' and lo['href'] == '/cdn-cgi/access/logout', lo)
     t = st['tour']
-    check(f'U2-AC1 ZA3-AC2 {tag}: front-tour is a link to /tour/ saying "Take the tour"',
-          bool(t) and t['tag'] == 'a' and t['href'] == '/tour/' and t['text'] == 'Take the tour', t)
+    # ZF8-AC3: front-tour may be a plain row (title and a line)
+    check(f'U2-AC1 ZA3-AC2 ZF8-AC3 {tag}: front-tour is a link to /tour/ saying "Take the tour"',
+          bool(t) and t['tag'] == 'a' and t['href'] == '/tour/' and 'Take the tour' in t['text'], t)
     pl = st['play']
-    check(f'U2-AC1 {tag}: front-play is a link to /play/ saying "Play a character"',
-          bool(pl) and pl['tag'] == 'a' and pl['href'] == '/play/' and pl['text'] == 'Play a character', pl)
+    # ZF8-AC3: "Play a character" is now the row "Your characters"
+    check(f'U2-AC1 ZF8-AC3 {tag}: front-play is a link to /play/ titled "Your characters"',
+          bool(pl) and pl['tag'] == 'a' and pl['href'] == '/play/' and pl['text'].startswith('Your characters'), pl)
     runs = me['gm'] or bool(roles(me, 'gm'))
     ru = st['run']
     if runs:
-        check(f'U2-AC2 {tag}: front-run is a link to /run/ saying "Run a game"',
-              bool(ru) and ru['tag'] == 'a' and ru['href'] == '/run/' and ru['text'] == 'Run a game', ru)
+        # ZF8-AC3: "Run a game" is now the row "Games you run"
+        check(f'U2-AC2 ZF8-AC3 {tag}: front-run is a link to /run/ titled "Games you run"',
+              bool(ru) and ru['tag'] == 'a' and ru['href'] == '/run/' and ru['text'].startswith('Games you run'), ru)
     else:
         check(f'U2-AC2 {tag}: front-run is absent for someone who is not a GM and runs nothing', ru is None, ru)
     acts = [x for x in (t, pl, ru) if x]
     check(f'U2-AC1 {tag}: the three actions are at least 44 px tall', all(x['h'] >= 44 for x in acts), [x['h'] for x in acts])
-    extra = [h for h in st['hrefs'] if h not in FRONT_ALLOWED]
-    check(f'U2-AC1 {tag}: no other link, no button, no form (U-R2: exactly three actions)',
+    extra = [h for h in st['hrefs'] if h not in FRONT_ALLOWED and not FRONT_CARD_LINK.match(h)]
+    check(f'U2-AC1 ZF8-AC3 {tag}: no other link, no button, no form (U-R2: only the ZF8 cards and rows)',
           not extra and st['buttons'] == 0 and st['forms'] == 0, [extra, st['buttons'], st['forms']])
     check(f'U2-AC1 {tag}: no party list, join form, New party, library or builder on the front page', not st['banned'], st['banned'])
-    check(f'U2-AC1 {tag}: no party name is on the page', not [x['name'] for x in me['parties'] if x['name'] in st['text']], st['text'][:200])
+    # ZF8-AC1: the "Pick up where you left off" cards name the game; nothing else on the page does
+    check(f'U2-AC1 ZF8-AC1 {tag}: no party name is on the page outside front-continue',
+          not [x['name'] for x in me['parties'] if x['name'] in st['outside']], st['outside'][:200])
     if vp[0] == 390:
         check(f'U2-AC4 {tag}: no sideways scroll at 390 px', st['sw'][0] <= st['sw'][1] + 1, st['sw'])
     csp = p.evaluate('window.__csp')

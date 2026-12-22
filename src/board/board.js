@@ -21,6 +21,11 @@
 //     },
 //   });
 //
+// Spec ZF1: above the grid the board draws `board-tiles`, one button per panel plus Arrange. Two ways to show the same
+// panels: the saved layout, and the fight view (a fight is on and the board is not being arranged): Combat first, full
+// width and open, every other panel tucked away until its tile is pressed. Panels never unmount for it, and the saved
+// layout is neither read nor written by it.
+//
 // ctx is frozen, with exactly: role ('gm' | 'player'); getState() (the party snapshot { version, party, crawlers,
 // logs, you, fight, clock } (fight: the role's view of the running fight, spec M, or null; clock: the game clock, spec GC), a deep-frozen copy, or null before the first snapshot); subscribe(cb) → unsubscribe (cb(state) after
 // every snapshot and event); send(op) → Promise (the store's apply: resolves with the ack result, rejects
@@ -36,6 +41,7 @@ const DCCBoard = (() => {
   const APPS = ['demo', 'table'];
   const LAYOUT_KEY = 'dccBoard.v1.layout';
   const SIZES = ['normal', 'wide'];
+  const FIGHT_PANEL = 'combat'; // spec ZF1: always the first tile, and the panel the fight view is about
   const registry = []; // frozen panel definitions, registration order
   let active = null; // the running board
 
@@ -134,8 +140,19 @@ const DCCBoard = (() => {
     let cached; // the frozen snapshot for the current store state (undefined: not made yet)
     let full = null; // the entry shown full screen (R1-AC5), at most one; not kept across reloads
 
-    DCCDom.html(root, `<div class="bgrid" ${tid('board-grid')}></div>`);
-    const grid = root.firstElementChild;
+    let arranging = false; // spec ZF1-AC3: not kept across reloads
+    let fightId = null; // the running fight's id, or null
+    let spoils = false; // a fight just ended here: Combat stays open whatever the layout says (ZF1-AC8)
+    let seen = false; // a snapshot has arrived: a fight that starts from here on is news, not the page loading
+    const peek = new Set(); // ids of the panels opened from their tile during this fight (ZF1-AC4)
+
+    DCCDom.html(
+      root,
+      `<nav class="btiles" aria-label="Board tiles" ${tid('board-tiles')}><button type="button" class="btn btile-arr" aria-pressed="false" ${tid('board-arrange')}>Arrange tiles</button></nav><div class="bgrid" ${tid('board-grid')}></div>`,
+    );
+    const tiles = root.firstElementChild;
+    const arrangeBtn = tiles.firstElementChild;
+    const grid = root.lastElementChild;
 
     const matches = (def) => def.roles.indexOf(role) >= 0 && def.apps.indexOf(app) >= 0;
     const rank = (def) => {
@@ -184,6 +201,7 @@ const DCCBoard = (() => {
         e.body,
         `<div class="msg" role="alert" ${tid('panel-error')}><b>This panel stopped working.</b> The rest of the board still works; reload the page to try it again.</div>`,
       );
+      paint(); // a Combat panel that stopped working ends the fight view: the other panels come back
       try {
         console.warn(`DCCBoard: panel ${e.def.id} failed`);
       } catch (err) {}
@@ -221,23 +239,130 @@ const DCCBoard = (() => {
       Object.prototype.hasOwnProperty.call(layout.sizes, def.id) ? layout.sizes[def.id] : def.size;
     const isCollapsed = (def) => layout.collapsed.indexOf(def.id) >= 0;
 
-    function sectionHtml(def, collapsed, wide) {
+    // The buttons' words and states are set by paint()
+    function sectionHtml(def) {
       const b = `bp-${def.id}`;
       const t = esc(def.title);
       return `<div class="bp-h"><h2 id="${b}-h">${t}</h2><div class="bp-tools">
-      <button class="btn bp-btn" data-act="up" aria-label="Move ${t} earlier" ${tid('panel-up')}>↑</button>
-      <button class="btn bp-btn" data-act="down" aria-label="Move ${t} later" ${tid('panel-down')}>↓</button>
-      <button class="btn bp-btn" data-act="collapse" aria-expanded="${!collapsed}" aria-controls="${b}-b" ${tid('panel-collapse')}>${collapsed ? 'Show' : 'Hide'}<span class="vh"> ${t}</span></button>
-      <button class="btn bp-btn bp-wide" data-act="wide" aria-pressed="${wide}" ${tid('panel-wide')}>${wide ? 'Narrow' : 'Wide'}<span class="vh"> ${t}</span></button>
-      <button class="btn bp-btn bp-full" data-act="full" aria-pressed="false" ${tid('panel-full')}>Full screen<span class="vh"> ${t}</span></button></div></div>
-      <div class="bp-b" id="${b}-b"${collapsed ? ' hidden' : ''}></div>`;
+      <button type="button" class="btn bp-btn" data-act="up" aria-label="Move ${t} earlier" ${tid('panel-up')}>↑</button>
+      <button type="button" class="btn bp-btn" data-act="down" aria-label="Move ${t} later" ${tid('panel-down')}>↓</button>
+      <button type="button" class="btn bp-btn" data-act="collapse" aria-expanded="true" aria-controls="${b}-b" ${tid('panel-collapse')}>Hide<span class="vh"> ${t}</span></button>
+      <button type="button" class="btn bp-btn bp-wide" data-act="wide" aria-pressed="false" ${tid('panel-wide')}>Wide<span class="vh"> ${t}</span></button>
+      <button type="button" class="btn bp-btn bp-full" data-act="full" aria-pressed="false" ${tid('panel-full')}>Full screen<span class="vh"> ${t}</span></button></div></div>
+      <div class="bp-b" id="${b}-b"></div>`;
+    }
+    const act = (e, name) => e.section.querySelector(`.bp-tools [data-act="${name}"]`);
+
+    // ---------------------------------------------------------- what is drawn (spec ZF1)
+    const combat = () => entries.find((e) => e.def.id === FIGHT_PANEL) || null;
+    const fightView = () => {
+      const c = combat();
+      return fightId !== null && !arranging && !!c && !c.failed;
+    };
+    const holder = () => entries.find((e) => e.section.contains(document.activeElement)) || null;
+    const focusLost = () => !document.activeElement || document.activeElement === document.body;
+
+    // Puts a parent's children in this order; `keep` (what holds the focus) is never the one moved, so it keeps it
+    function reorder(parent, nodes, keep) {
+      const k = keep ? nodes.indexOf(keep) : -1;
+      let ref = null;
+      for (let i = nodes.length - 1; i >= 0; i--) {
+        if (i !== k && nodes[i].nextSibling !== ref) parent.insertBefore(nodes[i], ref);
+        ref = nodes[i];
+      }
     }
 
-    function refreshMoves() {
+    // The one place that says which panels are drawn, open and wide, in which order, and what the buttons and tiles read
+    function paint() {
+      if (stopped) return;
+      const fv = fightView();
+      const c = combat();
+      const combatFirst = c ? [c].concat(entries.filter((e) => e !== c)) : entries;
+      grid.toggleAttribute('data-arranging', arranging);
+      arrangeBtn.setAttribute('aria-pressed', String(arranging));
+      arrangeBtn.textContent = arranging ? 'Done arranging' : 'Arrange tiles';
       entries.forEach((e, i) => {
-        e.section.querySelector('[data-act="up"]').disabled = i === 0;
-        e.section.querySelector('[data-act="down"]').disabled = i === entries.length - 1;
+        const id = e.def.id;
+        const lead = fv && e === c;
+        const shown = !fv || lead || peek.has(id) || full === e;
+        const open = fv || full === e || (spoils && e === c) || !isCollapsed(e.def);
+        const wide = sizeOf(e.def) === 'wide';
+        e.section.hidden = !shown;
+        e.body.hidden = !open;
+        if (fv ? lead || e.def.size === 'wide' : wide) e.section.dataset.size = 'wide';
+        else delete e.section.dataset.size;
+        act(e, 'up').disabled = i === 0;
+        act(e, 'down').disabled = i === entries.length - 1;
+        const hide = act(e, 'collapse');
+        hide.hidden = lead;
+        hide.setAttribute('aria-expanded', String(open));
+        hide.firstChild.textContent = open ? 'Hide' : 'Show';
+        const w = act(e, 'wide');
+        w.setAttribute('aria-pressed', String(wide));
+        w.firstChild.textContent = wide ? 'Narrow' : 'Wide';
+        const f = act(e, 'full');
+        f.setAttribute('aria-pressed', String(full === e));
+        f.firstChild.textContent = full === e ? 'Exit full screen' : 'Full screen';
+        e.tile.setAttribute('aria-pressed', String(shown && open));
       });
+      const at = holder();
+      reorder(
+        grid,
+        (fv ? combatFirst : entries).map((e) => e.section),
+        at && at.section,
+      );
+      reorder(
+        tiles,
+        combatFirst.map((e) => e.tile).concat(arrangeBtn),
+        tiles.contains(document.activeElement) ? document.activeElement : null,
+      );
+    }
+
+    // Brings a panel to the top of the window, and moves the focus to its heading when asked
+    function bring(e, focus) {
+      const h = e.section.querySelector('.bp-h h2');
+      if (focus) {
+        h.setAttribute('tabindex', '-1');
+        h.focus({ preventScroll: true });
+      }
+      if (full !== e) e.section.scrollIntoView({ block: 'start' });
+    }
+
+    // Spec ZF1-AC2: a tile shows its panel, opened if it was collapsed (kept, as Show keeps it) or tucked away
+    function openTile(e) {
+      if (full && full !== e) exitFull(full, false);
+      if (fightView()) peek.add(e.def.id);
+      else if (isCollapsed(e.def)) {
+        layout.collapsed = layout.collapsed.filter((x) => x !== e.def.id);
+        save();
+      }
+      paint();
+      bring(e, true);
+    }
+
+    // Spec ZF1-AC6: a fight started or ended. `held` is the panel that had the focus before the panels redrew.
+    function fightTurn(state, held) {
+      const next = state && state.fight ? String(state.fight.id || 'fight') : null;
+      const news = seen;
+      if (state) seen = true;
+      if (next === fightId) return;
+      fightId = next;
+      spoils = news && next === null;
+      peek.clear();
+      const c = combat();
+      if (!news || !c) return paint(); // the page opened in the middle of a fight: nothing scrolls
+      const el = document.activeElement;
+      if (next !== null && held && held !== c && held.section.contains(el)) {
+        // Someone is typing in another panel: it stays, at the same place in the window
+        peek.add(held.def.id);
+        const top = el.getBoundingClientRect().top;
+        paint();
+        window.scrollBy(0, el.getBoundingClientRect().top - top);
+        return;
+      }
+      if (full && full !== c) exitFull(full, false);
+      paint();
+      bring(c, held === c || focusLost());
     }
 
     function add(def) {
@@ -247,15 +372,27 @@ const DCCBoard = (() => {
       section.dataset.testid = 'board-panel';
       section.dataset.panel = def.id;
       section.setAttribute('aria-labelledby', `bp-${def.id}-h`);
-      const wide = sizeOf(def) === 'wide';
-      if (wide) section.dataset.size = 'wide';
-      DCCDom.html(section, sectionHtml(def, isCollapsed(def), wide));
-      const e = { def, section, body: section.querySelector('.bp-b'), unmount: null, subs: new Set(), failed: false };
+      DCCDom.html(section, sectionHtml(def));
+      const tile = document.createElement('button');
+      tile.type = 'button';
+      tile.className = 'btn btile';
+      tile.dataset.testid = 'board-tile';
+      tile.dataset.panel = def.id;
+      tile.textContent = def.title;
+      const e = {
+        def,
+        section,
+        tile,
+        body: section.querySelector('.bp-b'),
+        unmount: null,
+        subs: new Set(),
+        failed: false,
+      };
       let at = entries.findIndex((x) => compare(def, x.def) < 0);
       if (at < 0) at = entries.length;
-      grid.insertBefore(section, at < entries.length ? entries[at].section : null);
       entries.splice(at, 0, e);
-      refreshMoves();
+      grid.appendChild(section);
+      paint();
       try {
         const un = def.mount(e.body, makeCtx(e));
         e.unmount = typeof un === 'function' ? un : null;
@@ -270,59 +407,54 @@ const DCCBoard = (() => {
       if (i < 0 || j < 0 || j >= entries.length) return;
       entries.splice(i, 1);
       entries.splice(j, 0, e);
-      grid.insertBefore(e.section, j + 1 < entries.length ? entries[j + 1].section : null);
-      refreshMoves();
+      paint();
       save();
-      const btn = e.section.querySelector(`[data-act="${by < 0 ? 'up' : 'down'}"]`);
-      (btn.disabled ? e.section.querySelector('[data-act="collapse"]') : btn).focus();
+      const btn = act(e, by < 0 ? 'up' : 'down');
+      (btn.disabled ? act(e, 'collapse') : btn).focus();
     }
 
-    function toggle(e, btn) {
+    // Hide / Show. In the fight view Hide tucks the panel away again, and the focus goes to its tile
+    function toggle(e, byMouse) {
+      if (fightView()) {
+        peek.delete(e.def.id);
+        paint();
+        e.tile.focus({ preventScroll: byMouse });
+        return;
+      }
       const hide = !e.body.hidden;
-      e.body.hidden = hide;
-      btn.setAttribute('aria-expanded', String(!hide));
-      btn.firstChild.textContent = hide ? 'Show' : 'Hide';
+      if (e === combat()) spoils = false;
       layout.collapsed = layout.collapsed.filter((x) => x !== e.def.id);
       if (hide) layout.collapsed.push(e.def.id);
+      paint();
       save();
     }
 
     // Wide (R1-AC2): the section spans the grid's row from 900 px; the choice overrides the panel's default, both ways
-    function resize(e, btn) {
-      const wide = sizeOf(e.def) !== 'wide';
-      layout.sizes[e.def.id] = wide ? 'wide' : 'normal';
-      if (wide) e.section.dataset.size = 'wide';
-      else delete e.section.dataset.size;
-      btn.setAttribute('aria-pressed', String(wide));
-      btn.firstChild.textContent = wide ? 'Narrow' : 'Wide';
+    function resize(e) {
+      layout.sizes[e.def.id] = sizeOf(e.def) === 'wide' ? 'normal' : 'wide';
+      paint();
       save();
     }
 
     // Full screen (R1-AC5): a fixed overlay over the window, one panel at a time, Escape or the button ends it
-    function fullBtn(e) {
-      return e.section.querySelector('[data-act="full"]');
-    }
     function enterFull(e) {
       if (full && full !== e) exitFull(full, false);
       full = e;
       e.section.dataset.full = 'true';
-      e.body.hidden = false;
-      const btn = fullBtn(e);
-      btn.setAttribute('aria-pressed', 'true');
-      btn.firstChild.textContent = 'Exit full screen';
       document.body.classList.add('board-full');
+      paint();
       e.body.scrollTop = 0;
     }
     function exitFull(e, focus) {
       if (full !== e) return;
       full = null;
       delete e.section.dataset.full;
-      e.body.hidden = isCollapsed(e.def);
-      const btn = fullBtn(e);
-      btn.setAttribute('aria-pressed', 'false');
-      btn.firstChild.textContent = 'Full screen';
       document.body.classList.remove('board-full');
-      if (focus) btn.focus();
+      paint();
+      if (!focus) return;
+      // Its button is drawn only while arranging (ZF1-AC3): else the next best place in the same panel
+      const to = [act(e, 'full'), act(e, 'collapse'), e.tile].find((b) => b.getClientRects().length);
+      if (to) to.focus();
     }
     function onKey(ev) {
       if (ev.key !== 'Escape' || !full || ev.defaultPrevented) return;
@@ -331,6 +463,18 @@ const DCCBoard = (() => {
     }
     document.addEventListener('keydown', onKey);
 
+    tiles.addEventListener('click', (ev) => {
+      const btn = ev.target.closest('button');
+      if (!btn) return;
+      if (btn === arrangeBtn) {
+        arranging = !arranging;
+        paint();
+        return;
+      }
+      const e = entries.find((x) => x.tile === btn);
+      if (e) openTile(e);
+    });
+
     // The shell's own buttons (collapse, move, size, full screen); a panel's clicks are its own
     grid.addEventListener('click', (ev) => {
       const btn = ev.target.closest('.bp-tools button');
@@ -338,8 +482,8 @@ const DCCBoard = (() => {
       const e = entries.find((x) => x.section.contains(btn));
       if (!e) return;
       const a = btn.dataset.act;
-      if (a === 'collapse') toggle(e, btn);
-      else if (a === 'wide') resize(e, btn);
+      if (a === 'collapse') toggle(e, ev.detail > 0);
+      else if (a === 'wide') resize(e);
       else if (a === 'full') {
         if (full === e) exitFull(e, true);
         else enterFull(e);
@@ -350,6 +494,7 @@ const DCCBoard = (() => {
     store.subscribe((m) => {
       if (stopped || !m || m.kind !== 'state') return;
       cached = undefined;
+      const held = holder();
       entries.slice().forEach((e) => {
         if (e.failed) return;
         const st = getState();
@@ -363,6 +508,7 @@ const DCCBoard = (() => {
           }
         }
       });
+      fightTurn(getState(), held);
     });
 
     function stop() {

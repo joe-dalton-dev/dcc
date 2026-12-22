@@ -43,6 +43,9 @@ ZE-R9 "At its top": members-code's top is above every other control in the membe
     friends). The help line is looked for in the panel's text, spaces squeezed; host = the server's host:port.
     "A new code updates the header button at once": the header's board-party-code shows the new code within 5 s, with
     no reload.
+ZF   Spec ZF3-AC1 and ZF4-AC1 change ZE1-AC1's phone wrap: under 600 px the copy button ("Copy code") shares the
+    top row with the game's name and header-menu, the rest of dm-bar is behind the menu, which the checks open first.
+    ZF1-AC1 puts the tile row between the header and the panels (ZE3-AC3).
 ZE-R10 A player is a member who opened /p/<id> (the join screen, then after claiming a sample with join-claim) and
     /b/<id> (the board-gm-only notice). Neither page has dm-bar, header-code, board-party-code or members-code, and the
     code (with or without its hyphen) is not in the page's HTML.
@@ -55,6 +58,7 @@ import rules_gate  # noqa: E402
 rules_gate.install()  # N3-AC4
 import v8cov  # noqa: E402
 import vcommon as V  # noqa: E402
+import zf_board as ZF  # noqa: E402  (spec ZF: the extra presses)
 from playwright.sync_api import sync_playwright  # noqa: E402
 
 R = V.Suite('test_ze_header')
@@ -192,14 +196,21 @@ def white(bg):
 
 def bar_checks(p, page, tag, want, cur_id, other_id, cur_href, other_href):
     """ZE1-AC1 on one page at one width. Returns the role order seen (DOM), or None."""
+    phone = tag.startswith('390')  # ZF3-AC1, ZF4-AC1: the menu is open here
     st = p.evaluate(BAR_JS)
     if not check(f'ZE1-AC1 {page} ({tag}): one dm-bar, shown, inside the header', st and st['count'] == 1 and st['shown'] and st['inHeader'],
                  st and {k: st[k] for k in ('count', 'shown', 'inHeader')}):
         return None
-    check(f'ZE1-AC1 ZE-R4 {page} ({tag}): dm-bar sits below the game\'s name (the header h1)',
-          st['h1'] is not None and st['top'] >= st['h1']['bottom'] - 1, (st['h1'], st['top']))
+    if phone:  # ZF3-AC1: the copy button is in the name's own row; everything else is below the name
+        check(f'ZE1-AC1 ZF3-AC1 ZE-R4 {page} ({tag}): dm-bar\'s controls but the copy button sit below the game\'s name',
+              st['h1'] is not None and all(i['top'] >= st['h1']['bottom'] - 1 for i in st['items'] if i['tid'] not in (want[0], 'header-menu')),
+              (st['h1'], [(i['tid'], i['top']) for i in st['items']]))
+    else:
+        check(f'ZE1-AC1 ZE-R4 {page} ({tag}): dm-bar sits below the game\'s name (the header h1)',
+              st['h1'] is not None and st['top'] >= st['h1']['bottom'] - 1, (st['h1'], st['top']))
     check(f'ZE1-AC1 ZE-R4 {page} ({tag}): the header h1 is the game\'s name', st['h1'] and st['h1']['text'] == S['name'], st['h1'])
-    items = st['items']
+    # ZF3-AC1, ZF4-AC1: on a phone the bar also holds the menu button and Rename; they are not part of ZE1's set
+    items = [i for i in st['items'] if not (phone and i['tid'] in ('header-menu', 'board-rename'))]
     dom = [i['tid'] for i in items]
     check(f'ZE1-AC1 ZE-R1 {page} ({tag}): dm-bar holds exactly {", ".join(want)}, in this order (DOM)', dom == want, dom)
     seen = [i['tid'] for ln in lines_of(items) for i in ln['items']]
@@ -211,16 +222,20 @@ def bar_checks(p, page, tag, want, cur_id, other_id, cur_href, other_href):
     for ln in lines:
         row = ln['items']
         for a, c in zip(row, row[1:]):
-            if a['tid'] in FLEX_AFTER:
+            if a['tid'] in FLEX_AFTER or (phone and want[0] in (a['tid'], c['tid'])):
                 continue
             g = round(c['left'] - a['right'], 1)
             gaps.append((a['tid'], c['tid'], g))
             if abs(g - 8) > 1:
                 bad.append((a['tid'], c['tid'], g))
-    check(f'ZE1-AC1 ZE-R3 {page} ({tag}): 8 px between controls next to each other on a line', gaps and not bad, bad or gaps)
+    # ZF3-AC1: in the phone menu no two controls need share a line
+    check(f'ZE1-AC1 ZE-R3 {page} ({tag}): 8 px between controls next to each other on a line', (gaps or phone) and not bad, bad or gaps)
     if len(lines) > 1:
-        vg = [round(min(i['top'] for i in n['items']) - max(i['bottom'] for i in a['items']), 1) for a, n in zip(lines, lines[1:])]
-        check(f'ZE1-AC1 ZE-R3 {page} ({tag}): the wrapped lines are 8 px apart', all(abs(g - 8) <= 1 for g in vg), vg)
+        # ZF3-AC1: on a phone the clock line may come between the copy button's row and the menu's lines
+        wl = [ln for ln in lines if not (phone and any(i['tid'] == want[0] for i in ln['items']))]
+        vg = [round(min(i['top'] for i in n['items']) - max(i['bottom'] for i in a['items']), 1) for a, n in zip(wl, wl[1:])]
+        check(f'ZE1-AC1 ZE-R3 {page} ({tag}): the wrapped lines are 8 px apart',
+              all(g >= 7 if phone else abs(g - 8) <= 1 for g in vg), vg)
     if tag.startswith('1200'):
         check(f'ZE1-AC1 {page} ({tag}): at 1200 px the row is one line', len(lines) == 1, [[i['tid'] for i in ln['items']] for ln in lines])
         flex = [(a, c) for a, c in zip(dom, dom[1:]) if a in FLEX_AFTER]
@@ -246,8 +261,9 @@ def bar_checks(p, page, tag, want, cur_id, other_id, cur_href, other_href):
     check(f'ZE1-AC1 {page} ({tag}): Home and Log out are the last two controls of dm-bar', dom[-2:] == ['home-link', 'logout'], dom)
     code = S['code']
     btn = squeeze(byid.get(want[0], {}).get('text', ''))
-    check(f'ZE2-AC2 ZE-R6 {page} ({tag}): the game code button reads "Game code {code} Copy"',
-          re.fullmatch(r'Game code\s*' + re.escape(code) + r'\s*Copy', btn, re.I) is not None, btn)
+    if not phone:  # ZF3-AC1, ZF4-AC1: on a phone it reads "Copy code" (checked with the menu closed, in t_bars)
+        check(f'ZE2-AC2 ZE-R6 {page} ({tag}): the game code button reads "Game code {code} Copy"',
+              re.fullmatch(r'Game code\s*' + re.escape(code) + r'\s*Copy', btn, re.I) is not None, btn)
     v = V.axe(p)
     check(f'ZE1-AC1 {page} ({tag}): axe clean with dm-bar', not v, '; '.join(v)[:500])
     return [ROLE[t] for t in dom]
@@ -275,6 +291,13 @@ def t_setup(b):
     h.close()
 
 
+def phone_menu(p, btn, page, tag):
+    """ZF3-AC1, ZF4-AC1: under 600 px the button reads "Copy code"; then the menu is opened for the rest."""
+    V.wait_for(lambda: V.shown(T(p, btn)), 10, page=p)
+    check(f'ZE2-AC2 ZF3-AC1 {page} ({tag}): the game code button reads "Copy code"', squeeze(V.txt(T(p, btn))).lower() == 'copy code', V.txt(T(p, btn)))
+    ZF.open_menu(p)
+
+
 # ------------------------------------------------------------------ ZE1-AC1, ZE2-AC2, ZE3-AC3 the bar on both pages
 def t_bars(b):
     base, pid = S['base'], S['pid']
@@ -285,22 +308,33 @@ def t_bars(b):
         p = G.new_page()
         settle(p, f'{base}/b/{pid}')
         board_ready(p)
+        if vp[0] < 600:
+            phone_menu(p, 'board-party-code-copy', 'board', tag)
         V.wait_for(lambda: same(code_shown(p, 'board-party-code'), S['code']), 10, page=p)
         check(f'ZE2-AC2 ZE-R6 board ({tag}): board-party-code holds the game code', code_shown(p, 'board-party-code') == S['code'],
               (code_shown(p, 'board-party-code'), S['code']))
-        check(f'ZE2-AC2 board ({tag}): board-party-code is inside board-party-code-copy',
-              p.locator('[data-testid="board-party-code-copy"] [data-testid="board-party-code"]').count() == 1, None)
+        # ZF3-AC1: on a phone the button reads "Copy code" and the code itself is a line in the menu
+        check(f'ZE2-AC2 ZF3-AC1 board ({tag}): board-party-code is inside board-party-code-copy (on a phone: in the header, outside it)',
+              p.locator('[data-testid="board-party-code-copy"] [data-testid="board-party-code"]').count() == (0 if vp[0] < 600 else 1)
+              and p.locator('#hdr [data-testid="board-party-code"]').count() == 1, None)
         orders[('board', tag)] = bar_checks(p, 'board', tag, BOARD_IDS, 'board-nav-board', 'board-tracker', f'/b/{pid}', f'/p/{pid}')
         # ZE3-AC3 the gold strip is gone; the panels start right under the header
         left = {t: T(p, t).count() for t in OLD_STRIP if T(p, t).count()}
         check(f'ZE3-AC3 board ({tag}): no gold invite strip (board-invite and its parts absent)', not left, left)
-        gap = p.evaluate("""() => { const h = %s; const f = document.querySelector('[data-testid="board-panel"]');
-            return h && f ? f.getBoundingClientRect().top - h.getBoundingClientRect().bottom : null; }""" % HDR)
-        check(f'ZE3-AC3 ZE-R8 board ({tag}): the first panel starts right under the header (0..32 px)', gap is not None and -1 <= gap <= 32, gap)
+        # ZF1-AC1: the tile row sits directly above the grid, so it starts under the header and the first panel under it
+        ZF.open_menu(p)
+        p.evaluate('() => scrollTo(0, 0)')
+        gaps = p.evaluate("""() => { const h = %s; const f = document.querySelector('[data-testid="board-panel"]');
+            const n = document.querySelector('[data-testid="board-tiles"]'); if (!h || !f || !n) return null;
+            return [n.getBoundingClientRect().top - h.getBoundingClientRect().bottom, f.getBoundingClientRect().top - n.getBoundingClientRect().bottom]; }""" % HDR)
+        check(f'ZE3-AC3 ZF1-AC1 ZE-R8 board ({tag}): the tile row starts right under the header and the first panel under it (0..32 px)',
+              gaps and all(-1 <= g <= 32 for g in gaps), gaps)
         check(f'ZE4-AC4 board ({tag}): New code is not in the header any more', not in_header(p, 'board-party-code-reset'), None)
         q = G.new_page()
         settle(q, f'{base}/p/{pid}')
         party_ready(q)
+        if vp[0] < 600:
+            phone_menu(q, 'header-code', 'party page', tag)
         V.wait_for(lambda: V.shown(T(q, 'dm-bar')) and same(code_shown(q, 'header-code-value'), S['code']), 15, page=q)
         check(f'ZE2-AC2 ZE-R6 party page ({tag}): header-code-value holds the game code', code_shown(q, 'header-code-value') == S['code'],
               (code_shown(q, 'header-code-value'), S['code']))
@@ -363,7 +397,10 @@ def t_copy(b):
     for path, btn, page in ((f'/b/{pid}', 'board-party-code-copy', 'board'), (f'/p/{pid}', 'header-code', 'party page')):
         p = B.new_page()
         settle(p, base + path)
-        V.wait_for(lambda: V.shown(T(p, btn)) and S['code'].replace('-', '') in squeeze(V.txt(T(p, btn))).replace('-', ''), 15, page=p)
+        value = 'board-party-code' if page == 'board' else 'header-code-value'
+        V.wait_for(lambda: V.shown(T(p, btn)), 15, page=p)
+        ZF.open_menu(p)  # ZF3-AC1, ZF4-AC1: on a phone the code itself is behind header-menu
+        V.wait_for(lambda: same(code_shown(p, value), S['code']), 15, page=p)
         T(p, btn).first.click()
         sel = V.wait_for(lambda: p.evaluate('() => String(getSelection()).trim()'), 4, page=p) or ''
         check(f'ZE2-AC2 ZE-R7 {page}: with copying blocked, the tap selects the code text', same(sel.replace(' ', ''), S['code']), sel)

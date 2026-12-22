@@ -51,6 +51,7 @@ import rules_gate  # noqa: E402
 rules_gate.install()  # N3-AC4
 import v8cov  # noqa: E402
 import vcommon as V  # noqa: E402
+from zf_phone import open_fold  # noqa: E402  (SPEC ZF)
 import zc_live as Z  # noqa: E402  (servers' helpers: new_game, api, settle, ctx_for, party_ready, tab, watch, ops, make_code)
 import test_zd_builder as B  # noqa: E402  (builder helpers and readings ZDB1..ZDB16)
 from playwright.sync_api import sync_playwright  # noqa: E402
@@ -104,6 +105,8 @@ def sheet(p):
     Z.party_ready(p)
     Z.tab(p, 'edit')
     V.wait_for(lambda: V.shown(T(p, 'view-edit')), 10, page=p)
+    V.wait_for(lambda: T(p, 'sheet-baggage').count() > 0, 8, page=p)
+    open_fold(p, 'sheet-fold-background')  # ZF7-AC1: the player's Background is a fold, closed at first
 
 
 def bag_values(p):
@@ -120,7 +123,8 @@ def t_baggage(b):
     sheet(a)
     box = T(a, 'sheet-baggage')
     V.wait_for(lambda: V.shown(box), 8, page=a)
-    if not check('ZD4-AC1 ZDT1 Ann\'s Sheet tab shows the "Background" section (sheet-baggage)', V.shown(box) and 'Background' in V.txt(box),
+    if not check('ZD4-AC1 ZDT1 Ann\'s Sheet tab shows the "Background" section (sheet-baggage)', V.shown(box)
+                 and 'Background' in V.txt(T(a, 'sheet-fold-background')),  # ZF7-AC1: the heading is the fold's summary
                  V.txt(box)[:200]):
         a.close()
         return

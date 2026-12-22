@@ -85,6 +85,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.a
 sys.path.insert(0, ROOT + '/tests/support')
 from common import CSP_INIT  # noqa: E402
 import v8cov  # noqa: E402
+import zf_board as F  # noqa: E402  (spec ZF: the extra presses)
 import rules_gate  # noqa: E402
 rules_gate.install()  # N3-AC4: every context pre-sets dccRules.v1.owned before page scripts run
 from playwright.sync_api import sync_playwright  # noqa: E402
@@ -889,6 +890,7 @@ def t_final():
     check('INT-4 combat: no combat-error and no panel-error', cb.locator('[data-testid="combat-error"]').count() == 0
           and g.locator('[data-testid="panel-error"]').count() == 0, txt(cb)[:300])
     # Kit: give the device library's item to Dana
+    F.open_tile(g, 'kit')  # ZF1-AC4: in the fight view the other panels are tucked away until their tile is pressed
     kb = box(g, 'kit')
     ok = wait_for(lambda: kb.locator('[data-testid="loot-item"] option').filter(has_text='Copper Kettle').count() == 1, 10, page=g)
     check('INT-4 kit: loot-item lists the device library\'s item', ok, txt(kb)[:300])
@@ -1443,6 +1445,7 @@ def r1_reload(p, probe=True):
     wait_for(lambda: p.locator('[data-testid="roster-card"]').count() >= 3, 15, page=p)
     wait_for(lambda: box(p, 'combat').locator('.cb').count() > 0, 10, page=p)
     p.wait_for_timeout(300)
+    F.arrange(p)  # ZF1-AC3: panel-up, -down, -wide and -full are drawn only while arranging (not kept across reloads)
 
 
 def r1_size(p, w, h=900):

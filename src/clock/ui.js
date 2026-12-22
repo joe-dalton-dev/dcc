@@ -44,7 +44,7 @@ const DCCClockUI = (() => {
     return `<progress class="${cls}" max="1000" value="${Math.round(p * 10)}" aria-label="${Math.round(p)} percent of the floor's time used"></progress>`;
   }
   function inFight(fight) {
-    return !!(fight && fight.round >= 0 && fight.id);
+    return !!(fight && fight.round >= 0);
   }
 
   /** The strip in the red header: the floor, time to collapse, a bar, the time, the fight round, a flashback. */

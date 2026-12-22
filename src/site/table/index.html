@@ -15,30 +15,49 @@
   <body data-testid="table-home">
     <header class="top">
       <div class="in">
-        <p class="brand" data-testid="brand">Crawler Tools</p>
-        <p class="credit" data-testid="credit">Brought to you by Dungeon Crawler Joe</p>
-        <h1>What do you want to do?</h1>
+        <div class="who-we-are">
+          <p class="brand" data-testid="brand">Crawler Tools</p>
+          <p class="credit" data-testid="credit">Brought to you by Dungeon Crawler Joe</p>
+        </div>
         <p class="sub" data-testid="table-who" id="who">Loading…</p>
       </div>
     </header>
     <main>
-      <div class="tiles front">
-        <section class="card" aria-labelledby="f-tour-h">
-          <h2 id="f-tour-h">New here?</h2>
-          <p class="mut">A five-minute walk through making a character and playing a round.</p>
-          <a class="go" data-testid="front-tour" href="/tour/">Take the tour</a>
-        </section>
-        <section class="card" aria-labelledby="f-play-h">
-          <h2 id="f-play-h">Play</h2>
-          <p class="mut">Your characters and the games you play in.</p>
-          <a class="go" data-testid="front-play" href="/play/">Play a character</a>
-        </section>
-        <section class="card" id="f-run" aria-labelledby="f-run-h" hidden>
-          <h2 id="f-run-h">Run</h2>
-          <p class="mut">Your games, the DM board and the library.</p>
-          <a class="go" data-testid="front-run" href="/run/">Run a game</a>
-        </section>
-      </div>
+      <h1 id="front-h">What do you want to do?</h1>
+      <nav aria-label="Everything else">
+        <ul class="front-links" data-testid="front-links">
+          <li id="l-run" hidden>
+            <a data-testid="front-run" href="/run/">
+              <span class="t">Games you run</span>
+              <span class="d">Start a game, invite players</span>
+            </a>
+          </li>
+          <li>
+            <a data-testid="front-play" href="/play/">
+              <span class="t">Your characters</span>
+              <span class="d">Make one, edit one, bring one to a game</span>
+            </a>
+          </li>
+          <li>
+            <a data-testid="front-join" href="/join/">
+              <span class="t">Join a game</span>
+              <span class="d">Type the code your DM reads out</span>
+            </a>
+          </li>
+          <li id="l-library" hidden>
+            <a data-testid="front-library" href="/library/">
+              <span class="t">DM library</span>
+              <span class="d">Monsters, items, encounters, loot</span>
+            </a>
+          </li>
+          <li id="l-tour">
+            <a data-testid="front-tour" href="/tour/">
+              <span class="t">Take the tour</span>
+              <span class="d">Five minutes, for first-timers</span>
+            </a>
+          </li>
+        </ul>
+      </nav>
       <p id="front-err" class="err" role="status" aria-live="polite"></p>
     </main>
     <footer class="mut" data-testid="fan-notice">

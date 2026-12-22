@@ -33,6 +33,7 @@ sys.path.insert(0, HERE)
 sys.path.insert(0, ROOT + '/tests/support')
 import test_board_table as BT  # noqa: E402  (also installs rules_gate)
 import v8cov  # noqa: E402
+import zf_board as F  # noqa: E402  (spec ZF: the extra presses)
 from playwright.sync_api import sync_playwright  # noqa: E402
 
 REPORTS = ROOT + '/reports'
@@ -319,6 +320,7 @@ def t_delete_param():
 # ------------------------------------------------------------------ Z3-AC1 the board
 def board_delete(p):
     """ZL5: party-delete, opening the board header's menu first if it is hidden there."""
+    F.open_menu(p)  # ZF3-AC1: under 600 px "Delete game" is behind header-menu
     d = T(p, 'party-delete')
     if d.count() and not d.first.is_visible():
         menu = p.locator('[data-testid="board-header"] [aria-haspopup], [data-testid="board-header"] [aria-expanded]')

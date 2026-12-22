@@ -2328,15 +2328,16 @@ Shared, all slices:
 - AC5. While arranging during a fight the board shows the saved layout with all panels; "Done arranging" goes back to the fight view.
 - AC6. When a fight starts, a panel holding the keyboard focus stays shown; otherwise Combat's heading is brought into view and, if focus was lost or in Combat, focused. When the fight ends the saved layout returns and Combat is scrolled into view (spoils show there). Loading the page in the middle of a fight shows Combat directly under the tile row with no scrolling: at 1200x800 and 390x844 `combat-round` is inside the first screen.
 - AC7. Panels are never unmounted or mounted again by any of this.
+- AC8. When the fight ends, Combat's body is showing even if the saved layout has it collapsed, so the spoils are seen; the saved layout itself is not changed.
 
 ### ZF2. The fight itself on the board
 
-- AC1. `fight-say` in `fight-head`: one plain sentence for the step, as text. Step 1: "Mobs declare: choose what <Name> does. N mobs still to declare." for the first standing mob (letter order) with actions left and nothing declared ("1 mob" in the singular); with none left, "Every mob has declared. Go on to reactions." Step 2: "Reactions: crawlers can Evade or Interrupt now." Step 3: "Mobs resolve: roll each attack's damage and apply it." Step 4: "Crawlers act: apply their hits here." Step 5: "Clean Up: timers and debuffs run when you go on." Round 0: today's surprise sentence.
+- AC1. `fight-say` in `fight-head`: one plain sentence for the step, as text. Step 1: "Mobs declare: choose what <Name> does. N mobs still to declare." for the first standing mob (letter order) with actions left and nothing declared ("1 mob" in the singular); with none left, "Every mob has declared. Go on to reactions." Step 2: "Reactions: crawlers can Evade or Interrupt now." Step 3: "Mobs resolve: roll each attack's damage and apply it." Step 4: "Crawlers act: apply their hits here." Step 5: "Clean Up is done: timers and debuffs have run." When several mobs share the name, its letter follows it ("Brass Drone A"). Round 0: today's surprise sentence.
 - AC2. The five steps keep `combat-step`; `combat-next` reads "Next: Reactions", "Next: Mobs resolve", "Next: Crawlers act", "Go to Clean Up" and "Start round N" (in round 0: "Start round 1").
 - AC3. `fight-detail` order: in step 4 the hit card first, then the declare card; in every other step the declare card first, then the hit card. After them, folded: `mob-more`, a `details` "Stats, debuffs and loot", holding `mob-card` and all in it. Its open state survives redraws and a change of mob, not a reload.
 - AC4. The declare card names the mob ("Brass Drone declares"); the targets are 44 px chips (the check boxes `declare-target` stay); `declare-btn` reads "Declare <attack> at <names>" ("Declare <attack>" with none ticked; more than two names: "at N crawlers").
 - AC5. The hit card: "Hit <Name>"; amount, damage type and Apply sit on one row from 360 px of card width; the hit source and the resist choice follow below. All testids and behaviour stay.
-- AC6. Under 600 px of window width `combat-undo` and `combat-next` sit in a bar `fight-foot` that stays at the bottom of the window while the fight is on screen; the rest of `fight-head` is not sticky there. The end of the page can scroll clear of the bar. From 600 px they are in `fight-head` as today and there is no `fight-foot`.
+- AC6. Under 600 px of window width `combat-undo` and `combat-next` sit in a bar `fight-foot` that stays at the bottom of the window while the fight is on screen; the rest of `fight-head` is not sticky there. The end of the page can scroll clear of the bar. The result or refusal of the last action (`combat-note`, `combat-error`) stands in the bar there, so it is always in view. From 600 px they are in `fight-head` as today and there is no `fight-foot`.
 - AC7. Choosing a mob on a phone scrolls its detail into view.
 
 ### ZF3. The DM header on a phone, and the roster
@@ -2374,7 +2375,7 @@ Shared, all slices:
 - AC1. `front-continue` is headed "Pick up where you left off" and is the first thing on the page when the caller runs or plays a game. It has up to two black and gold cards: `front-resume-game`, the game they run (its name, "You run this game.", a gold link "Open the DM board" to `/b/<id>`), and `front-resume-crawler`, their crawler (its name, "Level N crawler in <game>.", a gold link "Play <first name>" to `/p/<id>?crawler=mine`). Which game: the one this browser opened last if they still run it, else the first in `/api/me`; which crawler: the one in the game this browser played last, else the first placed one in `/api/characters`. Nothing depends on this browser having been used before. (Replaces ZA3-AC3's single link.)
 - AC2. Someone who plays a game but has no placed crawler there gets "Play in <game>" as the second card. No game and no crawler: `front-continue` is absent and the tour is the first card, with the gold button.
 - AC3. Below, a list `front-links` of plain rows, title and one line each: `front-run` "Games you run" (`/run/`, only for a DM or someone who runs a game), `front-play` "Your characters" (`/play/`), `front-join` "Join a game" (`/join/`), `front-library` "DM library" (`/library/`, only for a DM), `front-tour` "Take the tour" (`/tour/`; not twice when it is the first card). (Changes U2-AC1, U2-AC2 and ZA3-AC2's words and tiles, not who sees what.)
-- AC4. If `/api/characters` fails, the rest of the page still works. If `/api/me` fails, today's error line shows with the rows that need no answer.
+- AC4. If `/api/characters` fails, or takes over 3 seconds, the rest of the page still works. If `/api/me` fails, today's error line shows with the rows that need no answer.
 - AC5. From 900 px: a slim header (one row: brand, email, Log out; the h1 follows below), the two cards side by side, the list in two columns; the header's content, headings and cards share the same left and right edges within 1 px. On phones the header is at most 130 px tall.
 
 ### ZF9. Run a game and Play a character
@@ -2384,6 +2385,7 @@ Shared, all slices:
 ### ZF10. Words
 
 - AC1. AC-S3 on the site pages: "Only the DM can delete that game.", "The game could not be deleted. Nothing changed. Try again."
+- AC2. Two leftovers found on the way: the player's header clock shows "Round N" in a fight (GC-AC8; the player's fight view carries no id, which the strip asked for), and a log line reads "by DM", not "by GM" (ZB3-AC1).
 
 ### ZF tests
 

@@ -33,7 +33,7 @@ Replaces the old `kit-slot` rows. Spec: `docs/SPEC.md`, "K3. Equipment slots".
 | `kit-doll` | the doll; `data-layout` is `biped` or `quadruped`; holds an `<svg>` figure (`kit-figure`) with the slot boxes placed around it (K3b) |
 | `kit-layout` (2, `data-layout` `biped` / `quadruped`) | the layout toggle, `aria-pressed` on the one shown; buttons labelled `Two legs` and `Four legs` |
 | `kit-acc-count` | `Accessories N/10` (kept) |
-| `kit-pos` (many, `data-slot`) | one cell per slot id in the layout (biped hides `tail` when empty); `data-filled` `true` or `false`; class `on` (green) or `off` (red); a small `<button>`: filled, its text is only the worn item names (comma-separated); empty, only the layout's short slot label (K3b); `aria-label` and `title` `<label>: <names>` or `<label>: empty` |
+| `kit-pos` (many, `data-slot`) | one cell per slot id in the layout (biped hides `tail` when empty); `data-filled` `true` or `false`; class `on` (green) or `off` (grey); a small `<button>`: filled, its text is only the worn item names (comma-separated); empty, only the layout's short slot label (K3b); `aria-label` and `title` `<label>: <names>` or `<label>: empty` |
 | `kit-pos-sheet` | the sheet a cell opens (a dialog, like `kit-preview`); its heading is the slot label |
 | `kit-pos-item` (many, `data-id`) | one row per item worn in that slot, with `kit-pos-off` (Take off: `stow` to the pack) |
 | `kit-pos-fit` `kit-pos-wear` | select of the carried (pack or Hotlist) items that fit the slot, and Wear, which opens the Equip preview (`kit-preview`) for it; both left out when none fit, with `kit-pos-none` `Nothing carried fits here` |

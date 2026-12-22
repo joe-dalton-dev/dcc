@@ -24,6 +24,7 @@ import rules_gate  # noqa: E402
 rules_gate.install()
 import v8cov  # noqa: E402
 import vcommon as V  # noqa: E402
+import zf_phone as F  # noqa: E402  (spec ZF: the phone menu)
 from playwright.sync_api import sync_playwright  # noqa: E402
 
 R = V.Suite('test_logout')
@@ -142,6 +143,7 @@ def t_table_quality(b):
                 tag = f'{name} {scheme} {vp[0]}px'
                 p = G.new_page()
                 settle(p, url, wait_logout)
+                F.open_menu(p)  # ZF3-AC1, ZF4: under 600 px Log out is behind header-menu
                 check(f'O1-AC4 {tag}: logout is visible', V.shown(T(p, 'logout')), None)
                 check(f'O1-AC4 {tag}: logout is at least 44 px tall', V.height_of(T(p, 'logout')) >= 43.5, V.height_of(T(p, 'logout')))
                 ok, sw = V.no_sideways(p)

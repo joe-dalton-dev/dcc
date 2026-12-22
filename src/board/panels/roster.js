@@ -123,7 +123,7 @@ DCCBoard.register({
       <input class="inp" id="ra-${id}" type="number" inputmode="numeric" min="1" max="9999" placeholder="Amount" ${tid('roster-amount')}>
       <button class="btn red" data-act="damage" aria-label="Damage ${name}" ${tid('roster-damage')}>Damage</button>
       <div class="row"><button class="btn" data-act="heal" ${tid('roster-heal')}>Heal 1 slot<span class="vh"> for ${name}</span></button>
-      <button class="btn gold" data-act="favor-up" ${tid('roster-favor-up')}>Favor +1<span class="vh"> AI Favor for ${name}</span></button>
+      <button class="btn" data-act="favor-up" ${tid('roster-favor-up')}>Favor +1<span class="vh"> AI Favor for ${name}</span></button>
       <button class="btn" data-act="favor-down" ${tid('roster-favor-down')}>Favor −1<span class="vh"> AI Favor for ${name}</span></button>
       <a class="btn ghost" href="/p/${esc(partyId)}?crawler=${encodeURIComponent(c.rec.id)}" ${tid('roster-open')}>Open</a></div>`;
     }

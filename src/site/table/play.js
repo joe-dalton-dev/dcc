@@ -77,7 +77,7 @@
       '">Play</a><a class="go alt" data-testid="char-edit" href="' +
       href +
       '&amp;tab=sheet">Sheet</a>' +
-      (spend ? '<a class="go" data-testid="char-levelup" href="' + href + '&amp;tab=sheet">Level up</a>' : '') +
+      (spend ? '<a class="go alt" data-testid="char-levelup" href="' + href + '&amp;tab=sheet">Level up</a>' : '') +
       // Spec Z2-AC3: Delete opens the character's Sheet with the delete pop-up
       '<a class="go alt" data-testid="char-delete" href="' +
       href +
@@ -120,7 +120,7 @@
       '<li class="char" data-testid="char-row" data-kind="unplaced" data-id="' +
       id +
       '"><p class="name">' +
-      esc(c.name || 'Crawler') +
+      esc(c.name || 'Character') +
       '</p>' +
       body +
       '</li>'
@@ -158,8 +158,10 @@
   // form's job alone (under "Games you play in"). The character is placed, then the party opens.
   function openUse(li) {
     var slot = li.querySelector('.use-slot');
+    var opener = li.querySelector('[data-testid=char-use]');
     if (slot.firstChild) {
       T.html(slot, '');
+      opener.classList.remove('alt');
       return;
     }
     var games = (chars.open || []).filter(function (o) {
@@ -173,6 +175,8 @@
       );
       return;
     }
+    // ZF9-AC1: one gold button in the row, and with the picker open it is "Use here"
+    opener.classList.add('alt');
     var options = '<option value="">Choose a game</option>';
     games.forEach(function (o) {
       options += '<option value="' + esc(o.partyId) + '">' + esc(o.party || 'Game') + '</option>';
@@ -393,10 +397,10 @@
         list
           .map(function (c) {
             return (
-              '<li><button type="button" class="go" data-testid="join-bring-pick" data-id="' +
+              '<li><button type="button" class="go alt" data-testid="join-bring-pick" data-id="' +
               esc(c.id) +
               '">Bring ' +
-              esc(c.name || 'Crawler') +
+              esc(c.name || 'Character') +
               '</button></li>'
             );
           })

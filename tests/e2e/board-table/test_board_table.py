@@ -48,6 +48,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.a
 sys.path.insert(0, ROOT + '/tests/support')
 from common import CSP_INIT  # noqa: E402
 import v8cov  # noqa: E402
+import zf_board as ZF  # noqa: E402  (spec ZF: the extra presses)
 import h5_join as H5  # noqa: E402
 import rules_gate  # noqa: E402
 rules_gate.install()  # N3-AC4: every context pre-sets dccRules.v1.owned before page scripts run
@@ -446,6 +447,7 @@ def t_final():
     ok = wait_for(lambda: shown(cb.locator('[data-testid="combat-round"]')), 10, page=q)
     check('INT-4 table combat: Start fight sends fightStart and the fight shows',
           ok and ops_sent(q, n, 'fightStart'), (ops_sent(q, n), txt(cb)[:300]))
+    ZF.open_tile(q, 'kit')  # ZF1-AC4: tucked away in the fight view until its tile is pressed (kept for axe and targets)
     kb = box(q, 'kit')
     ok = wait_for(lambda: kb.locator('[data-testid="loot-item"] option').filter(has_text='Copper Kettle').count() == 1, 10, page=q)
     check('INT-4 table kit: loot-item lists the D1 library\'s item', ok, txt(kb)[:300])
@@ -811,6 +813,7 @@ def u9_name(p):
 
 
 def u9_open_form(p):
+    ZF.open_menu(p)  # ZF3-AC1: under 600 px Rename is behind header-menu
     T(p, 'board-rename').first.click()
     T(p, 'board-rename-input').first.wait_for(timeout=5000)
 
@@ -825,7 +828,8 @@ def t_u9_rename():
     other = open_board(G, pid)  # a second GM device, to see the rename arrive live
     a = watch_ws(A.new_page())
     a.goto(f'{S["base"]}/p/{pid}')
-    T(a, 'party-name').first.wait_for(timeout=15000)
+    T(a, 'party-name').first.wait_for(state='attached', timeout=15000)
+    ZF.open_menu(a)  # ZF4-AC2: under 600 px the game's own line is behind header-menu
     wait_for(lambda: party_status(a) == 'open', 10, page=a)
     check('U9-AC2 a player (Ann) sees no board-rename on her page', T(a, 'board-rename').count() == 0)
     u9_open_form(p)

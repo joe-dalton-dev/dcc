@@ -136,6 +136,9 @@ if python3 "$t"; then record "$t" PASS; else record "$t" FAIL; fi
 # Spec ZC: the third review pass on the player screen (its own wrangler dev)
 t=tests/e2e/party/test_zc_party.py; echo "-- $t"
 if python3 "$t"; then record "$t" PASS; else record "$t" FAIL; fi
+# Spec ZF4-ZF7: the player page on one phone screen (its own wrangler dev)
+t=tests/e2e/party/test_zf_party.py; echo "-- $t"
+if python3 "$t"; then record "$t" PASS; else record "$t" FAIL; fi
 # Spec M3: the combat suite in party mode (it starts its own wrangler dev, like the party suite)
 t=tests/e2e/combat/test_combat.py; echo "-- $t  (--party)"
 if python3 "$t" --party; then record "$t (party)" PASS; else record "$t (party)" FAIL; fi
@@ -163,6 +166,9 @@ t=tests/e2e/board/test_zc_board.py; echo "-- $t"
 if python3 "$t"; then record "$t" PASS; else record "$t" FAIL; fi
 # Spec ZE: one DM header (dm-bar) with a small game code button, board and party page on the table (its own wrangler dev)
 t=tests/e2e/board/test_ze_header.py; echo "-- $t"
+if python3 "$t"; then record "$t" PASS; else record "$t" FAIL; fi
+# Spec ZF1-ZF3: the DM board's tile row, Arrange, the fight view and the phone header (its own wrangler dev)
+t=tests/e2e/board/test_zf_board.py; echo "-- $t"
 if python3 "$t"; then record "$t" PASS; else record "$t" FAIL; fi
 # Spec GC: the game clock in the header, the DM board tile and the player's Sheet tab (its own wrangler dev)
 t=tests/e2e/board/test_gc_clock.py; echo "-- $t"

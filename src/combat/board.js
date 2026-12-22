@@ -1,5 +1,5 @@
 'use strict';
-/* global DCCCombat, DCCEffects, DCCKit, DCCLibrary, DCCPlay, DCCPanels, document, module */
+/* global DCCCombat, DCCEffects, DCCKit, DCCLibrary, DCCPlay, DCCPanels, document, module, window */
 /* The GM's combat board (spec M3, mockup "DM board in combat"): DCCCombatBoard.mount(container, ctx) -> unmount().
    ctx = { role, getState(), subscribe(cb) -> unsubscribe, send(op) -> Promise<result>, dom: DCCDom,
            library: store | null, openEvade?(cid, { hit, amount, type, letter, name }) }
@@ -14,6 +14,10 @@
      then three regions in this order: mob tiles (fight-mobs; standing first, down last), the selected mob's detail
      (fight-detail: card, hit, declare, debuffs) and the crawlers, read-only (fight-crawlers). board.css lays them out
      from the board's own width (container queries on .cb), never the viewport's.
+   - ZF2: fight-say tells the DM what the step needs; the detail region leads with the card the step uses (hit first in
+     the crawlers' step, else declare) and folds the mob's own card away (mob-more). Under 600 px of window width Undo
+     and Next sit in fight-foot, a bar at the bottom of the window; from 600 px they are in fight-head. One place at a
+     time, chosen when drawing, so there is never a second copy of either button.
    Markup only through ctx.dom.html with every typed value escaped (esc); nothing here sets a style attribute.
    Every op goes through ctx.send; a refusal shows in combat-error (role alert), never silently. */
 var DCCCombatBoard = (function () {
@@ -154,6 +158,7 @@ var DCCCombatBoard = (function () {
       note: '',
       busy: false,
       endAsk: false, // spec ZA4-AC4: End combat asks first, inline
+      more: false, // spec ZF2-AC3: the "Stats, debuffs and loot" fold is open (kept across redraws and mobs)
       spoils: null, // spec ZA7-AC1: { rows: [{ letter, name, loot, who, given, msg }] } after End combat; page only
     };
     var live = true;
@@ -162,6 +167,11 @@ var DCCCombatBoard = (function () {
     var root = document.createElement('div');
     root.className = 'cb';
     container.appendChild(root);
+    // Spec ZF2-AC6, AC7: a phone, by the window's width (the bar belongs to the window, not to the board's cell)
+    var phone = typeof window !== 'undefined' && window.matchMedia ? window.matchMedia('(max-width: 599px)') : null;
+    function isPhone() {
+      return !!(phone && phone.matches);
+    }
 
     function state() {
       var st = ctx.getState() || {};
@@ -500,10 +510,78 @@ var DCCCombatBoard = (function () {
         return t + m.declared.length;
       }, 0);
     }
-    // The scoreboard (spec R2-AC2): round, the five steps as one row of segments, Next, Undo, End, and the counts
+    // What the step needs from the DM, in one sentence (spec ZF2-AC1)
+    function sayText(f) {
+      if (f.round === 0) return 'Surprise: each crawler gets one free action.';
+      if (f.step === 1) {
+        var todo = f.mobs
+          .filter(function (m) {
+            return !m.down && m.actionsLeft > 0 && !m.declared.length;
+          })
+          .sort(function (a, b) {
+            return a.letter.length - b.letter.length || (a.letter < b.letter ? -1 : 1);
+          });
+        if (!todo.length) return 'Every mob has declared. Go on to reactions.';
+        var name = todo[0].name;
+        var twins = f.mobs.filter(function (m) {
+          return m.name === name;
+        }).length;
+        return (
+          'Mobs declare: choose what ' +
+          name +
+          (twins > 1 ? ' ' + todo[0].letter : '') +
+          ' does. ' +
+          plural(todo.length, 'mob') +
+          ' still to declare.'
+        );
+      }
+      return {
+        2: 'Reactions: crawlers can Evade or Interrupt now.',
+        3: 'Mobs resolve: roll each attack’s damage and apply it.',
+        4: 'Crawlers act: apply their hits here.',
+        5: 'Clean Up is done: timers and debuffs have run.',
+      }[f.step];
+    }
+    // combat-next says where it goes (spec ZF2-AC2)
+    function nextText(f) {
+      if (f.round === 0) return 'Start round 1';
+      return (
+        { 1: 'Next: Reactions', 2: 'Next: Mobs resolve', 3: 'Next: Crawlers act', 4: 'Go to Clean Up' }[f.step] ||
+        'Start round ' + (f.round + 1)
+      );
+    }
+    function undoBtn(f) {
+      return (
+        '<button type="button" class="cb-btn" data-cb="undo" ' +
+        tid('combat-undo') +
+        (f.undo && f.undo.length && !ui.busy ? '' : ' disabled') +
+        '>Undo</button>'
+      );
+    }
+    function nextBtn(f) {
+      return (
+        '<button type="button" class="cb-btn cb-gold cb-next" data-cb="next" ' +
+        tid('combat-next') +
+        (ui.busy ? ' disabled' : '') +
+        '>' +
+        nextText(f) +
+        '</button>'
+      );
+    }
+    // What the last op did, or why it was refused. In a fight on a phone it stands in fight-foot, by the buttons.
+    function msgHtml() {
+      return (
+        (ui.error ? '<p class="cb-err" role="alert" ' + tid('combat-error') + '>' + esc(ui.error) + '</p>' : '') +
+        (ui.note ? '<p class="cb-note" role="status" ' + tid('combat-note') + '>' + esc(ui.note) + '</p>' : '')
+      );
+    }
+    // The bar at the bottom of a phone's window (spec ZF2-AC6)
+    function footHtml(f) {
+      return '<div class="cb-foot" ' + tid('fight-foot') + '>' + msgHtml() + undoBtn(f) + nextBtn(f) + '</div>';
+    }
+    // The scoreboard (spec R2-AC2, ZF2): round, what the step needs, the counts, Undo, End and Next, the five steps
     function headHtml(st) {
       var f = st.fight;
-      var nextLabel = f.round > 0 && f.step === 4 ? 'Go to Clean Up →' : 'Next step →';
       var standing = f.mobs.filter(function (m) {
         return !m.down;
       }).length;
@@ -517,16 +595,28 @@ var DCCCombatBoard = (function () {
         tid('combat-round') +
         '><span class="cb-rl">Round</span> <span class="cb-rn">' +
         f.round +
-        '</span></p><div class="cb-hinfo"><p class="cb-fname">' +
+        '</span></p><div class="cb-hinfo"><p class="cb-say" ' +
+        tid('fight-say') +
+        '>' +
+        esc(sayText(f)) +
+        '</p><div class="cb-hmeta"><p class="cb-fname">' +
         esc(f.name) +
-        '</p><p class="cb-mut cb-sm">Floor ' +
+        ' · Floor ' +
         f.floor +
-        ' · Now: ' +
-        esc(stepName(f.step)) +
-        '</p></div><div class="cb-row cb-hbtns"><button type="button" class="cb-btn" data-cb="undo" ' +
-        tid('combat-undo') +
-        (f.undo && f.undo.length && !ui.busy ? '' : ' disabled') +
-        '>Undo</button>' +
+        '</p><p class="cb-summary" ' +
+        tid('fight-summary') +
+        '><span class="cb-pill"><b class="cb-n">' +
+        standing +
+        '</b> of <b class="cb-n">' +
+        f.mobs.length +
+        '</b> mobs standing</span><span class="cb-vh">;</span> <span class="cb-pill"><b class="cb-n">' +
+        declaredCount(f) +
+        '</b> declared</span>' +
+        (dying
+          ? '<span class="cb-vh">;</span> <span class="cb-pill cb-pdy"><b class="cb-n">' + dying + '</b> Dying</span>'
+          : '') +
+        '</p></div></div><div class="cb-row cb-hbtns">' +
+        (isPhone() ? '' : undoBtn(f)) +
         (ui.endAsk
           ? '<span class="cb-endask" role="group" aria-label="End this fight?"><button type="button" class="cb-btn cb-endb cb-endyes" data-cb="end-confirm" ' +
             tid('fight-end-confirm') +
@@ -538,6 +628,7 @@ var DCCCombatBoard = (function () {
             tid('combat-end') +
             (ui.busy ? ' disabled' : '') +
             '>End combat</button>') +
+        (isPhone() ? '' : nextBtn(f)) +
         '</div></div>';
       h += '<ol class="cb-steps" aria-label="The round">';
       DCCCombat.STEPS.forEach(function (s) {
@@ -559,29 +650,7 @@ var DCCCombatBoard = (function () {
           (on ? '<span class="cb-vh"> (now)</span>' : '') +
           '</li>';
       });
-      h +=
-        '</ol><div class="cb-hrow2"><button type="button" class="cb-btn cb-gold cb-next" data-cb="next" ' +
-        tid('combat-next') +
-        (ui.busy ? ' disabled' : '') +
-        '>' +
-        nextLabel +
-        '</button><p class="cb-summary" ' +
-        tid('fight-summary') +
-        '><span class="cb-pill"><b class="cb-n">' +
-        standing +
-        '</b> of <b class="cb-n">' +
-        f.mobs.length +
-        '</b> mobs standing</span><span class="cb-vh">;</span> <span class="cb-pill"><b class="cb-n">' +
-        declaredCount(f) +
-        '</b> declared</span>' +
-        (dying
-          ? '<span class="cb-vh">;</span> <span class="cb-pill cb-pdy"><b class="cb-n">' + dying + '</b> Dying</span>'
-          : '') +
-        '</p></div>';
-      if (f.round === 0) h += '<p class="cb-mut cb-sm">Surprise: each crawler gets one free action.</p>';
-      else if (f.step === 4)
-        h += '<p class="cb-mut cb-sm">Clean Up runs for every crawler in combat and resets every mob’s actions.</p>';
-      return h + '</div>';
+      return h + '</ol></div>';
     }
     // The mobs as tiles (spec R2-AC3): standing first, then the down ones, each in letter order
     function mobsHtml(f, crawlers) {
@@ -1076,13 +1145,67 @@ var DCCCombatBoard = (function () {
           : DCCPlay.applyDamage({ amount: amount, dr: m.dr, slotValue: m.slotValue, mode: ui.hit.mode });
       return { srcs: srcs, src: src, amount: amount, type: type, working: r.working, slots: r.slots };
     }
+    // A card's heading with the mob's letter beside it: two mobs can share a name
+    function titleHtml(m, text, id) {
+      return (
+        '<div class="cb-ctitle"><b class="cb-letter">' +
+        esc(m.letter) +
+        '</b><h3' +
+        (id ? ' id="' + id + '"' : '') +
+        '>' +
+        esc(text) +
+        '</h3></div>'
+      );
+    }
+    // Spec ZF2-AC4: "Declare Zap at Juno"; over two names, how many
+    function declareText(m, crawlers) {
+      var a = m.attacks[ui.decl.attack];
+      var who = crawlers.filter(function (c) {
+        return ui.decl.targets.indexOf(c.id) >= 0;
+      });
+      return (
+        'Declare ' +
+        (a ? a.name : 'other action') +
+        (!who.length
+          ? ''
+          : ' at ' +
+            (who.length > 2
+              ? plural(who.length, 'crawler')
+              : who
+                  .map(function (c) {
+                    return c.name;
+                  })
+                  .join(' and ')))
+      );
+    }
     function hitHtml(st, m) {
       var p = hitPreview(st, m);
-      var title = p.src ? 'Apply ' + p.src.who + '’s hit to ' + m.letter : 'Apply a hit to ' + m.letter;
-      var h =
-        '<div class="cb-card cb-hit"><h3 id="cb-hit-h">' +
-        esc(title) +
-        '</h3><div class="cb-fld"><label for="cb-src">Hit</label><select id="cb-src" class="cb-inp" data-cb-in="hit.src" ' +
+      // Spec ZF2-AC5: amount, type and Apply on one row; where the hit comes from and how it is resisted follow
+      return (
+        '<div class="cb-card cb-hit">' +
+        titleHtml(m, 'Hit ' + m.name, 'cb-hit-h') +
+        '<div class="cb-hitrow"><div class="cb-fld"><label for="cb-amt">Amount</label><input id="cb-amt" class="cb-inp" type="number" min="0" max="9999" inputmode="numeric" data-cb-in="hit.amount" ' +
+        tid('hit-amount') +
+        ' value="' +
+        esc(p.src ? String(p.src.total) : ui.hit.amount) +
+        '"' +
+        (p.src ? ' disabled' : '') +
+        '></div><div class="cb-fld"><label for="cb-type">Damage type</label><input id="cb-type" class="cb-inp" maxlength="40" autocomplete="off" data-cb-in="hit.type" ' +
+        tid('hit-type') +
+        ' value="' +
+        esc(ui.hit.type) +
+        '" placeholder="e.g. Fire"></div><button type="button" class="cb-btn cb-red" data-cb="hit-apply" ' +
+        tid('hit-apply') +
+        (m.down || p.why || ui.busy ? ' disabled' : '') +
+        '>Apply' +
+        (p.why || m.down ? '' : ' ' + plural(p.slots, 'slot')) +
+        '</button></div><p class="cb-working cb-n' +
+        (p.why && !ui.hit.touched ? ' cb-hint cb-mut' : '') +
+        '" aria-live="polite" ' +
+        tid('hit-working') +
+        '>' +
+        esc(m.down ? healthText(m) : p.why || p.working) +
+        '</p><div class="cb-hitmore"><div class="cb-fld"><label for="cb-src">Hit</label><select id="cb-src" class="cb-inp" data-cb-in="hit.src" ' +
         tid('hit-source') +
         '><option value="">Typed amount</option>' +
         p.srcs
@@ -1099,37 +1222,14 @@ var DCCCombatBoard = (function () {
             );
           })
           .join('') +
-        '</select></div><div class="cb-g3"><div class="cb-fld"><label for="cb-amt">Amount</label><input id="cb-amt" class="cb-inp" type="number" min="0" max="9999" inputmode="numeric" data-cb-in="hit.amount" ' +
-        tid('hit-amount') +
-        ' value="' +
-        esc(p.src ? String(p.src.total) : ui.hit.amount) +
-        '"' +
-        (p.src ? ' disabled' : '') +
-        '></div><div class="cb-fld"><label for="cb-type">Damage type</label><input id="cb-type" class="cb-inp" maxlength="40" autocomplete="off" data-cb-in="hit.type" ' +
-        tid('hit-type') +
-        ' value="' +
-        esc(ui.hit.type) +
-        '" placeholder="e.g. Fire"></div><div class="cb-fld cb-wide"><label for="cb-mode">Resist / Immune…</label><select id="cb-mode" class="cb-inp" data-cb-in="hit.mode" ' +
+        '</select></div><div class="cb-fld"><label for="cb-mode">Resist / Immune…</label><select id="cb-mode" class="cb-inp" data-cb-in="hit.mode" ' +
         tid('hit-mode') +
         '>' +
         MODES.map(function (o) {
           return '<option value="' + o[0] + '"' + (ui.hit.mode === o[0] ? ' selected' : '') + '>' + o[1] + '</option>';
         }).join('') +
-        '</select></div></div>';
-      h +=
-        '<p class="cb-working cb-n' +
-        (p.why && !ui.hit.touched ? ' cb-hint cb-mut' : '') +
-        '" aria-live="polite" ' +
-        tid('hit-working') +
-        '>' +
-        esc(m.down ? healthText(m) : p.why || p.working) +
-        '</p><button type="button" class="cb-btn cb-red" data-cb="hit-apply" ' +
-        tid('hit-apply') +
-        (m.down || p.why || ui.busy ? ' disabled' : '') +
-        '>Apply' +
-        (p.why || m.down ? '' : ' ' + plural(p.slots, 'slot')) +
-        '</button></div>';
-      return h;
+        '</select></div></div></div>'
+      );
     }
     function applyHit(st, m) {
       var p = hitPreview(st, m);
@@ -1152,14 +1252,15 @@ var DCCCombatBoard = (function () {
       });
     }
     function declHtml(st, m, crawlers) {
-      if (ui.decl.letter !== m.letter) {
-        ui.decl = { letter: m.letter, attack: m.attacks.length ? 0 : -1, targets: [] };
+      // Each fight's first mob is A, so the fight counts too: a new fight never keeps the last one's choices
+      if (ui.decl.letter !== m.letter || ui.decl.fight !== st.fight.id) {
+        ui.decl = { fight: st.fight.id, letter: m.letter, attack: m.attacks.length ? 0 : -1, targets: [] };
       }
       var d = ui.decl;
       var h =
-        '<div class="cb-card cb-decl"><h3>' +
-        esc(m.letter) +
-        ' declares</h3><p class="cb-sm">' +
+        '<div class="cb-card cb-decl">' +
+        titleHtml(m, m.name + ' declares') +
+        '<p class="cb-sm">' +
         plural(m.actionsLeft, 'action') +
         ' left of ' +
         m.actions +
@@ -1191,9 +1292,9 @@ var DCCCombatBoard = (function () {
       h += '<fieldset class="cb-targets"><legend>Targets</legend>';
       h += crawlers.length
         ? crawlers
-            .map(function (c, i) {
+            .map(function (c) {
               return (
-                '<label class="cb-check"><input type="checkbox" value="' +
+                '<label class="cb-pick"><input type="checkbox" value="' +
                 esc(c.id) +
                 '" data-cb-in="decl.target" ' +
                 tid('declare-target') +
@@ -1209,7 +1310,9 @@ var DCCCombatBoard = (function () {
         '</fieldset><button type="button" class="cb-btn cb-gold" data-cb="declare" ' +
         tid('declare-btn') +
         (why || ui.busy ? ' disabled' : '') +
-        '>Declare</button>' +
+        '>' +
+        esc(declareText(m, crawlers)) +
+        '</button>' +
         (why ? '<p class="cb-mut cb-sm">' + esc(why) + '</p>' : '');
       if (m.declared.length) {
         h += '<h4>This round</h4><ul class="cb-decls">';
@@ -1515,6 +1618,7 @@ var DCCCombatBoard = (function () {
       var f = st.fight;
       var crawlers = crawlersOf(st);
       var m = selected(f);
+      var hitFirst = f.round > 0 && f.step === 4; // spec ZF2-AC3: the crawlers' step
       var h = headHtml(st) + bossHtml(st);
       h += '<div class="cb-fight">' + mobsHtml(f, crawlers);
       if (m)
@@ -1522,11 +1626,16 @@ var DCCCombatBoard = (function () {
           '<div class="cb-region cb-detail" ' +
           tid('fight-detail') +
           '>' +
+          (hitFirst ? hitHtml(st, m) + declHtml(st, m, crawlers) : declHtml(st, m, crawlers) + hitHtml(st, m)) +
+          '<details class="cb-more" ' +
+          tid('mob-more') +
+          (ui.more ? ' open' : '') +
+          '><summary ' +
+          tid('mob-more-toggle') +
+          '>Stats, debuffs and loot</summary>' +
           cardHtml(f, m) +
-          hitHtml(st, m) +
-          declHtml(st, m, crawlers) +
-          '</div>';
-      return h + crawlersHtml(st) + '</div>';
+          '</details></div>';
+      return h + crawlersHtml(st) + '</div>' + (isPhone() ? footHtml(f) : '');
     }
 
     // ------------------------------------------------------------ spoils after a fight (spec ZA7-AC1)
@@ -1711,7 +1820,10 @@ var DCCCombatBoard = (function () {
       if (!live) return;
       var st = state();
       var k = focusKey();
+      var fold = root.querySelector('[data-testid="mob-more"]');
+      if (fold) ui.more = fold.open;
       var h = '';
+      var inFoot = false;
       if (ctx.role !== 'gm') h = '<p class="cb-mut">Only the DM runs the fight.</p>';
       else if (!st.fight || !Array.isArray(st.fight.mobs)) {
         ui.endAsk = false;
@@ -1720,10 +1832,9 @@ var DCCCombatBoard = (function () {
         // A new fight replaces the last one's spoils (ZA7-AC1); the ended fight, still in a stale state, does not
         if (ui.spoils && st.fight.id !== ui.spoils.fightId) ui.spoils = null;
         h = fightHtml(st);
+        inFoot = isPhone();
       }
-      if (ui.note) h = '<p class="cb-note" role="status" ' + tid('combat-note') + '>' + esc(ui.note) + '</p>' + h;
-      if (ui.error) h = '<p class="cb-err" role="alert" ' + tid('combat-error') + '>' + esc(ui.error) + '</p>' + h;
-      dom.html(root, h);
+      dom.html(root, (inFoot ? '' : msgHtml()) + h);
       restoreFocus(k);
     }
 
@@ -1785,6 +1896,9 @@ var DCCCombatBoard = (function () {
         ui.sel = el.dataset.letter;
         ui.hit = { src: '', amount: '', type: '', mode: 'auto' };
         render();
+        // Spec ZF2-AC7: on a phone the detail is below the tiles; the focus stays on the tile
+        var detail = isPhone() ? root.querySelector('[data-testid="fight-detail"]') : null;
+        if (detail) detail.scrollIntoView({ block: 'start' });
       } else if (a === 'reinforce-go') {
         var mon = monsterById(ui.rmon);
         var c = toInt(ui.rcount, NaN);
@@ -1894,6 +2008,7 @@ var DCCCombatBoard = (function () {
     root.addEventListener('submit', onSubmit);
     root.addEventListener('input', onInput);
     root.addEventListener('change', onChange);
+    if (phone) phone.addEventListener('change', render);
     var unsub = ctx.subscribe(function () {
       render();
     });
@@ -1908,6 +2023,7 @@ var DCCCombatBoard = (function () {
       root.removeEventListener('submit', onSubmit);
       root.removeEventListener('input', onInput);
       root.removeEventListener('change', onChange);
+      if (phone) phone.removeEventListener('change', render);
       if (root.parentNode) root.parentNode.removeChild(root);
     };
   }

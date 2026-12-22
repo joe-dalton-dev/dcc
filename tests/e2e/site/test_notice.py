@@ -96,6 +96,7 @@ OPTIONAL = {'board', 'table home'}
 TOOLS = ['builder', 'tracker', 'library', 'board']  # N3-AC1: the gate's pages
 CREDIT_PAGES = ['home', 'tour', 'table home']  # N1-AC1
 
+CHARS_FIXTURE = json.dumps({'placed': [], 'unplaced': [], 'open': []})  # R12, ZF8-AC1
 ME_FIXTURE = json.dumps({'email': 'player@example.test', 'gm': False, 'parties': []})  # R12
 GATE = '[data-testid="rules-gate"]'
 T = lambda p, tid: p.locator(f'[data-testid="{tid}"]')  # noqa: E731
@@ -160,7 +161,10 @@ class Ctx:
 
         def route(r):
             u = r.request.url
-            if u == base + '/api/me' and r.request.method == 'GET':  # R12: the table home's one API call
+            if u == base + '/api/characters' and r.request.method == 'GET':  # ZF8-AC1: the front page's second call
+                r.fulfill(status=200, content_type='application/json', body=CHARS_FIXTURE,
+                          headers={'cache-control': 'no-store, no-transform'})
+            elif u == base + '/api/me' and r.request.method == 'GET':  # R12: the table home's one API call
                 r.fulfill(status=200, content_type='application/json', body=ME_FIXTURE,
                           headers={'cache-control': 'no-store, no-transform'})
             elif u.startswith(base + '/') or u == base or u.startswith(('data:', 'blob:', 'about:')):

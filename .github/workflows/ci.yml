@@ -295,6 +295,9 @@ jobs:
       # Spec ZC: the third review pass on the player screen (its own wrangler dev)
       - name: Player screen pass 3 checks (ZC)
         run: python tests/e2e/party/test_zc_party.py
+      # Spec ZF4-ZF7: the player page on one phone screen (its own wrangler dev)
+      - name: Player one-screen checks (ZF)
+        run: python tests/e2e/party/test_zf_party.py
       # Spec M3: the combat board and the mob strip with a GM and a player device (its own wrangler dev)
       - name: Combat checks, party mode
         run: python tests/e2e/combat/test_combat.py --party
@@ -378,6 +381,9 @@ jobs:
       # Spec ZE: one DM header (dm-bar) with a small game code button, board and party page on the table (its own wrangler dev)
       - name: DM header checks (ZE)
         run: python tests/e2e/board/test_ze_header.py
+      # Spec ZF1-ZF3: the tile row, Arrange, the fight view and the phone header (its own wrangler dev)
+      - name: Fight first checks (ZF)
+        run: python tests/e2e/board/test_zf_board.py
       # Spec GC: the game clock in the header, the DM board tile and the player's Sheet tab (its own wrangler dev)
       - name: Game clock checks (GC)
         run: python tests/e2e/board/test_gc_clock.py
@@ -506,6 +512,7 @@ jobs:
           python tests/e2e/table/test_zc_front.py dist/site || status=1
           python tests/e2e/table/test_zc_table.py || status=1
           python tests/e2e/table/test_zd_table.py || status=1
+          python tests/e2e/table/test_zf_front.py dist/site || status=1
           exit $status
       # Spec H3-AC1, AC2, AC4 and L2-AC8: the library page through the real L-Routes, the table app run locally
       # (tests/support/table-dev.mjs) with a test Access key set and a temporary local D1.
