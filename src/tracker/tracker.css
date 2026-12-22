@@ -1630,7 +1630,7 @@ hr.sp {
 }
 .kfig .kdot.off {
   fill: var(--pan);
-  stroke: var(--hred);
+  stroke: var(--mut);
 }
 .kp {
   position: absolute;
@@ -1698,9 +1698,9 @@ hr.sp {
   background: var(--ok);
 }
 .kp.off {
-  border-color: var(--hred);
+  border-color: var(--mut);
   border-style: dashed;
-  background: var(--bad);
+  background: var(--bg);
 }
 @media (hover: hover) {
   .kp:hover {
@@ -2006,69 +2006,94 @@ details[open] > summary .mk-c {
 .ft-top {
   display: flex;
   justify-content: space-between;
-  align-items: center;
-  gap: 8px;
+  align-items: baseline;
+  gap: var(--sp-1) var(--sp-2);
   flex-wrap: wrap;
-  background: var(--red);
-  color: #fff;
-  border-radius: 14px;
-  padding: 8px 12px;
 }
-.ft-top > div {
-  display: grid;
-}
-.ft-st {
-  font-weight: 700;
-  font-size: 13px;
-  white-space: nowrap;
-  text-align: right;
-  margin-left: auto;
-}
-.ft-top small {
+.ft-hp {
+  font-size: var(--fs-2);
   font-weight: 600;
-  font-size: 13px;
-}
-.ft-name {
-  font:
-    400 18px/1.1 Bungee,
-    sans-serif;
-}
-.ft-hp small {
-  opacity: 0.95;
+  line-height: 1;
 }
 .ft-hp > b {
   font:
-    400 24px/1 Bungee,
+    400 var(--fs-4) / 1 Bungee,
     sans-serif;
+}
+.ft-st {
+  font-weight: 700;
+  font-size: var(--fs-1);
+  line-height: 1.3;
+  text-align: right;
+  margin-left: auto;
+}
+.ft-st > span {
+  white-space: nowrap;
+}
+/* Spec ZF5-AC2: the health bar, ten segments in the band colours; a lost slot is an outline */
+.ft-hb {
+  flex: 1 1 100%;
+  display: grid;
+  grid-template-columns: repeat(10, minmax(0, 1fr));
+  gap: var(--sp-1);
+  --hbc: var(--hred);
+}
+.ft-hb.green {
+  --hbc: var(--grn);
+}
+.ft-hb.yellow {
+  --hbc: var(--yel);
+}
+.ft-hb i {
+  height: 14px;
+  border: 2px solid var(--mut);
+  border-radius: 4px;
+}
+.ft-hb i.on {
+  border-color: var(--hbc);
+  background: var(--hbc);
 }
 .ft-round {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: 8px;
+  gap: var(--sp-1) var(--sp-2);
   flex-wrap: wrap;
   background: var(--blk);
   color: #fff;
   border-bottom: 3px solid var(--gold);
-  border-radius: 10px;
-  padding: 6px 12px;
+  border-radius: var(--rd-2);
+  padding: var(--sp-2) var(--sp-3);
   font-weight: 700;
-  font-size: 14px;
+  font-size: var(--fs-1);
 }
-.ft-round b {
+/* Spec ZF5-AC3: whose turn it is, in plain words */
+.ft-turn {
+  flex: 1 1 100%;
+  font-weight: 600;
+  font-size: var(--fs-2);
+  line-height: 1.25;
+}
+.ft-turn b {
   font-family: Bungee, sans-serif;
   font-weight: 400;
+  color: var(--gold);
+}
+.ft-rn {
   color: var(--gold);
 }
 .ft-pips {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--sp-2);
 }
 .ft-round .pip {
   width: 18px;
   height: 18px;
-  border: 2px solid var(--red);
+  border: 2px solid var(--gold);
+}
+.ft-round .pip.f {
+  background: var(--gold);
 }
 .ft-sec {
   display: grid;
@@ -2076,10 +2101,8 @@ details[open] > summary .mk-c {
 }
 .ft-lbl {
   font:
-    700 12px/1.2 Barlow,
+    700 var(--fs-1) / 1.2 Barlow,
     sans-serif;
-  letter-spacing: 0.07em;
-  text-transform: uppercase;
   color: var(--mut);
   margin: 0;
 }
@@ -2106,7 +2129,6 @@ details[open] > summary .mk-c {
   overflow-wrap: anywhere;
 }
 .ft-it small,
-.ft-act small,
 .ft-iv small,
 .ft-sb small,
 .ft-go small {
@@ -2125,7 +2147,7 @@ details[open] > summary .mk-c {
   border-color: var(--gold);
 }
 .ft-it.on small,
-.ft-act.on small {
+.ft-act.atk.on small {
   color: var(--gink);
 }
 .ft-two {
@@ -2140,9 +2162,47 @@ details[open] > summary .mk-c {
   gap: 8px;
   align-content: start;
 }
+/* Spec ZF5-AC4, AC5: attacks and spells two across from 360 px; "I took damage" and "Heal or rest" side by side */
 .ft-acts {
   display: grid;
-  gap: 8px;
+  gap: var(--sp-2);
+}
+.ft-duo {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--sp-2);
+}
+@media (min-width: 360px) {
+  .ft-acts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+.ft-act small {
+  display: block;
+  margin-top: 3px;
+  color: var(--mut);
+  font:
+    600 var(--fs-1) / 1.25 Barlow,
+    sans-serif;
+}
+.ft-duo .ft-act {
+  min-height: 60px;
+  align-items: center;
+  text-align: center;
+  font-size: var(--fs-2);
+}
+/* Spec ZF5-AC6, AC7: a line of help with its button (the empty Hotlist, a spell that is not on it) */
+.ft-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-1) var(--sp-3);
+}
+.ft-note > p {
+  flex: 1 1 180px;
+  font-size: var(--fs-2);
+  line-height: 1.3;
 }
 .ft-act {
   min-height: 64px;
@@ -2166,9 +2226,6 @@ details[open] > summary .mk-c {
 .ft-act.dmg {
   background: var(--red);
   border-color: var(--red);
-  color: #fff;
-}
-.ft-act.dmg small {
   color: #fff;
 }
 .ft-act:disabled,
@@ -2404,7 +2461,7 @@ details[open] > summary .mk-c {
   font-size: 14px;
 }
 .ft-hands b {
-  color: light-dark(var(--deep), var(--gold));
+  color: var(--ink);
 }
 .ft-inv {
   display: grid;
@@ -2635,9 +2692,6 @@ details[open] > summary .mk-c {
   .ft-hot {
     grid-template-columns: repeat(auto-fill, minmax(80px, 1fr));
   }
-  .ft-act {
-    font-size: 16px;
-  }
   .ft-row {
     font-size: 14px;
   }
@@ -2649,9 +2703,6 @@ details[open] > summary .mk-c {
   .ft-two {
     grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
     gap: 16px;
-  }
-  .ft-acts {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .ft-inv {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -2674,9 +2725,6 @@ details[open] > summary .mk-c {
 }
 .ft-actw {
   display: grid;
-}
-.ft-top > .ft-st {
-  display: block;
 }
 /* Spec X5-AC4, AC5: the Hotlist as slots. Base slots are plain boxes; the extra slots that worn gear gives are drawn
    as pockets: a gold outline (the doll's line colour) rounded at the bottom, with a stitched flap across the top. */
@@ -2957,4 +3005,168 @@ details[open] > summary .mk-c {
   border: 0;
   border-radius: 999px;
   display: inline-block;
+}
+
+/* Spec ZF7-AC1: a claimed player's folded Sheet parts */
+.sheet-fold {
+  display: block;
+}
+/* a closed fold's contents take no box at all */
+.sheet-fold:not([open]) > div {
+  display: none;
+}
+.sheet-fold > summary {
+  gap: var(--sp-2);
+}
+.sheet-fold > summary::before {
+  content: '▸';
+}
+.sheet-fold[open] > summary::before {
+  content: '▾';
+}
+.sheet-fold > summary h3 {
+  font-size: var(--fs-2);
+}
+.sheet-fold[open] > summary {
+  border-bottom-color: var(--line);
+}
+.sheet-fold > div {
+  display: grid;
+  gap: var(--sp-3);
+}
+
+/* Spec ZF4: this page's header in a game (.tkh). From 600 px it looks as before: the name's wrapper adds no box. Under
+   600 px one row holds the name, the pill when not Live, the DM's code button and Menu; the clock line is below. */
+.tkh .hd-id {
+  display: contents;
+}
+.tkh .hd-sub {
+  display: none;
+}
+.tkh .hd-acct {
+  display: grid;
+}
+.tkh .hd-acct:empty {
+  display: none;
+}
+@media (max-width: 599px) {
+  .top:has(> .tkh) {
+    padding: var(--sp-2) 14px;
+  }
+  .top .tkh {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px var(--sp-2);
+  }
+  .tkh > .r1:first-of-type,
+  .tkh > .r1 > .hb {
+    display: contents;
+  }
+  .tkh .hd-id {
+    display: grid;
+    flex: 1 1 0;
+    min-width: 110px;
+    gap: 2px;
+  }
+  .tkh .hd-id h1,
+  .tkh .hd-sub {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .tkh .hd-id h1 {
+    font-size: 22px;
+  }
+  .top .tkh .hd-sub {
+    display: block;
+    font-size: var(--fs-1);
+    font-weight: 600;
+    line-height: 1.2;
+  }
+  .tkh .hd-wide {
+    display: none;
+  }
+  .top .tkh .hd-menu {
+    order: 2;
+    border-color: #fff;
+    background: rgb(0 0 0 / 0.22);
+    color: #fff;
+  }
+  .tkh .hd-menu[aria-expanded='true'] {
+    background: #fff;
+    color: var(--red);
+  }
+  /* closed, the DM bar is just the code button, in the row; open, it is the whole bar, in the menu */
+  .top .tkh .dm-bar {
+    order: 1;
+    margin-top: 0;
+  }
+  .top .tkh[data-menu='open'] .dm-bar {
+    order: 7;
+    flex: 1 1 100%;
+  }
+  .top .tkh .hcode2 .k,
+  .top .tkh .hcode2 .v {
+    font-size: var(--fs-1);
+  }
+  .top .tkh .cbo {
+    order: 3;
+  }
+  .tkh > * {
+    order: 6;
+  }
+  .tkh > .r1,
+  .tkh > small,
+  .tkh > .clk-h {
+    flex: 1 1 100%;
+  }
+  .tkh .sv.hd-more {
+    order: 8;
+  }
+  .top .tkh > .dm-kicker {
+    display: none;
+  }
+  .top .tkh > small {
+    line-height: 1.2;
+  }
+  .tkh > small:not(.dm-kicker),
+  .tkh > .pbar:not(.hd-more) {
+    order: 4;
+  }
+  .tkh > .pbar:not(.hd-more) {
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+  .tkh > .pbar .sv.conn {
+    min-height: 0;
+    padding: 1px 9px;
+    line-height: 1.3;
+  }
+  .top .tkh > .clk-h {
+    order: 5;
+    margin-top: 0;
+    padding: var(--sp-1) 10px;
+    gap: var(--sp-1) var(--sp-3);
+    line-height: 1.3;
+  }
+  .tkh .dm-sp {
+    display: none;
+  }
+}
+
+/* Spec ZF AC-S2: the phone header. Under 600 px the parts marked .hd-more wait behind the menu button (.hd-menu) until
+   the header's .in has data-menu="open". Used by this page and the DM board (page.js), which loads this file too. */
+.btn.hd-menu {
+  display: none;
+}
+@media (max-width: 599px) {
+  .btn.hd-menu {
+    display: inline-flex;
+    flex: none;
+  }
+  .in:not([data-menu='open']) .hd-more {
+    display: none !important;
+  }
 }

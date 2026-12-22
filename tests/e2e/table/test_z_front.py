@@ -6,6 +6,10 @@ ZA1-AC4 (no demo words), ZA1-AC5 (no "Elsewhere"), ZA2-AC1, ZA2-AC2, ZA2-AC6 (/p
 (the Continue card), ZA3-AC7 (run-signin-note). Written from docs/SPEC.md "Workstream ZA" and the pages as they were
 before it (commit 0317882); nothing here reads the Z build. The live-server half is tests/e2e/table/test_z_table.py.
 
+Changed for SPEC ZF8 (22 Dec 2026): the tour card is checked for a new user (ZF8-AC2: with games it is a row, "Take the
+tour"), and Continue is now "Pick up where you left off" (ZF8-AC1): the cards are there whenever the caller runs or plays
+a game, and dccParty.last only picks which game (ZF4 below is read that way).
+
 Usage: node build.mjs && python3 tests/e2e/table/test_z_front.py [dist/site]
 Writes reports/test_z_front.json. Every check id starts with the AC id it covers. Exit 1 on any failure.
 
@@ -231,7 +235,15 @@ def t_sheet_link(browser, base):
 
 # ------------------------------------------------------------------ ZA3-AC2 the tour card
 def t_tour_card(browser, base):
-    ctx, p, outside = open_at(browser, base, TH.GM_ME, FRONT, 'z3-2')
+    # ZF8-AC2: the tour is the first card only for someone with no game and no crawler; ZF8-AC3 otherwise a row
+    ctx, p, outside = open_at(browser, base, TH.GM_ME, FRONT, 'z3-2-row')
+    row = p.evaluate("""() => { let e = document.querySelector('[data-testid=front-tour]'); if (!e) return null;
+        if (!e.matches('a[href]')) e = e.querySelector('a[href]') || e;
+        return { n: document.querySelectorAll('[data-testid=front-tour]').length, href: e.getAttribute('href'), text: e.textContent.trim() }; }""")
+    check('ZA3-AC2 ZF8-AC3 with games, front-tour is one row "Take the tour" to /tour/',
+          bool(row) and row['n'] == 1 and row['href'] == '/tour/' and row['text'].startswith('Take the tour'), row)
+    ctx.close()
+    ctx, p, outside = open_at(browser, base, TH.EMPTY_ME, FRONT, 'z3-2')
     st = p.evaluate("""() => { const a = document.querySelector('[data-testid=front-tour]'); if (!a) return null;
         const c = a.closest('section, .card');
         return { text: a.textContent.trim(), href: a.getAttribute('href'),
@@ -244,7 +256,7 @@ def t_tour_card(browser, base):
 
 
 # ------------------------------------------------------------------ ZA3-AC3 Continue
-CONT = """() => { const c = document.querySelector('[data-testid=front-continue]');
+CONT = """() => { const c = document.querySelector('[data-testid=front-continue]');  // ZF8-AC1
     const shown = !!c && c.getClientRects().length > 0;
     if (!shown) return { shown: false };
     const top = c.getBoundingClientRect().top;
@@ -256,41 +268,49 @@ CONT = """() => { const c = document.querySelector('[data-testid=front-continue]
 
 
 def t_continue(browser, base):
+    # ZF8-AC1 replaces the single link of ZA3-AC3: the cards follow /api/me; dccParty.last only chooses between games.
+    # GM_ME runs ID1 and plays ID2 (no crawler placed, so ID2's card says "Play in"); PLAYER_ME plays ID1.
+    gm_want = ((f'/b/{ID1}', 'Thursday Crawl'), (f'/p/{ID2}', 'Second Floor Gang'))
+    pl_want = ((f'/p/{ID1}', 'Thursday Crawl'),)
     cases = [
-        ('gm, the caller runs it', TH.GM_ME, json.dumps({'id': ID1, 'as': 'gm'}), (f'/b/{ID1}', 'Thursday Crawl')),
-        ('play, the caller plays in it', TH.GM_ME, json.dumps({'id': ID2, 'as': 'play'}), (f'/p/{ID2}?crawler=mine', 'Second Floor Gang')),
-        ('play, a player', TH.PLAYER_ME, json.dumps({'as': 'play', 'id': ID1}), (f'/p/{ID1}?crawler=mine', 'Thursday Crawl')),
-        ('gm, but the caller is only a player in it', TH.GM_ME, json.dumps({'id': ID2, 'as': 'gm'}), None),
-        ('gm, a player', TH.PLAYER_ME, json.dumps({'id': ID1, 'as': 'gm'}), None),
-        ('an id not in /api/me', TH.GM_ME, json.dumps({'id': ID3, 'as': 'play'}), None),
-        ('no key', TH.GM_ME, None, None),
-        ('malformed: not JSON', TH.GM_ME, 'nope{', None),
-        ('malformed: a short id', TH.GM_ME, json.dumps({'id': 'abc', 'as': 'gm'}), None),
-        ('malformed: an upper-case id', TH.GM_ME, json.dumps({'id': ID1.upper().replace('1', 'A'), 'as': 'gm'}), None),
-        ('malformed: as is neither gm nor play', TH.GM_ME, json.dumps({'id': ID1, 'as': 'boss'}), None),
-        ('malformed: no as', TH.GM_ME, json.dumps({'id': ID1}), None),
-        ('malformed: an array', TH.GM_ME, json.dumps([ID1, 'gm']), None),
-        ('malformed: a path in the id', TH.GM_ME, json.dumps({'id': '../' + ID1, 'as': 'gm'}), None),
+        ('gm, the caller runs it', TH.GM_ME, json.dumps({'id': ID1, 'as': 'gm'}), gm_want),
+        ('play, the caller plays in it', TH.GM_ME, json.dumps({'id': ID2, 'as': 'play'}), gm_want),
+        ('play, a player', TH.PLAYER_ME, json.dumps({'as': 'play', 'id': ID1}), pl_want),
+        ('gm, but the caller is only a player in it', TH.GM_ME, json.dumps({'id': ID2, 'as': 'gm'}), gm_want),
+        ('gm, a player', TH.PLAYER_ME, json.dumps({'id': ID1, 'as': 'gm'}), pl_want),
+        ('an id not in /api/me', TH.GM_ME, json.dumps({'id': ID3, 'as': 'play'}), gm_want),
+        ('no key', TH.GM_ME, None, gm_want),
+        ('malformed: not JSON', TH.GM_ME, 'nope{', gm_want),
+        ('malformed: a short id', TH.GM_ME, json.dumps({'id': 'abc', 'as': 'gm'}), gm_want),
+        ('malformed: an upper-case id', TH.GM_ME, json.dumps({'id': ID1.upper().replace('1', 'A'), 'as': 'gm'}), gm_want),
+        ('malformed: as is neither gm nor play', TH.GM_ME, json.dumps({'id': ID1, 'as': 'boss'}), gm_want),
+        ('malformed: no as', TH.GM_ME, json.dumps({'id': ID1}), gm_want),
+        ('malformed: an array', TH.GM_ME, json.dumps([ID1, 'gm']), gm_want),
+        ('malformed: a path in the id', TH.GM_ME, json.dumps({'id': '../' + ID1, 'as': 'gm'}), gm_want),
     ]
     for label, me, last, want in cases:
         n0 = len(ERRORS)
         ctx, p, outside = open_at(browser, base, me, FRONT, f'z3-3 {label}', last=last if last is not None else None)
         st = p.evaluate(CONT)
-        if want:
-            href, name = want
-            link = [a for a in st.get('links', []) if a['href'] == href]
-            check(f'ZA3-AC3 {label}: the Continue card is shown, saying "Continue"', st['shown'] and 'Continue' in st['text'], st)
-            check(f'ZA3-AC3 ZF4 {label}: it links to {href}, named after the party ("{name}")', link and name in link[0]['text'], st)
-            check(f'ZA3-AC3 ZF4 {label}: the card is at the top of the page', st.get('atTop'), st)
-        else:
-            check(f'ZA3-AC3 {label}: no Continue card', not st['shown'], st)
+        check(f'ZA3-AC3 ZF8-AC1 {label}: the card is shown, saying "Pick up where you left off"',
+              st['shown'] and 'pick up where you left off' in st['text'].lower(), st)
+        links = st.get('links', [])
+        got = sorted(a['href'].split('?')[0] for a in links)
+        check(f'ZA3-AC3 ZF4 ZF8-AC1 {label}: it links to exactly the caller\'s own games, built from their ids',
+              got == sorted(h for h, _ in want), links)
+        check(f'ZA3-AC3 ZF4 ZF8-AC1 {label}: it names them', st['shown'] and all(n in st['text'] for _, n in want), st)
+        check(f'ZA3-AC3 ZF4 {label}: the card is at the top of the page', st.get('atTop'), st)
         errs = TH.errs_of(n0)
         check(f'ZA3-AC3 {label}: no page error', not errs, errs)
         ctx.close()
+    ctx, p, outside = open_at(browser, base, TH.EMPTY_ME, FRONT, 'z3-3 nobody', last=json.dumps({'id': ID1, 'as': 'gm'}))
+    st = p.evaluate(CONT)
+    check('ZA3-AC3 ZF8-AC2 with no game, a kept dccParty.last makes no card', not st['shown'], st)
+    ctx.close()
     # a party name holding markup shows as text
     ctx, p, outside = open_at(browser, base, TH.HOSTILE_ME, FRONT, 'z3-3 hostile', last=json.dumps({'id': ID3, 'as': 'play'}))
     st = p.evaluate(CONT)
-    check('ZA3-AC3 hostile: the Continue link shows a name with markup as text', st['shown'] and any(TH.HOSTILE in a['text'] for a in st['links']), st)
+    check('ZA3-AC3 ZF8-AC1 hostile: the card shows a name with markup as text', st['shown'] and TH.HOSTILE in st['text'], st)
     check('ZA3-AC3 hostile: no element is made from the name and nothing in it runs', st['shown'] and st['made'] == 0 and not st['pwned'], st)
     csp = p.evaluate('window.__csp')
     check('ZA3-AC3 hostile: zero securitypolicyviolation events', not csp, csp)

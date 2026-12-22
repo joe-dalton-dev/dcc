@@ -217,8 +217,8 @@ DCCBoard.register({
     const MEMBER_ERR = {
       400: "That isn't an email address.",
       403: 'Only the DM can change the members.',
-      404: 'That party or member is gone.',
-      409: 'The party is full.',
+      404: 'That game or member is gone.',
+      409: 'The game is full.',
       429: 'Too many member changes this hour. Try again later.',
     };
     async function changeMember(method, email) {

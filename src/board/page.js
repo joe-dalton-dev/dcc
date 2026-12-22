@@ -54,6 +54,19 @@
       header();
     }
   });
+  // Spec ZF AC-S2, ZF3-AC1: the phone header. The code is written in one place at a time: in the copy button, or, under
+  // 600 px, behind the menu (the button then reads "Copy code").
+  const phone = window.matchMedia('(max-width: 599px)');
+  let menuOpen = false; // not kept across reloads
+  phone.addEventListener('change', () => header());
+  function setMenu(open) {
+    menuOpen = open;
+    const box = document.querySelector('#hdr .in');
+    const btn = document.querySelector('[data-testid="header-menu"]');
+    if (box && open) box.dataset.menu = 'open';
+    else if (box) delete box.dataset.menu;
+    if (btn) btn.setAttribute('aria-expanded', String(open));
+  }
   async function copyCode() {
     if (!code) return;
     try {
@@ -68,18 +81,32 @@
     } catch (e) {
       codeMsg = { kind: 'ok', t: 'Copying was blocked here. The game code is selected: copy it yourself.' };
     }
+    if (codeMsg && phone.matches) setMenu(true); // the code to copy by hand is in there
     header();
     if (codeMsg) {
       const el = document.querySelector('[data-testid="board-party-code"]');
       if (el) window.getSelection().selectAllChildren(el);
     }
   }
-  // Spec ZE1-AC1: the DM bar, the same row as the party page's: code, DM board, Character sheets | delete, Home, Log out
-  function dmBar() {
+  // Spec ZE1-AC1: the DM bar, the same row as the party page's: code, DM board, Character sheets | delete, Home, Log out.
+  // On a phone (ZF3-AC1) the bar is the whole header above the clock, in reading order: the name, the connection when
+  // it is not Live, Copy code, Menu, and then what the menu holds (`.hd-more`).
+  function dmBar(p) {
     const done = codeCopied && Date.now() - codeCopied < 2000;
-    const btn = `<button type="button" class="btn hbtn hcode2" data-code="copy" title="Game code: tap to copy" ${tid('board-party-code-copy')} ${code ? '' : 'disabled'}><b class="k">Game code</b> <b class="v" ${tid('board-party-code')} aria-live="polite">${code ? esc(code) : '····-····'}</b> <b class="k">${done ? 'Copied' : 'Copy'}</b></button>`;
-    const del = `<button type="button" class="btn hbtn del" data-board-delete="1" ${tid('party-delete')} ${deleting ? 'disabled aria-busy="true"' : ''}>${deleting ? 'Deleting…' : 'Delete game…'}</button>`;
-    return `<nav class="dm-bar" aria-label="DM pages" ${tid('dm-bar')}>${btn}<a class="hbtn on" href="/b/${partyId}" aria-current="page" ${tid('board-nav-board')}>DM board</a><a class="hbtn" href="/p/${partyId}" ${tid('board-tracker')}>Character sheets</a><span class="dm-sp"></span>${del}<span class="dm-acct" data-acct-slot></span></nav>`;
+    const small = phone.matches;
+    const v = `<b class="v" ${tid('board-party-code')} aria-live="polite">${code ? esc(code) : '····-····'}</b>`;
+    const words = small
+      ? `<b class="k">${done ? 'Copied' : 'Copy code'}</b>`
+      : `<b class="k">Game code</b> ${v} <b class="k">${done ? 'Copied' : 'Copy'}</b>`;
+    const copy = `<button type="button" class="btn hbtn hcode2" data-code="copy" title="Game code: tap to copy" ${tid('board-party-code-copy')} ${code ? '' : 'disabled'}>${words}</button>`;
+    const menu = `<button type="button" class="btn hd-menu" data-menu-btn aria-expanded="${menuOpen}" ${tid('header-menu')}>Menu</button>`;
+    const links = `<a class="hbtn on hd-more" href="/b/${partyId}" aria-current="page" ${tid('board-nav-board')}>DM board</a><a class="hbtn hd-more" href="/p/${partyId}" ${tid('board-tracker')}>Character sheets</a><span class="dm-sp"></span><button type="button" class="btn hbtn del hd-more" data-board-delete="1" ${tid('party-delete')} ${deleting ? 'disabled aria-busy="true"' : ''}>${deleting ? 'Deleting…' : 'Delete game…'}</button><span class="dm-acct hd-more" data-acct-slot></span>`;
+    const bar = (inner) => `<nav class="dm-bar" aria-label="DM pages" ${tid('dm-bar')}>${inner}</nav>`;
+    return small
+      ? bar(
+          `${p.name}${p.live ? '' : p.pill}${copy}${menu}${p.kicker}${p.rename}${p.live ? p.pill : ''}<span class="hd-more hd-code">Game code ${v}</span>${links}`,
+        )
+      : `${p.kicker}<div class="r1"><div class="rn-row">${p.name}${p.rename}</div>${p.pill}</div>${bar(copy + menu + links)}`;
   }
   // Spec Z3-AC1: "Delete party…" in the header, GM only, through the approve pop-up. On 204 or 404 the table goes to
   // /run/ (the demo shows the party-missing notice); a failure shows a line in the header and keeps the party.
@@ -112,6 +139,7 @@
     header();
   }
   document.addEventListener('click', (e) => {
+    if (e.target.closest && e.target.closest('[data-menu-btn]')) return setMenu(!menuOpen);
     if (e.target.closest && e.target.closest('[data-board-delete]')) askDelete();
     const c = e.target.closest && e.target.closest('[data-code]');
     if (c && c.dataset.code === 'copy') copyCode();
@@ -149,7 +177,9 @@
     renameSending = false;
     renameMsg = '';
     header();
-    const b = document.querySelector('[data-testid="board-rename"]');
+    const b = ['board-rename', 'header-menu']
+      .map((id) => document.querySelector(`[data-testid="${id}"]`))
+      .find((x) => x && x.getClientRects().length);
     if (b) b.focus();
   }
   function renameShow(text) {
@@ -175,7 +205,7 @@
       renameClose();
     } catch (e) {
       renameSending = false;
-      renameShow("Couldn't rename the party. Try again.");
+      renameShow("Couldn't rename the game. Try again.");
     }
   }
   document.addEventListener('click', (e) => {
@@ -184,6 +214,16 @@
     if (b.dataset.rn === 'open') renameOpen();
     else if (b.dataset.rn === 'save') renameSave();
     else if (b.dataset.rn === 'cancel') renameClose();
+  });
+  // Escape closes the phone menu, unless it is meant for something in front of the header
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || !menuOpen || !phone.matches || e.defaultPrevented) return;
+    if (e.target && e.target.id === 'board-rename-input') return;
+    if (document.body.classList.contains('board-full') || document.querySelector('dialog[open]')) return;
+    e.preventDefault();
+    setMenu(false);
+    const b = document.querySelector('[data-testid="header-menu"]');
+    if (b) b.focus();
   });
   document.addEventListener('keydown', (e) => {
     if (!e.target || e.target.id !== 'board-rename-input') return;
@@ -201,7 +241,18 @@
     const s = store && !final ? store.state() : null;
     return s && typeof DCCClockUI !== 'undefined' ? DCCClockUI.headHtml(s.clock, s.fight) : '';
   }
+  // Live waits behind the phone's menu; anything else shows in the row (ZF3-AC1)
+  const connClass = (conn) => `sv conn ${conn}${conn === 'open' ? ' hd-more' : ''}`;
+  // A redraw keeps the focus on the header button that had it
   function header() {
+    const a = document.activeElement;
+    const had = a && $('hdr').contains(a) ? a.dataset.testid : null;
+    drawHeader();
+    if (!had || a.isConnected) return;
+    const b = document.querySelector(`#hdr [data-testid="${had}"]`);
+    if (b) b.focus({ preventScroll: true });
+  }
+  function drawHeader() {
     // Spec ZB1-AC5: a player sees only the notice: no game name, connection pill or Character sheets link
     if (role === 'player' && !final) {
       document.title = 'DM board';
@@ -223,7 +274,7 @@
     if (open) {
       const c = document.querySelector('#hdr [data-testid="conn-state"]');
       if (c) {
-        c.className = `sv conn ${conn}`;
+        c.className = connClass(conn);
         c.dataset.state = conn;
         c.textContent = CONN[conn];
       }
@@ -231,17 +282,35 @@
       return;
     }
     const name = nameNow();
+    const dm = !!partyId && !final && role === 'gm'; // only the DM's header has a menu
+    if (!dm) menuOpen = false;
     // Spec ZA2-AC5: the board is titled with the game's name; a small "DM board" label sits above it
     const title = `${name} · DM board`;
     if (document.title !== title) document.title = title;
     // While the rename form is open the page keeps its one heading, read by screen readers only (U9-AC6)
-    const nameRow = renaming
-      ? `<h1 class="vh">${esc(name)}</h1>${renameForm(name)}`
-      : `<h1 ${tid('party-name')}>${esc(name)}</h1>${canRename() ? `<button type="button" class="btn rn-go" data-rn="open" ${tid('board-rename')}>Rename</button>` : ''}`;
+    const parts = {
+      live: conn === 'open',
+      kicker: `<small class="lbl bd-kicker${dm ? ' hd-more' : ''}" ${tid('board-label')}>DM board</small>`,
+      name: renaming ? `<h1 class="vh">${esc(name)}</h1>` : `<h1 ${tid('party-name')}>${esc(name)}</h1>`,
+      rename: renaming
+        ? renameForm(name)
+        : canRename()
+          ? `<button type="button" class="btn rn-go hd-more" data-rn="open" ${tid('board-rename')}>Rename</button>`
+          : '',
+      pill: `<span class="${connClass(conn)}" data-state="${conn}" role="status" ${tid('conn-state')}>${CONN[conn]}</span>`,
+    };
+    const head = dm
+      ? dmBar(parts)
+      : `${parts.kicker}<div class="r1"><div class="rn-row">${parts.name}${parts.rename}</div>${parts.pill}</div>`;
+    const codeLine =
+      dm && codeMsg
+        ? `<div class="msg" data-kind="${codeMsg.kind}" role="status" ${tid('board-party-code-msg')}>${esc(codeMsg.t)}</div>`
+        : '';
+    const delLine =
+      dm && deleteMsg ? `<div class="msg" role="status" ${tid('party-delete-msg')}>${esc(deleteMsg)}</div>` : '';
     html(
       $('hdr'),
-      `<div class="in"><small class="lbl bd-kicker" ${tid('board-label')}>DM board</small><div class="r1"><div class="rn-row">${nameRow}</div><span class="sv conn ${conn}" data-state="${conn}" role="status" ${tid('conn-state')}>${CONN[conn]}</span></div>
-      ${partyId && !final ? (role === 'gm' ? dmBar() : `<div class="r1"><a class="hlink" href="/p/${partyId}" ${tid('board-tracker')}>Character sheets</a></div>`) : ''}${codeMsg && role === 'gm' && !final ? `<div class="msg" data-kind="${codeMsg.kind}" role="status" ${tid('board-party-code-msg')}>${esc(codeMsg.t)}</div>` : ''}${deleteMsg && !final ? `<div class="msg" role="status" ${tid('party-delete-msg')}>${esc(deleteMsg)}</div>` : ''}<div id="board-clock-slot">${clockStrip()}</div></div>`,
+      `<div class="in${dm ? ' bd-in' : ''}"${menuOpen ? ' data-menu="open"' : ''}>${head}${codeLine}${delLine}<div id="board-clock-slot">${clockStrip()}</div></div>`,
     );
     DCCLogout.place($('hdr'));
   }
@@ -303,8 +372,8 @@
       return showFinal(
         'error',
         s === 0
-          ? "The party server can't be reached right now. Check the connection and reload."
-          : 'The party server had a problem. Try again later.',
+          ? "The game server can't be reached right now. Check the connection and reload."
+          : 'The game server had a problem. Try again later.',
       );
     }
     role = me.json.role === 'gm' ? 'gm' : 'player';
@@ -315,7 +384,7 @@
     const root = $('board');
     let h = '';
     if (role !== 'gm')
-      h += `<div class="card gold" ${tid('board-gm-only')}><h2>The DM board is for the DM</h2><p>Your character is on its sheet.</p><a class="btn pri" href="/p/${partyId}" ${tid('board-player-link')}>Open your character</a></div>`;
+      h += `<div class="card gold" ${tid('board-gm-only')}><h2>The DM board is for the DM</h2><p>Your crawler is on its sheet.</p><a class="btn pri" href="/p/${partyId}" ${tid('board-player-link')}>Open your crawler</a></div>`;
     if (role !== 'gm') {
       html(root, h);
       return;

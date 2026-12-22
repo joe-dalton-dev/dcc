@@ -367,6 +367,8 @@ const ui = {
   exportMsg: '',
   codeMsg: '',
   codeOpen: null,
+  hdMenu: false, // the phone header's menu is open (spec ZF AC-S2), page memory
+  folds: {}, // the player's Sheet folds the player opened or closed (spec ZF7): { background, skills, add }
   headCopied: 0, // V2-AC5: when the header's crawler code button last copied (this page only)
   headBlocked: false, // V2-AC5: copying was blocked, so the code shows selected in a banner under the header
   addSkill: { name: '', stat: '?', rank: '1', msg: '' },
@@ -746,7 +748,30 @@ function render() {
   combatSync();
   restoreFocus(fk);
   kitMenuFocus();
+  fightFocus();
   fightScroll();
+}
+// Spec ZF5-AC8: once an act came back (or its result line goes away), keyboard focus lands on the result line, or on the
+// attack that was used, never on the page body
+function fightFocus() {
+  const f = fui.focus;
+  if (!f) return;
+  fui.focus = null;
+  if (ui.tab !== 'status' || !claimedPlayer()) return;
+  // A sheet opened, or a field being typed in, while the answer was on its way keeps the focus
+  const at = document.activeElement;
+  if (sheet || (at && at.matches('input, select, textarea'))) return;
+  const find = {
+    result: () => document.querySelector('[data-testid="fight-result"]'),
+    back: () =>
+      document.querySelector('[data-testid="fight-item-close"]') ||
+      [...document.querySelectorAll('button[data-testid="fight-action"]:not([disabled])')].find(
+        (x) => x.dataset.k === fui.lastKey,
+      ) ||
+      document.querySelector('[data-testid="tab-status"]'),
+  };
+  const el = find[f]();
+  if (el) el.focus({ preventScroll: true });
 }
 // Spec ZB5-AC1: after an attack or spell is chosen on the Fight tab, the first target list it needs comes into view
 // (the enemies; the party for a spell on yourself)
@@ -816,9 +841,21 @@ function headerHtml(c) {
   const title = gameHead ? (ps && ps.party && ps.party.name) || 'Live game' : c ? dname(c) : 'Party';
   // Spec ZE1: the DM's party page names itself above the game's name, as the DM board does
   const kicker =
-    pm && !pm.final && isGm() ? `<small class="dm-kicker" ${tid('party-kicker')}>Character sheets</small>` : '';
-  return `<div class="in">${kicker}<div class="r1"><h1 ${tid('app-title')}>${esc(title)}</h1><span class="hb"><span class="sv${bad ? ' bad' : ''}" ${tid('save-state')}>${chip}</span>${c ? crawlerCodeHeadHtml(c) : ''}${combatButtonHtml()}</span></div>${dmBarHtml()}
-  ${c ? `<div class="r1" ${tid('app-sub')}><small>${gameHead ? `<b ${tid('app-sub-name')}>${esc(dname(c))}</b> · ` : ''}#${esc(c.identity.no || '—')} · ${esc(c.identity.species || '—')} · ${esc(c.identity.size || '')}</small><small><b><span ${tid('status-level')}>Level ${c.state.level}</span> · <span ${tid('status-floor')}>Floor ${c.state.floor}</span></b></small></div>` : `<small ${picking ? tid('app-sub') : ''}>${picking && recs.length ? 'Pick your crawler below' : `${recs.length} crawler${recs.length === 1 ? '' : 's'} ${pm ? 'in this party' : 'on this device'}`}</small>`}${pm && !pm.final ? partyBarHtml() + clockHeadHtml() : ''}</div>`;
+    pm && !pm.final && isGm() ? `<small class="dm-kicker hd-more" ${tid('party-kicker')}>Character sheets</small>` : '';
+  // Spec ZF AC-S2, ZF4: in a game the phone header is one row (name, menu) and the clock line; the rest is .hd-more
+  const game = !!pm && !pm.final;
+  const sub =
+    game && !gameHead && c
+      ? `<small class="hd-sub" ${tid('header-sub')}>Level ${c.state.level} · ${esc((ps && ps.party && ps.party.name) || 'Live game')}</small>`
+      : '';
+  const menu = game ? menuButtonHtml() : '';
+  const acct = game && !isGm() ? '<div class="hd-more hd-acct" data-acct-slot></div>' : '';
+  return `<div class="in${game ? ' tkh' : ''}"${game && ui.hdMenu ? ' data-menu="open"' : ''}>${kicker}<div class="r1"><div class="hd-id"><h1 ${tid('app-title')}>${esc(title)}</h1>${sub}</div><span class="hb"><span class="sv${bad ? ' bad' : game ? ' hd-more' : ''}" ${tid('save-state')}>${chip}</span>${c ? crawlerCodeHeadHtml(c) : ''}${combatButtonHtml()}</span>${menu}</div>${dmBarHtml()}
+  ${c ? `<div class="r1${game ? ' hd-more' : ''}" ${tid('app-sub')}><small>${gameHead ? `<b ${tid('app-sub-name')}>${esc(dname(c))}</b> · ` : ''}#${esc(c.identity.no || '—')} · ${esc(c.identity.species || '—')} · ${esc(c.identity.size || '')}</small><small><b><span ${tid('status-level')}>Level ${c.state.level}</span> · <span ${tid('status-floor')}>Floor ${c.state.floor}</span></b></small></div>` : `<small ${picking ? tid('app-sub') : ''}>${picking && recs.length ? 'Pick your crawler below' : `${recs.length} crawler${recs.length === 1 ? '' : 's'} ${pm ? 'in this party' : 'on this device'}`}</small>`}${pm && !pm.final ? partyBarHtml() + clockHeadHtml() : ''}${acct}</div>`;
+}
+// Spec ZF AC-S2: opens and closes the phone header's other parts; its state is page memory (ui.hdMenu)
+function menuButtonHtml() {
+  return `<button class="btn hd-menu" data-act="header-menu" aria-expanded="${!!ui.hdMenu}" ${tid('header-menu')}>Menu</button>`;
 }
 function bannerHtml(c) {
   if (pm) return partyBannerHtml();
@@ -893,7 +930,7 @@ function partyHtml(c) {
     .join('')}</div>${recs.some((r) => r.state.floor >= 2) ? '<div id="pop-host"></div>' : ''}</div>`;
   if (pm && !gm) return h + '</div>';
   h += `<div class="col">${pm ? linksHtml() : ''}<div id="kit-slot"></div><div class="h4"><h2>Add crawlers</h2></div>
-  <div class="fld"><label for="imp">${onTableApp() ? 'Paste character codes' : 'Paste DCC5 or DCT1 codes'}</label><textarea class="inp${importMsg && importMsg.kind === 'error' ? ' err' : ''}" id="imp" data-live="importText" ${tid('import-code')} placeholder="DCC5.…" spellcheck="false" autocomplete="off">${esc(ui.importText)}</textarea><small class="mut sm">One or several, any order. ${pm ? 'They join this party for everyone.' : 'Codes stay on this device.'}</small></div>
+  <div class="fld"><label for="imp">${onTableApp() ? 'Paste character codes' : 'Paste DCC5 or DCT1 codes'}</label><textarea class="inp${importMsg && importMsg.kind === 'error' ? ' err' : ''}" id="imp" data-live="importText" ${tid('import-code')} placeholder="DCC5.…" spellcheck="false" autocomplete="off">${esc(ui.importText)}</textarea><small class="mut sm">One or several, any order. ${pm ? 'They join this game for everyone.' : 'Codes stay on this device.'}</small></div>
   ${importMsg ? `<div class="msg${importMsg.kind === 'ok' ? ' okm' : ''}" data-kind="${importMsg.kind}" ${tid('import-msg')} role="status">${importMsg.html}</div>` : ''}
   ${importMsg && importMsg.warn ? `<div class="msg gm" ${tid('import-warn')}><b>Unfinished in the builder</b>, added anyway: ${importMsg.warn.map(esc).join('<br>')}</div>` : ''}
   <div class="row"><button class="btn pri grow" data-act="imp-add" ${tid('import-add')} ${prompt ? 'disabled' : ''}>Add to party</button><button class="btn" data-act="imp-clear" ${tid('import-clear')}>Clear box</button></div>
@@ -1130,7 +1167,7 @@ function healthHtml(c, d) {
 function crawlerCodeCard(c, fold) {
   if (pm && !mayAct(c)) return '';
   const code = exportOf(c);
-  const body = `<p class="sm mut">Paste this into a party's import box to bring this crawler.</p>${
+  const body = `<p class="sm mut">Paste this into a game's import box to bring this crawler.</p>${
     code
       ? `<label class="vh" for="cct">Character code</label><textarea class="inp" id="cct" readonly rows="3" ${tid('crawler-code-top')}>${esc(code)}</textarea><div class="row"><button class="btn pri" data-act="code-top-copy" ${tid('crawler-code-top-copy')}>Copy code</button>${ui.codeMsg ? `<span class="sm" role="status">${esc(ui.codeMsg)}</span>` : ''}</div>`
       : `<p class="sm" role="status">${esc(TOO_BIG)}</p>`
@@ -1273,6 +1310,8 @@ const fui = {
   junkName: '',
   drank: Object.create(null), // crawler id -> the round of its last healing or mana drink (memory only, for the reminder)
   busy: false,
+  focus: null, // spec ZF5-AC8: what takes focus after the next render: 'result' | 'back'
+  lastKey: '', // the attack or spell last sent, which takes focus back when the result line goes
   scroll: false, // spec ZB5-AC1: bring the target list into view after the next render
 };
 function fightFor(c) {
@@ -1521,9 +1560,15 @@ function fightResult(text, ok, canUndo) {
   clearTimeout(fui.resultT);
   fui.result = { text, ok, undo: !!canUndo };
   fui.resultT = setTimeout(() => {
+    leaveResult();
     fui.result = null;
     if (ui.tab === 'status') render();
   }, 6000);
+}
+// The result line is going: focus in it moves back to the fight, not to the page body
+function leaveResult() {
+  const a = document.activeElement;
+  if (a && a.closest && a.closest('[data-testid="fight-result"], [data-testid="fight-undo"]')) fui.focus = 'back';
 }
 // Sends an act (W2-B AC1) through the normal op path; the result shows in the bar's place and in the feed
 function sendAct(c, op, label) {
@@ -1537,10 +1582,12 @@ function sendAct(c, op, label) {
       fui.item = null;
       fui.itemPicks = [];
       fightResult(actText(out && out.result, label + ': done'), true, true);
+      fui.focus = 'result';
     },
     (code) => {
       fui.busy = false;
       fightResult(own(ACT_REFUSED, code) || own(REFUSED, code) || "That can't be done right now.", false);
+      fui.focus = 'result';
     },
     true,
   );
@@ -1579,6 +1626,7 @@ function fightAct(a, ds) {
     case 'fight-confirm': {
       const s = fui.sel;
       if (!s || !fui.picks.length || fui.busy) return true;
+      fui.lastKey = s.key;
       const op = {
         type: 'act',
         cid: c.id,
@@ -1615,10 +1663,22 @@ function fightAct(a, ds) {
       const v = fightView();
       if (isDrink(e.item)) fui.drank[c.id] = v ? v.round : 0;
       if (!e.item.use) {
-        doOp({ type: 'itemUse', cid: c.id, itemId: e.id }, () => {
-          fui.item = null;
-          fightResult('Used ' + e.item.name, true);
-        });
+        fui.busy = true;
+        doOp(
+          { type: 'itemUse', cid: c.id, itemId: e.id },
+          () => {
+            fui.busy = false;
+            fui.item = null;
+            fightResult('Used ' + e.item.name, true);
+            fui.focus = 'result';
+          },
+          (code) => {
+            fui.busy = false;
+            fightResult(own(ACT_REFUSED, code) || own(REFUSED, code) || "That can't be done right now.", false);
+            fui.focus = 'result';
+          },
+          true,
+        );
         return true;
       }
       if (!fui.itemPicks.length) return true;
@@ -1642,6 +1702,14 @@ function fightAct(a, ds) {
       fightKit(c, { type: 'equip', cid: c.id, itemId: e.id, slot }, e.item.name + ' in hand');
       return true;
     }
+    case 'fight-hot-add': {
+      ui.tab = 'kit';
+      saveUi();
+      window.scrollTo(0, 0);
+      const t = document.querySelector('[data-testid="tab-kit"]'); // focus goes along, not to the page body
+      if (t) t.focus({ preventScroll: true });
+      return true;
+    }
     case 'fight-hot-spell':
       fightKit(c, { type: 'hotSpell', cid: c.id, name: ds.name, on: true }, ds.name + ' on the Hotlist');
       return true;
@@ -1653,6 +1721,7 @@ function fightAct(a, ds) {
     case 'fight-undo':
       // GM 12 Dec 2026: a player may undo their own last attack, cast or item use
       clearTimeout(fui.resultT);
+      leaveResult();
       fui.result = null;
       undo();
       return true;
@@ -1688,20 +1757,45 @@ function fightKit(c, op, done, ok) {
     true,
   );
 }
+// Spec ZF5-AC2: the health number, Mana, Evade and DR beside it, and the 10-slot bar in the band colours
 function fightTop(c, d) {
   const st = c.state;
-  return `<div class="ft-top" ${tid('fight-top')}><div class="ft-hp"><b ${tid('health-now')}>${d.healthNow}/${d.health}</b><small>health · ${d.slotsNow} of 10 slots</small></div><div class="ft-st"><span ${tid('mana-now')}>Mana ${st.mana}/${d.maxMana}</span> · <span ${tid('evade-value')}>Evade d20${sg(d.evadeBonus)}</span> · <span ${tid('dr-value')}>DR ${st.dr}</span></div></div>`;
+  const seg = Array.from({ length: 10 }, (_, i) => `<i class="${i < d.slotsNow ? 'on' : ''}"></i>`).join('');
+  return `<div class="ft-top" ${tid('fight-top')}><div class="ft-hp"><b ${tid('health-now')}>${d.healthNow}/${d.health}</b> <span>health</span></div><div class="ft-st"><span ${tid('mana-now')}>Mana ${st.mana}/${d.maxMana}</span> · <span ${tid('evade-value')}>Evade d20${sg(d.evadeBonus)}</span> · <span ${tid('dr-value')}>DR ${st.dr}</span></div><div class="ft-hb ${d.band}" role="img" aria-label="Health ${d.slotsNow} of 10 slots, ${d.pct} percent" data-band="${d.band}" ${tid('fight-health-bar')}>${seg}</div></div>`;
+}
+// Spec ZF5-AC3: what is going on, in plain words, by the fight's step (DCCCombat.STEPS ids). A party member's screen
+// says it about them, not "you".
+const TURN = {
+  declare: ['Mobs are choosing.', 'Your turn is step 4.'],
+  react: ['Reactions:', 'you can Evade or Interrupt now.'],
+  resolve: ['Mobs hit now.', 'Enter any damage you take.'],
+  act: ['Your turn.', 'Pick an attack, then a target.'],
+  spent: ['Your actions are used up.', 'Wait for the next round.'],
+  cleanup: ['The round is ending.', ''],
+};
+function turnText(c, v, step) {
+  const st = c.state;
+  if (c.id !== myCrawler()) {
+    if (st.dead) return [`${sname(c)} is dead.`, ''];
+    if (dying(c)) return [`${sname(c)} is Dying.`, 'Any healing ends it.'];
+    return v ? [v.round === 0 ? 'Surprise!' : step ? step.name : '', ''] : null;
+  }
+  if (st.dead) return ["You're dead.", 'The DM has the final word.'];
+  if (dying(c)) return ["You're Dying.", 'Any healing ends it.'];
+  if (!v) return null;
+  if (v.round === 0) return ['Surprise!', 'You get one free action.'];
+  return (step && TURN[step.id === 'act' && st.actions <= 0 ? 'spent' : step.id]) || null;
 }
 function fightRound(c, v) {
   const st = c.state;
   if (!v && !st.inCombat) return '';
   const max = 2 + (st.extraBought ? 1 : 0),
     step = v ? DCCCombat.STEPS[v.step - 1] : null;
-  const yours = !!step && step.id === 'act';
   const pips = cantAct(c)
     ? `<span class="sm" ${tid('action-pips')} data-left="${st.actions}">actions locked</span>`
     : `<span class="pips" role="img" aria-label="${st.actions} of ${max} actions left" ${tid('action-pips')} data-left="${st.actions}">${Array.from({ length: Math.max(st.actions, max) }, (_, i) => `<span class="pip${i < st.actions ? ' f' : ''}"></span>`).join('')}</span>`;
-  return `<div class="ft-round" ${tid('fight-round')}><span>${v ? `<b>Round ${esc(v.round)}</b> · ${yours ? 'your turn' : esc(step ? step.name : '')}` : '<b>In combat</b>'}</span><span class="ft-pips">${pips}<span ${tid('actions-left')}>${st.actions} of ${max} actions</span></span></div>`;
+  const t = turnText(c, v, step);
+  return `<div class="ft-round" ${tid('fight-round')}>${t ? `<p class="ft-turn" ${tid('fight-turn')}><b>${esc(t[0])}</b>${t[1] ? ' ' + esc(t[1]) : ''}</p>` : ''}<span class="ft-rn">${v ? `Round ${esc(v.round)}` : 'In combat'}</span><span class="ft-pips">${pips}<span ${tid('actions-left')}>${st.actions} of ${max} actions</span></span></div>`;
 }
 // Spec X5-AC4, AC5: the Hotlist as its slots: the base ones as plain boxes, the extra ones from worn gear drawn as
 // pockets (CSS only: a gold outline with a stitched flap), each naming the item that gives it. The Gear tab's strip
@@ -1749,25 +1843,35 @@ function fightHotHtml(c) {
     const pk = own(inPocket, e.id);
     return `<button class="ft-it${on ? ' on' : ''}${pk ? ' pk' : ''}" data-act="fight-hot" data-id="${esc(e.id)}" data-name="${esc(e.id)}" aria-pressed="${on}" ${tid('fight-hot-item')}${pk ? ` title="${esc('In a pocket from ' + pk)}"` : ''}><span>${esc(it.name)}</span>${sub ? `<small>${esc(sub)}</small>` : ''}</button>`;
   };
-  // Spec ZC3-AC1: out of combat, with room on the Hotlist, a Spell skill that is not on it can be put there in one tap
-  const addSpells =
-    !c.state.inCombat && n < cap
-      ? c.skills
-          .filter((s) => s.kind === 'Spell' && kitOf(c).spells.indexOf(s.n) < 0)
-          .map(
-            (s) =>
+  // Spec ZC3-AC1, ZF5-AC6: out of combat, each Spell skill that is not on the Hotlist says so, with the one-tap button
+  // that puts it there; nothing is added by itself. A full Hotlist says where to make room.
+  const off =
+    !c.state.inCombat && mayAct(c)
+      ? c.skills.filter((s) => s.kind === 'Spell' && kitOf(c).spells.indexOf(s.n) < 0)
+      : [];
+  const note = (t, b) => `<div class="ft-note"><p ${tid('hot-spell-note')}>${t}</p>${b}</div>`;
+  const spells = !off.length
+    ? ''
+    : n >= cap
+      ? note('Your Hotlist is full. Make room on the Gear tab.', '')
+      : off
+          .map((s) =>
+            note(
+              `${esc(s.n)} isn't on your Hotlist. Add it now: you can't in a fight.`,
               `<button class="btn" data-act="fight-hot-spell" data-name="${esc(s.n)}" ${tid('hot-add-spell')}>Put ${esc(s.n)} on the Hotlist</button>`,
+            ),
           )
-          .join('')
-      : '';
-  return `<section class="ft-sec" aria-labelledby="fth"><div class="ft-hh"><h2 class="ft-lbl" id="fth">Hotlist · tap to use</h2><span class="sm mut" ${tid('fight-hot-cap')}>Hotlist ${n}/${cap}</span></div>${hotSlotsHtml(c, 'fight', false)}${addSpells ? `<div class="row ft-addsp">${addSpells}</div>` : ''}${hot.length ? `<div class="ft-hot">${hot.map(card).join('')}</div>` : `<p class="sm mut" ${tid('fight-hot-empty')}>No items on the Hotlist. Put them there below (Inventory) or on the Gear tab.</p>`}</section>`;
+          .join('');
+  // Spec ZF5-AC7: an empty Hotlist says what it is for and opens the Gear tab
+  const empty = `<div class="ft-note"><p ${tid('fight-hot-empty')}>${n ? 'No items yet.' : 'Empty.'} Items here are one tap to use.</p><button class="btn" data-act="fight-hot-add" ${tid('fight-hot-add')}>Add items</button></div>`;
+  return `<section class="ft-sec" aria-labelledby="fth"><div class="ft-hh"><h2 class="ft-lbl" id="fth">Hotlist · tap to use</h2><span class="sm mut" ${tid('fight-hot-cap')}>Hotlist ${n}/${cap}</span></div>${hotSlotsHtml(c, 'fight', false)}${hot.length ? `<div class="ft-hot">${hot.map(card).join('')}</div>` : empty}${spells}</section>`;
 }
 function fightActionsHtml(c, d) {
   const ro = cantAct(c);
-  // Evade, a check and "I took damage" open today's screens: the fight-action wraps today's button (and testid), so
+  // Evade, a check, "I took damage" and "Heal or rest" open today's screens: the fight-action wraps today's button (and testid), so
   // the Roll tab's Evade, the Roll tab and the damage sheet open exactly as from the old Status view
   const plain = (a, k, title, sub, off, cls) =>
-    `<div class="ft-actw" data-name="${k}" ${tid('fight-action')}><button class="ft-act${cls || ''}" data-act="${a}" ${tid(a)}${off ? ' disabled' : ''}><span>${title}</span><small>${esc(sub)}</small></button></div>`;
+    `<div class="ft-actw" data-name="${k}" ${tid('fight-action')}><button class="ft-act${cls || ''}" data-act="${a}" ${tid(a)}${off ? ' disabled' : ''}><span>${title}</span>${sub ? `<small>${esc(sub)}</small>` : ''}</button></div>`;
   const acts = fightActions(c)
     .map((x) => {
       const on = !!fui.sel && fui.sel.key === x.key;
@@ -1784,10 +1888,10 @@ function fightActionsHtml(c, d) {
         )
         .join('')
     : '';
-  return `<section class="ft-sec" aria-labelledby="fta"><h2 class="ft-lbl" id="fta">Attacks and spells</h2>${off}<div class="ft-acts">${acts}
+  return `<section class="ft-sec" aria-labelledby="fta"><h2 class="ft-lbl" id="fta">Attacks and spells</h2><div class="ft-acts">${acts}
   ${plain('open-evade', 'evade', 'Evade', `d20 ${sg(d.evadeBonus)} · first one free`, ro)}
-  ${plain('open-roll', 'roll', 'Skill or stat check', 'opens Roll', ro)}
-  ${plain('open-damage', 'damage', 'I took damage', 'type it in', false, ' dmg')}</div></section>`;
+  ${plain('open-roll', 'roll', 'Skill or stat check', 'opens Roll', ro)}</div>
+  <div class="ft-duo">${plain('open-damage', 'damage', 'I took damage', '', false, ' dmg')}<button class="ft-act" data-act="open-heal" ${tid('open-heal')}><span>Heal or rest</span></button></div>${off}</section>`;
 }
 // One enemy or crawler row; a tick button while targeting (AC2), else plain (crawlers keep the W1 strip button)
 function tickHtml(t, rule, picked, body, label) {
@@ -1893,7 +1997,6 @@ function fightMoreHtml(c, d) {
   ${row('ai', 'AI Favor', String(st.aiFavor), 'ai-value')}${panel('ai', aiBody)}
   ${row('standing', 'Standing', d.standing ? sg(d.standing) : 'None')}${panel('standing', standBody)}
   ${row('round', st.inCombat ? 'Round · in combat' : 'Round', '')}${panel('round', roundBody)}
-  <button class="ft-mrow" data-act="open-heal" ${tid('open-heal')}><span>Heal or rest</span><span class="ft-v" aria-hidden="true">›</span></button>
   </section>`;
 }
 function fightInventoryHtml(c) {
@@ -1929,13 +2032,14 @@ function fightInventoryHtml(c) {
   <p class="sm mut">${inC ? 'In a fight, Retrieve (pack to hand or Hotlist) costs 1 action; a Hotlist weapon swaps in free with an Attack.' : 'Out of combat moving gear is free.'} Worn gear is on the Gear tab.</p></section>`;
 }
 function fightBarHtml(c) {
+  if (fui.item) return ''; // the item sheet is over the page and shows the result itself
   if (fui.result && !fui.sel)
     return fui.result.undo
-      ? `<div class="ft-bar res ft-hasundo"><p class="ft-rt" role="status" ${tid('fight-result')}>${esc(fui.result.text)}</p><button class="btn ft-undo" data-act="fight-undo" ${tid('fight-undo')}>Undo</button></div>`
-      : `<div class="ft-bar res${fui.result.ok ? '' : ' bad'}" role="status" ${tid('fight-result')}>${esc(fui.result.text)}</div>`;
+      ? `<div class="ft-bar res ft-hasundo"><p class="ft-rt" role="status" tabindex="-1" ${tid('fight-result')}>${esc(fui.result.text)}</p><button class="btn ft-undo" data-act="fight-undo" ${tid('fight-undo')}>Undo</button></div>`
+      : `<div class="ft-bar res${fui.result.ok ? '' : ' bad'}" role="status" tabindex="-1" ${tid('fight-result')}>${esc(fui.result.text)}</div>`;
   if (!fui.sel) return '';
   const t = confirmText(c, fui.sel, fui.picks);
-  return `<div class="ft-bar" role="group" aria-label="Confirm" ${tid('fight-bar')}>${fui.result ? `<p class="ft-res${fui.result.ok ? '' : ' bad'}" role="status" ${tid('fight-result')}>${esc(fui.result.text)}</p>` : ''}<button class="btn" data-act="fight-cancel" ${tid('fight-cancel')}>Cancel</button><button class="btn gold ft-go" data-act="fight-confirm" ${tid('fight-confirm')}${fui.picks.length && !fui.busy ? '' : ' disabled'}><span>${esc(t.label)}</span><small>${esc(t.sub)}</small></button></div>`;
+  return `<div class="ft-bar" role="group" aria-label="Confirm" ${tid('fight-bar')}>${fui.result ? `<p class="ft-res${fui.result.ok ? '' : ' bad'}" role="status" tabindex="-1" ${tid('fight-result')}>${esc(fui.result.text)}</p>` : ''}<button class="btn" data-act="fight-cancel" ${tid('fight-cancel')}>Cancel</button><button class="btn gold ft-go" data-act="fight-confirm" ${tid('fight-confirm')}${fui.picks.length && !fui.busy ? '' : ' disabled'}><span>${esc(t.label)}</span><small>${esc(t.sub)}</small></button></div>`;
 }
 function fightHtml(c) {
   fightFor(c);
@@ -2053,7 +2157,7 @@ function fightItemSheetHtml(c) {
       : u
         ? 'who is it for?'
         : 'use it';
-  return `<div class="ov" data-act="ov-fight"><div class="sh ft-sheet" role="dialog" aria-modal="true" aria-labelledby="fish" ${tid('fight-item-sheet')}><div class="ah"><h2 id="fish">${esc(it.name)} · ${esc(q)}</h2><button class="btn" data-act="fight-item-close" ${tid('fight-item-close')} aria-label="Close">✕</button></div><div class="pc">${body}${sick}<div class="ft-btns"><button class="btn" data-act="fight-item-close" ${tid('fight-item-cancel')}>Cancel</button><button class="btn gold ft-go" data-act="fight-item-go" ${tid(u ? 'fight-item-go' : 'fight-item-used')}${!u || n ? '' : ' disabled'}>${esc(go)}</button></div></div></div></div>`;
+  return `<div class="ov" data-act="ov-fight"><div class="sh ft-sheet" role="dialog" aria-modal="true" aria-labelledby="fish" ${tid('fight-item-sheet')}><div class="ah"><h2 id="fish">${esc(it.name)} · ${esc(q)}</h2><button class="btn" data-act="fight-item-close" ${tid('fight-item-close')} aria-label="Close">✕</button></div><div class="pc">${body}${sick}${fui.result ? `<p class="ft-res${fui.result.ok ? '' : ' bad'}" role="status" tabindex="-1" ${tid('fight-result')}>${esc(fui.result.text)}</p>` : ''}<div class="ft-btns"><button class="btn" data-act="fight-item-close" ${tid('fight-item-cancel')}>Cancel</button><button class="btn gold ft-go" data-act="fight-item-go" ${tid(u ? 'fight-item-go' : 'fight-item-used')}${!u || n ? '' : ' disabled'}>${esc(go)}</button></div></div></div></div>`;
 }
 // ---------------------------------------------------------------- debuffs (spec P1, P2; docs/TRACKER-UI.md "Status additions")
 const fxName = (e) => (e.id === 'custom' ? e.text : (FX.find(e.id) || { name: e.id }).name);
@@ -3065,31 +3169,26 @@ const BAGGAGE = [
 const baggageOf = (c, g, k) => String(((c.identity && c.identity[g]) || {})[k] || '');
 function baggageHtml(c) {
   const ro = mayAct(c) ? '' : ' readonly';
-  return `<section class="bgsec" ${tid('sheet-baggage')} aria-labelledby="bgh"><div class="h4"><h3 id="bgh">Background</h3></div>
+  const n = BAGGAGE.filter(([, g, k]) => baggageOf(c, g, k).trim()).length;
+  const fold = claimedPlayer();
+  const h = `<section class="bgsec" ${tid('sheet-baggage')} aria-labelledby="bgh">${fold ? '' : '<div class="h4"><h3 id="bgh">Background</h3></div>'}
   ${BAGGAGE.map(([id, g, k, l]) => `<div class="fld"><label for="ebg-${id}">${l}</label><textarea class="inp" id="ebg-${id}" data-edit="bg-${id}" ${tid('sheet-baggage-' + id)} maxlength="400" rows="2"${ro}>${esc(baggageOf(c, g, k))}</textarea></div>`).join('')}</section>`;
+  return fold ? sheetFold('background', `<span id="bgh">Background</span> · ${n} of ${BAGGAGE.length} notes`, h) : h;
+}
+// Spec ZF7-AC1: a claimed player's Sheet folds its long parts. Whether each is open is page memory (ui.folds), so it
+// survives redraws and tab changes; Skills starts open while there are levels to spend.
+function sheetFold(k, summary, body, first) {
+  const open = own(ui.folds, k) === undefined ? !!first : !!ui.folds[k];
+  return `<details class="card code-fold sheet-fold" data-sheetfold="${k}" data-drawn="${open}"${open ? ' open' : ''} ${tid('sheet-fold-' + k)}><summary data-name="${k}" ${tid('fold-toggle')}><h3>${summary}</h3></summary><div>${body}</div></details>`;
 }
 function editHtml(c) {
   const d = P.derive(c),
     st = c.state,
     und = pm ? (mayAct(c) ? [{ label: 'last change' }] : []) : undos[c.id] || [],
-    last = und[und.length - 1];
-  let h = `${claimedPlayer() ? levelCardHtml(c) + partyStripHtml(c, true) : ''}<div class="cols"><div class="col"><div class="panel-h"><h2>${claimedPlayer() ? `${esc(sname(c))}'s sheet` : `Edit ${esc(sname(c))}`}</h2><span class="sv">Changes save as you go</span></div>
-  <div class="g2"><div class="fld"><label for="en">Name</label><input class="inp" id="en" data-edit="name" ${tid('edit-name')} value="${esc(c.identity.name)}" maxlength="40"></div><div class="fld"><label for="eno">Crawler number</label><input class="inp" id="eno" data-edit="no" ${tid('edit-no')} value="${esc(c.identity.no)}" maxlength="40"></div>
-  <div class="fld"><label for="esp">Species</label><input class="inp" id="esp" data-edit="species" ${tid('edit-species')} value="${esc(c.identity.species)}" maxlength="40"></div><div class="fld"><label for="epr">Pronouns</label><input class="inp" id="epr" data-edit="pronouns" ${tid('edit-pronouns')} value="${esc(c.identity.pronouns)}" maxlength="40"></div></div>
-  <div class="h4"><h3>Track</h3></div>
-  <div class="g2">${stepper('edit-level', 'Level', st.level, '', claimedPlayer())}${stepper('edit-floor', 'Floor', st.floor)}${stepper('edit-dr', 'DR', st.dr)}${stepper('edit-evade-buff', 'Evade buffs', st.evadeBuff)}${stepper('edit-health', 'Health (slots)', d.slotsNow)}${stepper('edit-mana', 'Mana', st.mana)}${stepper('edit-ai', 'AI Favor', st.aiFavor, '', claimedPlayer())}${stepper('edit-pop', 'Popularity', st.popularity)}</div>
-  ${claimedPlayer() ? `<p class="sm mut" id="edit-dm-raises" ${tid('edit-dm-raises')}>Your DM raises these.</p>` : ''}
-  <p class="sm mut">Popularity shows on Status from Floor 2.</p>
-  <div class="g2">${stepper('edit-standing', 'Standing modifier', st.standing.v)}<div class="fld"><label for="esn">Standing note</label><input class="inp" id="esn" data-edit="standing-note" ${tid('edit-standing-note')} value="${esc(st.standing.note)}" maxlength="120" placeholder="e.g. Minor Injury"></div></div>
-  <div class="h4"><h3>Stats</h3></div>
-  <div class="stats num"><span class="sm mut">Stat</span><span class="sm mut">Unenhanced</span><span class="sm mut">Enhanced</span><span class="sm mut">Mod</span>
-  ${R.STATS.map((t) => `<b>${t}</b><input class="inp" aria-label="${t} unenhanced" inputmode="numeric" data-stat="${t}" data-which="base" ${tid(`edit-stat-${t}-base`)} value="${c.stats[t].base}"><input class="inp" aria-label="${t} enhanced" inputmode="numeric" data-stat="${t}" data-which="enh" ${tid(`edit-stat-${t}-enh`)} value="${c.stats[t].enh}"><b ${tid(`edit-stat-${t}-mod`)}>${sg(d.mods[t])}</b>`).join('')}</div>
-  <p class="sm mut">The enhanced score (unenhanced + gear, spells, buffs) drives the mod and everything below. Changing the unenhanced score moves the enhanced one by the same amount.</p>
-  <div class="chips"><span class="ch" ${tid('edit-slot-value')}>Slot value ${d.slotValue}</span><span class="ch" ${tid('edit-health-max')}>Health ${d.health}</span><span class="ch" ${tid('edit-max-mana')}>Max mana ${d.maxMana}</span><span class="ch" ${tid('edit-evade')}>Evade d20 ${sg(d.evadeBonus)}</span></div>
-  ${baggageHtml(c)}
-  </div><div class="col">
-  <div class="h4"><h3>Skills (${c.skills.length})</h3></div>
-  <div class="ls">${c.skills
+    last = und[und.length - 1],
+    player = claimedPlayer();
+  // The long parts: folds for a claimed player (spec ZF7), as they always were for the DM and on this device
+  const skills = `<div class="ls">${c.skills
     .map((s) => {
       const cw = own(c.attacks, s.n);
       return `<div class="li sk" ${tid('edit-skill')} data-name="${esc(s.n)}"><div><b>${esc(s.n)}</b><span class="sm mut">${esc(s.st)} · ${esc(s.kind)} · ${esc(s.src || 'added here')}${s.tick ? ' · ticked' : ''}</span>
@@ -3113,10 +3212,8 @@ function editHtml(c) {
     <div class="stp"><button aria-label="${esc(s.n)} rank minus 1" data-act="skill-step" data-name="${esc(s.n)}" data-d="-1" ${tid('edit-skill-minus')}>−</button><input aria-label="${esc(s.n)} rank" inputmode="numeric" data-rank="${esc(s.n)}" data-name="${esc(s.n)}" ${tid('edit-skill-rank')} value="${s.rk}"><button aria-label="${esc(s.n)} rank plus 1" data-act="skill-step" data-name="${esc(s.n)}" data-d="1" ${tid('edit-skill-plus')}>+</button></div>
     <button class="u-rmx btn" aria-label="Remove ${esc(s.n)}" data-act="skill-remove" data-name="${esc(s.n)}" ${tid('edit-skill-remove')}>✕</button></div>`;
     })
-    .join('')}</div>
-  ${advHtml(c)}${!pm || isGm() ? lvlHtml(c) : ''}
-  <div class="card"><div class="h4"><h3>Add a skill</h3></div>
-  ${st.untried.length ? `<div class="chips"><span class="sm mut">Tried untrained:</span>${st.untried.map((n) => `<button class="ch ai" data-act="untried" data-name="${esc(n)}" ${tid('untried-chip')}>${esc(n)}</button>`).join('')}</div>` : ''}
+    .join('')}</div>`;
+  const addSk = `${st.untried.length ? `<div class="chips"><span class="sm mut">Tried untrained:</span>${st.untried.map((n) => `<button class="ch ai" data-act="untried" data-name="${esc(n)}" ${tid('untried-chip')}>${esc(n)}</button>`).join('')}</div>` : ''}
   <div class="fld"><label for="asn">Skill or spell</label><input class="inp" id="asn" list="askl" data-live="addSkill.name" ${tid('add-skill-name')} value="${esc(ui.addSkill.name)}" maxlength="60" autocomplete="off"><datalist id="askl">${R.SKILL_NAMES.concat(
     R.SPELL_NAMES,
   )
@@ -3124,7 +3221,39 @@ function editHtml(c) {
     .join('')}</datalist></div>
   <div class="g2"><div class="fld"><label for="ass">Stat (own skills)</label><select class="inp" id="ass" data-live="addSkill.stat" ${tid('add-skill-stat')}>${['?', ...R.STATS].map((t) => `<option${ui.addSkill.stat === t ? ' selected' : ''}>${t}</option>`).join('')}</select></div><div class="fld"><label for="asr">Rank</label><input class="inp" id="asr" inputmode="numeric" data-live="addSkill.rank" ${tid('add-skill-rank')} value="${esc(ui.addSkill.rank)}"></div></div>
   ${ui.addSkill.msg ? `<div class="msg" ${tid('add-skill-msg')}>${esc(ui.addSkill.msg)}</div>` : ''}
-  <button class="btn pri" data-act="add-skill" ${tid('add-skill-go')}>Add${ui.addSkill.name ? ' ' + esc(ui.addSkill.name) : ''} at Rank ${esc(ui.addSkill.rank || '1')}</button></div>
+  <button class="btn pri" data-act="add-skill" ${tid('add-skill-go')}>Add${ui.addSkill.name ? ' ' + esc(ui.addSkill.name) : ''} at Rank ${esc(ui.addSkill.rank || '1')}</button>`;
+  let h = `${claimedPlayer() ? levelCardHtml(c) + partyStripHtml(c, true) : ''}<div class="cols"><div class="col"><div class="panel-h"><h2>${claimedPlayer() ? `${esc(sname(c))}'s sheet` : `Edit ${esc(sname(c))}`}</h2><span class="sv">Changes save as you go</span></div>
+  <div class="g2"><div class="fld"><label for="en">Name</label><input class="inp" id="en" data-edit="name" ${tid('edit-name')} value="${esc(c.identity.name)}" maxlength="40"></div><div class="fld"><label for="eno">Crawler number</label><input class="inp" id="eno" data-edit="no" ${tid('edit-no')} value="${esc(c.identity.no)}" maxlength="40"></div>
+  <div class="fld"><label for="esp">Species</label><input class="inp" id="esp" data-edit="species" ${tid('edit-species')} value="${esc(c.identity.species)}" maxlength="40"></div><div class="fld"><label for="epr">Pronouns</label><input class="inp" id="epr" data-edit="pronouns" ${tid('edit-pronouns')} value="${esc(c.identity.pronouns)}" maxlength="40"></div></div>
+  <div class="h4"><h3>Track</h3></div>
+  <div class="g2">${stepper('edit-level', 'Level', st.level, '', claimedPlayer())}${stepper('edit-floor', 'Floor', st.floor)}${stepper('edit-dr', 'DR', st.dr)}${stepper('edit-evade-buff', 'Evade buffs', st.evadeBuff)}${stepper('edit-health', 'Health (slots)', d.slotsNow)}${stepper('edit-mana', 'Mana', st.mana)}${stepper('edit-ai', 'AI Favor', st.aiFavor, '', claimedPlayer())}${stepper('edit-pop', 'Popularity', st.popularity)}</div>
+  ${claimedPlayer() ? `<p class="sm mut" id="edit-dm-raises" ${tid('edit-dm-raises')}>Your DM raises these.</p>` : ''}
+  <p class="sm mut">Popularity shows on Status from Floor 2.</p>
+  <div class="g2">${stepper('edit-standing', 'Standing modifier', st.standing.v)}<div class="fld"><label for="esn">Standing note</label><input class="inp" id="esn" data-edit="standing-note" ${tid('edit-standing-note')} value="${esc(st.standing.note)}" maxlength="120" placeholder="e.g. Minor Injury"></div></div>
+  <div class="h4"><h3>Stats</h3></div>
+  <div class="stats num"><span class="sm mut">Stat</span><span class="sm mut">Unenhanced</span><span class="sm mut">Enhanced</span><span class="sm mut">Mod</span>
+  ${R.STATS.map((t) => `<b>${t}</b><input class="inp" aria-label="${t} unenhanced" inputmode="numeric" data-stat="${t}" data-which="base" ${tid(`edit-stat-${t}-base`)} value="${c.stats[t].base}"><input class="inp" aria-label="${t} enhanced" inputmode="numeric" data-stat="${t}" data-which="enh" ${tid(`edit-stat-${t}-enh`)} value="${c.stats[t].enh}"><b ${tid(`edit-stat-${t}-mod`)}>${sg(d.mods[t])}</b>`).join('')}</div>
+  <p class="sm mut">The enhanced score (unenhanced + gear, spells, buffs) drives the mod and everything below. Changing the unenhanced score moves the enhanced one by the same amount.</p>
+  <div class="chips"><span class="ch" ${tid('edit-slot-value')}>Slot value ${d.slotValue}</span><span class="ch" ${tid('edit-health-max')}>Health ${d.health}</span><span class="ch" ${tid('edit-max-mana')}>Max mana ${d.maxMana}</span><span class="ch" ${tid('edit-evade')}>Evade d20 ${sg(d.evadeBonus)}</span></div>
+  ${baggageHtml(c)}
+  </div><div class="col">
+  ${
+    player
+      ? sheetFold('skills', `Skills · ${c.skills.length}`, skills, unspentOf(c) > 0)
+      : `<div class="h4"><h3>Skills (${c.skills.length})</h3></div>
+  ${skills}`
+  }
+  ${advHtml(c)}${!pm || isGm() ? lvlHtml(c) : ''}
+  ${
+    player
+      ? sheetFold(
+          'add',
+          `Add a skill · ${st.untried.length ? st.untried.length + ' tried untrained' : 'skills and spells'}`,
+          addSk,
+        )
+      : `<div class="card"><div class="h4"><h3>Add a skill</h3></div>
+  ${addSk}</div>`
+  }
   <button class="btn col" data-act="undo" ${tid('edit-undo')} ${last ? '' : 'disabled'}>Undo<small>${last ? esc(last.label) : 'nothing yet'}</small></button>
   ${
     claimedPlayer()
@@ -3153,7 +3282,7 @@ async function askRemove(c) {
   const id = c.id;
   const name = sname(c);
   const st = pm && pm.store && pm.store.state();
-  const party = (st && st.party && st.party.name) || 'the party';
+  const party = (st && st.party && st.party.name) || 'the game';
   ui.removeMsg = '';
   const ok = await DCCConfirm.ask({
     title: `Delete ${name}?`,
@@ -3807,7 +3936,7 @@ function kitHtml(c) {
   </div></div>`;
 }
 // The paper doll (spec K3 and K3b, docs/KIT-UI.md "Equipment slots"): the figure, and one small box per slot, green
-// when worn, red when empty. A filled box names only the worn items; an empty one only the slot's short label.
+// when worn, dashed grey when empty (ZF6-AC1). A filled box names only the worn items; an empty one only the slot's short label.
 const r1 = (v) => Math.round(v * 100) / 100;
 function figureHtml(lay, on) {
   const f = DOLL_FIG[lay],
@@ -3860,7 +3989,7 @@ function dollHtml(c, k, lay, accN) {
   return `<div class="card kdcard"><div class="h4"><h3>Worn gear</h3><span class="sm mut" ${tid('kit-acc-count')}>Accessories ${accN}/${DCCKit.LIMITS.accessories}</span></div>
   <div class="u-segfit seg" role="group" aria-label="Body shape">${tog('biped', 'Two legs')}${tog('quadruped', 'Four legs')}</div>
   <div class="kdoll" data-layout="${lay}" ${tid('kit-doll')}>${figureHtml(lay, on)}${cells}</div>
-  <p class="sm mut">Green: something is worn there. Red: empty. Tap a box to wear or take off.</p></div>`;
+  <p class="sm mut">Solid green: something is worn there. Dashed grey: empty. Tap a box to wear or take off.</p></div>`;
 }
 // The carried items (pack or Hotlist) that fit a slot
 function posFits(c, slot) {
@@ -4356,6 +4485,9 @@ function act(a, el) {
     return;
   }
   switch (a) {
+    case 'header-menu':
+      ui.hdMenu = !ui.hdMenu;
+      break;
     case 'tab':
       if (el.disabled) return;
       ui.tab = ds.v;
@@ -4790,6 +4922,11 @@ document.addEventListener(
   (e) => {
     const d = e.target;
     if (d && d.dataset && d.dataset.fold === 'invite' && pm) pm.inviteOpen = d.open;
+    // ZF7: a fold drawn open also fires toggle; only a change from what was drawn is the player's
+    if (d && d.dataset && d.dataset.sheetfold && String(d.open) !== d.dataset.drawn) {
+      ui.folds[d.dataset.sheetfold] = d.open;
+      d.dataset.drawn = String(d.open);
+    }
     if (d && d.dataset && d.dataset.cid) {
       if (d.open) ui.codeOpen = d.dataset.cid;
       else if (ui.codeOpen === d.dataset.cid) ui.codeOpen = null;
@@ -4905,6 +5042,15 @@ document.addEventListener('keydown', (e) => {
     e.preventDefault();
     const b = document.querySelector('[data-act="fight-junk-go"]');
     if (b) b.click();
+    return;
+  }
+  // Spec ZF AC-S2: Escape closes the phone header's menu; focus goes back to its button
+  const hm = e.key === 'Escape' && ui.hdMenu && $('hdr').querySelector('.hd-menu');
+  if (hm && hm.getClientRects().length && !document.querySelector('#sheet [role="dialog"], dialog[open]')) {
+    ui.hdMenu = false;
+    render();
+    const b = $('hdr').querySelector('.hd-menu');
+    if (b) b.focus({ preventScroll: true });
     return;
   }
   if (e.key === 'Escape' && sheet) {
@@ -5131,10 +5277,10 @@ async function partyBoot() {
         s === 429
           ? 'Too many tries with a wrong link from here. Wait an hour, or ask the DM for a new link.'
           : s === 409
-            ? 'This party has no free seats. Ask the DM.'
+            ? 'This game has no free seats. Ask the DM.'
             : s === 0
-              ? "The party server can't be reached right now. Check the connection and reload."
-              : 'The party server had a problem. Try again later.',
+              ? "The game server can't be reached right now. Check the connection and reload."
+              : 'The game server had a problem. Try again later.',
       );
     render();
     return;
@@ -5186,10 +5332,10 @@ async function startParty() {
   else
     ui.startMsg =
       r.status === 429
-        ? 'Too many new parties from here in the last hour. Try again later.'
+        ? 'Too many new games from here in the last hour. Try again later.'
         : r.status === 0
-          ? "Couldn't reach the party server. Check the connection and try again."
-          : "Couldn't start a party right now. Try again later.";
+          ? "Couldn't reach the game server. Check the connection and try again."
+          : "Couldn't start a game right now. Try again later.";
   render();
 }
 async function resetLink(which) {
@@ -5250,6 +5396,7 @@ async function copyCode() {
     }, 2100);
   } catch (e) {
     blocked = true;
+    if (phoneMq.matches) ui.hdMenu = true; // the code is behind the phone header's menu: show it, or it can't be selected
     pm.codeMsg = { kind: 'ok', t: 'Copying was blocked here. The code is selected: copy it yourself.' };
   }
   render();
@@ -5313,9 +5460,9 @@ async function copyLink(which) {
 // A player who owns no crawler claims an unclaimed one or brings exactly one code of its own (H2-AC6): the code is
 // checked here first (size, prefix, damage), so a bad one sends nothing and changes nothing.
 const JOIN_REFUSED = {
-  forbidden: 'You already have a crawler in this party, so this one was not added. Nothing changed.',
-  invalid: 'The party server could not read that code. Copy it again. Nothing changed.',
-  cap: 'This party is full. Ask the DM. Nothing changed.',
+  forbidden: 'You already have a crawler in this game, so this one was not added. Nothing changed.',
+  invalid: 'The game server could not read that code. Copy it again. Nothing changed.',
+  cap: 'This game is full. Ask the DM. Nothing changed.',
   rate: 'Too many changes at once. Wait a moment and try again.',
 };
 function joinRefused(code) {
@@ -5558,7 +5705,9 @@ function partyBarHtml() {
   const state = PARTY_FINAL.indexOf(st) >= 0 ? 'closed' : st;
   const s = pm.store && pm.store.state();
   // Spec ZA5-AC5: one live indicator in the header: save-state says Live; this pill shows only while not connected
-  return `<div class="r1 pbar" ${tid('party-bar')}><small><b ${tid('party-name')}>${esc(s ? s.party.name : 'Live game')}</b> · <span ${tid('party-role')}>${isGm() ? 'DM' : 'Player'}</span></small>${state === 'open' ? '' : `<span class="sv conn ${state}" data-state="${state}" role="status" ${tid('conn-state')}>${CONN[state]}</span>`}${state === 'closed' && !pm.final ? `<button class="btn" data-act="conn-retry" ${tid('conn-retry')}>Reconnect</button>` : ''}</div>`;
+  // Spec ZF AC-S2: on a phone the row waits in the header's menu while Live; not Live, its pill stays in view
+  const live = state === 'open';
+  return `<div class="r1 pbar${live ? ' hd-more' : ''}" ${tid('party-bar')}><small${live ? '' : ' class="hd-more"'}><b ${tid('party-name')}>${esc(s ? s.party.name : 'Live game')}</b> · <span ${tid('party-role')}>${isGm() ? 'DM' : 'Player'}</span></small>${state === 'open' ? '' : `<span class="sv conn ${state}" data-state="${state}" role="status" ${tid('conn-state')}>${CONN[state]}</span>`}${state === 'closed' && !pm.final ? `<button class="btn" data-act="conn-retry" ${tid('conn-retry')}>Reconnect</button>` : ''}</div>`;
 }
 const NOTICES = {
   'signed-out': [
@@ -5619,28 +5768,33 @@ function inviteStripHtml() {
 }
 // Spec W3-AC1, ZE1/ZE2: the DM's bar in the header, the same row as the DM board's: the game code (a tap copies it),
 // DM board (table only), Character sheets (this page), a gap, then Home and Log out (DCCLogout puts them in the slot)
+// (on a phone the code itself waits in the menu, so the button's words say what it copies: ZF3-AC1, ZF4-AC1)
+const phoneMq = window.matchMedia('(max-width: 599px)');
+phoneMq.addEventListener('change', () => pm && pm.store && !pm.final && isGm() && partyChanged());
 function dmBarHtml() {
   if (!pm || pm.final || !isGm()) return '';
   const done = pm.codeCopied && Date.now() - pm.codeCopied < 2000;
-  const code = `<button class="btn hbtn hcode2" data-act="code-copy" ${tid('header-code')} title="Game code: tap to copy" ${pm.code ? '' : 'disabled'}><b class="k">Game code</b> <b class="v" ${tid('header-code-value')}>${pm.code ? esc(pm.code) : '····-····'}</b> <b class="k">${done ? 'Copied' : 'Copy'}</b></button>`;
-  const board = boardRuns() ? `<a class="hbtn" href="${FRONT}b/${esc(pm.id)}" ${tid('run-on-board')}>DM board</a>` : '';
-  return `<nav class="dm-bar" aria-label="DM pages" ${tid('dm-bar')}>${code}${board}<a class="hbtn on" href="${FRONT}p/${esc(pm.id)}" aria-current="page" ${tid('party-nav-sheets')}>Character sheets</a><span class="dm-sp"></span><span class="dm-acct" data-acct-slot></span></nav>`;
+  const code = `<button class="btn hbtn hcode2" data-act="code-copy" ${tid('header-code')} title="Game code: tap to copy" ${pm.code ? '' : 'disabled'}><b class="k hd-wide">Game code</b> <b class="v hd-more" ${tid('header-code-value')}>${pm.code ? esc(pm.code) : '····-····'}</b> <b class="k">${done ? 'Copied' : phoneMq.matches ? 'Copy code' : 'Copy'}</b></button>`;
+  const board = boardRuns()
+    ? `<a class="hbtn hd-more" href="${FRONT}b/${esc(pm.id)}" ${tid('run-on-board')}>DM board</a>`
+    : '';
+  return `<nav class="dm-bar" aria-label="DM pages" ${tid('dm-bar')}>${code}${board}<a class="hbtn on hd-more" href="${FRONT}p/${esc(pm.id)}" aria-current="page" ${tid('party-nav-sheets')}>Character sheets</a><span class="dm-sp"></span><span class="dm-acct hd-more" data-acct-slot></span></nav>`;
 }
 function partyBannerHtml() {
   let h = '';
   if (pm.gmNote)
-    h += `<div class="ban" role="status" ${tid('gm-note')}><b>You're the DM of this party; share the invite link instead</b><p class="sm">This device stays the DM. The invite link is for the players' devices.</p><div class="row"><button class="btn" data-act="gm-note-ok" ${tid('gm-note-ok')}>OK</button></div></div>`;
+    h += `<div class="ban" role="status" ${tid('gm-note')}><b>You're the DM of this game; share the invite link instead</b><p class="sm">This device stays the DM. The invite link is for the players' devices.</p><div class="row"><button class="btn" data-act="gm-note-ok" ${tid('gm-note-ok')}>OK</button></div></div>`;
   if (pm.stale)
     h += `<div class="ban" role="alert" ${tid('stale-banner')}><b>${esc(pm.stale.name)} changed on another device first</b><p class="sm">Your change was not made, so nothing was overwritten. This is the current state: check it and try again.</p><div class="row"><button class="btn pri" data-act="stale-ok" ${tid('stale-ok')}>OK</button></div></div>`;
   if (pm.rate)
-    h += `<div class="ban" role="status" ${tid('rate-banner')}><b>Too many changes at once</b><p class="sm">The party server asked this device to slow down. Wait a moment, then carry on.</p><div class="row"><button class="btn" data-act="rate-ok">OK</button></div></div>`;
+    h += `<div class="ban" role="status" ${tid('rate-banner')}><b>Too many changes at once</b><p class="sm">The game server asked this device to slow down. Wait a moment, then carry on.</p><div class="row"><button class="btn" data-act="rate-ok">OK</button></div></div>`;
   return h;
 }
 // The this-device page's start card (F4-AC2)
 function startHtml() {
   if (ui.startBusy)
     return `<div class="card warn" ${tid('party-busy')} role="status"><div class="h4"><h3>The live games are busy today</h3></div><p class="sm">The site has used up today's share. Live games open again after midnight UTC: come back then. This device's tracker still works.</p></div>`;
-  return `<div class="card gold"><div class="h4"><h3>Play together, live</h3></div><p class="sm">Start a live party and every phone at the table shows the same crawlers; a change on one appears on all. You get a private DM link, a short party code players type at /join/, and an invite link for the players. Crawlers on this device stay here.</p><button class="btn pri" data-act="party-start" ${tid('party-start')} ${ui.starting ? 'disabled' : ''}>${ui.starting ? 'Starting…' : 'Start a live party'}</button>${ui.startMsg ? `<div class="msg" data-kind="error" role="alert" ${tid('party-start-msg')}>${esc(ui.startMsg)}</div>` : ''}</div>`;
+  return `<div class="card gold"><div class="h4"><h3>Play together, live</h3></div><p class="sm">Start a live game and every phone at the table shows the same crawlers; a change on one appears on all. You get a private DM link, a short game code players type at /join/, and an invite link for the players. Crawlers on this device stay here.</p><button class="btn pri" data-act="party-start" ${tid('party-start')} ${ui.starting ? 'disabled' : ''}>${ui.starting ? 'Starting…' : 'Start a live game'}</button>${ui.startMsg ? `<div class="msg" data-kind="error" role="alert" ${tid('party-start-msg')}>${esc(ui.startMsg)}</div>` : ''}</div>`;
 }
 function linksHtml() {
   const lm = pm.linkMsg;
@@ -5656,7 +5810,7 @@ function linksHtml() {
   <div class="fld"><span class="lbl">Invite link for players</span>${pm.invite ? `<code class="lnk" ${tid('link-invite')}>${esc(pm.invite)}</code>` : `<p class="sm mut" ${tid('link-invite-hidden')}>Not on this device. Make a new one to share it (players then open the new one).</p>`}
   <div class="row">${pm.invite ? `<button class="btn" data-act="link-copy" data-v="invite" ${tid('link-invite-copy')}>Copy invite link</button>` : ''}<button class="btn" data-act="link-reset" data-v="invite" ${tid('link-reset-invite')}>New invite link</button></div></div>
   ${lm ? `<div class="msg${lm.kind === 'ok' ? ' okm' : ''}" data-kind="${lm.kind}" role="status" ${tid('link-msg')}>${esc(lm.t)}</div>` : ''}
-  <p class="sm mut">${table ? '' : 'Anyone with the DM link runs the party. '}Players open the invite link, then tap This is me on their crawler.</p></div>
+  <p class="sm mut">${table ? '' : 'Anyone with the DM link runs the game. '}Players open the invite link, then tap This is me on their crawler.</p></div>
   <div class="card warn"><div class="h4"><h3>Delete this game</h3></div><p class="sm">Removes every crawler, roll and link, for everyone. It can't be undone.</p>
   <button class="btn red" data-act="party-delete" ${tid('party-delete')} ${pm.deleteBusy ? 'disabled aria-busy="true"' : pm.store && pm.store.state() ? '' : 'disabled'}>${pm.deleteBusy ? 'Deleting…' : 'Delete game…'}</button></div>`;
 }
@@ -5664,6 +5818,7 @@ function linksHtml() {
 const FREE_ACTS = new Set([
   'tab',
   'fight-more',
+  'fight-hot-add',
   'fight-cancel',
   'fight-item-close',
   'ov-fight',

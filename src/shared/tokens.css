@@ -20,6 +20,20 @@
   --ok: light-dark(#e3f5ea, #12301f);
   --bad: light-dark(#fde6ea, #3a0f19);
   --blue: #2a6fdb;
+  /* Spec ZF AC-S1: the one list of text sizes, spacing and corners */
+  --fs-1: 14px;
+  --fs-2: 16px;
+  --fs-3: 18px;
+  --fs-4: 24px;
+  --fs-5: 32px;
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-5: 24px;
+  --rd-1: 8px;
+  --rd-2: 12px;
+  --rd-3: 14px;
 }
 
 /* Spec ZC1-AC1: anything with the hidden attribute is not drawn, whatever display a class gives it */

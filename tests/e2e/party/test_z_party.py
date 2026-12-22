@@ -21,7 +21,7 @@ ZP2 ZA5-AC1 the Fight tab's regions, each the union box of its elements, in the 
       Hotlist        fight-hot-item, fight-hot-empty, fight-hot-cap
       enemies        fight-enemies (or fight-no-fight)
       party          party-strip
-      other rows     every fight-more and open-heal
+      other rows     every fight-more (ZF5-AC5 moved open-heal up beside open-damage, right after the attacks)
       inventory      fight-hands, fight-pack-item, fight-junk
     "One column, in this order": each region starts at or below the bottom of the one before it (1 px slack). Regions
     that are not on the page are skipped (the health card, attacks, Hotlist, party and inventory must be there).
@@ -34,7 +34,7 @@ ZP4 ZA5-AC4 the tab bar is #tabs (or the <nav> holding it) when it computes posi
     the claimed player (and of the GM) at 390 px, after scrolling to the end of the page, the visible control
     (button, a[href], input, select, textarea) lowest on the page, outside the bar and not itself pinned (fixed, such
     as the confirm bar or a toast), ends at or above the bar's top.
-ZP5 ZA5-AC5 "one live indicator": in the page header (#hdr or the header element), once Live, exactly one visible
+ZP5 ZA5-AC5 (ZF4-AC2: under 600 px read with header-menu open, and again at 700 px) "one live indicator": in the page header (#hdr or the header element), once Live, exactly one visible
     element's own text starts with "Live", and it is save-state. conn-state, if rendered, is not visible while Live.
 """
 import sys, os, re, atexit
@@ -45,6 +45,7 @@ import rules_gate  # noqa: E402
 rules_gate.install()  # N3-AC4
 import v8cov  # noqa: E402
 import vcommon as V  # noqa: E402
+from zf_phone import open_menu  # noqa: E402  (SPEC ZF)
 from kit_fold import open_kit_add  # noqa: E402
 from playwright.sync_api import sync_playwright  # noqa: E402
 
@@ -146,10 +147,10 @@ REGIONS = """() => {
   const wide = fv ? [...fv.querySelectorAll('*')].filter(vis).filter((e) => !inScroller(e)).filter((e) => e.getBoundingClientRect().right > window.innerWidth + 1)
     .slice(0, 5).map((e) => (e.getAttribute('data-testid') || e.tagName) + ' ' + Math.round(e.getBoundingClientRect().right)) : ['no fight-view'];
   return { regions: [
-      ['health', grp(T(['fight-top']))], ['attacks', grp(T(['fight-action']))],
+      ['health', grp(T(['fight-top']))], ['attacks', grp(T(['fight-action', 'open-damage', 'open-heal']))],
       ['hotlist', grp(T(['fight-hot-item', 'fight-hot-empty', 'fight-hot-cap']))],
       ['enemies', grp(T(['fight-enemies', 'fight-no-fight']))], ['party', grp(T(['party-strip']))],
-      ['other', grp(T(['fight-more', 'open-heal']))], ['inventory', grp(T(['fight-hands', 'fight-pack-item', 'fight-junk']))]],
+      ['other', grp(T(['fight-more']))], ['inventory', grp(T(['fight-hands', 'fight-pack-item', 'fight-junk']))]],
     sw: [document.documentElement.scrollWidth, document.documentElement.clientWidth], wide };
 }"""
 MUST = ['health', 'attacks', 'hotlist', 'party', 'inventory']
@@ -275,11 +276,23 @@ def t_live(b):
         p = S[who]
         live(p)
         tab(p, 'status')
-        st = p.evaluate(LIVE)
         name = 'GM' if who == 'g' else 'player'
+        vp = p.viewport_size
+        if vp['width'] < 600:
+            # ZF4-AC2: on a phone no live pill shows in the closed row while live
+            st = p.evaluate(LIVE)
+            check(f'ZA5-AC5 ZF4-AC2 {name} {vp["width"]}px: no live pill in the closed header row', st and not st['live'], st)
+            open_menu(p)
+            st = p.evaluate(LIVE)
+            check(f'ZA5-AC5 ZF4-AC2 {name} {vp["width"]}px: with the menu open, no live indicator but save-state',
+                  st and st['live'] in ([], ['save-state']), st)
+            p.set_viewport_size({'width': 700, 'height': vp['height']})  # ZF4-AC2: from 600 px unchanged
+            p.wait_for_timeout(200)
+        st = p.evaluate(LIVE)
         check(f'ZA5-AC5 ZP5 {name}: save-state stays (Live)', st and st['save'] and st['save'].strip().startswith('Live'), st)
         check(f'ZA5-AC5 ZP5 {name}: the header shows one live indicator, save-state', st and st['live'] == ['save-state'], st)
         check(f'ZA5-AC5 ZP5 {name}: the party bar\'s second "Live" pill is gone', st and (not st['conn'] or not st['conn']['shown']), st)
+        p.set_viewport_size(vp)
 
 
 def main():

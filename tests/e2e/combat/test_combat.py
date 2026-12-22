@@ -71,6 +71,7 @@ sys.path.insert(0, ROOT + '/tests/support')
 import common  # noqa: E402
 from common import setup, inject_axe, positional, CSP_INIT  # noqa: E402
 import v8cov  # noqa: E402
+import zf_board as F  # noqa: E402  (spec ZF: the extra presses)
 import rules_gate  # noqa: E402
 rules_gate.install()  # N3-AC4: every context pre-sets dccRules.v1.owned before page scripts run
 from playwright.sync_api import sync_playwright  # noqa: E402
@@ -301,6 +302,8 @@ def health_of(page, letter):
 
 def select_mob(page, letter):
     in_row(page, letter, 'mob-select').first.click()
+    T(page, 'mob-card').first.wait_for(state='attached', timeout=TIMEOUT)
+    F.open_mob_more(page)  # ZF2-AC3: the card and the debuffs are folded in mob-more
     T(page, 'mob-card').first.wait_for(state='visible', timeout=TIMEOUT)
     wait_until(page, lambda: T(page, 'hit-apply').count() > 0 or T(page, 'declare-btn').count() > 0, 3000)
 
@@ -367,7 +370,7 @@ def declare(page, letter, attack, targets):
     choose(T(page, 'declare-attack'), attack)
     for cid in targets:
         cb = page.locator(f'[data-testid="declare-target"][value="{cid}"]')
-        cb.first.set_checked(True)
+        F.tick(cb.first)  # ZF2-AC4: the targets are chips
     before = page.locator('[data-testid="decl-row"]').count()
     T(page, 'declare-btn').first.click()
     return wait_until(page, lambda: page.locator('[data-testid="decl-row"]').count() > before
@@ -641,7 +644,8 @@ def t_round(page):
           all(s in alltxt for s in ('Mob declaration', 'Reactions', 'Mobs resolve', 'Crawler actions', 'Clean Up')), alltxt or names)
     check('M3-AC2 step 1 is current (aria-current="step") and only it', step_now(page) == 1,
           [steps.nth(i).get_attribute('aria-current') for i in range(steps.count())])
-    check('M3-AC2 combat-next says "Next step →" on step 1', 'Next step' in ntxt(T(page, 'combat-next')), ntxt(T(page, 'combat-next')))
+    # ZF2-AC2: the next button names what comes next
+    check('M3-AC2 ZF2-AC2 combat-next says "Next: Reactions" on step 1', ntxt(T(page, 'combat-next')) == 'Next: Reactions', ntxt(T(page, 'combat-next')))
     check('M3-AC2 Undo, End combat and Reinforcements are shown', all(shown(T(page, t)) for t in ('combat-undo', 'combat-end', 'combat-reinforce')))
     check('M3-AC2 row A is Test Mob, row B is Brass Drone', 'Test Mob' in ntxt(in_row(page, 'A', 'mob-name'))
           and 'Brass Drone' in ntxt(in_row(page, 'B', 'mob-name')), [ntxt(in_row(page, x, 'mob-name')) for x in 'AB'])
@@ -735,7 +739,8 @@ def t_round(page):
     r, s = next_step(page)
     check('M3-AC2 Next step moves to step 2 (aria-current moves)', (r, s) == (1, 2), (r, s))
     go_to_step(page, 4)
-    check('M3-AC2 at step 4 combat-next says "Go to Clean Up →"', step_now(page) == 4 and 'Go to Clean Up' in ntxt(T(page, 'combat-next')),
+    # ZF2-AC2: no arrow
+    check('M3-AC2 ZF2-AC2 at step 4 combat-next says "Go to Clean Up"', step_now(page) == 4 and ntxt(T(page, 'combat-next')) == 'Go to Clean Up',
           (step_now(page), ntxt(T(page, 'combat-next'))))
 
     # AC3, AC7: the crawler attacks; its damage entry is applied to Test Mob
@@ -1502,7 +1507,8 @@ def t_party(pw, server):
     party_synced(pA, pB)
     # steps to 4; the player attacks
     go_to_step(pA, 4)
-    check('M3-AC7 party: the GM reaches step 4 ("Go to Clean Up →")', step_now(pA) == 4 and 'Go to Clean Up' in ntxt(T(pA, 'combat-next')))
+    # ZF2-AC2: no arrow
+    check('M3-AC7 ZF2-AC2 party: the GM reaches step 4 ("Go to Clean Up")', step_now(pA) == 4 and ntxt(T(pA, 'combat-next')) == 'Go to Clean Up')
     party_synced(pA, pB)
     dmg = crawler_attack(pB, 'Dana', rng=False)
     check('M3-AC7 party: the player\'s crawler hits (typed dice) and the damage is logged', isinstance(dmg, int) and dmg >= 0, dmg)

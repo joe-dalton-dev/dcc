@@ -41,6 +41,7 @@ sys.path.insert(0, ROOT + '/tests/support')
 import rules_gate  # noqa: E402
 rules_gate.install()  # N3-AC4: every context pre-sets dccRules.v1.owned before page scripts run
 import v8cov  # noqa: E402
+import zf_board as F  # noqa: E402  (spec ZF: the extra presses)
 import vcommon as V  # noqa: E402
 from playwright.sync_api import sync_playwright  # noqa: E402
 
@@ -375,9 +376,11 @@ def t_demo_quality(b):
             for path, tid, name in ((f'/p/{pid}', 'party-code', 'party page'), (f'/b/{pid}', 'board-party-code', 'board')):
                 p = G.new_page()
                 p.goto(base + path)
-                p.locator('[data-testid="party-row"], [data-testid="board-party-code"]').first.wait_for(timeout=15000)
+                p.locator('[data-testid="party-row"], [data-testid="board-party-code"]').first.wait_for(state='attached', timeout=15000)
                 if tid == 'party-code':
                     open_invite_fold(p)  # W3-AC3: the party page's strip is folded, on the Party tab
+                else:
+                    F.open_menu(p)  # ZF3-AC1: under 600 px the code is behind the board's header-menu
                 V.wait_for(lambda: V.shown(T(p, tid)), 20, page=p)
                 p.wait_for_timeout(300)
                 ok, sw = V.no_sideways(p)
@@ -464,6 +467,7 @@ def t_table_quality(b):
             p = G.new_page()
             p.goto(f'{base}/b/{pid}')
             board_ready(p)
+            F.open_menu(p)  # ZF3-AC1: under 600 px the code is behind header-menu
             V.wait_for(lambda: V.shown(T(p, 'board-party-code')), 15, page=p)
             ok, sw = V.no_sideways(p)
             check(f'J2-AC4 table board with the code has no horizontal scroll ({tag})', ok, sw)

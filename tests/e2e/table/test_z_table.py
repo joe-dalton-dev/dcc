@@ -46,6 +46,7 @@ import rules_gate  # noqa: E402
 rules_gate.install()  # N3-AC4
 import v8cov  # noqa: E402
 import vcommon as V  # noqa: E402
+from zf_phone import open_menu  # noqa: E402  (SPEC ZF)
 from playwright.sync_api import sync_playwright  # noqa: E402
 
 R = V.Suite('test_z_table')
@@ -154,7 +155,8 @@ def t_home(b):
         for name, path in pages:
             p = G.new_page()
             settle(p, base + path)
-            V.wait_for(lambda: V.shown(T(p, 'logout')), 8, page=p)
+            V.wait_for(lambda: V.shown(T(p, 'logout')) or V.shown(T(p, 'header-menu')), 8, page=p)
+            open_menu(p)  # AC-S2, ZF3-AC1, ZF4: under 600 px Home and Log out are behind header-menu
             h = p.evaluate(HOME)
             ac = 'ZA1-AC2' if path == '/builder/' else 'ZA1-AC1'
             tag = f'{name} {vp[0]}px'
@@ -402,11 +404,14 @@ def t_join(b):
 
 
 def front_continue(p):
+    # ZF8-AC1: up to two cards; `links` lists them all, with the text of the card each is in
     return p.evaluate("""() => { const c = document.querySelector('[data-testid="front-continue"]');
-        if (!c || c.getClientRects().length === 0) return null; const a = c.querySelector('a');
+        if (!c || c.getClientRects().length === 0) return null;
+        const links = [...c.querySelectorAll('a[href]')].map((a) => { const card = a.closest('[data-testid^="front-resume-"]') || c;
+          return { href: a.getAttribute('href'), name: a.textContent.trim(), card: card.innerText.trim() }; });
         const main = document.querySelector('main') || document.body;
         const first = [...main.querySelectorAll('section, .card, [data-testid]')].find((e) => e.getClientRects().length > 0 && !e.closest('header'));
-        return { text: c.innerText.trim(), href: a ? a.getAttribute('href') : null, name: a ? a.textContent.trim() : null,
+        return { text: c.innerText.trim(), links,
                  top: !!first && (first === c || c.contains(first) || first.contains(c)) }; }""")
 
 
@@ -417,16 +422,20 @@ def t_continue(b):
     board_ready(p)
     settle(p, base + '/')
     c = V.wait_for(lambda: front_continue(p), 8, page=p)
-    check('ZA3-AC3 end to end: after the board, the GM\'s front page shows Continue at the top', c and 'Continue' in c['text'] and c['top'], c)
-    check('ZA3-AC3 ... its link goes to /b/<id> and is named after the game', c and urlpath(c['href'] or '') == f'/b/{pid}'
-          and S['name'] and S['name'] in (c['name'] or ''), c)
+    # ZF8-AC1: "Continue" is now "Pick up where you left off"; the game is named on the card, the link reads "Open the DM board"
+    check('ZA3-AC3 ZF8-AC1 end to end: after the board, the GM\'s front page shows "Pick up where you left off" at the top',
+          c and 'pick up where you left off' in c['text'].lower() and c['top'], c)
+    hit = [x for x in (c or {}).get('links', []) if urlpath(x['href'] or '') == f'/b/{pid}']
+    check('ZA3-AC3 ZF8-AC1 ... a card named after the game links to /b/<id>', hit and S['name'] and S['name'] in hit[0]['card']
+          and hit[0]['name'] == 'Open the DM board', c)
     p.close()
     if S.get('ann_claimed'):
         q = S['A'].new_page()
         settle(q, base + '/')
         c = V.wait_for(lambda: front_continue(q), 8, page=q)
-        check('ZA3-AC3 end to end: Ann\'s front page shows Continue to /p/<id>?crawler=mine named after the game',
-              c and (c['href'] or '').endswith(f'/p/{pid}?crawler=mine') and S['name'] in (c['name'] or ''), c)
+        hit = [x for x in (c or {}).get('links', []) if (x['href'] or '').endswith(f'/p/{pid}?crawler=mine')]
+        check('ZA3-AC3 ZF8-AC1 end to end: Ann\'s front page shows her crawler\'s card, naming the game, to /p/<id>?crawler=mine',
+              hit and S['name'] in hit[0]['card'] and hit[0]['name'].startswith('Play '), c)
         q.close()
     # Log out clears it (it starts dccParty.)
     p = G.new_page()

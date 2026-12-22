@@ -438,6 +438,9 @@ gold and red, Bungee and Barlow, light and dark from the system setting, 44 px t
 | testid | What |
 |---|---|
 | `board` | the page's main element. Always present |
+| `board-tiles` | (spec ZF1) a `nav` ("Board tiles") directly above the grid: one `board-tile` per panel, then `board-arrange`. Combat first, the others in the board's order. Under 600 px one row that scrolls sideways inside itself |
+| `board-tile` (many) | `data-panel=<id>`, the panel's title. Pressed: opens the panel (shown if it was collapsed, untucked in a fight), scrolls to it and focuses its heading. `aria-pressed` is true while the panel's body is showing |
+| `board-arrange` | `Arrange tiles` / `Done arranging`, `aria-pressed`. `panel-up`, `panel-down`, `panel-wide` and `panel-full` are drawn only while it is on (`board-grid` then has `data-arranging`); a full-screen panel keeps its `panel-full`. Not kept across reloads |
 | `board-grid` | the grid of panel sections; present once the board has started (GM, or a player when a panel is meant for players) |
 | `board-panel` (many) | one `section` per mounted panel, `data-panel=<id>`, in display order. It holds an `h2` heading (the panel's `title`), a collapse button and the panel's own container |
 | `panel-collapse` (many) | inside each `board-panel`: hides or shows the panel's container (`aria-expanded`, `aria-controls`). The panel stays mounted while collapsed |
@@ -445,7 +448,7 @@ gold and red, Bungee and Barlow, light and dark from the system setting, 44 px t
 | `panel-wide` (many) | inside each `board-panel` (spec R1): text `Wide` / `Narrow` (plus the panel title, visually hidden), `aria-pressed`. Pressed, the section gets `data-size="wide"` and spans every grid column (`grid-column: 1 / -1`) from 900 px; again, `data-size` is removed. Hidden (`display: none`) below 900 px, where the grid has one column. The panel stays mounted |
 | `panel-full` (many) | inside each `board-panel` (spec R1): text `Full screen` / `Exit full screen` (plus the panel title, visually hidden), `aria-pressed`. Pressed, the section gets `data-full="true"` and covers the window (`position: fixed; inset: 0`, above the page header); its body scrolls inside it and the page behind does not (`body.board-full`). At most one panel is full screen: turning on another turns the first off. The button again or the Escape key ends it, and focus goes back to that panel's `panel-full`. In full screen `panel-up`, `panel-down`, `panel-collapse` and `panel-wide` are hidden; a collapsed panel shows its body while full screen and is collapsed again after. Not kept across reloads. The panel stays mounted |
 | `panel-error` (many) | replaces a panel's container when its `mount` or one of its `subscribe` callbacks threw: `This panel stopped working` … `reload the page`. The panel is unmounted; the other panels keep working |
-| `board-gm-only` | shown to a player instead of the GM panels: `The DM board is for the GM`, with a link (`board-player-link`) to `/p/<partyId>` |
+| `board-gm-only` | shown to a player instead of the GM panels: `The DM board is for the DM`, with a link (`board-player-link`, `Open your crawler`) to `/p/<partyId>` |
 | `party-name` | in the header: the party's name (plain text; markup shows as text) |
 | `conn-state` | in the header: `data-state` = `connecting` \| `open` \| `reconnecting` \| `closed`; text `Connecting…`, `Live`, `Reconnecting…`, `Offline` (as the tracker) |
 | `board-tracker` | in the header: link to the tracker for this party, `/p/<partyId>` |
@@ -458,6 +461,19 @@ panel wide or full screen). Collapsed panels, the order and the sizes are kept i
 values are ignored, at most 100 entries; a value without `sizes` still reads). A panel not named in `order` goes after
 the named ones, by its `order` field. A panel's size is the GM's choice in `sizes` when there is one (both ways), else
 the panel's own `size`. Full screen is never kept.
+
+**Fight view (spec ZF1-AC4 to AC7).** While `fight` is not null and the board is not being arranged, Combat is the first
+panel, full width, open and without `panel-collapse`; every other `board-panel` is `hidden` until its tile is pressed,
+which shows it below Combat for the rest of that fight (`panel-collapse` tucks it away again and the focus goes to its
+tile). The saved layout is neither read nor written. While arranging, and once the fight ends, the saved layout shows. When a
+fight starts, a panel holding the focus stays shown; otherwise Combat is scrolled to and, if the focus was in it or
+lost, its heading is focused. Opening the page in the middle of a fight scrolls nothing. Panels stay mounted throughout.
+
+**Phone header (spec ZF AC-S2, ZF3-AC1).** Under 600 px `dm-bar` holds `party-name`, `conn-state` (while not `open`),
+`board-party-code-copy` (`Copy code`) and `header-menu` (`Menu`, `aria-expanded`) in one row, then the parts marked
+`hd-more`, drawn while the header's `.in` has `data-menu="open"`: `board-label`, `board-rename`, `conn-state` when Live,
+`board-party-code`, `board-nav-board`, `board-tracker`, `party-delete`, `home-link`, `logout`. Escape closes the menu and
+focuses its button. From 600 px `header-menu` is not drawn and `board-party-code` is inside the copy button.
 
 Opening `/b/<partyId>`: any fragment is removed with `history.replaceState` at once (the board takes no link). The
 page asks `GET /api/parties/<id>/me`: 200 opens the board with that role; 401 or 403 → `signed-out`; 404 →
@@ -567,13 +583,17 @@ testid keeps its meaning.
 
 | testid | What |
 |---|---|
-| `fight-head` | the scoreboard, sticky at the top of the window (or of the full-screen panel): `combat-round` (`Round N`, large), the five `combat-step` as one row of segments (current one `aria-current="step"`), `combat-next` (main button), `combat-undo`, `combat-end`, and `fight-summary` |
+| `fight-head` | the scoreboard, sticky at the top of the window (or of the full-screen panel) from 600 px of window width: `combat-round` (`Round N`, large), `fight-say`, the five `combat-step` as one row of segments (current one `aria-current="step"`), `combat-end`, `fight-summary` and, from 600 px, `combat-undo` and `combat-next` |
+| `fight-say` | (spec ZF2) one sentence saying what the step needs from the DM |
+| `combat-next` | says where it goes: `Next: Reactions`, `Next: Mobs resolve`, `Next: Crawlers act`, `Go to Clean Up`, `Start round N` |
+| `fight-foot` | (spec ZF2) only under 600 px of window width: `combat-undo` and `combat-next` in a bar that stays at the bottom of the window while the fight is on screen |
 | `fight-summary` | `N of M mobs standing`, `K declared` (mob actions declared this round, not yet cleared by Clean Up), and `X Dying` when any crawler is Dying (not dead) |
 | `fight-mobs` | region 1: the mob tiles (`repeat(auto-fill, minmax(220px, 1fr))`), standing mobs first, then the down ones, each in letter order; and `combat-reinforce` |
 | `mob-row` (many) | a tile, `data-letter`, `data-band` (`DCCCombat.band`). Its header is the `mob-select` button (`aria-pressed`) with the letter, `mob-name`, kind and size. Then `mob-bar`, `mob-health` (as M3), `mob-evade`, `mob-dr`, `mob-actions`, `mob-debuffs` (`mob-debuff` chips) and `mob-declared` (one line per declaration, or `Nothing declared`). A down mob's tile is dimmed, its name struck through |
 | `mob-bar` (many) | `role="img"`, `aria-label` `Health n of m slots`; one segment a slot (a mob over 20 slots shows its share in 20); class `green` (≥ 70%), `yellow` (40–69%), `red` (below), `dead` (down) |
 | `mob-actions` (many) | `n left`: the mob's actions left this round |
-| `fight-detail` | region 2, only with a mob selected: `mob-card` (with its debuffs), the hit panel and the declare panel |
+| `fight-detail` | region 2, only with a mob selected: the declare card then the hit card (the other way round in step 4), then `mob-more`. On a phone, choosing a mob scrolls here |
+| `mob-more` | a `details`, closed at first (`mob-more-toggle` is its `summary`, `Stats, debuffs and loot`), holding `mob-card` with its debuffs. Stays as left through redraws and a change of mob, not a reload |
 | `fight-crawlers` | region 3, read-only: one `fight-crawler` per crawler in the party |
 | `fight-crawler` (many) | `data-cid`; the name, health percent, and: |
 | `fight-crawler-health` | ten segments, `role="img"`, `aria-label` `Health n of 10 slots, p percent`, `data-band` (`DCCPlay.derive` band, as the roster) |
@@ -674,6 +694,22 @@ Board (spec ZE): `dm-bar` in the header with `board-party-code-copy` (holding `b
 ## Claimed player layout (spec Workstream W1)
 
 In a party, a player who has claimed a crawler gets four tabs: Fight (`tab-status`/`view-status`), Roll, Gear (`tab-kit`) and Sheet (`tab-edit`/`view-edit`); no Party or Log tab. New testids: `party-strip`, `party-strip-item` (`data-id`, `aria-current`) at the top of Fight; `recent-rolls`, `recent-roll-row`, `recent-rolls-empty`, `recent-rolls-all` (`aria-expanded`) on Roll. The player's `crawler-code-fold` moves to the bottom of Sheet. GM and `/tracker/` unchanged.
+
+### Fight first (spec Workstream ZF, ZF4 to ZF7)
+
+The party page's header in a game, and the claimed player's Fight, Gear and Sheet tabs. `/tracker/` is unchanged.
+
+| testid | Where | What |
+|---|---|---|
+| `header-menu` | header, under 600 px only | `Menu`, `aria-expanded`; shows or hides the header's `.hd-more` parts (the header's `.in` has `data-menu="open"`). Escape closes it and focuses it. Memory only |
+| `header-sub` | a claimed player's header, under 600 px only | `Level N · <game>` under the name |
+| `fight-health-bar` | in `fight-top` | `role="img"`, `Health n of 10 slots, p percent`, `data-band` (`green`, `yellow`, `red`, `dead`) |
+| `fight-turn` | in `fight-round` | what is going on, in plain words, by the fight's step; `You're Dying. …` or `You're dead. …` when the crawler can't act. On another crawler's screen it names them |
+| `open-damage`, `open-heal` | Fight | side by side right after the attacks (`open-heal` left the "more" card) |
+| `hot-spell-note` (one per spell) | by the Hotlist, out of a fight | `<Spell> isn't on your Hotlist. …` with `hot-add-spell`; one note `Your Hotlist is full. …` without a button when it is full |
+| `fight-hot-add` | the Hotlist with no items | `Add items`: opens the Gear tab |
+| `fight-result` | Fight, and inside `fight-item-sheet` while it is open | takes keyboard focus after an act, cast or item use is confirmed or refused |
+| `sheet-fold-background`, `sheet-fold-skills`, `sheet-fold-add` | a claimed player's Sheet | `<details>`; each `<summary>` is a `fold-toggle` with `data-name`. Closed at first (Skills open while there are levels to spend); open state is page memory |
 
 ## System AI text (spec Workstream X4)
 

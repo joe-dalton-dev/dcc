@@ -98,7 +98,7 @@
       if (e.brink && typeof e.brink === 'object') extra.push(brinkHtml(e.brink));
     }
     if (kind === 'pop' && e.note) extra.push(`<span class="ch">${esc(e.note)}</span>`);
-    const meta = `<span class="lmeta"><span class="ch src${typed ? ' ty' : ''}" ${tid('log-source')}>${typed ? 'typed' : 'app'}</span>${e.by ? ` <span ${tid('log-by')}>by ${esc(e.by)}</span>` : ''}</span>`;
+    const meta = `<span class="lmeta"><span class="ch src${typed ? ' ty' : ''}" ${tid('log-source')}>${typed ? 'typed' : 'app'}</span>${e.by ? ` <span ${tid('log-by')}>by ${esc(e.by === 'GM' ? 'DM' : e.by)}</span>` : ''}</span>`;
     const degree = kind === 'd20' ? P.degreeLabel(e.degree) || e.degree || '' : '';
     return `<div class="le${cls}" data-kind="${kind}" ${tid(rowId)}><span class="tm" ${tid('log-time')}>${tm(e.t)}</span><div class="wh"><b ${tid('log-who')}>${esc(e.who)} · ${esc(e.what)}</b><span class="num" ${tid('log-dice')}>${diceHtml(e)}</span>${extra.length ? `<span class="chips">${extra.join('')}</span>` : ''}${meta}</div><div class="tt"><span ${tid('log-total')}>${esc(e.total)}</span><small ${tid('log-degree')}>${esc(degree)}&nbsp;</small></div></div>`;
   }

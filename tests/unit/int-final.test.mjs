@@ -44,7 +44,9 @@ function sandbox(extra = {}) {
     // The board shell writes its grid with DCCDom.html; a minimal stand-in (no panels are added in these tests)
     DCCDom: {
       html(el) {
-        el.firstElementChild = { addEventListener() {}, insertBefore() {} };
+        // ZF1-AC1: the shell is the tile row (its last button is Arrange), then the grid
+        el.firstElementChild = { addEventListener() {}, insertBefore() {}, firstElementChild: {} };
+        el.lastElementChild = { addEventListener() {}, insertBefore() {} };
       },
     },
     module: { exports: {} },

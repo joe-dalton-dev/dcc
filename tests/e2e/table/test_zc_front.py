@@ -93,7 +93,9 @@ def t_front(browser, base):
             link = p.evaluate(DRAWN, '[data-testid=front-run]')
             tag = f'{who} at {vp[0]} px'
             if runs:
-                check(f'ZC1-AC1 ZCF1 {tag}: the Run card and its link are drawn', card and card[0] > 0 and link and link[0] > 0, [card, link])
+                # ZF8-AC3: "Run a game" is a plain row now, so there may be no #f-run card; its link is what must be drawn
+                check(f'ZC1-AC1 ZF8-AC3 ZCF1 {tag}: the Run link is drawn (and its card, if it has one)',
+                      (not card or card[0] > 0) and link and link[0] > 0, [card, link])
             else:
                 check(f'ZC1-AC1 ZCF1 {tag}: the Run card (#f-run) has no client rects', not card or card[0] == 0, card)
                 check(f'ZC1-AC1 ZCF1 {tag}: front-run has no client rects', not link or link[0] == 0, link)

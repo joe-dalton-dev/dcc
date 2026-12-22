@@ -185,8 +185,8 @@ def t_header(b):
     q = open_board(S['P'], pid, ready=False)
     V.wait_for(lambda: V.shown(T(q, 'board-gm-only')), 15, page=q)
     lk = T(q, 'board-player-link')
-    check('ZA2-AC5 the player notice\'s board-player-link reads "Open your character" (to /p/<id>)',
-          V.shown(lk) and V.txt(lk) == 'Open your character' and (lk.first.get_attribute('href') or '').endswith(f'/p/{pid}'),
+    check('ZA2-AC5 the player notice\'s board-player-link reads "Open your crawler" (ZF AC-S3) (to /p/<id>)',
+          V.shown(lk) and V.txt(lk) == 'Open your crawler' and (lk.first.get_attribute('href') or '').endswith(f'/p/{pid}'),
           V.txt(lk))
     q.close()
 

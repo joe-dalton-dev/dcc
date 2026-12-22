@@ -500,7 +500,7 @@ def t_axe(browser, vp):
                 check(f'K3-AC6 axe: {label} ({scheme}) has no serious or critical violations', not v, '; '.join(v)[:700])
                 check(f'K3-AC6 {label} ({scheme}): no sideways scroll', no_hscroll(p), p.evaluate('() => document.documentElement.scrollWidth'))
                 p.screenshot(path=f'{SHOTS}/{re.sub(r"[^a-z]+", "-", label.lower())}-{vp[0]}-{scheme}.png', full_page=True)
-            # filled green vs empty red, in this colour scheme (K3-AC3)
+            # filled green vs empty grey (ZF6-AC1; was red), in this colour scheme (K3-AC3)
             close_sheet(p)
             tab(p, 'kit')
             set_layout(p, 'biped')
